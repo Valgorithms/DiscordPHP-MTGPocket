@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game\Effects;
+
+use MTGPocket\Game\GameObject;
+
+/**
+ * Permanents that stay on the battlefield: size, tapping, control, attaching and transforming.
+ *
+ * Used by {@see \MTGPocket\Game\Game}; each method applies the effect types named above it.
+ *
+ * @since 0.8.0
+ */
+trait PermanentEffects
+{
+    /** `cant_block_source` */
+    private function effectCantBlockSource(EffectContext $fx): void
+    {
+        if ($fx->affected !== null) {
+            $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ["can't block o{$fx->source->id}"]];
+        }
+    }
+
+    /** `must_block_source` */
+    private function effectMustBlockSource(EffectContext $fx): void
+    {
+        if ($fx->affected !== null) {
+            $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ["blocks o{$fx->source->id} if able"]];
+        }
+    }
+
+    /** `pump`, `base_pt` */
+    private function effectPump(EffectContext $fx): void
+    {
+        // Goblin Piledriver: `… for each other attacking Goblin.`
+        if (isset($fx->effect['perAttacking'])) {
+            $times = count(array_filter(array_keys($this->attackers), fn (int $id) => $id !== $fx->source->id && isset($this->objects[$id])
+                && ($fx->effect['perAttacking'] === 'creature' || in_array($fx->effect['perAttacking'], $this->objects[$id]->definition()->subtypes, true))));
+            $fx->effect = ['power' => $fx->effect['power'] * $times, 'toughness' => $fx->effect['toughness'] * $times] + $fx->effect;
+        }
+        // `… for each Aura and Equipment attached to it.`, counted as it resolves.
+        if (isset($fx->effect['perAttached'])) {
+            $times = count(array_filter($this->attachments($fx->source), fn (GameObject $o) => array_intersect(explode('|', $fx->effect['perAttached']), $o->definition()->subtypes) !== []));
+            $fx->effect = ['power' => $fx->effect['power'] * $times, 'toughness' => $fx->effect['toughness'] * $times] + $fx->effect;
+        }
+        // `… for each creature blocking it.`
+        if ($fx->effect['perBlocking'] ?? false) {
+            $times = count(array_keys($this->blockers, $fx->source->id, true));
+            $fx->effect = ['power' => $fx->effect['power'] * $times, 'toughness' => $fx->effect['toughness'] * $times] + $fx->effect;
+        }
+        if (isset($fx->effect['xPump'])) {
+            $n = isset($fx->effect['amount']) ? $fx->amount : $fx->x;
+            $fx->effect = ['power' => $fx->effect['xPump'][0] * $n, 'toughness' => $fx->effect['xPump'][1] * $n] + $fx->effect;
+        }
+        $pumped = match ($fx->effect['each'] ?? null) {
+            null => $fx->affected === null ? [] : [$fx->affected],
+            'yours' => $this->permanents($fx->controller),
+            'opponents' => array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $fx->controller),
+            'without_flying' => array_filter($this->permanents(), fn (GameObject $o) => ! $this->hasKeyword($o, 'flying')),
+            'attacking' => array_filter($this->permanents(), fn (GameObject $o) => isset($this->attackers[$o->id])),
+            default => $this->permanents(),
+        };
+        $subtype = ($fx->effect['subtype'] ?? null) === 'chosen' ? $this->chosenType ?? $this->choiceFor($fx->controller, 'type') : $fx->effect['subtype'] ?? null;
+        foreach ($pumped as $object) {
+            if (isset($fx->effect['each']) && ! $this->isCreature($object) || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
+                continue;
+            }
+            // `If that creature would die this turn, exile it instead.`
+            if ($fx->effect['exileIfDies'] ?? false) {
+                $object->exileIfDies = $this->turn;
+            }
+            if ($subtype !== null && ! in_array($subtype, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
+                continue;
+            }
+            $object->untilEndOfTurn[] = ['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => array_map(fn (string $keyword) => $keyword === 'protection from the color of your choice' ? 'protection from '.$this->colorToFear($fx->controller) : $keyword, $fx->effect['keywords'])] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []);
+        }
+    }
+
+    /** `choose_type` */
+    private function effectChooseType(EffectContext $fx): void
+    {
+        $this->chosenType = $this->choiceFor($fx->controller, 'type');
+        $this->log("{$this->players[$fx->controller]->name} chooses {$this->chosenType}.");
+    }
+
+    /** `tap`, `untap` */
+    private function effectTap(EffectContext $fx): void
+    {
+        // `Untap all creatures you control.` / `Tap all creatures your opponents control.`
+        if (isset($fx->effect['each'])) {
+            foreach ($this->permanents() as $object) {
+                if ($this->isCreature($object) && ($object->controller === $fx->controller) === ($fx->effect['each'] === 'yours') && ! (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
+                    $this->setTappedByEffect($object, $fx->effect['type'] === 'tap');
+                }
+            }
+
+            return;
+        }
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
+            $this->setTappedByEffect($fx->affected, $fx->effect['type'] === 'tap');
+            $fx->affected->frozen = $fx->affected->frozen || ($fx->effect['freeze'] ?? false);
+            $fx->affected->addCounters('stun', (int) ($fx->effect['stun'] ?? 0));
+        }
+    }
+
+    /** `freeze` */
+    private function effectFreeze(EffectContext $fx): void
+    {
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
+            $fx->affected->frozen = true;
+        }
+    }
+
+    /** `goad` */
+    private function effectGoad(EffectContext $fx): void
+    {
+        // With one opponent, a goaded creature simply attacks each combat if able (rule 701.15b).
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
+            $fx->affected->goadedBy = $fx->controller;
+            $this->log("{$fx->affected->name()} is goaded.");
+        }
+    }
+
+    /** `attach` */
+    private function effectAttach(EffectContext $fx): void
+    {
+        // Equip (rule 702.6): only while the Equipment is still on the battlefield.
+        if ($fx->self !== null && $fx->affected !== null && $fx->affected->id !== $fx->self->id) {
+            $fx->self->attachedTo = $fx->affected->id;
+            $this->log("{$fx->self->name()} is attached to {$fx->affected->name()}.");
+        }
+    }
+
+    /** `control` */
+    private function effectControl(EffectContext $fx): void
+    {
+        // Until end of turn (rule 613.1b): it comes back in the cleanup step.
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && $fx->affected->controller !== $fx->controller) {
+            $fx->affected->borrowedFrom ??= $fx->affected->controller;
+            $this->removeFromCombat($fx->affected);
+            $fx->affected->controller = $fx->controller;
+            $fx->affected->sick = true;
+            $this->log("{$this->players[$fx->controller]->name} gains control of {$fx->affected->name()} until end of turn.");
+        }
+    }
+
+    /** `choose_target` */
+    private function effectChooseTarget(EffectContext $fx): void
+    {
+    }
+
+    /** `transform` */
+    private function effectTransform(EffectContext $fx): void
+    {
+        // Rule 701.28: a double-faced permanent turns over; the werewolves' only if the spell count says so.
+        $met = match ($fx->effect['if'] ?? null) {
+            'no_spells' => $this->spellsLastTurn() === 0,
+            'two_spells' => $this->spellsLastTurn() >= 2,
+            default => true,
+        };
+        if ($met && $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && $fx->self->printed()->back !== null) {
+            $before = $fx->self->name();
+            $fx->self->transformed = ! $fx->self->transformed;
+            $this->log("{$before} transforms into {$fx->self->name()}.");
+        }
+    }
+
+    /** `prepare` */
+    private function effectPrepare(EffectContext $fx): void
+    {
+        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && ! $fx->self->prepared && $fx->self->printed()->prepare !== null) {
+            $fx->self->prepared = true;
+            $this->log("{$fx->self->name()} becomes prepared.");
+        }
+    }
+
+    /** `unattach` */
+    private function effectUnattach(EffectContext $fx): void
+    {
+        if ($fx->self !== null && $fx->self->attachedTo !== null) {
+            $fx->self->attachedTo = null;
+            $this->log("{$fx->self->name()} becomes unattached.");
+        }
+    }
+
+    /** `saddled` */
+    private function effectSaddled(EffectContext $fx): void
+    {
+        if ($fx->self !== null) {
+            $fx->self->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['saddled']];
+            $this->log("{$fx->self->name()} becomes saddled until end of turn.");
+        }
+    }
+
+    /** `crewed` */
+    private function effectCrewed(EffectContext $fx): void
+    {
+        if ($fx->self !== null) {
+            $fx->self->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => [], 'creature' => true];
+            $this->log("{$fx->self->name()} becomes an artifact creature until end of turn.");
+        }
+    }
+}
