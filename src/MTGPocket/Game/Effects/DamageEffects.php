@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\Selector;
 
 /**
  * Dealing, doubling, sharing and preventing damage.
@@ -32,14 +33,14 @@ trait DamageEffects
             [$fx->amount, $this->players[$fx->controller]->energy] = [$this->players[$fx->controller]->energy, 0];
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
         }
-        $hits = match ($fx->effect['each'] ?? null) {
+        $each = $fx->effect['each'] ?? null;
+        $hits = match ($each) {
             'opponent' => array_map(fn (int $seat) => "p:{$seat}", $fx->opponents),
             'player' => array_map(fn (int $seat) => "p:{$seat}", $this->turnOrderSeats()),
-            'creature' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o))),
-            'creature_other' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && $o->id !== $fx->source->id)),
-            'creature_without_flying' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && ! $this->hasKeyword($o, 'flying'))),
-            'creature_with_flying' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && $this->hasKeyword($o, 'flying'))),
-            'creature_opponents' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && $o->controller !== $fx->controller)),
+            'creature', 'creature_other', 'creature_without_flying', 'creature_with_flying', 'creature_opponents' => array_map(
+                fn (GameObject $o) => "o:{$o->id}",
+                $this->selected($each === 'creature_other' ? ['and', ['creature', 'other']] : Selector::kind($each), $fx->controller, $fx->source),
+            ),
             // `… deals 2 damage to each creature blocking it.`
             'blocking_self' => array_map(fn (int $id) => "o:{$id}", array_values(array_filter(array_keys($this->blockers, $fx->source->id, true), fn (int $id) => ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD))),
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.

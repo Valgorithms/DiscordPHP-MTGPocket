@@ -58,6 +58,7 @@ final class Game
     use PaidActionContinuation;
     use RecoverResolution;
     use MadnessResolution;
+    use ObjectSelection;
     use CounterEffects;
     use DamageEffects;
     use LibraryEffects;
@@ -125,9 +126,6 @@ final class Game
 
     /** Monotonic identity prevents an old panel from answering a later choice. */
     private int $nextChoiceId = 1;
-
-    /** Target kinds for cards in a graveyard. */
-    private const array GRAVEYARD_KINDS = ['creature_card_yours', 'legendary_creature_card_yours', 'card_yours', 'card_graveyard_nonbasic', 'instant_sorcery_card_yours', 'artifact_card_yours', 'land_card_yours', 'enchantment_card_yours', 'permanent_card_yours', 'creature_card_graveyard', 'card_graveyard', 'card_graveyard_opponent', 'creature_card_graveyard_opponent'];
 
     /** @var int[] */
     public array $exile = [];
@@ -4624,47 +4622,6 @@ final class Game
     }
 
     /**
-     * Whether a card matches a filter such as `nonland`.
-     *
-     * @param CardDefinition $card
-     * @param string         $filter
-     *
-     * @return bool
-     */
-    private function matchesFilter(CardDefinition $card, string $filter): bool
-    {
-        return match ($filter) {
-            'nonland' => ! $card->isLand(),
-            'creature' => $card->isCreature(),
-            'noncreature' => ! $card->isCreature(),
-            'noncreature_nonland' => ! $card->isCreature() && ! $card->isLand(),
-            'instant_sorcery' => $card->is('Instant') || $card->is('Sorcery'),
-            'land' => $card->isLand(),
-            'basic_land' => $card->isLand() && in_array('Basic', $card->supertypes, true),
-            'creature_or_land' => $card->isCreature() || $card->isLand(),
-            'artifact' => $card->is('Artifact'),
-            'enchantment' => $card->is('Enchantment'),
-            'instant' => $card->is('Instant'),
-            'sorcery' => $card->is('Sorcery'),
-            'planeswalker' => $card->isPlaneswalker(),
-            'battle' => $card->is('Battle'),
-            'colorless' => $card->colors === [],
-            'permanent' => $card->isPermanentCard(),
-            'nonland_permanent' => $card->isPermanentCard() && ! $card->isLand(),
-            'any' => true,
-            // `not:creature&mv_le_3`: all of them.
-            default => str_contains($filter, '&') ? array_filter(explode('&', $filter), fn (string $piece) => ! $this->matchesFilter($card, $piece)) === []
-                : (str_starts_with($filter, 'not:') ? ! $this->matchesFilter($card, substr($filter, 4))
-                : (preg_match('/^mv_(le|ge)_(\d+)$/', $filter, $m) ? ($m[1] === 'le' ? $card->cost->manaValue() <= (int) $m[2] : $card->cost->manaValue() >= (int) $m[2])
-                // `pow_le_2`: a creature card's printed power or toughness.
-                : (preg_match('/^(pow|tou)_(le|ge)_(\d+)$/', $filter, $m) ? $card->isCreature() && is_numeric($value = $m[1] === 'pow' ? $card->power : $card->toughness) && ($m[2] === 'le' ? (int) $value <= (int) $m[3] : (int) $value >= (int) $m[3])
-                // `creature|land` or `sub:Dwarf|sub:Equipment`: any of them.
-                : (str_contains($filter, '|') ? array_filter(explode('|', $filter), fn (string $piece) => $this->matchesFilter($card, $piece)) !== []
-                : (! str_starts_with($filter, 'sub:') || in_array(substr($filter, 4), $card->subtypes, true)))))),
-        };
-    }
-
-    /**
      * Puts the top cards of a player's library into their graveyard (rule 701.13).
      *
      * @param int $seat
@@ -5674,73 +5631,6 @@ final class Game
     }
 
     /**
-     * Whether the permanent a trigger is about (sacrificed, or put into a
-     * graveyard, or a spell cast) is the kind it names: `Whenever you sacrifice a Food, …`.
-     *
-     * @param GameObject $object
-     * @param string     $kind   `permanent`, `creature`, `noncreature`, `token`, `nontoken creature`, `instant or sorcery`, `multicolored`, `mana value N or greater` (or less), a card type or a subtype.
-     * @param DepartureCharacteristics|null $characteristics Battlefield definition/status for departure type/subtype observers; other filters still use current object state.
-     *
-     * @return bool
-     */
-    private function objectFits(GameObject $object, string $kind, ?DepartureCharacteristics $characteristics = null): bool
-    {
-        $card = $characteristics?->definition ?? $object->definition();
-        $isCreature = $characteristics?->isCreature ?? $card->is('Creature');
-        // `a creature spell with mana value 5 or greater`: both.
-        if (preg_match('/^(creature|noncreature|artifact|enchantment) with (mana value \d+ or (?:greater|less))$/', $kind, $match)) {
-            return $this->objectFits($object, $match[1], $characteristics) && $this->objectFits($object, $match[2], $characteristics);
-        }
-        // `a spell with mana value 5 or greater`: X counts on the stack (rule 202.3e).
-        if (preg_match('/^mana value (\d+) or (greater|less)$/', $kind, $match)) {
-            $x = 0;
-            foreach ($this->stack as $item) {
-                if (($item['object'] ?? null) === $object->id) {
-                    $x = (int) ($item['x'] ?? 0);
-                }
-            }
-            $value = $card->cost->manaValue($x);
-
-            return $match[2] === 'greater' ? $value >= (int) $match[1] : $value <= (int) $match[1];
-        }
-        // `a creature you control with flying`: as it is now.
-        if (preg_match('/^creature with ([a-z ]+)$/', $kind, $match) && ! str_contains($kind, 'or greater')) {
-            return $isCreature && $this->hasKeyword($object, $match[1]);
-        }
-        // `a creature spell with power 4 or greater`: as printed, or as it is on the battlefield.
-        if (preg_match('/^creature with (power|toughness) (\d+) or greater$/', $kind, $match)) {
-            $onField = $object->zone === GameObject::BATTLEFIELD;
-            $value = $match[1] === 'power' ? ($onField ? $this->power($object) : (int) $card->power) : ($onField ? $this->toughness($object) : (int) $card->toughness);
-
-            return $isCreature && $value >= (int) $match[2];
-        }
-
-        return match ($kind) {
-            'permanent' => true,
-            'token' => $card->isToken(),
-            'nontoken creature' => ! $card->isToken() && $isCreature,
-            'nontoken artifact' => ! $card->isToken() && $card->is('Artifact'),
-            'creature token' => $card->isToken() && $isCreature,
-            'artifact creature' => $card->is('Artifact') && $isCreature,
-            'nontoken permanent' => ! $card->isToken(),
-            'creature' => $isCreature,
-            'artifact', 'enchantment', 'land' => $card->is(ucfirst($kind)),
-            'noncreature', 'noncreature permanent' => ! $isCreature,
-            'instant or sorcery' => $card->is('Instant') || $card->is('Sorcery'),
-            'historic' => $card->is('Artifact') || in_array('Legendary', $card->supertypes, true) || in_array('Saga', $card->subtypes, true),
-            'multicolored' => count($card->colors) > 1,
-            'legendary' => in_array('Legendary', $card->supertypes, true),
-            'colorless' => $card->colors === [],
-            // `a spell that has an X in its mana cost`
-            'x spell' => $card->cost->xCount > 0,
-            // `Whenever an equipped creature you control attacks, …`
-            'equipped creature', 'enchanted creature' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($kind === 'equipped creature' ? 'Equipment' : 'Aura', $o->definition()->subtypes, true)) !== [],
-            // `an Aura, Equipment, or Vehicle spell`
-            default => str_starts_with($kind, 'any:') ? array_intersect(explode('|', substr($kind, 4)), $card->subtypes) !== [] : in_array($kind, $card->subtypes, true),
-        };
-    }
-
-    /**
      * `Whenever you discard a creature card, …` (the card is the context)
      * and `Whenever an opponent discards a card, …` (that player is).
      *
@@ -6267,133 +6157,6 @@ final class Game
         }
 
         return false;
-    }
-
-    private function matchesKind(GameObject $object, string $kind, int $controller): bool
-    {
-        $card = $object->definition();
-        $creature = $this->isCreature($object);
-
-        return match ($kind) {
-            'any' => $creature || $card->isPlaneswalker() || $card->is('Battle'),
-            'creature' => $creature,
-            'creature_you_control' => $creature && $object->controller === $controller,
-            // Mutate (rule 702.140): a non-Human creature with the same owner.
-            'mutate_host' => $creature && $object->owner === $controller && ! in_array('Human', $card->subtypes, true),
-            'creature_opponent' => $creature && $object->controller !== $controller,
-            'creature_or_planeswalker' => $creature || $card->isPlaneswalker(),
-            'player_or_planeswalker', 'planeswalker' => $card->isPlaneswalker(),
-            'artifact' => $card->is('Artifact'),
-            'enchantment' => $card->is('Enchantment'),
-            'artifact_or_enchantment' => $card->is('Artifact') || $card->is('Enchantment'),
-            'artifact_opponent' => $card->is('Artifact') && $object->controller !== $controller,
-            'enchantment_opponent' => $card->is('Enchantment') && $object->controller !== $controller,
-            'land_opponent' => $card->isLand() && $object->controller !== $controller,
-            'permanent_opponent' => $object->controller !== $controller,
-            'artifact_or_enchantment_opponent' => ($card->is('Artifact') || $card->is('Enchantment')) && $object->controller !== $controller,
-            'artifact_or_creature' => $card->is('Artifact') || $creature,
-            'artifact_creature' => $card->is('Artifact') && $creature,
-            'artifact_or_land' => $card->is('Artifact') || $card->isLand(),
-            'creature_nonblack' => $creature && ! in_array('B', $card->colors, true),
-            'creature_nonartifact' => $creature && ! $card->is('Artifact'),
-            'creature_nonartifact_nonblack' => $creature && ! $card->is('Artifact') && ! in_array('B', $card->colors, true),
-            'creature_or_vehicle' => $creature || in_array('Vehicle', $card->subtypes, true),
-            'attacking_or_blocking' => $creature && (isset($this->attackers[$object->id]) || isset($this->blockers[$object->id])),
-            'attacking' => $creature && isset($this->attackers[$object->id]),
-            'attacking_flying' => $creature && isset($this->attackers[$object->id]) && $this->hasKeyword($object, 'flying'),
-            'attacking_no_flying' => $creature && isset($this->attackers[$object->id]) && ! $this->hasKeyword($object, 'flying'),
-            'blocking' => $creature && isset($this->blockers[$object->id]),
-            'creature_flying' => $creature && $this->hasKeyword($object, 'flying'),
-            'creature_no_flying' => $creature && ! $this->hasKeyword($object, 'flying'),
-            'tapped_creature' => $creature && $object->tapped,
-            'untapped_creature' => $creature && ! $object->tapped,
-            'creature_card_yours' => $object->printed()->isCreature() && $object->owner === $controller,
-            'legendary_creature_card_yours' => $object->printed()->isCreature() && $object->printed()->isLegendary() && $object->owner === $controller,
-            'card_yours' => $object->owner === $controller,
-            'instant_sorcery_card_yours' => ($object->printed()->is('Instant') || $object->printed()->is('Sorcery')) && $object->owner === $controller,
-            'artifact_card_yours' => $object->printed()->is('Artifact') && $object->owner === $controller,
-            'land_card_yours' => $object->printed()->isLand() && $object->owner === $controller,
-            'enchantment_card_yours' => $object->printed()->is('Enchantment') && $object->owner === $controller,
-            'permanent_card_yours' => $object->printed()->isPermanentCard() && $object->owner === $controller,
-            'creature_card_graveyard' => $object->printed()->isCreature(),
-            'card_graveyard' => true,
-            // `target card from defending player's graveyard`: with one opponent, theirs.
-            'card_graveyard_opponent' => $object->owner !== $controller,
-            'creature_card_graveyard_opponent' => $object->printed()->isCreature() && $object->owner !== $controller,
-            'card_graveyard_nonbasic' => ! ($object->printed()->isLand() && in_array('Basic', $object->printed()->supertypes, true)),
-            'nonbasic_land' => $card->isLand() && ! in_array('Basic', $card->supertypes, true),
-            'creature_or_planeswalker_opponent' => ($creature || $card->isPlaneswalker()) && $object->controller !== $controller,
-            'land_you_control' => $card->isLand() && $object->controller === $controller,
-            'land' => $card->isLand(),
-            'nonland_permanent' => ! $card->isLand(),
-            'noncreature_permanent' => ! $creature,
-            'nonland_permanent_opponent' => ! $card->isLand() && $object->controller !== $controller,
-            'artifact_or_creature_opponent' => ($card->is('Artifact') || $creature) && $object->controller !== $controller,
-            'artifact_enchantment_flier' => $card->is('Artifact') || $card->is('Enchantment') || ($creature && $this->hasKeyword($object, 'flying')),
-            'artifact_creature_enchantment_opponent' => ($card->is('Artifact') || $creature || $card->is('Enchantment')) && $object->controller !== $controller,
-            'permanent' => true,
-            'battle' => $card->is('Battle'),
-            'creature_unenchanted' => $creature && array_filter($this->permanents(), fn (GameObject $o) => $o->attachedTo === $object->id && $o->definition()->isAura()) === [],
-            'basic_land' => $card->isLand() && in_array('Basic', $card->supertypes, true),
-            'snow_land' => $card->isLand() && in_array('Snow', $card->supertypes, true),
-            'legendary_creature' => $creature && in_array('Legendary', $card->supertypes, true),
-            // Modified (rule 700.9): counters, or Equipment or an Aura its controller controls.
-            'modified_creature' => $creature && (array_filter($object->counters) !== []
-                || array_filter($this->objects, fn (GameObject $other) => $other->zone === GameObject::BATTLEFIELD && $other->attachedTo === $object->id && $other->controller === $object->controller) !== []),
-            'nonaura_enchantment' => $card->is('Enchantment') && ! in_array('Aura', $card->subtypes, true),
-            'creature_other' => $creature,
-            'creature_you_control_other' => $creature && $object->controller === $controller,
-            'permanent_you_control', 'permanent_you_control_other' => $object->controller === $controller,
-            'nonland_permanent_you_control', 'nonland_permanent_you_control_other' => ! $card->isLand() && $object->controller === $controller,
-            'permanent_other' => true,
-            'nonland_permanent_other' => ! $card->isLand(),
-            // Soulshift N: a Spirit card with mana value N or less. Mentor: an attacker with power less than N.
-            default => ((bool) preg_match('/^subtype_creature_([A-Z][a-z]+)$/', $kind, $m) && $creature
-                && (in_array($m[1], $card->subtypes, true) || in_array('changeling', $card->keywords, true)))
-                || ((bool) preg_match('/^subtype_you_control_([A-Z][a-z]+)$/', $kind, $m) && $creature && $object->controller === $controller
-                && (in_array($m[1], $card->subtypes, true) || in_array('changeling', $card->keywords, true)))
-                || ((bool) preg_match('/^subtype_card_yours_([A-Z][a-z]+)$/', $kind, $m) && $object->owner === $controller
-                && (in_array($m[1], $object->printed()->subtypes, true) || in_array('changeling', $object->printed()->keywords, true)))
-                || ((bool) preg_match('/^spirit_card_yours_(\d+)$/', $kind, $m) && $object->owner === $controller
-                && in_array('Spirit', $object->printed()->subtypes, true) && $object->printed()->cost->manaValue() <= (int) $m[1])
-                || ((bool) preg_match('/^attacking_power_lt_(-?\d+)$/', $kind, $m) && $creature && isset($this->attackers[$object->id]) && $this->power($object) < (int) $m[1])
-                // `another target creature`: not the source.
-                || ((bool) preg_match('/^creature_not_(\d+)$/', $kind, $m) && $creature && $object->id !== (int) $m[1])
-                || ((bool) preg_match('/^creature_yours_not_(\d+)$/', $kind, $m) && $creature && $object->controller === $controller && $object->id !== (int) $m[1])
-                || ((bool) preg_match('/^(nonland_)?permanent_yours_not_(\d+)$/', $kind, $m) && ($m[1] === '' || ! $card->isLand()) && $object->controller === $controller && $object->id !== (int) $m[2])
-                || ((bool) preg_match('/^(nonland_)?permanent_not_(\d+)$/', $kind, $m) && ($m[1] === '' || ! $card->isLand()) && $object->id !== (int) $m[2])
-                // `target non-Zombie creature`.
-                || ((bool) preg_match('/^creature_nonsub_(\w+)$/', $kind, $m) && $creature && ! in_array($m[1], $card->subtypes, true) && ! in_array('changeling', $card->keywords, true))
-                // `Enchant Forest`: a permanent with that subtype.
-                || ((bool) preg_match('/^sub_(\w+)$/', $kind, $m) && in_array($m[1], $card->subtypes, true))
-                // `target creature with power 4 or greater` / `… 2 or less`.
-                || ((bool) preg_match('/^creature_power_(ge|le)_(\d+)$/', $kind, $m) && $creature && ($m[1] === 'ge' ? $this->power($object) >= (int) $m[2] : $this->power($object) <= (int) $m[2]))
-                || ((bool) preg_match('/^creature_(non)?color_([WUBRG])$/', $kind, $m) && $creature && in_array($m[2], $card->colors, true) === ($m[1] === ''))
-                || ((bool) preg_match('/^creature_mv_le_(\d+)$/', $kind, $m) && $creature && $object->battlefieldManaValue() <= (int) $m[1])
-                || ((bool) preg_match('/^creature_opp_power_le_(\d+)$/', $kind, $m) && $creature && $object->controller !== $controller && $this->power($object) <= (int) $m[1])
-                || ((bool) preg_match('/^creature_opp_mv_le_(\d+)$/', $kind, $m) && $creature && $object->controller !== $controller && $object->battlefieldManaValue() <= (int) $m[1])
-                || ((bool) preg_match('/^creature_or_planeswalker_mv_le_(\d+)$/', $kind, $m) && ($creature || $card->isPlaneswalker()) && $object->battlefieldManaValue() <= (int) $m[1])
-                || ((bool) preg_match('/^nonland_mv_le_(\d+)$/', $kind, $m) && ! $card->isLand() && $object->battlefieldManaValue() <= (int) $m[1])
-                || ((bool) preg_match('/^nonland_opp_mv_le_(\d+)$/', $kind, $m) && ! $card->isLand() && $object->controller !== $controller && $object->battlefieldManaValue() <= (int) $m[1])
-                || ((bool) preg_match('/^creature_card_yours_not_(\d+)$/', $kind, $m) && $object->printed()->isCreature() && $object->owner === $controller && $object->id !== (int) $m[1])
-                || ((bool) preg_match('/^creature_card_yours_mv_le_(\d+)$/', $kind, $m) && $object->printed()->isCreature() && $object->owner === $controller && $object->printed()->cost->manaValue() <= (int) $m[1])
-                // `Enchant artifact or creature you control`: any of the kinds, with an optional controller.
-                || ((bool) preg_match('/^any:([^@]+)(?:@(you|opp))?$/', $kind, $m)
-                    && (! isset($m[2]) || ($m[2] === 'you') === ($object->controller === $controller))
-                    && array_filter(explode('|', $m[1]), fn (string $one) => $this->matchesKind($object, $one, $controller)) !== []),
-        };
-    }
-
-    /**
-     * Whether a kind of target is a card in a graveyard.
-     *
-     * @param string $kind
-     *
-     * @return bool
-     */
-    private static function isGraveyardKind(string $kind): bool
-    {
-        return in_array($kind, self::GRAVEYARD_KINDS, true) || str_starts_with($kind, 'spirit_card_yours_') || str_starts_with($kind, 'creature_card_yours_mv_le_') || str_starts_with($kind, 'creature_card_yours_not_') || str_starts_with($kind, 'subtype_card_yours_');
     }
 
     /**
@@ -8715,39 +8478,6 @@ final class Game
     }
 
     /**
-     * The permanents a `… all creatures (artifacts, nonland permanents …)` effect covers, as the parser names them.
-     *
-     * @param string     $all        Such as `all creatures` or `all creatures with power 3 or less`.
-     * @param GameObject $source
-     * @param int        $controller
-     *
-     * @return array<int, GameObject>
-     */
-    private function allMatching(string $all, GameObject $source, int $controller): array
-    {
-        // `Destroy all creatures with power 3 or less.`, or with mana value; `each nonland permanent with mana value 2 or less`.
-        if (preg_match('/^(all (?:creatures|nonland permanents|artifacts, creatures, and enchantments)) with (power|mana value) (\d+) or (less|greater)$/', $all, $m)) {
-            return array_filter($this->allMatching($m[1], $source, $controller), fn (GameObject $o) => (($m[2] === 'power' ? $this->power($o) : $o->battlefieldManaValue()) <=> (int) $m[3]) !== ($m[4] === 'less' ? 1 : -1));
-        }
-
-        return array_filter($this->permanents(), fn (GameObject $o) => match ($all) {
-            'all creatures' => $this->isCreature($o),
-            'all other creatures' => $this->isCreature($o) && $o->id !== $source->id,
-            'all creatures with flying' => $this->isCreature($o) && $this->hasKeyword($o, 'flying'),
-            'all creatures without flying' => $this->isCreature($o) && ! $this->hasKeyword($o, 'flying'),
-            'all tapped creatures' => $this->isCreature($o) && $o->tapped,
-            'all attacking creatures' => $this->isCreature($o) && isset($this->attackers[$o->id]),
-            "all creatures you don't control", 'all creatures your opponents control' => $this->isCreature($o) && $o->controller !== $controller,
-            'all artifacts' => $o->definition()->is('Artifact'),
-            'all enchantments' => $o->definition()->is('Enchantment'),
-            'all artifacts and enchantments' => $o->definition()->is('Artifact') || $o->definition()->is('Enchantment'),
-            'all artifacts, creatures, and lands' => $o->definition()->is('Artifact') || $this->isCreature($o) || $o->definition()->isLand(),
-            'all artifacts, creatures, and enchantments' => $o->definition()->is('Artifact') || $this->isCreature($o) || $o->definition()->is('Enchantment'),
-            default => ! $o->definition()->isLand(),
-        });
-    }
-
-    /**
      * Rule 704: checks state-based actions until none apply, then ends the
      * game if a player has lost.
      *
@@ -9354,19 +9084,20 @@ final class Game
         };
     }
 
+    /**
+     * How many of a player's permanents are of a kind.
+     *
+     * @param int             $seat
+     * @param string          $kind   See {@see Selector::group()}.
+     * @param GameObject|null $source What `other` leaves out.
+     *
+     * @return int
+     */
     private function countYours(int $seat, string $kind, ?GameObject $source = null): int
     {
-        return count(array_filter($this->permanents($seat), fn (GameObject $o) => match ($kind) {
-            'artifact' => $o->definition()->is('Artifact'),
-            'creature' => $this->isCreature($o),
-            'other creature' => $o->id !== $source?->id && $this->isCreature($o),
-            'countered creature' => $this->isCreature($o) && $o->counter('+1/+1') > 0,
-            'land' => $o->definition()->isLand(),
-            'enchantment' => $o->definition()->is('Enchantment'),
-            // `for each Mountain you control` / `for each other Elf you control`.
-            default => preg_match('/^(other )?sub:(\w+)$/', $kind, $m) && ($m[1] === '' || $o->id !== $source?->id)
-                && (in_array($m[2], $o->definition()->subtypes, true) || ($this->isCreature($o) && in_array('changeling', $o->definition()->keywords, true))),
-        }));
+        $selector = Selector::group($kind);
+
+        return count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->selects($o, $selector, $seat, $source)));
     }
 
     /**
