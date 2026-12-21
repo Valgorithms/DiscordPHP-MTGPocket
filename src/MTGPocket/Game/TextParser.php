@@ -406,13 +406,13 @@ final class TextParser
     /**
      * @param CardDefinition $card With its name, types and text set.
      *
-     * @return array{keywords: string[], mana: array|null, entersTapped: bool, counters: int, effects: array[], modes: array[], choose: array|null, aura: array|null, equipment: array|null, triggered: array[], activated: array[], ward: array|null, kicker: string|null, kickerCounters: int, flashback: string|null, cycling: string|null, morph: array|null, levels: array[], unsupported: string[]}
+     * @return array{keywords: string[], mana: array|null, entersTapped: bool, counters: int, effects: array[], modes: array[], choose: array|null, aura: array|null, equipment: array|null, triggered: array[], activated: array[], ward: array|null, wardInstances: array[], wardLegacyClauses: array[], targetingTaxes: array[], kicker: string|null, kickerCounters: int, flashback: string|null, cycling: string|null, morph: array|null, levels: array[], unsupported: string[]}
      */
     public static function parse(CardDefinition $card): array
     {
         $result = [
             'keywords' => [], 'mana' => null, 'entersTapped' => false, 'counters' => 0, 'effects' => [], 'modes' => [], 'choose' => null,
-            'aura' => null, 'equipment' => null, 'triggered' => [], 'activated' => [],
+            'aura' => null, 'equipment' => null, 'triggered' => [], 'activated' => [], 'wardInstances' => [], 'wardLegacyClauses' => [], 'targetingTaxes' => [],
             'ward' => null, 'kicker' => null, 'kickerCounters' => 0, 'entwine' => null, 'flashback' => null, 'cycling' => null, 'cyclingFinds' => null, 'unearth' => null, 'bestow' => null, 'chooses' => null, 'stationBands' => [], 'maxSpeed' => null, 'countsAs' => null, 'yourTurnKeywords' => [], 'otherCounters' => [], 'costReductions' => [], 'altCosts' => [], 'morph' => null, 'levels' => [],
             'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null,
             'unsupported' => [],
@@ -654,7 +654,14 @@ final class TextParser
 
                 continue;
             }
-            // Frost Titan: `Whenever CARDNAME becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {2}.` is ward (rule 702.21a).
+            // Read separate metadata without changing the legacy recognition/payment branches below.
+            if (! $spell && preg_match('/^Whenever CARDNAME becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays (?:(?<mana>'.self::COST.')|(?<life>\d+) life)\.$/', $line, $wardClause)) {
+                $result['wardLegacyClauses'][] = ($wardClause['mana'] ?? '') !== '' ? ['mana' => $wardClause['mana']] : ['life' => (int) $wardClause['life']];
+            }
+            if (! $spell && preg_match('/^Spells your opponents cast that target CARDNAME cost ((?:\{\d+\})+) more to cast\.$/', $line, $targetingTax)) {
+                $result['targetingTaxes'][] = ['mana' => $targetingTax[1]];
+            }
+            // Historical Frost Titan approximation; opt-in Ward execution keeps its payer wording separate.
             if (! $spell && $result['ward'] === null && preg_match('/^Whenever CARDNAME becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays (?:('.self::COST.')|(\d+) life)\.$/', $line, $match)) {
                 $result['ward'] = ($match[1] ?? '') !== '' ? ['mana' => $match[1]] : ['life' => (int) $match[3]];
 
@@ -1207,7 +1214,13 @@ final class TextParser
 
             return true;
         }
-        // Recover (rule 702.59): see Game::recover().
+        // Recover (rule 702.59): see RecoverResolution (queued graveyard trigger).
+        // Garza's exact life-cost wording; its value is evaluated only when paying at resolution.
+        if ($line === 'Recover—Pay half your life, rounded up.') {
+            $result['altCosts']['recover'] = CardDefinition::RECOVER_HALF_LIFE;
+
+            return true;
+        }
         if (preg_match('/^Recover '.self::COST.'\.?$/u', $line, $m) && ! str_contains($m[1], 'X')) {
             $result['altCosts']['recover'] = $m[1];
 
@@ -1268,10 +1281,13 @@ final class TextParser
                 $found['triggered'][] = ['text' => $part, 'event' => 'blocked', 'effects' => [['type' => 'lose_life', 'amount' => (int) $m[1], 'each' => 'opponent']]];
             } elseif (preg_match('/^ward '.self::COST.'$/i', $part, $m)) {
                 $found['ward'] = ['mana' => $m[1]];
+                $found['wardInstances'][] = $found['ward'];
             } elseif (preg_match('/^ward—pay (\d+) life\.?$/iu', $part, $m)) {
                 $found['ward'] = ['life' => (int) $m[1]];
+                $found['wardInstances'][] = $found['ward'];
             } elseif (preg_match('/^ward—discard a card\.?$/iu', $part)) {
                 $found['ward'] = ['discard' => 1];
+                $found['wardInstances'][] = $found['ward'];
             } elseif (preg_match('/^kicker '.self::COST.'$/i', $part, $m)) {
                 $found['kicker'] = $m[1];
             } elseif (preg_match('/^multikicker '.self::COST.'$/i', $part, $m)) {
@@ -2630,6 +2646,12 @@ final class TextParser
             return true;
         }
         // Quest for Ancient Secrets: count each card, not tokens or just mill events.
+        if ($line === 'Whenever a source you control deals damage to an opponent, you may put a quest counter on CARDNAME.') {
+            $result['triggered'][] = ['text' => $line, 'event' => 'your_source_damages_opponent',
+                'effects' => [['type' => 'optional_source_counter', 'kind' => 'quest']]];
+
+            return true;
+        }
         if ($line === 'Whenever a card is put into your graveyard from anywhere, you may put a quest counter on CARDNAME.') {
             $result['triggered'][] = ['text' => $line, 'event' => 'card_to_graveyard_yours',
                 'effects' => [['type' => 'optional_source_counter', 'kind' => 'quest']]];
@@ -3594,7 +3616,7 @@ final class TextParser
                 [$cost['mana'], $cost['waterbend']] = [$water[1], true];
             } elseif ($part === 'Sacrifice CARDNAME') {
                 $cost['sacrifice'] = true;
-            } elseif (preg_match('/^Remove (a quest counter|(?:three|five) quest counters) from CARDNAME and sacrifice it$/', $part, $quest)) {
+            } elseif (preg_match('/^Remove (a quest counter|(?:three|four|five) quest counters) from CARDNAME and sacrifice it$/', $part, $quest)) {
                 $cost += ['remove' => ['quest', self::amount(explode(' ', $quest[1])[0])], 'sacrifice' => true];
             } elseif ($part === 'Discard CARDNAME') {
                 $cost['discardSelf'] = true;
@@ -3774,6 +3796,9 @@ final class TextParser
      */
     public static function effects(string $text): ?array
     {
+        if (trim($text) === 'If any source you control would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.') {
+            return [['type' => 'double_damage_turn']];
+        }
         // `Look at the top card of your library. You may put that card into your graveyard.`: surveil 1 in all but name, so no `Whenever you surveil` triggers.
         if (preg_match('/^[Ll]ook at the top card of your library\. You may put (?:that card|it) into your graveyard\.?$/', trim($text))) {
             return [['type' => 'surveil', 'amount' => 1, 'quiet' => true]];
