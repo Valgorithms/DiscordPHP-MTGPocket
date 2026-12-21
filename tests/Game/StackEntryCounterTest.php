@@ -21,6 +21,12 @@ use MTGPocket\Game\GameObject;
 /** @covers \MTGPocket\Game\Game */
 final class StackEntryCounterTest extends GameTestCase
 {
+    /** Whole-state comparisons here need `0.0` to survive the round trip. */
+    protected function saved(): array
+    {
+        return json_decode(json_encode($this->game->toArray(), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), true, flags: JSON_THROW_ON_ERROR);
+    }
+
     private function directCounter(int $stackId, bool $exile = false): ?array
     {
         return (new \ReflectionMethod(Game::class, 'counterStackItem'))->invoke($this->game, $stackId, $exile);

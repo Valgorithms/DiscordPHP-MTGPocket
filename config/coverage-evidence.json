@@ -433,7 +433,7 @@
   },
   "sourcePins": {
     "tests/Game/DisguiseTokenCopyTest.php": "19b2477ede5a68b58b29bb6957b8d4fff62525d0c38d9ce4f7291c7feca70b4b",
-    "tests/Game/StackEntryCounterTest.php": "7b39e3f9736c2a24ec47a26bb527345084447de26b0f2d47632cf6c9c856668a",
+    "tests/Game/StackEntryCounterTest.php": "04935fe1f52fb93491cae1d706d6944a4c5bbcfc169c719138841fcae4f0d41e",
     "tests/Game/WardUpfrontGapTest.php": "07fba9bdde7c0f56e025ba99fe266c2b1fe3cd606503a7542695867c7ec82db5",
     "tests/Fixtures/dog-walker-disguise.json": "27a09d399cdd6cbe3e819319bd47c28c0b08295bc635020daa55f2f4fcca973c",
     "tests/Game/ControlChangeCombatTest.php": "64ec47bee4c5308b5e4fe7ca8d3fee2bf25aca9ed20ca0c69d19c3f2ee720707",
