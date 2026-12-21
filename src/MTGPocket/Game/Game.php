@@ -934,6 +934,9 @@ final class Game
             $object->untilEndOfTurn = [];
             $object->shields = 0;
             if ($object->borrowedFrom !== null) {
+                if ($object->controller !== $object->borrowedFrom) {
+                    $this->removeFromCombat($object);
+                }
                 $object->controller = $object->borrowedFrom;
                 $object->borrowedFrom = null;
                 $this->log("{$object->name()} returns to {$this->players[$object->controller]->name}'s control.");
@@ -2798,6 +2801,8 @@ final class Game
             'kinds' => self::targetKindsOf($effects),
             'label' => "A copy of {$card->name}",
         ], $item['targets'], "is put on the stack ({$why})");
+        // Copies use ability-shaped entries, but retain this spell characteristic.
+        $this->stack[array_key_last($this->stack)]['uncounterable'] = $this->hasKeyword($spell, "can't be countered");
     }
 
     /**
@@ -5142,10 +5147,10 @@ final class Game
 
             case 'counter':
                 $stackId = (int) substr((string) $target, 2);
-                foreach ($this->stack as $index => $item) {
+                foreach ($this->stack as $item) {
                     if ($item['id'] === $stackId) {
                         $countered = $this->objects[$item['object']];
-                        if (! self::isAbility($item) && $this->hasKeyword($countered, "can't be countered")) {
+                        if ($this->stackItemUncounterable($item)) {
                             $this->log("{$countered->name()} can't be countered.");
                             break;
                         }
@@ -5157,14 +5162,9 @@ final class Game
                             $this->log("{$this->players[$item['controller']]->name} pays {$unless}, so {$countered->name()} is not countered.");
                             break;
                         }
-                        array_splice($this->stack, $index, 1);
-                        $this->log("{$countered->name()} is countered.", null, "{$countered->name()} countered");
-                        // `Its controller loses 2 life.` after it: that player.
-                        $this->followed[(string) $target] = "p:{$item['controller']}";
-                        if (($effect['exileCountered'] ?? false) && ! self::isAbility($item)) {
-                            $this->moveTo($countered, GameObject::EXILE);
-                        } else {
-                            $this->spellLeavesStack($countered, $item);
+                        if ($this->counterStackItem($stackId, $effect['exileCountered'] ?? false) !== null) {
+                            // `Its controller loses 2 life.` after it: that player.
+                            $this->followed[(string) $target] = "p:{$item['controller']}";
                         }
                         break;
                     }
@@ -5266,6 +5266,7 @@ final class Game
                 // Until end of turn (rule 613.1b): it comes back in the cleanup step.
                 if ($affected !== null && $affected->zone === GameObject::BATTLEFIELD && $affected->controller !== $controller) {
                     $affected->borrowedFrom ??= $affected->controller;
+                    $this->removeFromCombat($affected);
                     $affected->controller = $controller;
                     $affected->sick = true;
                     $this->log("{$this->players[$controller]->name} gains control of {$affected->name()} until end of turn.");
@@ -5586,10 +5587,13 @@ final class Game
                 // An unmerged transforming copy keeps both faces and enters on the same face.
                 if ($affected !== null && $affected->zone === GameObject::BATTLEFIELD) {
                     $copyCard = $affected->printed()->card;
-                    if ($affected->faceDown && in_array($affected->printed()->morph['kind'] ?? null, ['morph', 'megamorph'], true)) {
-                        // Morph and megamorph copy their nameless 2/2 characteristics, not the
-                        // printed card or our synthetic turn-face-up action (708.2).
-                        $copyCard = array_replace($affected->printed()->faceDownCard(), ['name' => '', 'text' => '']);
+                    if ($affected->faceDown && in_array($affected->printed()->morph['kind'] ?? null, ['morph', 'megamorph', 'disguise'], true)) {
+                        // Copy face-down characteristics, not our synthetic turn-up action.
+                        // Disguise's ward is copiable (702.168b, 708.2).
+                        $copyCard = array_replace($affected->printed()->faceDownCard(), [
+                            'name' => '',
+                            'text' => $affected->printed()->morph['kind'] === 'disguise' ? 'Ward {2}' : '',
+                        ]);
                     }
                     $copy = $this->createToken(
                         $copyCard,
@@ -6429,6 +6433,47 @@ final class Game
     public static function isAbility(array $item): bool
     {
         return ($item['kind'] ?? 'spell') === 'ability';
+    }
+
+    /** Whether this stack entry itself, rather than an ability's source, is uncounterable. */
+    private function stackItemUncounterable(array $item): bool
+    {
+        return ($item['uncounterable'] ?? false) || (! self::isAbility($item)
+            && $this->hasKeyword($this->objects[$item['object']], "can't be countered"));
+    }
+
+    /**
+     * Removes exactly one stack entry. Only a card spell moves its underlying
+     * object; an ability or ability-shaped spell copy never moves its source.
+     *
+     * @return array|null The removed entry, or null if absent, stale or uncounterable.
+     */
+    private function counterStackItem(int $stackId, bool $exile = false): ?array
+    {
+        foreach ($this->stack as $index => $item) {
+            if ($item['id'] !== $stackId) {
+                continue;
+            }
+            $object = $this->objects[$item['object']];
+            if ((! self::isAbility($item) && ($object->zone !== GameObject::STACK || $object->incarnation !== $item['incarnation']))
+                || $this->stackItemUncounterable($item)) {
+                return null;
+            }
+            array_splice($this->stack, $index, 1);
+            $name = self::isAbility($item) ? $item['label'] : $object->name();
+            $this->log("{$name} is countered.", null, "{$name} countered");
+            if (! self::isAbility($item)) {
+                if ($exile) {
+                    $this->moveTo($object, GameObject::EXILE);
+                } else {
+                    $this->spellLeavesStack($object, $item);
+                }
+            }
+
+            return $item;
+        }
+
+        return null;
     }
 
     /**
@@ -10531,6 +10576,29 @@ final class Game
         return $card->levels === [] ? null : $card->levelBand($object->counter('level'));
     }
 
+    /** Remove a permanent from combat while preserving surviving block relations. */
+    private function removeFromCombat(GameObject $object): void
+    {
+        $id = $object->id;
+        if (! isset($this->attackers[$id]) && ! isset($this->blockers[$id])) {
+            return;
+        }
+        unset($this->attackers[$id], $this->blockers[$id], $this->extraBlocks[$id], $this->blocked[$id], $this->struckFirst[$id]);
+        foreach ($this->blockers as $blocker => $attacker) {
+            $remaining = array_values(array_filter([$attacker, ...($this->extraBlocks[$blocker] ?? [])], fn (int $target) => $target !== $id));
+            if ($remaining === []) {
+                unset($this->blockers[$blocker], $this->extraBlocks[$blocker]);
+                continue;
+            }
+            $this->blockers[$blocker] = array_shift($remaining);
+            if ($remaining === []) {
+                unset($this->extraBlocks[$blocker]);
+            } else {
+                $this->extraBlocks[$blocker] = $remaining;
+            }
+        }
+    }
+
     /**
      * `You control enchanted creature.`: its controller is the Aura's while
      * the Aura is on it, and goes back to its owner after.
@@ -10544,6 +10612,9 @@ final class Game
                 $aura = $this->objects[$object->stolenBy] ?? null;
                 if ($aura === null || $aura->zone !== GameObject::BATTLEFIELD || $aura->attachedTo !== $object->id) {
                     $object->stolenBy = null;
+                    if ($object->controller !== $object->owner) {
+                        $this->removeFromCombat($object);
+                    }
                     $object->controller = $object->owner;
                     $object->sick = true;
                     $this->log("{$object->name()} returns to {$this->players[$object->owner]->name}'s control.");
@@ -10553,6 +10624,7 @@ final class Game
         foreach ($this->permanents() as $aura) {
             $stolen = $aura->attachedTo === null ? null : ($this->objects[$aura->attachedTo] ?? null);
             if (($aura->definition()->aura['control'] ?? false) && $stolen !== null && $stolen->zone === GameObject::BATTLEFIELD && $stolen->controller !== $aura->controller) {
+                $this->removeFromCombat($stolen);
                 $stolen->controller = $aura->controller;
                 $stolen->stolenBy = $aura->id;
                 $stolen->sick = true;
@@ -11320,6 +11392,11 @@ final class Game
             }
         }
         $game->battlefield = array_map('intval', (array) $data['battlefield']);
+        foreach ((array) $data['stack'] as $item) {
+            if (array_key_exists('uncounterable', $item) && (! self::isAbility($item) || ! is_bool($item['uncounterable']))) {
+                throw new GameException('Invalid saved stack-entry counter characteristic.');
+            }
+        }
         $game->stack = array_values(array_map(fn ($item) => [
             'id' => (int) $item['id'],
             'object' => (int) $item['object'],
@@ -11332,7 +11409,7 @@ final class Game
             'effects' => array_values((array) $item['effects']),
             'kinds' => array_values(array_map('strval', (array) $item['kinds'])),
             'label' => (string) $item['label'],
-        ] : array_filter([
+        ] + (array_key_exists('uncounterable', $item) ? ['uncounterable' => $item['uncounterable']] : []) : array_filter([
             'modes' => array_values(array_map('intval', (array) ($item['modes'] ?? []))),
             'kicked' => (bool) ($item['kicked'] ?? false),
             'kicks' => (int) ($item['kicks'] ?? 0),
