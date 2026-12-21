@@ -21,20 +21,9 @@ use MTGPocket\Game\GameObject;
 /** @covers \MTGPocket\Game\Game */
 final class StackEntryCounterTest extends GameTestCase
 {
-    private function saved(): array
-    {
-        return json_decode(json_encode($this->game->toArray(), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), true, flags: JSON_THROW_ON_ERROR);
-    }
-
     private function directCounter(int $stackId, bool $exile = false): ?array
     {
         return (new \ReflectionMethod(Game::class, 'counterStackItem'))->invoke($this->game, $stackId, $exile);
-    }
-
-    private function resolveOne(): void
-    {
-        $this->game->pass($this->game->priority);
-        $this->game->pass($this->game->priority);
     }
 
     private function counter(int $stackId, bool $exile = false): void
