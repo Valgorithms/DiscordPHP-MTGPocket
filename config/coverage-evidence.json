@@ -11,6 +11,8 @@
   "recognitionSource": "65134ebb3a748e9ee23ae3c188b1411a52023440",
   "engineSource": "0e51e5633e5faca48eed0a2666bb476a8ddd2adf",
   "validation": {
+    "controlChangeCombat": {"base": "bff434533c70086407c3360123b5cd8a4f1742a5", "baseline": "Eight paid Mine-Captain cases reached 28 assertions and failed because temporary or Aura control changes left attackers in combat, including changes away and back.", "focused": "Twenty-four cases and 136 assertions cover both seats, temporary and Aura changes, control returning, same-controller effects, surviving attackers, multi-block relationships, blocked status and JSON restore.", "meaning": "Control changes remove a permanent from combat; unrelated departure/regeneration cleanup and general control layers remain outside this evidence."},
+    "untapCombatSupport": {"base": "90f4b0db31ee2da001fe45f0358e00c6e2204c52", "baseline": "Six paid cached-card activations for both seats and both turn contexts reached 24 assertions and all errored because the abilities were unread.", "focused": "Sixteen tests and 150 assertions pass for token creation, both-player attacking boosts, activation timing, stun, rejected costs, source removal and JSON restore.", "meaning": "Only the two selected cached forms; prior validation and historical recognition remain unchanged."},
     "untapTemporaryEffects": {"base": "8602b2150f7e7660d866ba7d25cc81e8bdf0ce9b", "baseline": "Six paid cached-card activations across both seats reached 24 assertions and all errored because the abilities were unread.", "focused": "Twenty tests and 182 assertions pass for three exact untap-symbol effects, both-seat costs, stun, invalid choices, target and source departure, expiry and JSON restore.", "meaning": "Only the three selected cached forms; prior recognition and validation remain historical."},
     "tonberryKnife": {"base": "34ad266971d90e1b50a52b0db238fe5603b6f6b6", "baseline": "Paid FIN Tonberry casts for both seats: two tests reached ten assertions, both failed because first strike was absent on its controller turn.", "focused": "Nine tests and 76 assertions cover turn-dependent first strike and deathtouch, both-seat paid combat, source controller change, restore and unread controls. An initial hyphen-only correction failed four cases because the cached label uses an em dash; this failure remains historical.", "meaning": "The explicit Tonberry Chef's Knife gap is addressed for the selected cached record; no whole-card certificate or aggregate recognition update."},
     "silkbindUntapCost": {"base": "f1fba9d4328489b30f1c183f7681e0e7b9a00bd1", "baseline": "Paid Silkbind Faerie casts for both seats reached six assertions; both activations errored because the untap-symbol ability was unread.", "focused": "Twelve cases and 80 assertions pass for paid casts, actual hybrid activation costs, repeated stun replacement, target departure, haste, invalid activation and JSON restore.", "meaning": "Only the selected untap-symbol tap-target effect is recognized; prior recognition and validation remain historical."},
@@ -426,6 +428,8 @@
     }
   },
   "sourcePins": {
+    "tests/Game/ControlChangeCombatTest.php": "64ec47bee4c5308b5e4fe7ca8d3fee2bf25aca9ed20ca0c69d19c3f2ee720707",
+    "tests/Game/UntapCombatSupportTest.php": "7d0494060c42f21a7153c6649d5804ae2c1e5d83dfcc7da78e451116cc9703d7",
     "tests/Game/UntapTemporaryEffectsTest.php": "8d03413a6b6bb68095e23c2c83602fc36d01bfb94314e07e3f5ff18859dab4d5",
     "tests/Game/TonberryKnifeTest.php": "64e601f43acab69cdd2b0f6453ec1cc0151aeff5a1dd1920934f9b48e10e5168",
     "tests/Game/UntapSymbolCostTest.php": "659ec6ac9e8fae05a8de61f25963be79144eb708a7b34b5b0385bbd3d814c4bf",
@@ -511,6 +515,25 @@
     "tests/Game/QuestGembladesTest.php": "1f5a03042ce04f6cf99fd4ad18155aa0096a332dae7dfa9a0f1abd92e74faeb0"
   },
   "scopedEvidence": [
+    {
+      "id": "untap-symbol-combat-support",
+      "cards": [
+        "Patrol Signaler",
+        "Duergar Mine-Captain"
+      ],
+      "tests": [
+        "tests/Game/UntapCombatSupportTest.php::testPaidPatrolSignalerCreatesKithkinSoldierAfterRestore",
+        "tests/Game/UntapCombatSupportTest.php::testPaidMineCaptainBoostsCurrentAttackersOnEitherTurn",
+        "tests/Game/UntapCombatSupportTest.php::testMineCaptainDoesNotBoostCreaturesThatAttackAfterResolution",
+        "tests/Game/UntapCombatSupportTest.php::testStunReplacementAndInvalidCosts",
+        "tests/Game/UntapCombatSupportTest.php::testSourceRemovalDoesNotCancelEffectOrRefundCost",
+        "tests/Game/ControlChangeCombatTest.php::testChangedAttackerIsNotBoostedEvenIfControlReturns",
+        "tests/Game/ControlChangeCombatTest.php::testSameControllerDoesNotRemoveAttacker",
+        "tests/Game/ControlChangeCombatTest.php::testControlChangeUpdatesMultipleBlockRelationships"
+      ],
+      "scope": "Paid cached EVE Patrol Signaler and Duergar Mine-Captain: both seats pay untap-symbol costs to create a Kithkin Soldier or boost current attackers. The latter affects either player's attackers and only those attacking on resolution. Stun replacement, invalid costs, source removal and JSON restore are tested.",
+      "limits": "Only these exact cost/effect forms and tested token/combat paths. Untap observers, source re-entry, general replacement ordering and whole-card behavior remain outside the evidence."
+    },
     {
       "id": "untap-symbol-temporary-effects",
       "cards": [
