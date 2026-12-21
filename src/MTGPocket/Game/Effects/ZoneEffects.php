@@ -15,6 +15,7 @@ namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\Selector;
 use MTGPocket\Game\Step;
 
 /**
@@ -51,7 +52,7 @@ trait ZoneEffects
     private function effectDestroy(EffectContext $fx): void
     {
         if (isset($fx->effect['all'])) {
-            $doomed = $this->allMatching($fx->effect['all'], $fx->source, $fx->controller);
+            $doomed = $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source);
             if ($fx->effect['type'] === 'destroy') {
                 $this->withDeathObservers($doomed, fn (GameObject $object) => $this->destroy($object, ! ($fx->effect['noRegen'] ?? false)));
             } else {
@@ -107,7 +108,7 @@ trait ZoneEffects
     {
         // Evacuation: `Return all creatures to their owners' hands.`
         if (isset($fx->effect['all'])) {
-            foreach ($this->allMatching($fx->effect['all'], $fx->source, $fx->controller) as $object) {
+            foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
                 $this->moveTo($object, GameObject::HAND);
             }
 
@@ -200,13 +201,8 @@ trait ZoneEffects
     private function effectReturnOwn(EffectContext $fx): void
     {
         // A land (or creature …) its controller returns to hand: a tapped one other than this, basic lands first; else this one.
-        $kind = $fx->effect['filter'];
-        $pick = fn (GameObject $o) => match ($kind) {
-            'land' => $o->definition()->isLand(),
-            'creature' => $this->isCreature($o),
-            default => ! $o->definition()->isLand(),
-        };
-        $own = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $pick($o) && (! isset($fx->effect['color']) || in_array($fx->effect['color'], $o->definition()->colors, true))));
+        $kind = Selector::kind($fx->effect['filter']);
+        $own = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->selects($o, $kind, $fx->controller) && (! isset($fx->effect['color']) || in_array($fx->effect['color'], $o->definition()->colors, true))));
         usort($own, fn (GameObject $a, GameObject $b) => [$a->id === $fx->source->id, ! $a->tapped, ! in_array('Basic', $a->definition()->supertypes, true), $a->id]
             <=> [$b->id === $fx->source->id, ! $b->tapped, ! in_array('Basic', $b->definition()->supertypes, true), $b->id]);
         if (($back = $own[0] ?? null) !== null) {
@@ -224,15 +220,8 @@ trait ZoneEffects
             'player' => array_keys($this->players),
             default => array_values($fx->opponents),
         };
-        $fits = fn (GameObject $o) => match ($fx->effect['kind'] ?? 'permanent') {
-            'creature' => $this->isCreature($o),
-            'attacking creature' => $this->isCreature($o) && isset($this->attackers[$o->id]),
-            'creature or planeswalker' => $this->isCreature($o) || $o->definition()->isPlaneswalker(),
-            'artifact or creature' => $this->isCreature($o) || $o->definition()->is('Artifact'),
-            'nonland permanent' => ! $o->definition()->isLand(),
-            'permanent' => true,
-            default => $o->definition()->is(ucfirst($fx->effect['kind'])),
-        };
+        $kind = Selector::group($fx->effect['kind'] ?? 'permanent');
+        $fits = fn (GameObject $o) => $this->selects($o, $kind, $fx->controller, $fx->source);
         if (($fx->effect['each'] ?? null) === 'player' && ($fx->effect['kind'] ?? null) === 'creature' && ! isset($fx->effect['pick'])) {
             // Each player chooses in APNAP order; no selected object moves until all have chosen.
             usort($seats, fn (int $a, int $b) => (($a - $this->active + count($this->players)) % count($this->players)) <=> (($b - $this->active + count($this->players)) % count($this->players)));
@@ -343,15 +332,8 @@ trait ZoneEffects
         // `Return a creature card from your graveyard to your hand.`: the one with the highest mana value.
         // `… from among them`: only the cards just milled.
         $cards = array_values(array_filter($this->players[$fx->controller]->graveyard, fn (int $id) => $id !== $fx->source->id
-            && (! ($fx->effect['fromMilled'] ?? false) || in_array($id, $this->lastMilled, true)) && match ($fx->effect['kind']) {
-                'card' => true,
-                'instant or sorcery' => $this->objects[$id]->definition()->is('Instant') || $this->objects[$id]->definition()->is('Sorcery'),
-                'permanent' => ! $this->objects[$id]->definition()->is('Instant') && ! $this->objects[$id]->definition()->is('Sorcery'),
-                'nonland' => ! $this->objects[$id]->definition()->isLand(),
-                'creature or land' => $this->objects[$id]->definition()->isCreature() || $this->objects[$id]->definition()->isLand(),
-                'land' => $this->objects[$id]->definition()->isLand(),
-                default => $this->objects[$id]->definition()->is(ucfirst($fx->effect['kind'])),
-            }));
+            && (! ($fx->effect['fromMilled'] ?? false) || in_array($id, $this->lastMilled, true))
+            && $this->matchesFilter($this->objects[$id]->definition(), $fx->effect['kind'])));
         usort($cards, fn (int $a, int $b) => $this->objects[$b]->definition()->cost->manaValue() <=> $this->objects[$a]->definition()->cost->manaValue());
         if (($back = $this->objects[$cards[0] ?? -1] ?? null) !== null) {
             $this->moveTo($back, GameObject::HAND);

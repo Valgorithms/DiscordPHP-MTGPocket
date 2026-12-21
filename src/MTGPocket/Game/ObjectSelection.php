@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/** What each {@see Selector} term means for a permanent, a card and an event. */
+trait ObjectSelection
+{
+    /**
+     * The permanents that fit a selector, in the order they entered.
+     *
+     * @param array|string    $selector   See {@see Selector::parse()}.
+     * @param int             $controller Whose `you` it is.
+     * @param GameObject|null $source     What `other` leaves out.
+     *
+     * @return GameObject[]
+     */
+    private function selected(array|string $selector, int $controller, ?GameObject $source = null): array
+    {
+        return array_filter($this->permanents(), fn (GameObject $object) => $this->selects($object, $selector, $controller, $source));
+    }
+
+    /**
+     * Whether an object, as it is now, fits a selector.
+     *
+     * @param GameObject      $object
+     * @param array|string    $selector
+     * @param int             $controller
+     * @param GameObject|null $source
+     *
+     * @return bool
+     */
+    private function selects(GameObject $object, array|string $selector, int $controller, ?GameObject $source = null): bool
+    {
+        return Selector::fits($selector, function (string $term) use ($object, $controller, $source): bool {
+            [$name, $value] = explode(':', $term, 2) + [1 => ''];
+
+            return match ($name) {
+                'creature' => $this->isCreature($object),
+                'permanent' => true,
+                'you' => $object->controller === $controller,
+                'opp' => $object->controller !== $controller,
+                'owned' => $object->owner === $controller,
+                'other' => $object->id !== $source?->id,
+                'id' => $object->id === (int) $value,
+                'tapped' => $object->tapped,
+                'attacking' => isset($this->attackers[$object->id]),
+                'blocking' => isset($this->blockers[$object->id]),
+                'graveyard' => $object->zone === GameObject::GRAVEYARD,
+                'kw' => $this->hasKeyword($object, $value),
+                'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),
+                'changeling' => $this->isCreature($object) && Selector::cardTerm($object->definition(), $term),
+                'countered' => $object->counter('+1/+1') > 0,
+                'enchanted' => array_filter($this->permanents(), fn (GameObject $o) => $o->attachedTo === $object->id && $o->definition()->isAura()) !== [],
+                // Modified (rule 700.9): counters, or Equipment or an Aura its controller controls.
+                'modified' => array_filter($object->counters) !== []
+                    || array_filter($this->permanents($object->controller), fn (GameObject $o) => $o->attachedTo === $object->id) !== [],
+                'card' => Selector::cardTerm($object->printed(), $value),
+                default => match (Selector::number($term)[0] ?? null) {
+                    'mv' => Selector::compare($term, $object->battlefieldManaValue()),
+                    'pow' => Selector::compare($term, $this->power($object)),
+                    'tou' => Selector::compare($term, $this->toughness($object)),
+                    default => Selector::cardTerm($object->definition(), $term),
+                },
+            };
+        });
+    }
+
+    /**
+     * Whether a permanent (or, for the kinds of card, a graveyard card) is of
+     * a kind of target, whoever may target it.
+     *
+     * @param GameObject $object
+     * @param string     $kind       A kind from {@see TextParser::TARGETS}, or any selector.
+     * @param int        $controller
+     *
+     * @return bool
+     */
+    private function matchesKind(GameObject $object, string $kind, int $controller): bool
+    {
+        return $this->selects($object, Selector::kind($kind), $controller);
+    }
+
+    /**
+     * Whether a kind of target is a card in a graveyard.
+     *
+     * @param string $kind
+     *
+     * @return bool
+     */
+    private static function isGraveyardKind(string $kind): bool
+    {
+        return Selector::mentions(Selector::kind($kind), 'graveyard');
+    }
+
+    /**
+     * Whether a card fits a filter such as `nonland`, as printed.
+     *
+     * @param CardDefinition $card
+     * @param string         $filter
+     *
+     * @return bool
+     */
+    private function matchesFilter(CardDefinition $card, string $filter): bool
+    {
+        return Selector::fits(Selector::cards($filter), fn (string $term) => Selector::cardTerm($card, $term));
+    }
+
+    /**
+     * Whether the permanent a trigger is about (sacrificed, or put into a
+     * graveyard, or a spell cast) is the kind it names: `Whenever you sacrifice a Food, …`.
+     *
+     * @param GameObject                    $object
+     * @param string                        $kind            See {@see Selector::event()}.
+     * @param DepartureCharacteristics|null $characteristics Battlefield definition/status for departure type/subtype observers; other filters still use current object state.
+     *
+     * @return bool
+     */
+    private function objectFits(GameObject $object, string $kind, ?DepartureCharacteristics $characteristics = null): bool
+    {
+        $card = $characteristics?->definition ?? $object->definition();
+        $creature = $characteristics?->isCreature ?? $card->isCreature();
+
+        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature): bool {
+            [$name, $value] = explode(':', $term, 2) + [1 => ''];
+            $onField = $object->zone === GameObject::BATTLEFIELD;
+
+            return match ($name) {
+                'creature' => $creature,
+                'kw' => $this->hasKeyword($object, $value),
+                'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
+                default => match (Selector::number($term)[0] ?? null) {
+                    // X counts on the stack (rule 202.3e).
+                    'mv' => Selector::compare($term, $card->cost->manaValue($this->xOnStack($object))),
+                    // As printed, or as it is on the battlefield.
+                    'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) $card->power),
+                    'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) $card->toughness),
+                    default => Selector::cardTerm($card, $term),
+                },
+            };
+        });
+    }
+
+    /** The X a spell on the stack was cast with. */
+    private function xOnStack(GameObject $object): int
+    {
+        $x = 0;
+        foreach ($this->stack as $item) {
+            if (($item['object'] ?? null) === $object->id) {
+                $x = (int) ($item['x'] ?? 0);
+            }
+        }
+
+        return $x;
+    }
+}
