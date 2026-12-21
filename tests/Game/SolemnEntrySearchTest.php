@@ -336,7 +336,18 @@ final class SolemnEntrySearchTest extends GameTestCase
 
     public static function nearbyWording(): array
     {
-        return [['basic land', 'basic Island'], ['basic land', 'basic snow land'], ['battlefield tapped', 'battlefield untapped']];
+        return [['battlefield tapped', 'battlefield untapped']];
+    }
+
+    public function testNearbyLandWordingKeepsEveryWord(): void
+    {
+        foreach (['basic Island' => 'basic&sub:Island', 'basic snow land' => 'basic&snow&land'] as $words => $filter) {
+            $card = $this->fixture();
+            $card['text'] = str_replace('basic land', $words, $card['text']);
+            $definition = new CardDefinition($card);
+            $this->assertSame([], $definition->unsupported);
+            $this->assertSame([$filter], array_column($definition->triggersOn('enters')[0]['effects'], 'filter'));
+        }
     }
 
     public static function libraries(): array

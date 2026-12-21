@@ -297,19 +297,19 @@ final class ClayFiredBricksSearchTest extends GameTestCase
         $this->assertNull($this->game->choiceAwaiting());
     }
 
-    /** @dataProvider unreadWording */
-    public function testUntestedBasicLandWordingsRemainUnread(string $wording): void
+    /** @dataProvider nearbyWording */
+    public function testNearbyBasicLandWordingKeepsEveryWord(string $wording, string $filter): void
     {
         $card = $this->fixture();
         $card['text'] = str_replace('basic Plains', $wording, $card['text']);
         $definition = new CardDefinition($card);
-        $this->assertCount(1, $definition->unsupported);
-        $this->assertStringContainsString($wording, $definition->unsupported[0]);
+        $this->assertSame([], $definition->unsupported);
+        $this->assertContains($filter, array_column($definition->triggersOn('enters')[0]['effects'], 'filter'));
     }
 
-    public static function unreadWording(): array
+    public static function nearbyWording(): array
     {
-        return [['basic Island'], ['basic Plains or Island'], ['snow Plains']];
+        return [['basic Island', 'basic&sub:Island'], ['basic Plains or Island', 'sub:Plains|sub:Island&basic'], ['snow Plains', 'snow&sub:Plains']];
     }
 
     public static function selections(): array

@@ -205,7 +205,6 @@ final class MassRemovalSelectorTest extends GameTestCase
         foreach ([
             "Destroy each creature with mana value equal to the number of age counters on this enchantment. They can't be regenerated.",
             'Destroy each creature chosen by an opponent.',
-            'Destroy all artifacts, creatures, and lands with mana value 3 or less.',
             'Destroy each creature that shares a color with it.',
         ] as $text) {
             $this->assertNotSame([], (new CardDefinition(['name' => 'Unknown Fixture', 'type' => 'Sorcery', 'text' => $text]))->unsupported, $text);

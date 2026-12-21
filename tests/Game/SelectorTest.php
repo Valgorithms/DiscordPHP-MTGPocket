@@ -91,7 +91,7 @@ final class SelectorTest extends GameTestCase
         foreach ([...array_keys(Selector::KINDS), ...array_diff(TextParser::TARGETS, $elsewhere)] as $kind) {
             $collect(Selector::kind($kind));
         }
-        $words = 'any creature artifact enchantment land planeswalker battle instant sorcery permanent basic basic_land snow legendary token colorless you opp owned tapped attacking blocking enchanted modified flier graveyard changeling';
+        $words = 'any creature artifact enchantment land planeswalker battle instant sorcery permanent basic basic_land snow legendary token colorless you opp owned tapped attacking blocking enchanted modified flier graveyard changeling other';
         $unknown = array_filter(array_unique($terms), fn (string $term) => ! in_array(preg_replace('/^card:/', '', $term), explode(' ', $words), true)
             && ! preg_match('/^(card:)?(sub|color|kw|id):\w+$/', $term) && Selector::number(preg_replace('/^card:/', '', $term)) === null);
         $this->assertSame([], array_values($unknown));

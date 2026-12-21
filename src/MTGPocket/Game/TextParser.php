@@ -49,10 +49,11 @@ namespace MTGPocket\Game;
  */
 final class TextParser
 {
+    use DescribedText;
     use TriggerText;
 
     /** The count after `where X is the number of `; see per(). */
-    private const string X_COUNT = '(?:(other creatures|creatures|artifacts|lands|enchantments|[A-Z][a-z]+) you control|(creature |artifact |land |instant |sorcery )?(cards) in your (graveyard|hand)|(opponents) you have|(attacking creatures)(?: you control)?)';
+    private const string X_COUNT = '(?:(other creatures|creatures|artifacts|lands|enchantments|[A-Z][a-z]+) you control|(creature |artifact |land |instant |sorcery |[A-Z][a-z]+ )?(cards) in your (graveyard|hand)|(opponents) you have|(attacking creatures)(?: you control)?)';
 
     private const array NUMBERS = [
         'a' => 1, 'an' => 1, 'one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5,
@@ -686,6 +687,13 @@ final class TextParser
 
                 continue;
             }
+            // `CARDNAME's power is equal to the number of Rats you control.`, `… of Lesson cards in your graveyard`: counted by Game::perCount().
+            if (! $spell && preg_match("/^CARDNAME's (power and toughness are each|power is|toughness is) equal to the number of (?:([A-Z][a-z]+) you control|([A-Z][a-z]+) cards in your graveyard)\\.$/", $line, $match)
+                && ($type = self::subtypeOf(($match[3] ?? '') !== '' ? $match[3] : $match[2])) !== null) {
+                $result['countsAs'] = ['of' => (($match[3] ?? '') !== '' ? 'gy:{' : 'yours:{').self::typeSelector($type).'}', 'power' => $match[1] !== 'toughness is', 'toughness' => $match[1] !== 'power is'];
+
+                continue;
+            }
             // `CARDNAME gets +1/+1 for each artifact you control.`: read by Game::scaling().
             if (! $spell && preg_match('/^CARDNAME gets \+(\d+)\/\+(\d+) for each (artifact|creature|other creature|land|enchantment) you control\.$/', $line, $match)) {
                 $result['keywords'][] = "gets +{$match[1]}/+{$match[2]} for each {$match[3]}";
@@ -699,8 +707,8 @@ final class TextParser
                 continue;
             }
             // `CARDNAME gets +1/+0 for each card in your hand.`, `… for each creature card in your graveyard.`; counted by Game::perCount().
-            if (! $spell && preg_match('/^CARDNAME gets \+(\d+)\/\+(\d+) for each (?:card in your hand|(creature |artifact |land |instant |sorcery )?card in your graveyard)\.$/', $line, $match)) {
-                $result['keywords'][] = "gets +{$match[1]}/+{$match[2]} for each ".(str_ends_with($line, 'hand.') ? 'hand' : 'gy:'.(trim($match[3] ?? '') === '' ? 'card' : trim($match[3])));
+            if (! $spell && preg_match('/^CARDNAME gets \+(\d+)\/\+(\d+) for each (?:card in your hand|(creature |artifact |land |instant |sorcery |[A-Z][a-z]+ )?card in your graveyard)\.$/', $line, $match)) {
+                $result['keywords'][] = "gets +{$match[1]}/+{$match[2]} for each ".(str_ends_with($line, 'hand.') ? 'hand' : self::per([3 => $match[3] ?? '', 5 => 'graveyard']));
 
                 continue;
             }
@@ -723,6 +731,12 @@ final class TextParser
             $eachCostPattern = 'creature in your party|artifact you control|creature you control|land you control|card in your hand|opponent you have|instant and sorcery card in your graveyard|creature card in your graveyard|card in your graveyard';
             if (preg_match('/^(?:This spell|CARDNAME) costs \{(\d+)\} less to cast for each ('.$eachCostPattern.')\.$/', $line, $match)) {
                 $result['keywords'][] = "costs {$match[1]} less for each ".$eachCost($match[2]);
+
+                continue;
+            }
+            // `CARDNAME costs {1} less to cast for each Goblin you control.`, `… for each Lesson card in your graveyard.`
+            if (preg_match('/^(?:This spell|CARDNAME) costs \{(\d+)\} less to cast for each ([A-Z][a-z]+) (you control|card in your graveyard)\.$/', $line, $match) && ($type = self::subtypeOf($match[2])) !== null) {
+                $result['keywords'][] = "costs {$match[1]} less for each ".($match[3] === 'you control' ? 'yours:' : 'gy:').'{'.self::typeSelector($type).'}';
 
                 continue;
             }
@@ -885,7 +899,7 @@ final class TextParser
             if (preg_match("/^Choose target creature you control and target creature you (?:don't|do not) control\\.\\s*(.*?)\\s*(?:Then )?(?:[Tt]hose creatures|[Tt]hey) fight each other\\.$/", $line, $fight)) {
                 $middle = [];
                 foreach (self::sentences($fight[1]) as $sentence) {
-                    $found = self::sentenceEffects(preg_replace('/\\bthe creature you control\\b/i', 'target creature you control', $sentence));
+                    $found = self::sentenceEffects(preg_replace('/\bthe creature you control\b/i', 'target creature you control', $sentence));
                     if ($found === null || array_filter($found, fn (array $effect) => ($effect['target'] ?? null) !== 'creature_you_control') !== []) {
                         $middle = null;
                         break;
@@ -990,6 +1004,9 @@ final class TextParser
             if (count($plain['unsupported']) < count($result['unsupported'])) {
                 return $plain;
             }
+        }
+        if ($result['unsupported'] !== [] && self::$swapped === null && ! self::$withoutAbilityWords) {
+            return self::describedAgain($card, $result);
         }
 
         return $result;
@@ -1172,7 +1189,9 @@ final class TextParser
             $text = preg_replace('/^(?:'.self::ABILITY_WORDS.') — /mu', '', $text);
         }
 
-        return array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''));
+        $lines = array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''));
+
+        return self::$swapped === null ? $lines : array_map(fn (string $line) => self::$swapped[$line] ?? $line, $lines);
     }
 
     /**
@@ -1958,6 +1977,18 @@ final class TextParser
         if (preg_match("/^Each (other )?creature you control that's an? ([A-Z][a-z]+) (gets|has) (.+)$/", $line, $m)) {
             $line = ($m[1] !== '' ? 'Other ' : '')."{$m[2]} creatures you control ".($m[3] === 'gets' ? 'get' : 'have')." {$m[4]}";
         }
+        // `During your turn, Mounts you control have hexproof.`, `Goblins you control get +1/+0 as long as …`: a condition about the game or the controller.
+        if (preg_match('/^(?:During your turn, )?((?:[Oo]ther )?[A-Z][a-z]+ you control (?:get|have) .+?)(?: as long as (.+?))?\.$/', $line, $m)
+            && (isset($m[2]) xor str_starts_with($line, 'During')) && ($if = isset($m[2]) ? self::staticCondition($m[2]) : 'your_turn') !== null && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)) {
+            $before = count($result['anthem']);
+            if (self::anthem(ucfirst($m[1]).'.', $result) && count($result['anthem']) === $before + 1) {
+                $result['anthem'][$before]['if'] = $if;
+
+                return true;
+            }
+
+            return false;
+        }
         // A lord: `Other Kithkin you control get +1/+1.`, `Elf creatures you control get +1/+1 and have trample.`
         if (preg_match('/^(Other )?([A-Z][a-z]+(?:-[a-z]+)?)(?: creatures)? you control (?:get ([+-]\d+)\/([+-]\d+)(?: and have (.+?))?|have (.+?))\.?$/', $line, $m)
             && ($type = self::subtypeOf($m[2])) !== null) {
@@ -2005,6 +2036,9 @@ final class TextParser
             (bool) preg_match('/^you control (\w+) or more (artifacts|lands|enchantments)$/', $text, $m) && is_int($n = self::amount($m[1])) => rtrim($m[2], 's')."s {$n}",
             (bool) preg_match('/^you control an? (artifact|enchantment)$/', $text, $m) => "{$m[1]}s 1",
             (bool) preg_match('/^(?:(\w+) or more cards are in your graveyard|there are (\w+) or more cards in your graveyard)$/', $text, $m) && is_int($n = self::amount($m[1] !== '' ? $m[1] : $m[2])) => "graveyard {$n}",
+            // `as long as you control two or more (other) Gates`, `if you control no Goblins`; a longer description too, see DescribedText.
+            (bool) preg_match('/^you control (\w+) or more (other )?([A-Z][a-z]+)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($type = self::subtypeOf($m[3])) !== null => ($m[2] === '' ? 'controls ' : 'controls_others ').'{'.self::typeSelector($type)."}_{$n}",
+            (bool) preg_match('/^you control no (other )?([A-Z][a-z]+)$/', $text, $m) && ($type = self::subtypeOf($m[2])) !== null => ($m[1] === '' ? 'no_controls ' : 'no_controls_other ').'{'.self::typeSelector($type).'}',
             $text === "it's untapped" => 'untapped',
             $text === "it's tapped" => 'tapped',
             (bool) preg_match('/^you have (\w+) or more life$/', $text, $m) && is_int($n = self::amount($m[1])) => "life {$n}",
@@ -2076,6 +2110,7 @@ final class TextParser
             // `each opponent loses 1 life for each attacking creature`: counted as it resolves.
             ($m[7] ?? '') !== '' => 'attacking',
             ($m[5] ?? '') === 'hand' => ($m[3] ?? '') === '' ? 'hand' : null,
+            ($m[5] ?? '') === 'graveyard' && ctype_upper(($m[3] ?? '')[0] ?? 'a') => ($type = self::subtypeOf(trim($m[3]))) === null ? null : 'gy:{'.self::typeSelector($type).'}',
             ($m[5] ?? '') === 'graveyard' => 'gy:'.(trim($m[3] ?? '') === '' ? 'card' : trim($m[3])),
             in_array(strtolower($kind), ['other creature', 'creature', 'artifact', 'land', 'enchantment'], true) => 'yours:'.strtolower($kind),
             // `for each other Elf you control`: see Game::countYours().
@@ -2108,6 +2143,63 @@ final class TextParser
         return $per === null ? null : ['perPower' => (int) $m[1], 'perToughness' => (int) $m[2], 'per' => $per];
     }
 
+    /**
+     * What a creature or other subtype selects; see {@see Selector}.
+     *
+     * @param string $subtype
+     *
+     * @return string
+     */
+    private static function typeSelector(string $subtype): string
+    {
+        return "sub:{$subtype}".(in_array($subtype, ObjectText::NONCREATURE_SUBTYPES, true) ? '' : '|changeling');
+    }
+
+    /**
+     * An effect on a card of a type (`Return target Elf card from your graveyard
+     * to the battlefield`) or on every permanent of one (`Destroy all Walls`,
+     * `CARDNAME deals 2 damage to each Goblin`, `Untap all Merfolk you control`):
+     * read as the same about creatures, then narrowed to the type.
+     *
+     * @param string $sentence
+     *
+     * @return array|null
+     */
+    private static function typedEffect(string $sentence): ?array
+    {
+        if (substr_count($sentence, 'arget ') === 1 && preg_match('/\b[Tt]arget ([A-Z][a-z]+) (cards?)\b/', $sentence, $m) && ($type = self::subtypeOf($m[1])) !== null) {
+            $effect = self::effect(str_replace(" {$m[1]} {$m[2]}", " creature {$m[2]}", $sentence));
+            $where = ['creature_card_yours' => 'graveyard&owned', 'creature_card_yours_other' => 'graveyard&owned&other', 'creature_card_graveyard' => 'graveyard', 'creature_card_graveyard_opponent' => 'graveyard&not:owned'];
+            $kind = ltrim($effect['target'] ?? '', '?');
+
+            return isset($where[$kind]) ? ['target' => (str_starts_with($effect['target'], '?') ? '?' : '')."{$where[$kind]}&".Selector::ofCard(self::typeSelector($type))] + $effect : null;
+        }
+        // An edict: `Each opponent sacrifices a Goblin of their choice.`
+        if (preg_match('/^(.+ sacrifices (?:an?|one|two|three)) ([A-Z][a-z]+)( of their choice)?$/', $sentence, $m) && ($type = self::subtypeOf($m[2])) !== null) {
+            $effect = self::effect("{$m[1]} creature".(str_ends_with($m[1], ' two') || str_ends_with($m[1], ' three') ? 's' : '').($m[3] ?? ''));
+
+            return ($effect['type'] ?? null) === 'edict' && ($effect['kind'] ?? null) === 'creature' ? ['kind' => self::typeSelector($type)] + $effect : null;
+        }
+        if (! preg_match('/^(.*\b)?([Aa]ll|[Ee]ach) (other )?([A-Z][a-z]+)\b(?! cards?\b| spells?\b| player\b| creatures?\b)(.*)$/', $sentence, $m) || ($type = self::subtypeOf($m[4])) === null || str_contains($m[1].$m[5], 'creature')) {
+            return null;
+        }
+        $effect = self::effect("{$m[1]}{$m[2]} {$m[3]}creature".(strtolower($m[2]) === 'all' ? 's' : '').$m[5]);
+        $group = $effect['all'] ?? $effect['each'] ?? null;
+        if (! in_array($effect['type'] ?? null, ['destroy', 'exile', 'bounce', 'tap', 'untap', 'damage', 'counters', 'pump'], true) || isset($effect['subtype']) || isset($effect['withKeyword']) || isset($effect['withCounter'])
+            || ! in_array($group, ['all', 'yours', 'opponents', 'theirs', 'creature', 'creature_other', 'creature_opponents', 'all creatures', 'all other creatures', "all creatures you don't control", 'all creatures your opponents control'], true)) {
+            return null;
+        }
+        $terms = [self::typeSelector($type)];
+        if ($m[3] !== '') {
+            $terms[] = 'other';
+        }
+        if ($group === 'yours' || in_array($group, ['opponents', 'theirs', 'creature_opponents', "all creatures you don't control", 'all creatures your opponents control'], true)) {
+            $terms[] = $group === 'yours' ? 'you' : 'opp';
+        }
+
+        return ['all' => implode('&', $terms)] + array_diff_key($effect, ['each' => 0, 'other' => 0]);
+    }
+
     private static function subtypeOf(string $word): ?string
     {
         if (in_array($word, ['Other', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted'], true)) {
@@ -2116,6 +2208,7 @@ final class TextParser
 
         return match (true) {
             isset(['Elves' => 1, 'Wolves' => 1, 'Dwarves' => 1][$word]) => substr($word, 0, -3).'f',
+            $word === 'Plains' => $word,
             in_array($word, ['Allies', 'Mercenaries'], true) => substr($word, 0, -3).'y',
             str_ends_with($word, 's') && ! str_ends_with($word, 'ss') => substr($word, 0, -1),
             default => $word,
@@ -2133,6 +2226,15 @@ final class TextParser
      */
     private static function additionalCost(string $line, array &$result): bool
     {
+        // `As an additional cost to cast CARDNAME, sacrifice a Goblin.`: any type; see Game::payAdditionalCost().
+        if (preg_match('/^As an additional cost to cast CARDNAME, sacrifice an? ([A-Z][a-z]+)(?: or pay ((?:\{[^}]+\})+))?\.?$/', $line, $m) && ($type = self::subtypeOf($m[1])) !== null) {
+            if (isset($m[2])) {
+                $result['keywords'][] = "or pay {$m[2]}";
+            }
+            $result['additionalCost'] = self::typeSelector($type);
+
+            return true;
+        }
         // Collect evidence (rule 701.59): `As an additional cost to cast CARDNAME, you may collect evidence 6.`; reads as kicked (see Game::evidence()).
         if (preg_match('/^As an additional cost to cast CARDNAME, you may collect evidence (\d+)\.$/', $line, $m)) {
             $result['altCosts']['evidence'] = $m[1];
@@ -2639,7 +2741,7 @@ final class TextParser
             } elseif (preg_match('/^Sacrifice (an?|another) (creature|artifact|enchantment|land|permanent|token|nontoken creature|[A-Z][a-z]+)$/', $part, $sac)) {
                 // Nantuko Husk: the weakest creature (or artifact, Food, …); see Game::fodder().
                 $cost['fodder'] = ($sac[1] === 'another' ? 'other' : 'any').' '.$sac[2];
-            } elseif (preg_match('/^Sacrifice (two|three|four|five) (other )?(creature|artifact|land|permanent)s$/', $part, $sac)) {
+            } elseif (preg_match('/^Sacrifice (two|three|four|five) (other )?(creature|artifact|land|permanent|[A-Z][a-z]+)s$/', $part, $sac)) {
                 $cost += ['fodder' => ($sac[2] !== '' ? 'other' : 'any').' '.$sac[3], 'fodderCount' => self::amount($sac[1])];
             } elseif (preg_match('/^Tap (an|two|three|four|five) untapped (creature|artifact|land|[A-Z][a-z]+)s? you control$/', $part, $tapCost)) {
                 // Tapped as a cost: never the source itself, which `{T}` taps; see Game::fodderMany().
@@ -2734,7 +2836,8 @@ final class TextParser
     private static function interveningIf(string $text): ?array
     {
         if (! preg_match("/^if (CARDNAME isn't prepared|you control three or more creatures with different powers|you control (\\w+) or more lands|(\\w+) or more creatures died this turn|an opponent has more cards in hand than you|you gained (\\w+) or more life this turn|you gained life this turn|a creature died this turn|you attacked this turn|CARDNAME attacked this turn|an opponent lost life this turn|you have (\\w+) or more life|you control a legendary creature|you've committed a crime this turn|you control an? (artifact|enchantment|[A-Z][a-z]+)|you control (\\w+) or more (creatures|artifacts|enchantments)|you have (\\w+) or more cards in your graveyard|you have (no|one or fewer|two or fewer) cards in hand|it's not your turn|it's your turn|you've cast a noncreature spell this turn|CARDNAME is tapped|CARDNAME is untapped|a nonland permanent left the battlefield this turn or a spell was warped this turn|you control no (?:other )?creatures|an opponent controls more (?:lands|creatures) than you|an opponent has more life than you|you control another (?<other>artifact|enchantment|creature|[A-Z][a-z]+)|you control (?<count>\\w+) or more other (?<others>creatures|artifacts|[A-Z][a-z]+)|an opponent controls an? (?<theirs>creature with flying|artifact|enchantment|[A-Z][a-z]+)|you attacked with (?<attackers>\\w+) or more creatures this (?:combat|turn)|you control a creature with power (?<power>\\w+) or greater|you have (?<lifeLe>\\w+) or less life|you have more life than each opponent|you control no other (?<noOther>artifacts|enchantments)|you(?:'ve)? cast (?<spells>\\w+) or more spells this turn|two or more nonland permanents entered the battlefield under your control this turn), (?<rest>.+)$/", $text, $match)) {
-            return null;
+            // `if you control two or more Gates`, `if you control no Snakes`
+            return preg_match('/^if (you control (?:\w+ or more|no) (?:other )?[A-Z][a-z]+), (.+)$/s', $text, $match) && ($if = self::staticCondition($match[1])) !== null ? [$if, $match[2]] : null;
         }
         $if = match (true) {
             $match[1] === 'you control no creatures' => 'no_creatures',
@@ -3136,17 +3239,24 @@ final class TextParser
 
             return self::sentenceEffects(($m[1] === 'e' ? lcfirst($subject) : $subject).' '.substr($m[4], 0, -1).' '.$m[5]);
         }
+        // `Counter target Aura spell.`: read as `target spell`, then narrowed; see Game::isLegalTarget().
+        if (preg_match('/\btarget ([A-Z][a-z]+) spell(?! or| and|,)/', $sentence, $typed) && substr_count($sentence, 'arget ') === 1 && self::subtypeOf($typed[1]) === $typed[1]) {
+            $effects = self::sentenceEffects(str_replace($typed[0], 'target spell', $sentence));
+
+            return $effects === null || ! in_array('spell', array_column($effects, 'target'), true) ? null
+                : array_map(fn (array $effect) => ($effect['target'] ?? null) === 'spell' ? ['target' => "spell{sub:{$typed[1]}}"] + $effect : $effect, $effects);
+        }
         // `Target Elf you control gets +2/+2 until end of turn.` and `Destroy target Dragon.`: read as a creature (you control), then narrowed to that type.
         if (preg_match('/\b[Tt]arget ([A-Z][a-z]+)( you control)?\b(?! card| spell| or| and|,)/', $sentence, $typed) && substr_count($sentence, 'arget ') === 1 && ($subtype = self::subtypeOf($typed[1])) === $typed[1]
             && ! in_array($subtype, ['Creature', 'Permanent', 'Nonland', 'Noncreature', 'Aura', 'Equipment', 'Vehicle', 'Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Saga', 'Gate', 'Desert', 'Cave', 'Town', 'Sphere', 'Lesson', 'Class', 'Room', 'Shrine', 'Curse', 'Role', 'Background', 'Case', 'Spacecraft', 'Planet', 'Incubator', 'Powerstone', 'Gold', 'Junk', 'Lander', 'Planeswalker', 'Battle', 'Player', 'Opponent', 'Spell', 'Card'], true)) {
             $kind = ($typed[2] ?? '') !== '' ? 'creature_you_control' : 'creature';
             $effects = self::sentenceEffects((string) preg_replace('/\b([Tt])arget [A-Z][a-z]+'.(($typed[2] ?? '') !== '' ? ' you control' : '').'\b/', '$1arget '.str_replace('_', ' ', $kind), $sentence, 1));
-            $narrow = fn (array $effect) => in_array($effect['target'] ?? null, [$kind, "?{$kind}"], true);
+            $narrow = fn (array $effect) => in_array($effect['target'] ?? null, [$kind, "?{$kind}", "{$kind}_other", "?{$kind}_other"], true);
 
             return $effects === null || ! in_array(true, array_map($narrow, $effects), true) ? null
-                : array_map(fn (array $effect) => $narrow($effect) ? ['target' => str_replace($kind, $kind === 'creature' ? "subtype_creature_{$subtype}" : "subtype_you_control_{$subtype}", $effect['target'])] + $effect : $effect, $effects);
+                : array_map(fn (array $effect) => $narrow($effect) ? ['target' => strtr($effect['target'], ["{$kind}_other" => ($kind === 'creature' ? '' : 'you&')."other&sub:{$subtype}|changeling", $kind => $kind === 'creature' ? "subtype_creature_{$subtype}" : "subtype_you_control_{$subtype}"])] + $effect : $effect, $effects);
         }
-        if (($effect = self::effect($sentence)) !== null) {
+        if (($effect = self::effect($sentence)) !== null || ($effect = self::typedEffect($sentence)) !== null) {
             return [$effect];
         }
         // `When CARDNAME dies, you gain life equal to its toughness.`: its own power or toughness as it last was (a target's is read in modifies()).
@@ -3176,7 +3286,7 @@ final class TextParser
         }
         // `Draw a card for each creature you control.`, `Create a 1/1 … token for each creature card in your graveyard.`: counted as it resolves (see Game::perCount()).
         // `Create X 1/1 … tokens, where X is the number of lands you control.` reads the same way.
-        if ((preg_match('/^(.+) for each (?:(other creature|creature|artifact|land|enchantment|(?:other )?[A-Z][a-z]+) you control|(creature |artifact |land |instant |sorcery )?(card) in your (graveyard|hand)|(opponent)(?: you have)?|(attacking creature)(?: you control)?)$/', $sentence, $m)
+        if ((preg_match('/^(.+) for each (?:(other creature|creature|artifact|land|enchantment|(?:other )?[A-Z][a-z]+) you control|(creature |artifact |land |instant |sorcery |[A-Z][a-z]+ )?(card) in your (graveyard|hand)|(opponent)(?: you have)?|(attacking creature)(?: you control)?)$/', $sentence, $m)
                 || (preg_match('/^(.+), where X is the number of '.self::X_COUNT.'$/', $sentence, $m)
                     && str_contains($m[1], ' X ') && ($m[1] = preg_replace('/\b(create|draw|gain|loses?|deals?|mills?) X\b/i', '$1 1', $m[1], 1, $swapped)) !== null && $swapped === 1))
             && ($found = self::effect($m[1])) !== null && in_array($found['type'], ['draw', 'gain_life', 'lose_life', 'token', 'damage', 'mill'], true)
@@ -3232,6 +3342,10 @@ final class TextParser
         // A bounce land's `When this land enters, return a land you control to its owner's hand.`
         if (preg_match("/^return an? (land|creature|nonland permanent) you control to its owner's hand$/i", $sentence, $m)) {
             return [['type' => 'return_own', 'filter' => str_replace(' ', '_', strtolower($m[1]))]];
+        }
+        // `return a Gate you control to its owner's hand`
+        if (preg_match("/^return an? ([A-Z][a-z]+) you control to its owner's hand$/i", $sentence, $m) && ctype_upper($m[1][0]) && ($type = self::subtypeOf($m[1])) !== null) {
+            return [['type' => 'return_own', 'filter' => self::typeSelector($type)]];
         }
         // Stampeding Wildebeests: `return a green creature you control to its owner's hand`.
         if (preg_match("/^return an? (white|blue|black|red|green) creature you control to its owner's hand$/i", $sentence, $m)) {

@@ -171,9 +171,9 @@ trait PaymentEffects
         }
         // `you may sacrifice a Food (it, CARDNAME). If you do, …`, `you may mill two cards. …`: whenever it can.
         // `you may pay 2 life. …`: while 10 or more life would be left.
-        if (preg_match('/^(?:sacrifice (?:self|sub:(\w+))|mill (\d+)|life (\d+))$/', $fx->effect['cost'], $m)) {
+        if (preg_match('/^(?:sacrifice (?:self|((?:other )?(?:sub:\w+|\{.+\})))|mill (\d+)|life (\d+))$/', $fx->effect['cost'], $m)) {
             $paid = match (true) {
-                ($m[1] ?? '') !== '' => $this->fodder($fx->controller, $fx->source, "any {$m[1]}"),
+                ($m[1] ?? '') !== '' => $this->fodder($fx->controller, $fx->source, (str_starts_with($m[1], 'other ') ? 'other ' : 'any ').preg_replace('/^(?:other )?(?:sub:)?/', '', $m[1])),
                 ($m[2] ?? '') !== '' => true,
                 ($m[3] ?? '') !== '' => $this->players[$fx->controller]->life - (int) $m[3] >= 10,
                 default => $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && $fx->self->controller === $fx->controller ? $fx->self : null,

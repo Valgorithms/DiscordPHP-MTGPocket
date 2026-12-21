@@ -1,0 +1,393 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads a description of objects as a card says it, such as `nonartifact,
+ * nonblack creature`, `artifact or enchantment` or `creature or Vehicle with
+ * mana value 3 or less`, into a {@see Selector}.
+ *
+ * It answers only when it understands every word up to where it stops, so a
+ * qualifier it does not know is left in the sentence and keeps that unread.
+ *
+ * @since 0.8.0
+ */
+final class ObjectText
+{
+    /** Words that name what something is: any of them can stand alone. */
+    private const array NOUNS = ['creature', 'artifact', 'enchantment', 'land', 'planeswalker', 'battle', 'token', 'instant', 'sorcery', 'permanent'];
+
+    /** Words that only qualify a noun. */
+    private const array ADJECTIVES = [
+        'white' => 'color:W', 'blue' => 'color:U', 'black' => 'color:B', 'red' => 'color:R', 'green' => 'color:G',
+        'colorless' => 'colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
+        'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified',
+        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped',
+    ];
+
+    /** Subtypes that are not creature types, so a changeling does not have them. */
+    public const array NONCREATURE_SUBTYPES = [
+        'Aura', 'Equipment', 'Vehicle', 'Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Saga', 'Gate', 'Desert', 'Cave', 'Town', 'Sphere',
+        'Lesson', 'Class', 'Room', 'Shrine', 'Curse', 'Role', 'Background', 'Case', 'Spacecraft', 'Planet', 'Incubator', 'Powerstone', 'Gold', 'Junk', 'Lander', 'Arcane', 'Fortification',
+        'Contraption', 'Locus', 'Lair', 'Urza', 'Mine', 'Tower', 'Trap', 'Cartouche', 'Rune', 'Siege', 'Attraction', 'Stone',
+    ];
+
+    private const array BASIC_LAND_TYPES = ['Forest', 'Island', 'Swamp', 'Mountain', 'Plains'];
+
+    /** Capitalized words that are not subtypes. */
+    private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Omen', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide'];
+
+    private const string KEYWORDS = 'flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither';
+
+    /**
+     * Reads the description at the start of a text.
+     *
+     * @param string $text
+     *
+     * @return array{selector: string, length: int, noun: string, plain: bool, rest: string, creatures: bool, plural: bool}|null
+     *     What it selects, how much of the text it takes, `card` or `spell` when it names those, whether it is
+     *     one word, what follows it, whether each is a creature, and whether it is a plural.
+     */
+    public static function read(string $text): ?array
+    {
+        $items = [[]];
+        $joins = [];
+        $noun = '';
+        $length = 0;
+        $words = 0;
+        $end = '';
+        [$named, $plural] = [false, false];
+        $rest = $text;
+        // The words up to the first that is not one of a description.
+        while (preg_match('/^(?<join>,? and\/or |, or |, and | or | and |, | |)(?<word>[A-Za-z][A-Za-z\'-]*)/', $rest, $m) && ($length === 0) === ($m['join'] === '')) {
+            // `creatures blocking enchanted creature`: what follows a noun says something else about it.
+            if ($m['join'] === ' ' && ($plural || $named && (self::word($m['word'])['kind'] ?? '') === 'adjective') && ! preg_match('/^(?:cards?|spells?)$/', $m['word'])) {
+                break;
+            }
+            // `Tapped creatures you control have …`: the first word of a sentence is capitalized.
+            if ($noun !== '' || ($term = self::word($m['word']) ?? ($length === 0 ? self::word(lcfirst($m['word'])) : null)) === null) {
+                if ($noun !== '' || ! preg_match('/^(card|spell)s?$/', $m['word'], $suffix) || $m['join'] !== ' ') {
+                    break;
+                }
+                $noun = $suffix[1];
+            } elseif ($m['join'] === ' ' || $m['join'] === '') {
+                $items[array_key_last($items)][] = $term;
+                $words++;
+            } else {
+                $items[] = [$term];
+                $joins[] = $m['join'];
+                $words++;
+            }
+            $length += strlen($m[0]);
+            $rest = substr($text, $length);
+            $end = $m['word'];
+            $named = $noun === '' && $term !== null && $term['kind'] !== 'adjective';
+            $plural = $named && self::isPlural($end);
+        }
+        if ($words === 0 || ($all = self::join($items, $joins, $noun)) === null) {
+            return null;
+        }
+        [$parts, $last, $creatures] = $all;
+        $plain = $words === 1;
+        // Something it does not know belongs to the last word, or that is an ability word: `Metalcraft — Creatures you control …`.
+        if (preg_match('/^(?:[\w\'-]| —)/u', $rest)) {
+            return null;
+        }
+        $limits = [];
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+)/', $rest, $m) && ($limit = self::limit($m['limit'])) !== null) {
+            // `artifact or creature with flying`: only the last has it, as only creatures do.
+            [$terms, $taken, $onCreature] = $limit;
+            if ($onCreature && ! $creatures) {
+                $last = [...$last, ...$terms];
+            } else {
+                $limits = [...$limits, ...$terms];
+            }
+            $plain = false;
+            // The controller stays behind for the sentence to read.
+            $rest = $m['controller'].substr($m['limit'], $taken);
+            $length += $taken;
+            if ($m['controller'] !== '') {
+                break;
+            }
+        }
+        $selector = self::write($parts, $last, $limits, $noun !== '');
+
+        return $selector === null ? null : ['selector' => $selector, 'length' => $length, 'noun' => $noun, 'plain' => $plain, 'rest' => $rest, 'creatures' => $creatures, 'plural' => self::isPlural($end)];
+    }
+
+    /**
+     * The descriptions in a text in words again, for players: `protection from {artifact&mv_le_3}`, `affinity for sub:Plains`.
+     *
+     * @param string $text
+     *
+     * @return string
+     */
+    public static function say(string $text): string
+    {
+        return (string) preg_replace_callback('/\{([a-z][^{}]*)\}/', function (array $m): string {
+            [$first, $nouns, $last] = [[], [], []];
+            foreach (explode('&', $m[1]) as $part) {
+                $not = str_starts_with($part, 'not:');
+                $kind = 'adjective';
+                $words = [];
+                foreach (array_diff(explode('|', $not ? substr($part, 4) : $part), ['changeling']) as $term) {
+                    [$name, $value] = explode(':', $term, 2) + [1 => ''];
+                    $number = Selector::number($term);
+                    [$kind, $words[]] = match (true) {
+                        $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]} or ".($number[1] === 'ge' ? 'greater' : 'less')],
+                        $name === 'kw' => ['with', $value],
+                        $name === 'counter' => ['with', $value === 'any' ? 'a counter' : "a {$value} counter"],
+                        $name === 'you' => ['who', 'you control'],
+                        $name === 'opp' => ['who', 'an opponent controls'],
+                        $name === 'sub' => ['noun', $value],
+                        in_array($name, self::NOUNS, true) => ['noun', $name],
+                        default => ['adjective', (string) (array_search($term, self::ADJECTIVES, true) ?: $term)],
+                    };
+                }
+                $phrase = implode(' or ', $words);
+                match (true) {
+                    $kind === 'who' => array_unshift($last, $phrase),
+                    $kind === 'with' => $last[] = ($not ? 'without ' : 'with ').$phrase,
+                    $not => $first[] = $phrase === 'tapped' ? 'untapped' : "non-{$phrase}",
+                    $kind === 'noun' => $nouns[] = $phrase,
+                    default => $first[] = $phrase,
+                };
+            }
+
+            return implode(' ', [...$first, ...($nouns === [] ? ['permanent'] : $nouns), ...$last]);
+        }, (string) preg_replace('/(?<= )sub:(?=[A-Z])/', '', $text));
+    }
+
+    /**
+     * What one word selects.
+     *
+     * @return array{term: string, kind: string}|null
+     */
+    private static function word(string $word): ?array
+    {
+        $singular = match (true) {
+            $word === 'sorceries' => 'sorcery',
+            in_array(rtrim($word, 's'), self::NOUNS, true) => rtrim($word, 's'),
+            default => $word,
+        };
+        if (in_array($singular, self::NOUNS, true)) {
+            return ['term' => $singular === 'permanent' ? 'permanent' : $singular, 'kind' => 'noun'];
+        }
+        if (isset(self::ADJECTIVES[$word])) {
+            return ['term' => self::ADJECTIVES[$word], 'kind' => 'adjective'];
+        }
+        if (preg_match('/^non-?([A-Za-z]+)$/', $word, $m)) {
+            $is = in_array($m[1], self::NOUNS, true) && $m[1] !== 'permanent' ? $m[1] : (self::ADJECTIVES[$m[1]] ?? (ctype_upper($m[1][0]) ? "sub:{$m[1]}" : null));
+
+            return $is === null ? null : ['term' => (str_starts_with($is, 'sub:') && ! in_array($m[1], self::NONCREATURE_SUBTYPES, true) ? "not:{$is}|changeling" : "not:{$is}"), 'kind' => 'adjective'];
+        }
+        if (! ctype_upper($word[0]) || in_array($word, self::NOT_SUBTYPES, true) || self::word(lcfirst($word)) !== null || ($subtype = self::singular($word)) === null) {
+            return null;
+        }
+
+        return ['term' => "sub:{$subtype}".(in_array($subtype, self::NONCREATURE_SUBTYPES, true) ? '' : '|changeling'), 'kind' => 'subtype'];
+    }
+
+    private static function singular(string $word): ?string
+    {
+        return match (true) {
+            ! preg_match('/^[A-Z][a-z]+$/', $word) => null,
+            in_array($word, ['Plains', 'Bolas', 'Urza', 'Merfolk', 'Pegasus', 'Octopus', 'Fungus', 'Myr', 'Treefolk', 'Homunculus', 'Locus', 'Phoenix', 'Cyclops', 'Hippogriff', 'Colossus', 'Processus', 'Thrull'], true) => $word,
+            isset(['Elves' => 1, 'Wolves' => 1, 'Dwarves' => 1, 'Werewolves' => 1][$word]) => substr($word, 0, -3).'f',
+            $word === 'Mice' => 'Mouse',
+            $word === 'Oxen' => 'Ox',
+            $word === 'Pegasi' => 'Pegasus',
+            $word === 'Octopuses' => 'Octopus',
+            $word === 'Foxes' => 'Fox',
+            $word === 'Leeches' => 'Leech',
+            $word === 'Sphinxes' => 'Sphinx',
+            $word === 'Heroes' => 'Hero',
+            $word === 'Eldrazi' => 'Eldrazi',
+            in_array($word, ['Allies', 'Mercenaries', 'Harpies', 'Armies'], true) => substr($word, 0, -3).'y',
+            str_ends_with($word, 's') && ! str_ends_with($word, 'ss') => substr($word, 0, -1),
+            default => $word,
+        };
+    }
+
+    /**
+     * How the words between commas and `or`s belong together.
+     *
+     * @param array[]  $items Each the words said together: `tapped creature`.
+     * @param string[] $joins What stands between them.
+     *
+     * @return array{0: array[], 1: string[], 2: bool}|null The alternatives before the last, the last, and whether all are creatures.
+     */
+    private static function join(array $items, array $joins, string $noun): ?array
+    {
+        $alternatives = [];
+        $shared = [];
+        $or = [];
+        foreach ($items as $i => $item) {
+            $terms = array_column($item, 'term');
+            $named = array_filter($item, fn (array $word) => $word['kind'] !== 'adjective') !== [];
+            if (! $named && isset($items[$i + 1])) {
+                if ($joins[$i] === ', ' && count($terms) === 1 && str_starts_with($terms[0], 'not:')) {
+                    // `nonartifact, nonblack creature`: both.
+                    $shared[] = $terms[0];
+
+                    continue;
+                }
+                // `white or blue creature`, `attacking or blocking creature`: either.
+                if (count($terms) !== 1 || str_contains($joins[$i], 'and ') || str_starts_with($terms[0], 'not:')) {
+                    return null;
+                }
+                $or[] = $terms[0];
+
+                continue;
+            }
+            if ($or !== []) {
+                // Its own first word is the last of them.
+                if ($item[0]['kind'] !== 'adjective' || str_starts_with($terms[0], 'not:') || $alternatives !== []) {
+                    return null;
+                }
+                $shared[] = implode('|', [...$or, array_shift($terms)]);
+                $or = [];
+            }
+            if (! $named && $noun === '') {
+                return null;
+            }
+            $alternatives[] = ['terms' => $terms, 'item' => $item];
+        }
+        if ($or !== [] || $alternatives === []) {
+            return null;
+        }
+        if (count($alternatives) > 1) {
+            $adjective = fn (array $alternative) => array_filter($alternative['item'], fn (array $word) => $word['kind'] === 'adjective') !== [];
+            $basic = self::every($alternatives, fn (array $a) => array_filter($a['terms'], fn (string $term) => $term !== 'basic' && ! in_array(substr($term, 4), self::BASIC_LAND_TYPES, true)) === []);
+            if ($basic && $alternatives[0]['terms'][0] === 'basic') {
+                // `basic Swamp, Forest, or Island`: each of them basic.
+                $shared[] = 'basic';
+                array_shift($alternatives[0]['terms']);
+            } elseif ($shared !== [] || $adjective($alternatives[0]) && ! self::every($alternatives, fn (array $a) => $adjective($a))) {
+                // `tapped artifact or creature`: a reader cannot tell whether both are tapped.
+                return null;
+            }
+        }
+        // `Walls and creatures with flying`: Walls are creatures already, so what follows is about the last.
+        $walls = count($alternatives) > 1 && in_array('creature', $alternatives[array_key_last($alternatives)]['terms'], true)
+            && array_filter(array_slice($alternatives, 0, -1), fn (array $alternative) => str_ends_with(implode('&', $alternative['terms']), '|changeling')) !== [];
+        $lists = array_map(fn (array $alternative) => $alternative['terms'], $alternatives);
+        $last = [...array_pop($lists), ...($lists === [] ? $shared : [])];
+        $creatures = ! $walls && self::every([...$lists, $last], fn (array $terms) => array_intersect($terms, ['creature', 'sub:Vehicle']) !== []
+            || array_filter($terms, fn (string $term) => str_starts_with($term, 'sub:') && str_ends_with($term, '|changeling')) !== []);
+
+        return [$lists === [] ? [] : [...$lists, ...($shared === [] ? [] : [['&', ...$shared]])], $last, $creatures];
+    }
+
+    /** Whether a word is in the plural; `Merfolk` can be either, and is read as one. */
+    private static function isPlural(string $word): bool
+    {
+        return in_array($word, ['Mice', 'Oxen', 'Pegasi'], true) || preg_match('/s$/', $word) === 1 && ! preg_match('/(?:ss|us|Plains|Bolas|Cyclops)$/', $word);
+    }
+
+    /**
+     * Whether everything a selector asks for is a creature.
+     *
+     * @param string $selector
+     *
+     * @return bool
+     */
+    public static function isCreature(string $selector): bool
+    {
+        return array_filter(explode('&', $selector), fn (string $part) => ! str_starts_with($part, 'not:') && array_diff(explode('|', $part), ['creature', 'changeling']) === array_filter(explode('|', $part), fn (string $term) => str_starts_with($term, 'sub:') && ! in_array(substr($term, 4), self::NONCREATURE_SUBTYPES, true))) !== [];
+    }
+
+    private static function every(array $items, \Closure $is): bool
+    {
+        return array_filter($items, fn (array $item) => ! $is($item)) === [];
+    }
+
+    /**
+     * ` with flying`, ` with mana value 3 or less`, ` without flying` …
+     *
+     * @return array{0: string[], 1: int, 2: bool}|null The terms, how much of the text they take, and whether only creatures have it.
+     */
+    private static function limit(string $text): ?array
+    {
+        if (preg_match('/^ (with|without) ('.self::KEYWORDS.')(?: or ('.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {
+            $any = 'kw:'.$m[2].(isset($m[3]) ? "|kw:{$m[3]}" : '');
+
+            return [[$m[1] === 'with' ? $any : "not:{$any}"], strlen($m[0]), true];
+        }
+        if (preg_match('/^ with (power or toughness|power|toughness|mana value) (\d+)(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
+            $names = ['power' => ['pow'], 'toughness' => ['tou'], 'power or toughness' => ['pow', 'tou'], 'mana value' => ['mv']][$m[1]];
+            if (! isset($m[3])) {
+                return count($names) > 1 ? null : [["{$names[0]}_ge_{$m[2]}", "{$names[0]}_le_{$m[2]}"], strlen($m[0]), $m[1] !== 'mana value'];
+            }
+
+            return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
+        }
+        if (preg_match('/^ with (?:an?|one or more) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
+            || preg_match('/^ with (?:([+-]1\/[+-]1|[a-z]+) )?counters on them(?![\w\'-])/', $text, $m)) {
+            return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
+        }
+
+        return null;
+    }
+
+    /**
+     * Writes `A, B or (C and D), all with E` as terms joined by `&` with `|` inside.
+     *
+     * @param array[]  $before
+     * @param string[] $last
+     * @param string[] $limits
+     * @param bool     $cards  Whether it is about cards or spells, which need not be permanents.
+     *
+     * @return string|null Null when a selector cannot say it.
+     */
+    private static function write(array $before, array $last, array $limits, bool $cards): ?string
+    {
+        $shared = [];
+        $lists = [];
+        foreach ([...$before, $last] as $terms) {
+            if (($terms[0] ?? null) === '&') {
+                $shared = array_slice($terms, 1);
+            } else {
+                $lists[] = $terms;
+            }
+        }
+        $clauses = [[]];
+        foreach ($lists as $terms) {
+            $clauses = array_merge(...array_map(fn (array $clause) => array_map(fn (string $term) => [...$clause, $term], $terms), $clauses));
+        }
+        $parts = [];
+        foreach ($clauses as $clause) {
+            $clause = array_values(array_unique(explode('|', implode('|', array_unique($clause)))));
+            if (in_array('permanent', $clause, true)) {
+                $parts[] = 'permanent';
+
+                continue;
+            }
+            if (count($lists) > 1) {
+                // A negated term may stand in an `or`, but not first: `not:` there covers all of it.
+                usort($clause, fn (string $a, string $b) => str_starts_with($a, 'not:') <=> str_starts_with($b, 'not:'));
+                if (str_starts_with($clause[0], 'not:') && count($clause) > 1 || count(array_filter($clause, fn (string $term) => str_starts_with($term, 'not:'))) > 0 && in_array('changeling', $clause, true)) {
+                    return null;
+                }
+            }
+            $parts[] = implode('|', $clause);
+        }
+        $parts = array_values(array_unique([...$parts, ...$shared, ...$limits]));
+        if (count($parts) > 1 && ! $cards) {
+            $parts = array_values(array_diff($parts, ['permanent']));
+        }
+
+        return implode('&', $parts);
+    }
+}

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\Selector;
 
 /**
  * Permanents that stay on the battlefield: size, tapping, control, attaching and transforming.
@@ -63,7 +64,7 @@ trait PermanentEffects
             $n = isset($fx->effect['amount']) ? $fx->amount : $fx->x;
             $fx->effect = ['power' => $fx->effect['xPump'][0] * $n, 'toughness' => $fx->effect['xPump'][1] * $n] + $fx->effect;
         }
-        $pumped = match ($fx->effect['each'] ?? null) {
+        $pumped = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : match ($fx->effect['each'] ?? null) {
             null => $fx->affected === null ? [] : [$fx->affected],
             'yours' => $this->permanents($fx->controller),
             'opponents' => array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $fx->controller),
@@ -73,14 +74,15 @@ trait PermanentEffects
         };
         $subtype = ($fx->effect['subtype'] ?? null) === 'chosen' ? $this->chosenType ?? $this->choiceFor($fx->controller, 'type') : $fx->effect['subtype'] ?? null;
         foreach ($pumped as $object) {
-            if (isset($fx->effect['each']) && ! $this->isCreature($object) || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
+            if (isset($fx->effect['each']) && ! $this->isCreature($object) && Selector::described($subtype) === null || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
                 continue;
             }
             // `If that creature would die this turn, exile it instead.`
             if ($fx->effect['exileIfDies'] ?? false) {
                 $object->exileIfDies = $this->turn;
             }
-            if ($subtype !== null && ! in_array($subtype, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
+            if (Selector::described($subtype) !== null ? ! $this->isOfType($object, $subtype, $fx->source)
+                : $subtype !== null && ! in_array($subtype, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
                 continue;
             }
             $object->untilEndOfTurn[] = ['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => array_map(fn (string $keyword) => $keyword === 'protection from the color of your choice' ? 'protection from '.$this->colorToFear($fx->controller) : $keyword, $fx->effect['keywords'])] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []);
@@ -97,6 +99,14 @@ trait PermanentEffects
     /** `tap`, `untap` */
     private function effectTap(EffectContext $fx): void
     {
+        // `Untap all Merfolk you control.`
+        if (isset($fx->effect['all'])) {
+            foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
+                $this->setTappedByEffect($object, $fx->effect['type'] === 'tap');
+            }
+
+            return;
+        }
         // `Untap all creatures you control.` / `Tap all creatures your opponents control.`
         if (isset($fx->effect['each'])) {
             foreach ($this->permanents() as $object) {

@@ -337,7 +337,7 @@ final class JovenArtifactControlTest extends GameTestCase
 
     public function testNearbyUnimplementedControlDurationsRemainUnread(): void
     {
-        foreach (['Gain control of target permanent until end of turn.', 'Gain control of target artifact.', 'Gain control of target artifact until your next turn.'] as $text) {
+        foreach (['Gain control of target artifact.', 'Gain control of target artifact until your next turn.'] as $text) {
             $card = $this->selected();
             $card['text'] = '{R}{R}{R}, {T}: '.$text;
             $this->assertNotSame([], (new CardDefinition($card))->unsupported);

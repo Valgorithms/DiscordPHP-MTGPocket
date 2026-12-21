@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\Selector;
 use MTGPocket\Game\Tokens;
 
 /**
@@ -105,9 +106,17 @@ trait CounterEffects
     /** `counters` */
     private function effectCounters(EffectContext $fx): void
     {
+        // `Put a -1/-1 counter on each attacking creature.`
+        if (isset($fx->effect['all'])) {
+            foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
+                $object->addCounters($fx->effect['kind'] ?? '+1/+1', $fx->amount);
+            }
+
+            return;
+        }
         if (($fx->effect['each'] ?? null) === 'yours') {
             foreach ($this->permanents($fx->controller) as $object) {
-                if ((isset($fx->effect['subtype']) ? (in_array($fx->effect['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true)) : $this->isCreature($object))
+                if ((isset($fx->effect['subtype']) ? ($this->isOfType($object, $fx->effect['subtype'], $fx->source) || Selector::described($fx->effect['subtype']) === null && in_array('changeling', $object->definition()->keywords, true)) : $this->isCreature($object))
                     && (! ($fx->effect['other'] ?? false) || $object->id !== $fx->source->id)
                     && (! isset($fx->effect['withKeyword']) || $this->hasKeyword($object, $fx->effect['withKeyword']))
                     && (! isset($fx->effect['withCounter']) || $object->counter('+1/+1') > 0)) {
