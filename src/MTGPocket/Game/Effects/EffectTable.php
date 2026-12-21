@@ -1,0 +1,179 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game\Effects;
+
+/**
+ * Which {@see \MTGPocket\Game\Game} method applies each effect type.
+ *
+ * A new effect type is a method in its family's trait plus one line here;
+ * an unknown type is an error, not a silent no-op.
+ *
+ * @since 0.8.0
+ */
+final class EffectTable
+{
+    public const array METHODS = [
+        // {@see DamageEffects}
+        'damage' => 'effectDamage',
+        'double_damage_turn' => 'effectDoubleDamageTurn',
+        'prevent_dealing' => 'effectPreventDealing',
+        'fog' => 'effectFog',
+        'no_prevention' => 'effectNoPrevention',
+        'divided' => 'effectDivided',
+        'self_damage' => 'effectSelfDamage',
+        'prevent' => 'effectPrevent',
+        'fight' => 'effectFight',
+        'regenerate' => 'effectRegenerate',
+
+        // {@see PlayerEffects}
+        'gain_life' => 'effectGainLife',
+        'lose_life' => 'effectLoseLife',
+        'extort' => 'effectExtort',
+        'paid_extort' => 'effectPaidExtort',
+        'add_mana' => 'effectAddMana',
+        'energy' => 'effectEnergy',
+        'extra_turn' => 'effectExtraTurn',
+        'extra_land' => 'effectExtraLand',
+        'end_turn' => 'effectEndTurn',
+        'ring' => 'effectRing',
+
+        // {@see LibraryEffects}
+        'draw' => 'effectDraw',
+        'draw_next_upkeep' => 'effectDrawNextUpkeep',
+        'discard' => 'effectDiscard',
+        'mill' => 'effectMill',
+        'reveal_hand' => 'effectRevealHand',
+        'connive' => 'effectConnive',
+        'scry' => 'effectScry',
+        'surveil' => 'effectScry',
+        'impulse' => 'effectImpulse',
+        'look' => 'effectLook',
+        'split_land_search' => 'effectSplitLandSearch',
+        'tutor' => 'effectTutor',
+        'search' => 'effectSearch',
+        'shuffle' => 'effectShuffle',
+        'steal_search' => 'effectStealSearch',
+        'name_exile' => 'effectNameExile',
+        'exile_named' => 'effectExileNamed',
+        'ingest' => 'effectIngest',
+        'land_from_hand' => 'effectLandFromHand',
+        'bottom_draw' => 'effectBottomDraw',
+        'gy_shuffle' => 'effectGyShuffle',
+        'explore' => 'effectExplore',
+
+        // {@see SpellEffects}
+        'copy_spell' => 'effectCopySpell',
+        'counter' => 'effectCounter',
+        'cascade' => 'effectCascade',
+        'discover' => 'effectDiscover',
+        'madness' => 'effectMadness',
+        'exile_spell' => 'effectExileSpell',
+        'hideaway' => 'effectHideaway',
+        'play_hidden' => 'effectPlayHidden',
+
+        // {@see TokenEffects}
+        'token' => 'effectToken',
+        'mobilize' => 'effectMobilize',
+        'for_mirrodin' => 'effectForMirrodin',
+        'living_weapon' => 'effectLivingWeapon',
+        'embalm' => 'effectEmbalm',
+        'offspring' => 'effectOffspring',
+        'copy_token' => 'effectCopyToken',
+        'job_select' => 'effectJobSelect',
+        'amass' => 'effectAmass',
+        'incubate' => 'effectIncubate',
+        'fabricate' => 'effectFabricate',
+
+        // {@see CounterEffects}
+        'adapt' => 'effectAdapt',
+        'monstrosity' => 'effectMonstrosity',
+        'fading' => 'effectFading',
+        'vanishing' => 'effectVanishing',
+        'training' => 'effectTraining',
+        'renown' => 'effectRenown',
+        'graft' => 'effectGraft',
+        'counters' => 'effectCounters',
+        'double_counters' => 'effectDoubleCounters',
+        'endure' => 'effectEndure',
+        'proliferate' => 'effectProliferate',
+        'scavenge' => 'effectScavenge',
+        'backup' => 'effectBackup',
+        'bolster' => 'effectBolster',
+        'empower' => 'effectEmpower',
+        'level' => 'effectLevel',
+        'charge' => 'effectCharge',
+        'class_level' => 'effectClassLevel',
+        'earthbend' => 'effectEarthbend',
+
+        // {@see PermanentEffects}
+        'cant_block_source' => 'effectCantBlockSource',
+        'must_block_source' => 'effectMustBlockSource',
+        'pump' => 'effectPump',
+        'base_pt' => 'effectPump',
+        'choose_type' => 'effectChooseType',
+        'tap' => 'effectTap',
+        'untap' => 'effectTap',
+        'freeze' => 'effectFreeze',
+        'goad' => 'effectGoad',
+        'attach' => 'effectAttach',
+        'control' => 'effectControl',
+        'transform' => 'effectTransform',
+        'prepare' => 'effectPrepare',
+        'unattach' => 'effectUnattach',
+        'saddled' => 'effectSaddled',
+        'crewed' => 'effectCrewed',
+        'choose_target' => 'effectChooseTarget',
+
+        // {@see ZoneEffects}
+        'destroy' => 'effectDestroy',
+        'exile' => 'effectDestroy',
+        'airbend' => 'effectAirbend',
+        'sacrifice' => 'effectSacrifice',
+        'exploit' => 'effectExploit',
+        'edict' => 'effectEdict',
+        'sacrifice_end_combat' => 'effectSacrificeEndCombat',
+        'destroy_end_combat' => 'effectDestroyEndCombat',
+        'bounce' => 'effectBounce',
+        'return_self' => 'effectReturnSelf',
+        'bottom_self' => 'effectBottomSelf',
+        'reanimate' => 'effectReanimate',
+        'chosen' => 'effectChosen',
+        'return_own' => 'effectReturnOwn',
+        'regrow' => 'effectRegrow',
+        'ninjutsu' => 'effectNinjutsu',
+        'unearth' => 'effectUnearth',
+        'flicker' => 'effectFlicker',
+        'tuck' => 'effectTuck',
+        'return_card' => 'effectReturnCard',
+        'return_that' => 'effectReturnThat',
+        'exile_graveyard' => 'effectExileGraveyard',
+        'shuffle_self' => 'effectShuffleSelf',
+        'haunt' => 'effectHaunt',
+        'exile_transformed' => 'effectExileTransformed',
+
+        // {@see PaymentEffects}
+        'sac_unless' => 'effectSacUnless',
+        'cumulative_upkeep' => 'effectCumulativeUpkeep',
+        'echo' => 'effectEcho',
+        'optional_recover' => 'effectOptionalRecover',
+        'recover_return' => 'effectRecoverReturn',
+        'ward_fixed' => 'effectWardFixed',
+        'ward_paid' => 'effectWardPaid',
+        'sacrifice_unless_spent' => 'effectSacrificeUnlessSpent',
+        'pact' => 'effectPact',
+        'pay' => 'effectPay',
+        'pay_transform' => 'effectPayTransform',
+        'paid_transform' => 'effectPaidTransform',
+    ];
+}

@@ -13,7 +13,7 @@ This is a continuation plan, not a claim of complete Magic rules support or auth
 
 ## Foundation to preserve
 
-Keep the current engine rather than starting a broad rewrite. [CardDefinition](../src/MTGPocket/Game/CardDefinition.php) turns imported card data into engine definitions; [TextParser](../src/MTGPocket/Game/TextParser.php) recognizes supported text; [Game](../src/MTGPocket/Game/Game.php) owns authoritative state, priority, stack resolution and target revalidation. Mana helpers and Discord presentation remain separate. Deterministic seeds, injected test data and save/load support are useful foundations.
+Keep the current engine rather than starting a broad rewrite. [CardDefinition](../src/MTGPocket/Game/CardDefinition.php) turns imported card data into engine definitions; [TextParser](../src/MTGPocket/Game/TextParser.php) recognizes supported text; [Game](../src/MTGPocket/Game/Game.php) owns authoritative state, priority, stack resolution and target revalidation. What each effect type does lives in [Effects](../src/MTGPocket/Game/Effects/EffectTable.php), one trait per family. Mana helpers and Discord presentation remain separate. Deterministic seeds, injected test data and save/load support are useful foundations.
 
 Continue card functionality through coherent ability families. Small wording fixes are appropriate when they reuse verified mechanics.
 
@@ -22,6 +22,7 @@ Continue card functionality through coherent ability families. Small wording fix
 - Player decisions go through `pendingChoice`, `decision()` and the resolution resume path. The engine validates answers (responsible player, legal options, choice identity) and persists them; Discord panels and the practice bot use the same API. Automated selection belongs in bot policy, not in the engine.
 - A "you may …" decision at resolution is an entry in [OptionalChoices](../src/MTGPocket/Game/OptionalChoices.php) plus the parser wording that emits it. The engine, save validator, panel and practice bot read that table; do not add per-card choose methods, panel actions or prompts.
 - Prefer a general mechanism over a card-specific one: a new wording should reuse an existing effect, choice or selector before adding a new string discriminator.
+- A new effect type is a method in its family's trait under `Game/Effects/` plus one line in `EffectTable`; `EffectTableTest` fails when the parser writes a type the engine does not apply.
 - Effects are associative arrays with string discriminators. Validate new kinds at the parser/engine boundary and extract cohesive families gradually behind existing behavior tests.
 - For each family, use actual card wording plus engine tests for successful resolution and negative controls: targeting, controller restrictions, payment, timing, target changes before resolution, and save/resume where relevant.
 - Unsupported text is shown to players by [MatchMessageBuilder](../src/MTGPocket/Builders/MatchMessageBuilder.php). An empty unsupported list measures recognition, not correctness.

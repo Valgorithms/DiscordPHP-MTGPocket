@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game\Effects;
+
+use MTGPocket\Game\GameObject;
+
+/**
+ * Dealing, doubling, sharing and preventing damage.
+ *
+ * Used by {@see \MTGPocket\Game\Game}; each method applies the effect types named above it.
+ *
+ * @since 0.8.0
+ */
+trait DamageEffects
+{
+    /** `damage` */
+    private function effectDamage(EffectContext $fx): void
+    {
+        // Harnessed Lightning: `then you may pay any amount of {E}. CARDNAME deals that much damage …`: all of it.
+        if ($fx->effect['payEnergy'] ?? false) {
+            [$fx->amount, $this->players[$fx->controller]->energy] = [$this->players[$fx->controller]->energy, 0];
+            $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
+        }
+        $hits = match ($fx->effect['each'] ?? null) {
+            'opponent' => array_map(fn (int $seat) => "p:{$seat}", $fx->opponents),
+            'player' => array_map(fn (int $seat) => "p:{$seat}", $this->turnOrderSeats()),
+            'creature' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o))),
+            'creature_other' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && $o->id !== $fx->source->id)),
+            'creature_without_flying' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && ! $this->hasKeyword($o, 'flying'))),
+            'creature_with_flying' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && $this->hasKeyword($o, 'flying'))),
+            'creature_opponents' => array_map(fn (GameObject $o) => "o:{$o->id}", array_filter($this->permanents(), fn (GameObject $o) => $this->isCreature($o) && $o->controller !== $fx->controller)),
+            // `… deals 2 damage to each creature blocking it.`
+            'blocking_self' => array_map(fn (int $id) => "o:{$id}", array_values(array_filter(array_keys($this->blockers, $fx->source->id, true), fn (int $id) => ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD))),
+            // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.
+            'that' => ($that = $this->objects[(int) ($fx->effect['that'] ?? -1)] ?? null) !== null && $that->zone === GameObject::BATTLEFIELD ? ["o:{$that->id}"] : [],
+            // `… deals 3 damage to that creature's controller.`
+            default => isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : [$fx->target]),
+        };
+        $damage = [];
+        foreach ($hits as $hit) {
+            // `It can't be regenerated.`: its regeneration shields are gone.
+            if (($fx->effect['noRegen'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null) {
+                $hurt->shields = 0;
+            }
+            $damage[] = [$fx->source, (string) $hit, $fx->amount, false, $fx->source->zone === GameObject::BATTLEFIELD ? $fx->source->controller : $fx->controller, $fx->sourceIncarnation ?? $fx->source->incarnation];
+            if (($fx->effect['exileIfDies'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null) {
+                $hurt->exileIfDies = $this->turn;
+            }
+        }
+        $this->startDamageBatch($damage);
+    }
+
+    /** `double_damage_turn` */
+    private function effectDoubleDamageTurn(EffectContext $fx): void
+    {
+        $this->damageEffects[] = ['id' => $this->nextDamageEffectId++, 'controller' => $fx->controller, 'expiresTurn' => $this->turn, 'factor' => 2];
+    }
+
+    /** `prevent_dealing` */
+    private function effectPreventDealing(EffectContext $fx): void
+    {
+        if ($fx->affected !== null) {
+            $fx->affected->preventDealing = $this->turn;
+            $this->log("Damage {$fx->affected->name()} would deal is prevented this turn.");
+        }
+    }
+
+    /** `fog` */
+    private function effectFog(EffectContext $fx): void
+    {
+        $this->fogTurn = $this->turn;
+        $this->log('Combat damage is prevented this turn.');
+    }
+
+    /** `no_prevention` */
+    private function effectNoPrevention(EffectContext $fx): void
+    {
+        $this->unpreventableTurn = $this->turn;
+        $this->log("Damage can't be prevented this turn.");
+    }
+
+    /** `fight` */
+    private function effectFight(EffectContext $fx): void
+    {
+        // `it fights target creature`: the source itself.
+        $fighter = ($fx->effect['selfFight'] ?? false) ? $fx->source : ($fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']));
+        if ($fighter !== null && $fx->affected !== null && $fighter->zone === GameObject::BATTLEFIELD && $fx->affected->zone === GameObject::BATTLEFIELD && $this->isCreature($fighter)) {
+            $damage = [[$fighter, "o:{$fx->affected->id}", $this->power($fighter), false]];
+            if ($fx->effect['mutual'] && $this->isCreature($fx->affected)) {
+                $damage[] = [$fx->affected, "o:{$fighter->id}", $this->power($fx->affected), false];
+            }
+            $this->startDamageBatch($damage);
+            $this->log("{$fighter->name()} ".($fx->effect['mutual'] ? 'fights' : 'deals damage equal to its power to')." {$fx->affected->name()}.");
+        }
+    }
+
+    /** `divided` */
+    private function effectDivided(EffectContext $fx): void
+    {
+        if ($fx->target !== null && $fx->target !== '-') {
+            $this->startDamageBatch([[$fx->source, $fx->target, intdiv($fx->effect['total'], $fx->effect['sharing']) + ($fx->effect['slot'] === 0 ? $fx->effect['total'] % $fx->effect['sharing'] : 0), false, $fx->controller, $fx->sourceIncarnation ?? $fx->source->incarnation]]);
+        }
+    }
+
+    /** `self_damage` */
+    private function effectSelfDamage(EffectContext $fx): void
+    {
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
+            $this->startDamageBatch([[$fx->affected, "o:{$fx->affected->id}:{$fx->affected->incarnation}", $this->power($fx->affected), false]]);
+        }
+    }
+
+    /** `regenerate` */
+    private function effectRegenerate(EffectContext $fx): void
+    {
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
+            $fx->affected->shields++;
+        }
+    }
+
+    /** `prevent` */
+    private function effectPrevent(EffectContext $fx): void
+    {
+        $shielded = ($fx->effect['you'] ?? false) ? "p:{$fx->controller}" : ($fx->affected !== null ? "o:{$fx->affected->id}" : ($fx->target === null ? null : implode(':', array_slice(explode(':', $fx->target), 0, 2))));
+        if ($shielded !== null) {
+            $this->prevent[$shielded] = ($fx->effect['amount'] ?? 0) === 'all' ? PHP_INT_MAX : ($this->prevent[$shielded] ?? 0) + $fx->amount;
+            if ($fx->effect['gain'] ?? false) {
+                $this->preventGain[$shielded] = $fx->controller;
+            }
+        }
+    }
+}

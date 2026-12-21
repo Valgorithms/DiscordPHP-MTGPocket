@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game\Effects;
+
+/**
+ * What happens to a player: life, energy, mana, turns and land drops.
+ *
+ * Used by {@see \MTGPocket\Game\Game}; each method applies the effect types named above it.
+ *
+ * @since 0.8.0
+ */
+trait PlayerEffects
+{
+    /** `gain_life` */
+    private function effectGainLife(EffectContext $fx): void
+    {
+        if ($fx->effect['perOpponent'] ?? false) {
+            $fx->amount *= count($fx->opponents);
+        }
+        if (isset($fx->effect['each'])) {
+            foreach (array_filter($this->turnOrderSeats(), fn (int $seat) => $fx->effect['each'] === 'player' || in_array($seat, $fx->opponents, true)) as $seat) {
+                $this->gainLife($seat, $fx->amount);
+            }
+
+            return;
+        }
+        if (isset($fx->effect['toController'])) {
+            $this->gainLife(str_starts_with((string) $fx->target, 'o:') ? ($this->objects[(int) explode(':', (string) $fx->target)[1]] ?? null)?->controller ?? $fx->controller : $fx->controller, $fx->amount);
+
+            return;
+        }
+        $this->gainLife(isset($fx->effect['target']) && str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $fx->controller, $fx->amount);
+    }
+
+    /** `extort` */
+    private function effectExtort(EffectContext $fx): void
+    {
+        if (($payment = $this->payFor($fx->controller, '{W/B}')) === null) {
+            return;
+        }
+        if ($this->pay($fx->controller, $payment, ['kind' => 'resolution'])) {
+            $this->pendingChoice['nestedSteps'] = [[['type' => 'paid_extort'], null]];
+
+            return;
+        }
+        $this->effectPaidExtort($fx);
+    }
+
+    /** `paid_extort` */
+    private function effectPaidExtort(EffectContext $fx): void
+    {
+        foreach ($fx->opponents as $seat) {
+            $this->players[$seat]->life--;
+            $this->lostLife($seat);
+        }
+        $this->gainLife($fx->controller, count($fx->opponents));
+        $this->log("{$this->players[$fx->controller]->name} extorts.");
+    }
+
+    /** `lose_life` */
+    private function effectLoseLife(EffectContext $fx): void
+    {
+        $seats = match (true) {
+            ($fx->effect['each'] ?? null) === 'player' => array_keys($this->players),
+            isset($fx->effect['each']) => $fx->opponents,
+            isset($fx->effect['you']) => [$fx->controller],
+            // "Its controller loses 2 life": whoever controlled the target; for a countered spell, see the counter effect.
+            isset($fx->effect['toController']) => [str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $this->objects[(int) explode(':', (string) $fx->target)[1]]->controller],
+            default => [(int) substr((string) $fx->target, 2)],
+        };
+        foreach ($seats as $seat) {
+            $this->players[$seat]->life -= $fx->amount;
+            $this->lostLife($seat);
+        }
+    }
+
+    /** `ring` */
+    private function effectRing(EffectContext $fx): void
+    {
+        $this->temptWithRing($fx->controller);
+    }
+
+    /** `add_mana` */
+    private function effectAddMana(EffectContext $fx): void
+    {
+        $this->players[$fx->controller]->manaPool->add((string) $fx->effect['color'], $fx->amount);
+        $this->log("{$this->players[$fx->controller]->name} adds ".str_repeat('{'.$fx->effect['color'].'}', $fx->amount).'.');
+    }
+
+    /** `end_turn` */
+    private function effectEndTurn(EffectContext $fx): void
+    {
+        $this->endingTurn = true;
+    }
+
+    /** `energy` */
+    private function effectEnergy(EffectContext $fx): void
+    {
+        $this->players[$fx->controller]->energy += $fx->amount;
+        $this->log("{$this->players[$fx->controller]->name} gets {$fx->amount} energy.");
+    }
+
+    /** `extra_turn` */
+    private function effectExtraTurn(EffectContext $fx): void
+    {
+        array_unshift($this->extraTurns, $fx->controller);
+        $this->log("{$this->players[$fx->controller]->name} will take an extra turn after this one.");
+    }
+
+    /** `extra_land` */
+    private function effectExtraLand(EffectContext $fx): void
+    {
+        // One more land drop this turn: as if one fewer land had been played (reset each turn).
+        $this->players[$fx->controller]->landsPlayed--;
+    }
+}
