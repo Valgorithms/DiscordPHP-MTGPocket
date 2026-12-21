@@ -20,7 +20,8 @@ $check = in_array('--check', $argv, true);
 $file = $root.'/config/coverage-evidence.json';
 $json = (string) file_get_contents($file);
 $pins = json_decode($json, true, flags: JSON_THROW_ON_ERROR)['sourcePins'] ?? [];
-$start = strpos($json, '"sourcePins"');
+// The top-level block; evidence entries above it may quote a `sourcePins` of their own.
+$start = strpos($json, "\n  \"sourcePins\"");
 $end = $start === false ? false : strpos($json, '}', $start);
 if ($pins === [] || $start === false || $end === false) {
     fwrite(STDERR, "No sourcePins block found.\n");
