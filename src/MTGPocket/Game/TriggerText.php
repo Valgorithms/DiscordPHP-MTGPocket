@@ -1,0 +1,897 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Triggered abilities (rule 603), for {@see TextParser}: which event a line
+ * waits for, then what it does.
+ *
+ * To read a new event, add a row to {@see TRIGGERS}. The first row that fits
+ * wins, so a narrower wording goes above a wider one. A wording that is only
+ * another way to write one that is read already goes in {@see REWORDINGS},
+ * and a whole line with effects of its own in {@see FIXED}.
+ */
+trait TriggerText
+{
+    /**
+     * Whole lines with effects of their own: pattern, event (or events), effects, what else the trigger holds.
+     */
+    private const array FIXED = [
+        // Optional at resolution: declining is not the same as failing to find a land.
+        ['/^When CARDNAME enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle\.$/', 'enters', [['type' => 'optional_basic_land_search']]],
+        ['/^When CARDNAME dies, you may search your library for a basic land card, put it onto the battlefield tapped, then shuffle\.$/', 'dies', [['type' => 'optional_basic_land_search']]],
+        // Solemn Simulacrum.
+        ['/^When CARDNAME dies, you may draw a card\.$/', 'dies', [['type' => 'optional_death_draw']]],
+        // The artifact's battlefield mana value, before movement changes its face.
+        ["/^Whenever an artifact is put into a graveyard from the battlefield, put a number of \\+1\\/\\+1 counters equal to that artifact's mana value on CARDNAME\\.$/", 'artifact_to_graveyard_any', [['type' => 'counters', 'amount' => 'departing_mana_value', 'self' => true]], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, put a \+1\/\+1 counter on CARDNAME and a \+1\/\+1 counter on each Golem you control\.$/', 'artifact_to_graveyard_any', [['type' => 'counters', 'amount' => 1, 'self' => true], ['type' => 'counters', 'amount' => 1, 'each' => 'yours', 'subtype' => 'Golem']], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, you may pay \{R\}\. If you do, create a 1\/1 red Goblin creature token\. It gains haste until end of turn\.$/', 'artifact_to_graveyard_any', [['type' => 'optional_red_goblin']], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, you may untap CARDNAME\.$/', 'artifact_to_graveyard_any', [['type' => 'optional_source_untap']], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, you may put a \+1\/\+1 counter on CARDNAME\.$/', 'artifact_to_graveyard_any', [['type' => 'optional_source_counter']], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, CARDNAME gets \+2\/\+0 until end of turn\.$/', 'artifact_to_graveyard_any', [['type' => 'pump', 'power' => 2, 'toughness' => 0, 'keywords' => [], 'self' => true]], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, you may gain 5 life\.$/', 'artifact_to_graveyard_any', [['type' => 'optional_life_gain', 'amount' => 5]], ['objectKind' => 'artifact']],
+        ['/^Whenever an artifact is put into a graveyard from the battlefield, you may have target opponent lose 1 life\.$/', 'artifact_to_graveyard_any', [['type' => 'optional_life_loss', 'amount' => 1, 'target' => 'opponent']], ['objectKind' => 'artifact']],
+        // The Quests: Pure Flame, Ancient Secrets, Gemblades and Gravelord, and the Expeditions.
+        ['/^Whenever a source you control deals damage to an opponent, you may put a quest counter on CARDNAME\.$/', 'your_source_damages_opponent', [['type' => 'optional_source_counter', 'kind' => 'quest']]],
+        ['/^Whenever a card is put into your graveyard from anywhere, you may put a quest counter on CARDNAME\.$/', 'card_to_graveyard_yours', [['type' => 'optional_source_counter', 'kind' => 'quest']]],
+        ['/^Whenever a creature you control deals combat damage to a creature, you may put a quest counter on CARDNAME\.$/', 'your_creature_combat_damages_creature', [['type' => 'optional_source_counter', 'kind' => 'quest']]],
+        ['/^Whenever a creature dies, you may put a quest counter on CARDNAME\.$/', ['creature_dies_other', 'creature_dies_any'], [['type' => 'optional_source_counter', 'kind' => 'quest']]],
+        ['/^(?:Landfall — )?Whenever a land (?:you control enters|enters the battlefield under your control|enters under your control), you may put a quest counter on CARDNAME\.$/', 'landfall', [['type' => 'optional_source_counter', 'kind' => 'quest']]],
+        // Frostwalk Bastion, Kashi-Tribe: the creature it dealt damage to; see Game::combatDamage().
+        ["/^Whenever CARDNAME deals combat damage to a creature, tap that creature and it doesn't untap during its controller's next untap step\\.$/", 'combat_damage_creature', [['type' => 'tap', 'target' => 'creature', 'freeze' => true]]],
+        ["/^Whenever CARDNAME deals combat damage to a creature, that creature doesn't untap during its controller's next untap step\\.$/", 'combat_damage_creature', [['type' => 'freeze', 'target' => 'creature']]],
+        ["/^Whenever CARDNAME deals damage to a creature, that creature doesn't untap during its controller's next untap step\\.$/", 'damages_creature', [['type' => 'freeze', 'target' => 'creature']]],
+        // Basilisks: without "combat", any damage counts and the creature is destroyed at the next end of combat.
+        ['/^Whenever CARDNAME deals combat damage to a creature, destroy that creature at end of combat\.$/', 'combat_damage_creature', [['type' => 'destroy_end_combat', 'target' => 'creature']]],
+        ['/^Whenever CARDNAME deals damage to a creature, destroy that creature at end of combat\.$/', 'damages_creature', [['type' => 'destroy_end_combat', 'target' => 'creature']]],
+        // The werewolves of Innistrad (rule 701.28).
+        ['/^At the beginning of each upkeep, if no spells were cast last turn, transform CARDNAME\.?$/', 'each_upkeep', [['type' => 'transform', 'self' => true, 'if' => 'no_spells']]],
+        ['/^At the beginning of each upkeep, if a player cast two or more spells last turn, transform CARDNAME\.?$/', 'each_upkeep', [['type' => 'transform', 'self' => true, 'if' => 'two_spells']]],
+    ];
+
+    /** Wordings that mean one that is read already, changed in this order. */
+    private const array REWORDINGS = [
+        // Creatures only attack players here (see Game::declareAttackers()), so "or planeswalker" adds nothing.
+        '/deals combat damage to a player(?:, planeswalker,)? or (?:planeswalker|battle)\b/' => 'deals combat damage to a player',
+        // Creatures attack only opponents, so their combat damage to a player is always to an opponent.
+        '/^(Whenever CARDNAME deals combat damage to) an opponent,/' => '$1 a player,',
+        // `Whenever another creature you control enters, if it has power 3 or greater, …`: read as `… with power 3 or greater enters, …`.
+        '/^Whenever (another|a) creature you control enters, if it has power (\d+) or greater, /' => 'Whenever $1 creature you control with power $2 or greater enters, ',
+        // `Whenever another creature you control enters, if it's a Human, …`: read as `Whenever another Human you control enters, …`.
+        '/^Whenever (another|a) creature you control enters, if it\'s an? ([A-Z][a-z]+), /' => 'Whenever $1 $2 you control enters, ',
+        // `Whenever you attack with two or more creatures, …`: an intervening if on how many attacked.
+        '/^Whenever you attack with (\w+) or more creatures, /' => 'Whenever you attack, if you attacked with $1 or more creatures this combat, ',
+        // `Whenever an opponent casts a spell during your turn, …`: an intervening if.
+        '/^(Whenever an opponent casts (?:a|an) [a-z ]*spell) during your turn, /' => "\$1, if it's your turn, ",
+        // `Whenever CARDNAME attacks while you control a Dragon, …`: an intervening if.
+        '/^Whenever CARDNAME attacks while you control (an? [A-Z][a-z]+), /' => 'Whenever CARDNAME attacks, if you control $1, ',
+        // Exert (rule 701.43): `You may exert CARDNAME as it attacks. When you do, …` is an attack trigger.
+        '/^You may exert CARDNAME as it attacks\. When you do, /' => 'Whenever CARDNAME attacks, you may exert CARDNAME. When you do, ',
+    ];
+
+    /** What `When CARDNAME …` waits for. */
+    private const array OWN_EVENTS = [
+        'enters' => 'enters', 'enters the battlefield' => 'enters', 'leaves the battlefield' => 'leaves', 'dies' => 'dies',
+        'is put into a graveyard from the battlefield' => 'to_graveyard', 'is put into a graveyard from anywhere' => 'to_graveyard_anywhere',
+        'attacks' => 'attacks', 'attacks alone' => 'attacks_alone', 'blocks' => 'blocks', 'becomes blocked' => 'blocked',
+        'blocks a creature' => 'blocks_creature', 'becomes blocked by a creature' => 'blocked_by_creature', 'deals combat damage to a player' => 'combat_damage',
+        'is turned face up' => 'turned_face_up', 'becomes tapped' => 'becomes_tapped', 'exploits a creature' => 'exploits', 'becomes monstrous' => 'monstrous', 'mutates' => 'mutates',
+        'becomes the target of a spell or ability' => 'targeted',
+        'becomes the target of a spell or ability an opponent controls' => 'targeted_by_opponent',
+        'becomes the target of a spell or ability you control' => 'targeted_by_you',
+        'becomes the target of a spell' => 'targeted_by_spell',
+        'becomes the target of an Aura spell' => 'targeted_by_aura_spell',
+    ];
+
+    /** What `Whenever you cast …` waits for; see Game::castTriggers() for the zone and the kicker. */
+    private const array CASTS = [
+        'a noncreature spell' => 'cast_noncreature', 'an instant or sorcery spell' => 'cast_instant_sorcery', 'a spell' => 'cast_spell', 'a Spirit or Arcane spell' => 'cast_spirit_arcane',
+        'a creature spell' => 'cast_creature', 'an artifact spell' => 'cast_artifact', 'an enchantment spell' => 'cast_enchantment',
+        'a white spell' => 'cast_color_W', 'a blue spell' => 'cast_color_U', 'a black spell' => 'cast_color_B', 'a red spell' => 'cast_color_R', 'a green spell' => 'cast_color_G',
+        'a multicolored spell' => 'cast_multicolored', 'a spell from your graveyard' => 'cast_from_graveyard',
+        'a spell from exile' => 'cast_from_exile', 'a spell from anywhere other than your hand' => 'cast_not_from_hand', 'a kicked spell' => 'cast_kicked',
+    ];
+
+    private const array CASTER_KIND = ['you cast' => 'you_cast_kind', 'an opponent casts' => 'opponent_cast_kind'];
+
+    /** Words that would name the creatures a "one or more" trigger does not remember. */
+    private const string THEM = 'it|its|they|them|their|those creatures';
+
+    /**
+     * What each wording waits for. The last group is what the ability does. A row holds:
+     *
+     *  - the pattern;
+     *  - the event, with `$1` for a group, or `[group, [words => event]]`; words not listed do not fit;
+     *  - or, for wordings a row cannot say, the name of a method that reads them;
+     *  - and options:
+     *    `not`     words the rest may not use, as the trigger cannot tell what they mean;
+     *    `extra`   what else the trigger holds: `$2` is a group (left out when empty), `?$2` true when the group is there, `$1=another` whether it is that, `#2` the number read by `number`;
+     *    `number`  a group that is a number, in words or digits;
+     *    `subtype` a group that is a creature or other subtype, in either number;
+     *    `on`      `creature` or `noncreature`: only on a card that is (is not) one;
+     *    `whole`   events that all trigger it, when the rest is read as it stands; `itself` adds the card's own death when it is a creature;
+     *    `player`  "that player" is the one the event is about, untargeted;
+     *    `reword`  a pattern and what to change it to, in the rest.
+     */
+    private const array TRIGGERS = [
+        ['/^When CARDNAME becomes level (\d+), (.+)$/', 'class_level_$1'],
+        ['/^(?:When|Whenever) CARDNAME ([^,]+?)( while saddled)?, (.+)$/', [1, self::OWN_EVENTS], ['extra' => ['saddled' => '?$2']]],
+        ['/^(?:When|Whenever) CARDNAME (blocks or becomes blocked|attacks or blocks), (.+)$/', 'readTwoCombatEvents'],
+        ['/^Whenever a (nontoken )?creature an opponent controls dies, (.+)$/', 'creature_dies_any', ['extra' => ['nontoken' => '?$1']]],
+        ['/^When you cycle CARDNAME, (.+)$/', 'cycled'],
+        ['/^Whenever you cycle (?:a|another) card, (.+)$/', 'you_cycle'],
+        // "That player" is that opponent (or, each player's upkeep, the active player); see Game::trigger().
+        ["/^At the beginning of each opponent's upkeep, (.+)$/", 'opponent_upkeep', ['player' => true]],
+        ["/^At the beginning of each (?:player's )?upkeep, (?!if (?:no spells were|a player) cast )(.+)$/", 'each_upkeep', ['player' => true]],
+        ["/^At the beginning of each opponent's end step, (.+)$/", 'opponent_end_step', ['player' => true]],
+        ['/^Whenever a player draws a card, (.+)$/', 'any_draw', ['player' => true]],
+        ['/^Whenever an opponent draws a card, (.+)$/', 'opponent_draw', ['player' => true]],
+        ['/^Whenever an opponent loses life during your turn, (.+)$/', 'opponent_loses_life_your_turn', ['player' => true]],
+        ['/^Whenever an opponent loses life, (.+)$/', 'opponent_loses_life', ['player' => true]],
+        ["/^Whenever a land enters (?:the battlefield )?under an opponent's control, (.+)$/", 'opponent_landfall', ['player' => true]],
+        // Any damage, not only combat; see Game::dealDamage().
+        ['/^(?:When|Whenever) CARDNAME deals damage to (a player|an opponent), (.+)$/', [1, ['a player' => 'damages_player', 'an opponent' => 'damages_opponent']], ['player' => true]],
+        // The card discarded is the context; see Game::discardedBy().
+        ['/^Whenever you (?:cycle or )?discard an? (creature|land|artifact|enchantment|instant or sorcery) card, (.+)$/', 'you_discard_kind', ['not' => 'it|that card', 'extra' => ['objectKind' => '$1']]],
+        ['/^Whenever an opponent (?:cycles or )?discards a card, (.+)$/', 'opponent_discards', ['not' => 'it|that card', 'player' => true]],
+        // "One or more" triggers once for them all. A permanent is never discarded, so "another card" is any card.
+        ['/^Whenever you (?:cycle or )?discard (a card|another card|one or more cards), (.+)$/', [1, ['a card' => 'you_discard', 'another card' => 'you_discard', 'one or more cards' => 'you_discard_batch']]],
+        // Mana abilities do not use the stack and never get to Game::activate().
+        ["/^Whenever you activate (an ability that isn't a mana ability|an exhaust ability)(?: that isn't a mana ability)?, (.+)$/", [1, ['an ability that isn\'t a mana ability' => 'you_activate', 'an exhaust ability' => 'you_activate_exhaust']], ['not' => 'it|that ability']],
+        // The Nth total mana spent this turn; see Game::pay().
+        ['/^Whenever you expend (\d+), (.+)$/', 'expend_$1'],
+        ['/^Whenever a creature you control explores, (.+)$/', 'creature_explores'],
+        ['/^Whenever another creature you control explores, (.+)$/', 'creature_explores', ['extra' => ['objectKind' => 'creature', 'other' => true]]],
+        ['/^Whenever (a|another) (permanent|creature) you control is turned face up, (.+)$/', 'permanent_turned_face_up', ['extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        // "It" is that creature; see Game::checkStateBasedActions().
+        ['/^Whenever a creature you control becomes tapped, (.+)$/', 'creature_becomes_tapped'],
+        ['/^Whenever (another) (creature) you control becomes tapped, (.+)$/', 'creature_becomes_tapped', ['extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        ['/^Whenever (an?|another) ([A-Z][a-z]+) you control becomes tapped, (.+)$/', 'creature_becomes_tapped', ['subtype' => 2, 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        ['/^Whenever a creature an opponent controls becomes tapped, (.+)$/', 'opponent_creature_becomes_tapped'],
+        ['/^Whenever you commit a crime, (.+)$/', 'you_commit_crime'],
+        ['/^Whenever you forage, (.+)$/', 'you_forage'],
+        ['/^Whenever you play a land, (.+)$/', 'you_play_land'],
+        // Itself included unless "another"; see Game::moveTo().
+        ['/^Whenever (a|another) (nontoken creature|creature token|token|nontoken permanent|creature|permanent|artifact|enchantment|land|[A-Z][a-z]+) you control leaves the battlefield, (.+)$/', 'permanent_leaves_yours', ['not' => 'it|its|that creature|that permanent', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        ['/^Whenever a creature dealt damage by CARDNAME this turn dies, (.+)$/', 'damaged_dies'],
+        ['/^At the beginning of (combat on your turn|each combat|your draw step|your upkeep|your end step|the end step|each end step), (.+)$/', [1, ['combat on your turn' => 'begin_combat', 'each combat' => 'each_combat', 'your draw step' => 'draw_step', 'your upkeep' => 'upkeep', 'your end step' => 'end_step', 'the end step' => 'each_end_step', 'each end step' => 'each_end_step']]],
+        ['/^Whenever an opponent casts a spell, (.+)$/', 'opponent_cast'],
+        ['/^Whenever an opponent casts their (first|second) spell each turn, (.+)$/', [1, ['first' => 'opponent_first_spell', 'second' => 'opponent_second_spell']]],
+        ['/^Whenever an opponent casts an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell, (.+)$/', 'opponent_cast_kind', ['extra' => ['objectKind' => '$1']]],
+        ['/^At the beginning of your (?:first|precombat) main phase, (you may pay \{.+)$/', 'readPayToTransform'],
+        ['/^At the beginning of your (first|precombat|second|postcombat) main phase, (.+)$/', [1, ['first' => 'first_main', 'precombat' => 'first_main', 'second' => 'second_main', 'postcombat' => 'second_main']]],
+        ["/^At the beginning of enchanted player's upkeep, (.+)$/", 'readCurse'],
+        ['/^(?:Landfall — )?Whenever a land (?:you control enters|enters the battlefield under your control|enters under your control), (.+)$/', 'landfall'],
+        ['/^Whenever CARDNAME or another Ally (?:you control enters|enters the battlefield under your control)(?: the battlefield)?, (.+)$/', '', ['whole' => ['enters', 'ally_enters_other']]],
+        // "It" is that creature; see Game::attachedTrigger().
+        ['/^(?:When|Whenever) (?:equipped|enchanted) creature (attacks|blocks|deals combat damage to a player|dies), (.+)$/', [1, ['attacks' => 'attached_attacks', 'blocks' => 'attached_blocks', 'deals combat damage to a player' => 'attached_combat_damage', 'dies' => 'attached_dies']]],
+        ['/^Whenever an? (equipped|enchanted) creature you control (attacks|blocks|deals combat damage to a player), (.+)$/', [2, ['attacks' => 'creature_attacks', 'blocks' => 'creature_blocks', 'deals combat damage to a player' => 'creature_combat_damage']], ['extra' => ['objectKind' => '$1 creature', 'other' => false]]],
+        ['/^Whenever (?:an?|another) (?:creature|[A-Z][a-z]+) you control(?: with [a-z0-9 ]+)? (?:attacks alone|attacks|blocks|becomes blocked|deals combat damage to a player), (.+)$/', 'readCreatureInCombat'],
+        ['/^Whenever a creature (?:attacks you|an opponent controls attacks), (.+)$/', 'opponent_creature_attacks'],
+        // More than at the last check; see Game::checkStateBasedActions().
+        ['/^Whenever one or more \+1\/\+1 counters are put on (CARDNAME|a creature you control), (.+)$/', [1, ['CARDNAME' => 'counters_put', 'a creature you control' => 'counters_put_creature']], ['not' => 'it|its|that creature|that many']],
+        ['/^Whenever one or more \+1\/\+1 counters are put on another creature you control, (.+)$/', 'counters_put_creature', ['not' => 'it|its|that creature|that many', 'extra' => ['objectKind' => 'creature', 'other' => true]]],
+        ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
+        ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
+        // Once, however many; see Game::combatDamage() and Game::declareAttackers().
+        ['/^Whenever one or more creatures you control deal combat damage to a player, (.+)$/', 'you_combat_damage_batch', ['not' => 'they|those creatures|that player']],
+        ['/^Whenever one or more creatures (?|you control with power (\w+) or greater|with power (\w+) or greater you control) attack, (.+)$/', 'you_attack_strongest', ['not' => self::THEM, 'number' => 1, 'extra' => ['minPower' => '#1']]],
+        ['/^Whenever (?|one or more ([A-Z][a-z]+) you control attack|you attack with one or more ([A-Z][a-z]+)), (.+)$/', 'you_attack_kind', ['not' => self::THEM, 'subtype' => 1, 'extra' => ['objectKind' => '$1']]],
+        ['/^Whenever an opponent attacks(?: with one or more creatures)?, (.+)$/', 'opponent_attack', ['not' => self::THEM.'|that player']],
+        ['/^Whenever (?:you attack|one or more creatures you control attack), (.+)$/', 'you_attack', ['reword' => ['/^they (get|gain)/', 'attacking creatures you control $1']]],
+        ['/^Whenever (?:another|a) creature (?:you control )?with power \w+ or greater enters(?: the battlefield)?(?: under your control)?, (.+)$/', 'readStrongCreatureEnters'],
+        // Once for creatures dying together. Without "other" only on a noncreature, which is never among them.
+        ['/^Whenever one or more other (nontoken )?creatures you control die, (.+)$/', 'creature_dies_other', ['not' => self::THEM, 'extra' => ['batch' => true, 'nontoken' => '?$1']]],
+        ['/^Whenever one or more (nontoken )?creatures you control die, (.+)$/', 'creature_dies_other', ['on' => 'noncreature', 'not' => self::THEM, 'extra' => ['batch' => true, 'nontoken' => '?$1']]],
+        // Only created tokens enter in batches, so nontoken creatures entering together each trigger it.
+        ['/^Whenever one or more other nontoken creatures you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['not' => self::THEM, 'extra' => ['objectKind' => 'nontoken creature', 'other' => true]]],
+        ['/^Whenever one or more nontoken creatures you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['on' => 'noncreature', 'not' => self::THEM, 'extra' => ['objectKind' => 'nontoken creature', 'other' => true]]],
+        ['/^Whenever one or more other creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['not' => self::THEM]],
+        ['/^Whenever one or more creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['on' => 'noncreature', 'not' => self::THEM]],
+        ['/^Whenever another creature you control enters(?: the battlefield)?, (.+)$/', 'creature_enters_other'],
+        // On a noncreature it is any other creature; on a creature, itself too.
+        ['/^Whenever a creature you control enters(?: the battlefield)?, (.+)$/', 'creature_enters_other', ['on' => 'noncreature']],
+        ['/^Whenever a creature you control enters(?: the battlefield)?, (.+)$/', '', ['on' => 'creature', 'not' => 'it|its|that creature(?:\'s)?', 'whole' => ['enters', 'creature_enters_other']]],
+        ["/^Whenever (?:another|a) (?:nontoken )?creature (?:enters(?: the battlefield)?|an opponent controls enters|enters(?: the battlefield)? under an opponent's control), (.+)$/", 'readAnyCreatureEnters'],
+        ['/^(?:When|Whenever) (a|another) (?!Creature )([A-Z][a-z]+) you control enters(?: the battlefield)?, (.+)$/', 'subtype_enters', ['extra' => ['subtype' => '$2', 'other' => '$1=another']]],
+        ["/^Whenever (?:an?|another) .+ enters(?: the battlefield)?(?: under your control| under an opponent's control)?, (.+)$/", 'readPermanentEnters'],
+        ['/^Whenever (a|another) (creature|permanent|artifact|enchantment|land|[A-Z][a-z]+) you control becomes the target of a spell or ability( an opponent controls| you control)?, (.+)$/', [3, ['' => 'yours_targeted', ' an opponent controls' => 'yours_targeted_by_opponent', ' you control' => 'yours_targeted_by_you']], ['not' => 'it|its|that (?:spell|ability|creature|permanent)', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        ['/^Whenever (an|another) (nontoken )?artifact you control is put into a graveyard from the battlefield, (.+)$/', 'artifact_to_graveyard', ['not' => 'it|its|that artifact', 'extra' => ['objectKind' => 'artifact', 'other' => '$1=another', 'nontoken' => '?$2']]],
+        ['/^Whenever (an?|another) (enchantment|land|permanent|nontoken permanent|[A-Z][a-z]+) you control is put into a graveyard from the battlefield, (.+)$/', 'permanent_to_graveyard_yours', ['not' => 'it|its|that (?:card|permanent|land|enchantment)', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        // A token goes to a graveyard only from the battlefield.
+        ['/^Whenever (an?|another) (Treasure|Food|Clue|Blood) you control is put into a graveyard, (.+)$/', 'permanent_to_graveyard_yours', ['not' => 'it|its|that (?:card|permanent|land|enchantment)', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        ['/^Whenever (an?|another) (?!Creature |Artifact )(enchantment|land|nontoken permanent|[A-Z][a-z]+) is put into a graveyard from the battlefield, (.+)$/', 'permanent_to_graveyard_any', ['not' => 'it|its|that (?:card|permanent|land|enchantment|player)|its controller|its owner', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        ['/^Whenever (you sacrifice|a player sacrifices|an opponent sacrifices) (an?|another) (permanent|creature|artifact|enchantment|land|token|nontoken creature|nontoken permanent|[A-Z][a-z]+), (.+)$/', [1, ['you sacrifice' => 'you_sacrifice', 'a player sacrifices' => 'player_sacrifices', 'an opponent sacrifices' => 'opponent_sacrifices']], ['not' => 'it|its|that (?:permanent|creature|artifact|enchantment|land|token|player)', 'extra' => ['objectKind' => '$3', 'other' => '$2=another']]],
+        ['/^Whenever (?:an?|another) (?:nontoken )?(?!Creature |Artifact )[A-Z][a-z]+ you control dies, (.+)$/', 'readSubtypeDies'],
+        // Once for another creature dying, and once for itself when it is a creature (a card, so never a token).
+        ['/^Whenever a (nontoken )?creature you control dies, (.+)$/', '', ['whole' => ['creature_dies_other'], 'itself' => true, 'extra' => ['nontoken' => '?$1']]],
+        ['/^Whenever a creature (token) you control dies, (.+)$/', '', ['whole' => ['creature_dies_other'], 'extra' => ['tokenOnly' => '?$1']]],
+        ['/^Whenever a (nontoken )?creature dies, (.+)$/', '', ['whole' => ['creature_dies_other', 'creature_dies_any'], 'itself' => true, 'not' => 'target|it|its|that creature', 'extra' => ['nontoken' => '?$1']]],
+        // Its counters and power as it last existed on the battlefield; see Game::$diedWithCounter and Game::$diedPower.
+        ['/^Whenever a creature you control with a \+1\/\+1 counter on it dies, (.+)$/', '', ['whole' => ['creature_dies_other'], 'itself' => true, 'not' => 'target|it|its|that creature', 'extra' => ['diedWithCounter' => true]]],
+        ['/^Whenever another creature you control with a \+1\/\+1 counter on it dies, (.+)$/', '', ['whole' => ['creature_dies_other'], 'not' => 'target|it|its|that creature', 'extra' => ['diedWithCounter' => true]]],
+        ['/^Whenever a creature you control (?|with power (\w+) or greater dies|dies, if it had power (\w+) or greater), (.+)$/', '', ['whole' => ['creature_dies_other'], 'itself' => true, 'not' => 'target|it|its|that creature', 'number' => 1, 'extra' => ['diedMinPower' => '#1']]],
+        ['/^Whenever another creature you control (?|with power (\w+) or greater dies|dies, if it had power (\w+) or greater), (.+)$/', '', ['whole' => ['creature_dies_other'], 'not' => 'target|it|its|that creature', 'number' => 1, 'extra' => ['diedMinPower' => '#1']]],
+        ['/^Whenever another (nontoken )?creature you control dies, (.+)$/', 'creature_dies_other', ['extra' => ['nontoken' => '?$1']]],
+        // `creature_dies_any` fires for other players' creatures, so this listens to both; see triggerBody().
+        ['/^Whenever another (nontoken )?creature dies, (.+)$/', 'creature_dies_other', ['extra' => ['anyController' => true, 'nontoken' => '?$1']]],
+        ['/^Whenever a player casts (?:a spell|an? (?:creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell), (CARDNAME deals \w+ damage to that player|that player loses \w+ life)\.$/', 'readAnyCaster'],
+        // Any player's spell, the caster's own included; see Game::castSpell().
+        ['/^Whenever a player casts a spell, (.+)$/', 'any_cast', ['not' => 'that player|its controller|that spell|it']],
+        ['/^Whenever a player casts (?|an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored|[A-Z][a-z]+) spell|a spell with (mana value \d+ or (?:greater|less))), (.+)$/', 'any_cast_kind', ['not' => 'that player|its controller|that spell|it', 'extra' => ['objectKind' => '$1']]],
+        // Kor Firewalker, the Crystal Rods.
+        ['/^Whenever a player casts an? (white|blue|black|red|green) spell, (.+)$/', [1, ['white' => 'any_cast_color_W', 'blue' => 'any_cast_color_U', 'black' => 'any_cast_color_B', 'red' => 'any_cast_color_R', 'green' => 'any_cast_color_G']], ['reword' => ['/^you may gain (\w+) life\.?$/', 'you gain $1 life.']]],
+        ['/^Whenever you draw a card, (.+)$/', 'you_draw'],
+        ['/^Whenever you draw your second card each turn, (.+)$/', 'second_draw'],
+        ['/^Whenever you create an? (?:(creature|artifact|[A-Z][a-z]+) )?tokens?, (.+)$/', 'you_create_token', ['not' => 'it|that token|they|those tokens', 'extra' => ['objectKind' => '$1']]],
+        // Once per batch of tokens; see Game::createToken().
+        ['/^Whenever you create one or more tokens?, (.+)$/', 'you_create_tokens', ['not' => 'it|that token|they|those tokens']],
+        ['/^Whenever one or more tokens you control enter(?: the battlefield)?, (.+)$/', 'you_create_tokens', ['not' => 'it|that token|they|those tokens|them']],
+        ['/^Whenever you mill one or more cards, (.+)$/', 'you_mill'],
+        ['/^Whenever you (scry|surveil), (.+)$/', 'you_$1'],
+        ['/^Whenever you lose life during your turn, (.+)$/', 'you_lose_life_your_turn'],
+        ['/^Whenever you lose life, (.+)$/', 'you_lose_life'],
+        ['/^Whenever an opponent gains life, (.+)$/', 'opponent_gains_life', ['not' => 'that player']],
+        ['/^Whenever you gain life for the first time each turn, (.+)$/', 'first_gain_life'],
+        ['/^Whenever you gain life, (.+)$/', 'gain_life'],
+        ['/^(?:Heroic — )?Whenever you cast a spell that targets CARDNAME, (.+)$/u', 'heroic'],
+        // Once for each such spell, however many creatures it targets.
+        ["/^Whenever you cast an? (?:(instant or sorcery|noncreature|creature) )?spell that targets (?:a|one or more) creatures? (you control|an opponent controls|your opponents control|you don't control), (.+)$/u", [2, ['you control' => 'heroic_any', 'an opponent controls' => 'cast_targets_opponent_creature', 'your opponents control' => 'cast_targets_opponent_creature', 'you don\'t control' => 'cast_targets_opponent_creature']], ['not' => 'it|its|that creature|that spell|those creatures', 'extra' => ['objectKind' => '$1']]],
+        // The kinds of spell are those of Selector::event().
+        ['/^Whenever (you cast|an opponent casts) a spell that has an X in its mana cost, (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => 'x spell']]],
+        ["/^Whenever you cast a spell during (your|an opponent's) turn, (.+)$/", [1, ['your' => 'cast_spell_your_turn', 'an opponent\'s' => 'cast_spell_opponent_turn']]],
+        ["/^Whenever you cast your first spell during each opponent's turn, (.+)$/", 'first_spell_opponent_turn'],
+        ['/^Whenever you cast your (first|second|third) spell each turn, (.+)$/', [1, ['first' => 'first_spell', 'second' => 'second_spell', 'third' => 'third_spell']]],
+        ['/^Whenever (you cast|an opponent casts) a (historic|legendary|colorless) spell, (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => '$2']]],
+        ['/^Whenever (you cast|an opponent casts) a creature spell (?:that has|with) (flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|defender), (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => 'creature with $2']]],
+        ['/^Whenever (you cast|an opponent casts) a creature spell with (power|toughness) (\w+) or greater, (.+)$/', [1, self::CASTER_KIND], ['number' => 3, 'extra' => ['objectKind' => 'creature with $2 $3 or greater']]],
+        ['/^Whenever (you cast|an opponent casts) a spell with (mana value \d+ or (?:greater|less)), (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => '$2']]],
+        ['/^Whenever (you cast|an opponent casts) an? (creature|noncreature|artifact|enchantment) spell with (mana value \d+ or (?:greater|less)), (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => '$2 with $3']]],
+        ['/^Whenever (you cast|an opponent casts) an? (?!Spirit |Arcane )([A-Z][a-z]+) spell, (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => '$2']]],
+        ['/^Whenever (?:you cast|an opponent casts) an? (?:[A-Z][a-z]+, )*[A-Z][a-z]+,? or [A-Z][a-z]+ spell, (.+)$/', 'readCastOfSubtypes'],
+        ['/^Whenever you cast ([^,]+), (.+)$/', [1, self::CASTS]],
+        // `When you cast this spell, draw a card.` (rule 603.2): it triggers from the stack and resolves even if the spell is countered.
+        ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)']],
+    ];
+
+    /**
+     * A triggered ability this engine knows the event of.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function triggered(string $line, array &$result): bool
+    {
+        // `Whenever you cast a noncreature spell during an opponent's turn, …`: the same trigger, checked against whose turn it is.
+        if (preg_match("/^(Whenever you cast an? (?!spell\b)[\w ]+? spell) during (your|an opponent's) turn, (.+)$/", $line, $m)) {
+            $found = $result;
+            if (! self::triggered("{$m[1]}, {$m[3]}", $found) || ($last = array_key_last($found['triggered'] ?? [])) === null || isset($found['triggered'][$last]['if'])
+                || count($found['triggered']) !== count($result['triggered'] ?? []) + 1) {
+                return false;
+            }
+            $found['triggered'][$last] = ['text' => $line, 'if' => $m[2] === 'your' ? 'your_turn' : 'opponent_turn'] + $found['triggered'][$last];
+            $result = $found;
+
+            return true;
+        }
+        foreach (self::FIXED as $fixed) {
+            [$pattern, $events, $effects, $extra] = $fixed + [3 => []];
+            if (preg_match($pattern, $line)) {
+                self::addTriggers($result, $line, (array) $events, $effects, $extra);
+
+                return true;
+            }
+        }
+        // Valiant: `Whenever CARDNAME becomes the target of a spell or ability you control for the first time each turn, …`: see Game::trigger().
+        // `Whenever …, draw a card. This ability triggers only once each turn.`: the same record.
+        if (preg_match('/^(Whenever .+?) for the first time each turn, (.+)$/', $line, $once) || preg_match('/^(Whenever [^.]+?), (.+\.) This ability triggers only once each turn\.$/', $line, $once)) {
+            $before = count($result['triggered'] ?? []);
+            if (! self::triggered("{$once[1]}, {$once[2]}", $result)) {
+                return false;
+            }
+            for ($i = $before; $i < count($result['triggered']); $i++) {
+                $result['triggered'][$i] = ['text' => $line, 'oncePerTurn' => true] + $result['triggered'][$i];
+            }
+
+            return true;
+        }
+        foreach (self::REWORDINGS as $from => $to) {
+            $line = (string) preg_replace($from, $to, $line);
+        }
+
+        return self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result);
+    }
+
+    /**
+     * One trigger for each event, with the same effects.
+     *
+     * @param array    $result
+     * @param string   $line
+     * @param string[] $events
+     * @param array[]  $effects
+     * @param array    $extra
+     */
+    private static function addTriggers(array &$result, string $line, array $events, array $effects, array $extra = []): void
+    {
+        foreach ($events as $event) {
+            $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + $extra;
+        }
+    }
+
+    /**
+     * Reads a line with the first row of {@see TRIGGERS} that fits it.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function triggeredByTable(string $line, array &$result): bool
+    {
+        foreach (self::TRIGGERS as $row) {
+            [$pattern, $event, $options] = $row + [2 => []];
+            if (! preg_match($pattern, $line, $m)) {
+                continue;
+            }
+            if (is_string($event) && str_starts_with($event, 'read')) {
+                if (($read = self::{$event}($line, $m, $result)) !== null) {
+                    return $read;
+                }
+
+                continue;
+            }
+            $text = end($m);
+            $event = is_array($event) ? $event[1][$m[$event[0]]] ?? null : self::filled($event, $m);
+            if ($event === null || (isset($options['not']) && preg_match("/\\b(?:{$options['not']})\\b/", $text))
+                || (isset($options['on']) && ($options['on'] === 'creature') !== self::$creature)
+                || (isset($options['number']) && ! is_int($m[$options['number']] = self::amount($m[$options['number']])))
+                || (isset($options['subtype']) && ($m[$options['subtype']] = self::subtypeOf($m[$options['subtype']])) === null)) {
+                continue;
+            }
+            $extra = self::triggerExtra($options['extra'] ?? [], $m);
+            if (isset($options['whole'])) {
+                if (($effects = self::effects($text)) === null) {
+                    continue;
+                }
+                self::addTriggers($result, $line, $options['whole'], $effects, $extra);
+                if (($options['itself'] ?? false) && self::$creature) {
+                    self::addTriggers($result, $line, ['dies'], $effects, $extra);
+                }
+
+                return true;
+            }
+            if (isset($options['reword'])) {
+                $text = (string) preg_replace($options['reword'][0], $options['reword'][1], $text);
+            }
+            if ($options['player'] ?? false) {
+                // `Whenever an opponent draws a card, they lose 1 life.`
+                $text = (string) preg_replace('/^they (lose|discard|mill|sacrifice)\b/', 'that player $1s', $text);
+                if (str_contains($text, 'that player') && ! str_contains($text, 'target')) {
+                    if (($effects = self::effects(str_replace('that player', 'target player', $text))) === null) {
+                        return false;
+                    }
+                    self::addTriggers($result, $line, [$event], array_map(fn (array $effect) => ($effect['target'] ?? null) === 'player' ? ['thatPlayer' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects));
+
+                    return true;
+                }
+            }
+
+            return self::triggerBody($line, $event, $text, $extra, $result);
+        }
+
+        return false;
+    }
+
+    /** Puts the groups of a match where `$1`, `$2`, … stand. */
+    private static function filled(string $words, array $m): string
+    {
+        return (string) preg_replace_callback('/\$(\d)/', fn (array $group) => (string) $m[(int) $group[1]], $words);
+    }
+
+    /**
+     * What a trigger holds besides its event and effects; see {@see TRIGGERS}.
+     *
+     * @param array $extra
+     * @param array $m
+     *
+     * @return array
+     */
+    private static function triggerExtra(array $extra, array $m): array
+    {
+        $held = [];
+        foreach ($extra as $key => $value) {
+            if (is_string($value) && preg_match('/^([?#]?)\$?(\d)(?:=(\w+))?$/', $value, $how) && $value !== $how[2]) {
+                $group = $m[(int) $how[2]] ?? '';
+                $value = match (true) {
+                    isset($how[3]) => $group === $how[3],
+                    $how[1] === '#' => $group,
+                    $group === '' => null,
+                    $how[1] === '?' => true,
+                    default => $group,
+                };
+            } elseif (is_string($value)) {
+                $value = self::filled($value, $m);
+            }
+            if ($value !== null) {
+                $held[$key] = $value;
+            }
+        }
+
+        return $held;
+    }
+
+    /**
+     * Lines whose effects need reading in their own way, whatever the event.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool|null Null when it is none of them.
+     */
+    private static function triggeredWhole(string $line, array &$result): ?bool
+    {
+        // Haunt: `When CARDNAME enters or the creature it haunts dies, …` and `When the creature CARDNAME haunts dies, …`
+        if (preg_match('/^When (CARDNAME enters or the creature it haunts dies|the creature CARDNAME haunts dies), (.+)\.$/', $line, $m) && ($effects = self::effects($m[2].'.')) !== null) {
+            foreach (str_starts_with($m[1], 'CARDNAME enters') ? ['enters', 'haunted_dies'] : ['haunted_dies'] as $event) {
+                $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects];
+            }
+
+            return true;
+        }
+        // `When CARDNAME enters or dies, surveil 1.`: the same ability on both events.
+        if (preg_match('/^When(?:ever)? CARDNAME (enters|attacks|dies) or (attacks|dies)(?: the battlefield)?, (.+)\.$/', $line, $m) && $m[1] !== $m[2]
+            && (($effects = self::effects($m[3].'.')) !== null || ! str_contains($m[3], 'target') && ($effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $m[3]).'.')) !== null)) {
+            foreach ([$m[1], $m[2]] as $event) {
+                $result['triggered'][] = ['text' => $line, 'event' => self::OWN_EVENTS[$event], 'effects' => $effects];
+            }
+
+            return true;
+        }
+        // `Whenever CARDNAME deals damage, you gain that much life.`; see Game::dealDamage().
+        if (preg_match('/^Whenever CARDNAME deals damage, (.+)\.$/', $line, $m) && substr_count($m[1], 'that much') === 1
+            && ($effects = self::sentenceEffects((string) preg_replace('/\bthat much (damage|life)\b/', '1 $1', $m[1]))) !== null
+            && count($effects) === 1 && ($effects[0]['amount'] ?? null) === 1 && ! isset($effects[0]['per']) && ! isset($effects[0]['target'])) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'deals_damage', 'effects' => [['amount' => 'that_much'] + $effects[0]]];
+
+            return true;
+        }
+        // Boros Reckoner: `Whenever CARDNAME is dealt damage, it deals that much damage to any target.`; see Game::dealDamage().
+        if (preg_match('/^Whenever CARDNAME is dealt damage, (.+)\.$/', $line, $m) && substr_count($m[1], 'that much') === 1
+            && ($effects = self::sentenceEffects((string) preg_replace(['/^it deals that much damage\b/', '/\bthat much (damage|life)\b/'], ['CARDNAME deals 1 damage', '1 $1'], $m[1]))) !== null
+            && count($effects) === 1 && ($effects[0]['amount'] ?? null) === 1 && ! isset($effects[0]['per'])) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'dealt_damage', 'effects' => [['amount' => 'that_much'] + $effects[0]]];
+
+            return true;
+        }
+        // Enrage: `Whenever CARDNAME is dealt damage, create a Treasure token.`; see Game::dealDamage().
+        if (preg_match('/^Whenever CARDNAME is dealt damage, (.+)\.$/', $line, $m) && ! str_contains($m[1], 'that much')
+            // `… put a +1/+1 counter on it.`: "it" is CARDNAME.
+            && ($effects = self::sentenceEffects((string) preg_replace(['/^it deals\b/', '/\b(counters?) on it$/'], ['CARDNAME deals', '$1 on CARDNAME'], $m[1]))) !== null) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'dealt_damage', 'effects' => $effects];
+
+            return true;
+        }
+        // `Whenever CARDNAME deals combat damage to a creature, you gain that much life.`: the damage it dealt; see Game::combatDamage().
+        if (preg_match('/^Whenever CARDNAME deals combat damage to a creature, (.+)\.$/', $line, $m) && substr_count($m[1], 'that much') === 1
+            && ($effects = self::sentenceEffects((string) preg_replace('/\bthat much (damage|life)\b/', '1 $1', $m[1]))) !== null
+            && count($effects) === 1 && ($effects[0]['amount'] ?? null) === 1 && ! isset($effects[0]['per']) && ! isset($effects[0]['target'])) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'combat_damage_creature', 'effects' => [['amount' => 'that_much'] + $effects[0]]];
+
+            return true;
+        }
+        // `Whenever CARDNAME deals combat damage to a creature, destroy that creature.`: that creature, not targeted; see Game::combatDamage().
+        if (preg_match('/^Whenever CARDNAME deals (combat )?damage to a creature, (.+)\.$/', $line, $m)
+            && ($effects = self::sentenceEffects((string) preg_replace('/\bthat creature\b/', 'target creature', $m[2]))) !== null
+            && count(array_filter($effects, fn (array $effect) => isset($effect['target']))) === (str_contains($m[2], 'that creature') ? 1 : 0)
+            && array_filter($effects, fn (array $effect) => isset($effect['target']) && $effect['target'] !== 'creature') === []) {
+            $result['triggered'][] = ['text' => $line, 'event' => $m[1] === '' ? 'damages_creature' : 'combat_damage_creature', 'effects' => $effects];
+
+            return true;
+        }
+        // Court Hussar: `When CARDNAME enters, sacrifice it unless {W} was spent to cast it.`; see GameObject::$spent.
+        if (preg_match('/^When CARDNAME enters(?: the battlefield)?, sacrifice it unless \{([WUBRG])\} was spent to cast it\.$/', $line, $m)) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'enters', 'effects' => [['type' => 'sacrifice_unless_spent', 'color' => $m[1], 'self' => true]]];
+
+            return true;
+        }
+        // Cockatrice-style: `Whenever CARDNAME blocks or becomes blocked by a creature, destroy that creature at end of combat.`; see Game::$destroyAtEndOfCombat.
+        if (preg_match('/^Whenever CARDNAME (blocks|becomes blocked by|blocks or becomes blocked by) a(?: non-?(\w+))? creature, destroy that creature at end of combat\.$/', $line, $m)
+            && (($m[2] ?? '') === '' || in_array(strtolower($m[2]), ['wall'], true))) {
+            $event = ['blocks' => 'blocks_creature', 'becomes blocked by' => 'blocked_by_creature'][$m[1]] ?? 'block_pair';
+            $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => [['type' => 'destroy_end_combat', 'each' => 'that'] + (($m[2] ?? '') === '' ? [] : ['notSubtype' => 'Wall'])]];
+
+            return true;
+        }
+        // Ornery Goblin: `Whenever CARDNAME blocks or becomes blocked by a creature, CARDNAME deals 1 damage to that creature.`; see Game::declareBlockers().
+        if (preg_match('/^Whenever CARDNAME (blocks|becomes blocked by|blocks or becomes blocked by) a creature, CARDNAME deals (\w+) damage to that creature\.$/', $line, $m) && is_int($n = self::amount($m[2]))) {
+            $event = ['blocks' => 'blocks_creature', 'becomes blocked by' => 'blocked_by_creature'][$m[1]] ?? 'block_pair';
+            $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => [['type' => 'damage', 'amount' => $n, 'each' => 'that']]];
+
+            return true;
+        }
+        // Skystinger: `Whenever CARDNAME blocks a creature with flying, CARDNAME gets +5/+0 until end of turn.`
+        if (preg_match('/^Whenever CARDNAME blocks a creature with flying, (.+)\.$/', $line, $m) && ($effects = self::effects($m[1].'.')) !== null) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'blocks_flyer', 'effects' => $effects];
+
+            return true;
+        }
+        // Fiend Hunter: `When CARDNAME leaves the battlefield, return the exiled card to the battlefield under its owner's control.`
+        // makes its enters exile last until it leaves, as `exile … until CARDNAME leaves the battlefield` does.
+        // Or, with `return the exiled card to its owner's hand.`, back to its owner's hand.
+        if (preg_match("/^When CARDNAME leaves the battlefield, return the exiled (?:card|creature|permanent) to (the battlefield under its owner's control|its owner's hand)\\.$/", $line, $back)) {
+            foreach ($result['triggered'] as $i => $ability) {
+                $last = count($ability['effects']) - 1;
+                if ($ability['event'] === 'enters' && $last >= 0 && $ability['effects'][$last]['type'] === 'exile' && isset($ability['effects'][$last]['target']) && ! isset($ability['effects'][$last]['until'])) {
+                    $result['triggered'][$i]['effects'][$last]['until'] = $back[1] === "its owner's hand" ? 'hand' : true;
+
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return null;
+    }
+
+    /** `Whenever CARDNAME blocks or becomes blocked, …`: once for each of the two events. */
+    private static function readTwoCombatEvents(string $line, array $m, array &$result): ?bool
+    {
+        $effects = self::effects($m[2]) ?? (str_contains($m[2], 'target') ? null : self::effects(preg_replace('/\bit\b/', 'CARDNAME', $m[2])));
+        if ($effects === null) {
+            return null;
+        }
+        self::addTriggers($result, $line, $m[1] === 'attacks or blocks' ? ['attacks', 'blocks'] : ['blocks', 'blocked'], $effects);
+
+        return true;
+    }
+
+    /** `At the beginning of your first main phase, you may pay {2}{G}. If you do, transform CARDNAME.` */
+    private static function readPayToTransform(string $line, array $m, array &$result): ?bool
+    {
+        if (! preg_match('/^you may pay '.self::COST.'\. If you do, transform CARDNAME\.?$/u', $m[1], $cost) || str_contains($cost[1], 'X')) {
+            return null;
+        }
+        self::addTriggers($result, $line, ['first_main'], [['type' => 'pay_transform', 'cost' => $cost[1], 'self' => true]]);
+
+        return true;
+    }
+
+    /** A curse: "that player" is the enchanted player. */
+    private static function readCurse(string $line, array $m, array &$result): ?bool
+    {
+        if (! in_array($result['aura']['enchant'] ?? null, ['player', 'opponent'], true)) {
+            return null;
+        }
+        $effects = self::effects(str_replace(['that player or a planeswalker that player controls', 'that player'], 'target player', $m[1]));
+        if ($effects === null || array_filter($effects, fn (array $effect) => ($effect['target'] ?? 'player') !== 'player') !== []) {
+            return false;
+        }
+        self::addTriggers($result, $line, ['enchanted_upkeep'], array_map(fn (array $effect) => isset($effect['target']) ? ['toEnchanted' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects));
+
+        return true;
+    }
+
+    /** `Whenever a Human you control attacks, …`: "it" is that creature; see Game::declareAttackers(), Game::declareBlockers() and Game::combatDamage(). */
+    private static function readCreatureInCombat(string $line, array $m, array &$result): ?bool
+    {
+        $plain = (string) preg_replace('/^(Whenever (?:a|another) creature you control) with power (\w+) or greater (attacks|blocks)/', '$1 $3', $line);
+        if (! preg_match('/^Whenever (a|an|another) (creature|[A-Z][a-z]+) you control(?: with (flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|defender))? (attacks alone|attacks|blocks|becomes blocked|deals combat damage to a player), (.+)$/', $plain, $m)
+            || ($m[1] === 'an') !== (bool) preg_match('/^[AEIOU]/', $m[2])) {
+            return null;
+        }
+        $another = $m[1] === 'another';
+        $event = ['attacks' => 'creature_attacks', 'attacks alone' => 'creature_attacks_alone', 'blocks' => 'creature_blocks', 'becomes blocked' => 'creature_becomes_blocked', 'deals combat damage to a player' => 'creature_combat_damage'][$m[4]]
+            .($another && in_array($m[4], ['attacks', 'deals combat damage to a player'], true) ? '_other' : '');
+        $extra = ($another && in_array($m[4], ['blocks', 'becomes blocked'], true) || $m[3] !== '' ? ['objectKind' => $m[3] !== '' ? "creature with {$m[3]}" : 'creature', 'other' => $another] : [])
+            + ($m[2] !== 'creature' ? ['subtype' => $m[2], 'other' => $another] : []);
+        // `Whenever a creature you control with power 4 or greater attacks, …`: that creature's power; see Game::trigger().
+        if ($plain !== $line && preg_match('/ with power (\w+) or greater /', $line, $strong) && is_int($power = self::amount($strong[1]))) {
+            $extra['minPower'] = $power;
+        }
+
+        return self::triggerBody($line, $event, $m[5], $extra, $result);
+    }
+
+    /** `Whenever a creature you control with power 4 or greater enters, draw a card.`; see Game::trigger(). */
+    private static function readStrongCreatureEnters(string $line, array $m, array &$result): ?bool
+    {
+        preg_match('/^Whenever (another|a) creature (you control )?with power (\w+) or greater enters(?: the battlefield)?( under your control)?, (.+)$/', $line, $m);
+        if (($m[2] === '' && $m[4] === '') || ! is_int($power = self::amount($m[3]))) {
+            return null;
+        }
+        if ($m[1] === 'another' || ! self::$creature) {
+            return self::triggerBody($line, 'creature_enters_other', $m[5], ['minPower' => $power], $result);
+        }
+        // Itself too, when it enters with that much power.
+        if (($effects = self::effects($m[5])) === null || preg_match('/\b(it|its)\b/', $m[5])) {
+            return false;
+        }
+        self::addTriggers($result, $line, ['enters', 'creature_enters_other'], $effects, ['minPower' => $power]);
+
+        return true;
+    }
+
+    /** Any player's creature (Soul Warden), or only an opponent's; see Game::putOntoBattlefield(). */
+    private static function readAnyCreatureEnters(string $line, array $m, array &$result): ?bool
+    {
+        if (preg_match("/\\b(it|its|that creature(?:'s)?|that player)\\b/", $m[1]) || ($effects = self::effects($m[1])) === null) {
+            return null;
+        }
+        preg_match('/^Whenever (another|a) (nontoken )?creature ([^,]+), /', $line, $words);
+        $extra = $words[2] === '' ? [] : ['nontoken' => true];
+        if (str_contains($words[3], 'opponent')) {
+            self::addTriggers($result, $line, ['opponent_creature_enters'], $effects, $extra);
+
+            return true;
+        }
+        if ($words[1] === 'a' && self::$creature) {
+            self::addTriggers($result, $line, ['enters'], $effects);
+        }
+        self::addTriggers($result, $line, ['any_creature_enters'], $effects, $extra);
+
+        return true;
+    }
+
+    /** The permanent that entered is the context, itself included unless "another"; see Game::putOntoBattlefield(). */
+    private static function readPermanentEnters(string $line, array $m, array &$result): ?bool
+    {
+        // `Whenever another creature you control with flying enters, …`: as `… creature with flying you control enters …`.
+        $plain = (string) preg_replace('/^(Whenever (?:a|another) creature) you control (with [a-z ]+?) enters/', '$1 $2 you control enters', $line);
+        if (! preg_match("/^Whenever (an?|another) (nontoken creature|nontoken permanent|nontoken artifact|noncreature permanent|creature token|artifact creature|creature with (?:flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|defender)|permanent|artifact|enchantment|land|token|[A-Z][a-z]+) (you control enters|an opponent controls enters|enters)(?: the battlefield)?( under your control| under an opponent's control)?, (.+)$/", $plain, $m)
+            || preg_match('/\b(?:controller|that player)\b/', $m[5])) {
+            return null;
+        }
+        $whose = $m[3].$m[4];
+        $whose = str_contains($whose, 'opponent') ? 'opponent' : (str_contains($whose, 'you') ? 'yours' : 'any');
+
+        return self::triggerBody($line, "permanent_enters_{$whose}", $m[5], ['objectKind' => $m[2], 'other' => $m[1] === 'another'], $result);
+    }
+
+    /** `Whenever a Goblin you control dies, …`: another one, and itself when it is one (a nontoken card). */
+    private static function readSubtypeDies(string $line, array $m, array &$result): ?bool
+    {
+        if (preg_match('/\b(it|its|that creature)\b/', $m[1]) || ($effects = self::effects($m[1])) === null) {
+            return null;
+        }
+        preg_match('/^Whenever (an?|another) (nontoken )?([A-Z][a-z]+) /', $line, $words);
+        $nontoken = $words[2] !== '' ? ['nontoken' => true] : [];
+        self::addTriggers($result, $line, ['creature_dies_other'], $effects, ['subtype' => $words[3], 'other' => $words[1] === 'another'] + $nontoken);
+        if ($words[1] !== 'another' && self::$creature && in_array($words[3], self::$subtypes, true)) {
+            self::addTriggers($result, $line, ['dies'], $effects, $nontoken);
+        }
+
+        return true;
+    }
+
+    /** Ruric Thar: `… CARDNAME deals 6 damage to that player.`: the caster, whoever it is; see Game::trigger(). */
+    private static function readAnyCaster(string $line, array $m, array &$result): ?bool
+    {
+        $effects = self::effects(str_replace('that player', 'target player', $m[1]));
+        if ($effects === null || count($effects) !== 1 || ($effects[0]['target'] ?? null) !== 'player') {
+            return null;
+        }
+        $effects = [['thatPlayer' => true] + array_diff_key($effects[0], ['target' => true])];
+        preg_match('/^Whenever a player casts an? (?:(.+) )?spell, /', $line, $spell);
+        self::addTriggers($result, $line, [($spell[1] ?? '') === '' ? 'any_cast' : 'any_cast_kind'], $effects, ($spell[1] ?? '') === '' ? [] : ['objectKind' => $spell[1]]);
+
+        return true;
+    }
+
+    /** `Whenever you cast an Aura, Equipment, or Vehicle spell, …`: any of those subtypes. */
+    private static function readCastOfSubtypes(string $line, array $m, array &$result): ?bool
+    {
+        preg_match('/^Whenever (you cast|an opponent casts) an? (.+?) spell, /', $line, $words);
+        $types = array_map(self::subtypeOf(...), preg_split('/,? or |, /', $words[2]));
+
+        return in_array(null, $types, true) ? null : self::triggerBody($line, self::CASTER_KIND[$words[1]], $m[1], ['objectKind' => 'any:'.implode('|', $types)], $result);
+    }
+
+    /**
+     * What a triggered ability does, once its event is known: its intervening
+     * "if", what it may pay, and its effects.
+     *
+     * @param string $line
+     * @param string $event
+     * @param string $text   The line after the event.
+     * @param array  $extra  What else the trigger holds.
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function triggerBody(string $line, string $event, string $text, array $extra, array &$result): bool
+    {
+        // `Whenever you cast your second spell each turn, copy it.`: the spell just cast.
+        if ((str_starts_with($event, 'cast_') && $event !== 'cast_self') || in_array($event, ['first_spell', 'first_spell_opponent_turn', 'second_spell', 'third_spell', 'you_cast_kind'], true)) {
+            $text = (string) preg_replace('/^copy it\./i', 'copy that spell.', $text);
+        }
+        if ($event === 'enters' && preg_match("/^if tribute wasn't paid, (.+)$/", $text, $match) && preg_grep('/^tribute \d+$/', $result['keywords']) !== []) {
+            $text = $match[1];
+        }
+        // `if there are three or more cards in your graveyard`: the same as `if you have …`.
+        $text = (string) preg_replace('/^if there are (\w+) or more cards in your graveyard, /', 'if you have $1 or more cards in your graveyard, ', $text);
+        // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
+        $if = null;
+        if (self::effects($text) === null && ($found = self::interveningIf($text)) !== null) {
+            if ($found[0] === false) {
+                return false;
+            }
+            [$if, $text] = $found;
+        } elseif (self::effects($text) === null && preg_match("/^if (it's night|it's day|you cast it|you cast it from your hand), (.+)$/", $text, $match)
+            && ($event === 'enters' || ! str_starts_with($match[1], 'you'))) {
+            // Day and night (rule 726): `When CARDNAME enters, if it's night, draw a card.`; and `When CARDNAME enters, if you cast it, …`.
+            $if = ['you cast it' => 'cast_it', 'you cast it from your hand' => 'cast_hand'][$match[1]] ?? substr($match[1], 5);
+            $text = $match[2];
+        }
+        // `Whenever CARDNAME deals combat damage to a player, that player mills that many cards.`: the damage it dealt; see Game::combatDamage().
+        $dealt = in_array($event, ['combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'], true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1;
+        if ($dealt) {
+            $text = (string) preg_replace('/\bthat (?:many|much)\b/', '1', $text);
+        }
+        // `Whenever CARDNAME deals combat damage to a player, destroy target artifact that player controls.`: with two players, the opponent's.
+        if (in_array($event, ['combat_damage', 'attached_combat_damage'], true) && self::effects($text) === null && preg_match('/\btarget [a-z ,]+ that player controls\b/', $text)) {
+            $text = (string) preg_replace('/\b(target [a-z ,]+) that player controls\b/', '$1 an opponent controls', $text);
+        }
+        // `Whenever CARDNAME deals combat damage to a player, that player discards a card.`: the opponent, untargeted.
+        if (in_array($event, ['combat_damage', 'attached_combat_damage', 'opponent_cast', 'opponent_cast_kind', 'opponent_first_spell', 'opponent_second_spell'], true) && self::effects($text) === null && preg_match('/^that player (discards|loses|mills|sacrifices) /', $text)) {
+            $text = 'each opponent '.substr($text, strlen('that player '));
+        }
+        // `Whenever an opponent casts a noncreature spell, CARDNAME deals 1 damage to that player.`: two players, so the opponent.
+        if (in_array($event, ['opponent_cast', 'opponent_cast_kind', 'opponent_first_spell', 'opponent_second_spell'], true) && preg_match('/^CARDNAME deals (\w+) damage to that player\.?$/', $text, $match)) {
+            $text = "CARDNAME deals {$match[1]} damage to each opponent";
+        }
+        // `Whenever CARDNAME attacks, defending player loses 1 life.`: with two players, the opponent.
+        if (in_array($event, ['attacks', 'attacks_alone', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'blocked', 'blocked_by_creature', 'creature_becomes_blocked'], true) && self::effects($text) === null && preg_match('/^defending player (discards|loses|mills|sacrifices) /', $text)) {
+            $text = 'each opponent '.substr($text, strlen('defending player '));
+        }
+        // `Whenever CARDNAME attacks, it deals 1 damage to defending player.`
+        if (in_array($event, ['attacks', 'creature_attacks', 'creature_attacks_other'], true) && self::effects($text) === null) {
+            $text = (string) preg_replace('/^(?:CARDNAME|it) deals (\w+) damage to defending player\b/', 'CARDNAME deals $1 damage to each opponent', $text);
+        }
+        $kicked = false;
+        if ($event === 'enters' && ($result['kicker'] !== null && preg_match('/^if it was kicked, (.+)$/', $text, $match)
+            || isset($result['altCosts']['gift']) && preg_match('/^if the gift was promised, (.+)$/', $text, $match)
+            || isset($result['altCosts']['evidence']) && preg_match('/^if evidence was collected, (.+)$/', $text, $match))) {
+            [$kicked, $text] = [true, $match[1]];
+        }
+        [$pay, $text] = self::triggerPayment($event, $text);
+        // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
+        $entering = in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other'], true);
+        // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
+        if (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
+            $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));
+            $effects = $effects === null ? null : array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
+        } elseif ($entering && preg_match('/^you may attach CARDNAME to (?:it|that creature)\.?$/', $text)) {
+            $effects = [['type' => 'attach', 'entering' => true]];
+        } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
+            $effects = self::effects(preg_replace('/\b(?:it|that creature)\b/', 'CARDNAME', $text));
+            $effects = $effects === null ? null : array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
+        } else {
+            $effects = self::effects($text);
+        }
+        if ($effects === null && ! $entering && ! str_contains($text, 'target')) {
+            // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME.
+            $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
+        }
+        if ($effects !== null && $pay !== null) {
+            $effects = [['type' => 'pay', 'cost' => $pay, 'then' => $effects] + ($pay === 'exile self' ? ['self' => true] : [])];
+            // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
+            $aimed = array_unique(array_column($effects[0]['then'], 'target'));
+            if (count($aimed) > 1) {
+                return false;
+            }
+            if ($aimed !== []) {
+                $effects[0]['target'] = reset($aimed);
+            }
+        }
+        if ($effects === null) {
+            return false;
+        }
+        if ($dealt) {
+            if (count($effects) !== 1 || ($effects[0]['amount'] ?? null) !== 1 || isset($effects[0]['per'])) {
+                return false;
+            }
+            $effects[0]['amount'] = 'combat_dealt';
+        }
+        // Returning itself to the battlefield only makes sense from the graveyard (see Game::trigger()).
+        if (! in_array($event, ['dies', 'to_graveyard'], true) && in_array('return_self', array_column($effects, 'type'), true)) {
+            return false;
+        }
+        $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + ($kicked ? ['kicked' => true] : []) + ($if !== null ? ['if' => $if] : []) + array_diff_key($extra, ['anyController' => true]);
+        if ($extra['anyController'] ?? false) {
+            $result['triggered'][] = ['event' => 'creature_dies_any'] + $result['triggered'][count($result['triggered']) - 1];
+        }
+
+        return true;
+    }
+
+    /**
+     * `you may pay {2}{G}. If you do, …` and the other costs a trigger may
+     * ask for as it resolves; see Game's `pay` effect.
+     *
+     * @param string $event
+     * @param string $text
+     *
+     * @return array{0: string|null, 1: string} The cost, and what paying it does.
+     */
+    private static function triggerPayment(string $event, string $text): array
+    {
+        // The Thriving creatures: `you may pay {2}{G}. If you do, put a +1/+1 counter on it.`; paid when it can be (see Game::applyEffect()).
+        $pay = null;
+        // Energy too (Scrapper Champion): `you may pay {E}{E}. If you do, …`.
+        if (preg_match('/^you may pay ((?:\{E\})+|'.substr(self::COST, 1).'\. (?:If|When) you do, (.+)$/u', $text, $match) && ! str_contains($match[1], 'X')) {
+            [$pay, $text] = [$match[1], $match[2]];
+        }
+        // `you may sacrifice another creature. If you do, draw two cards.`: see Game's `pay` effect.
+        // A reflexive `When you do, …` works out the same; a target is chosen with the trigger.
+        if (preg_match('/^you may sacrifice (an?|another) (creature|artifact|enchantment|land|permanent)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ["sacrifice {$match[2]}".($match[1] === 'another' ? ' other' : ''), $match[3]];
+        }
+        // `you may exert CARDNAME. When you do, …`: see Game's `pay` effect; a target is chosen with the trigger.
+        if (preg_match('/^you may exert (?:it|CARDNAME)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ['exert', $match[1]];
+        }
+        // Sarkhan, Dragon Ascendant: `you may behold a Dragon. If you do, …`; see Game's `pay` effect.
+        if (preg_match('/^you may behold an? ([A-Z][a-z]+)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ["behold {$match[1]}", $match[2]];
+        }
+        // `you may put a +1/+1 counter on target creature. If you do, that creature gains trample …`: done whenever it can be.
+        if (preg_match('/^you may ([^.]*\btarget\b[^.]*)\. If you do, (.+)$/u', $text, $match) && self::effects($text) === null
+            && self::effects(ucfirst($match[1]).'. '.ucfirst($match[2])) !== null) {
+            $text = ucfirst($match[1]).'. '.ucfirst($match[2]);
+        }
+        // `When CARDNAME dies, you may exile it. If you do, …`: the card it became in the graveyard; see Game's `pay` effect.
+        if (in_array($event, ['dies', 'to_graveyard'], true) && preg_match('/^you may exile (?:it|CARDNAME)\. If you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ['exile self', $match[1]];
+        }
+        // `you may exile a card from your graveyard. If you do, …`, `you may return a land you control to its owner's hand. …`: see Game's `pay` effect.
+        if (preg_match("/^you may (?:exile (a|two|three) cards? from your graveyard|return a land you control to its owner's hand)\\. (?:If|When) you do, (.+)$/u", $text, $match)) {
+            [$pay, $text] = [$match[1] !== '' ? 'exile grave '.self::amount($match[1] === 'a' ? 'one' : $match[1]) : 'bounce land', $match[2]];
+        }
+        // `you may discard a card. When you do, …`; `If you do, draw a card.` is read as a discard effect instead.
+        if (preg_match('/^you may discard a card\. (?:If|When) you do, (.+)$/u', $text, $match) && self::effects($text) === null) {
+            [$pay, $text] = ['discard', $match[1]];
+        }
+        // `you may sacrifice a Treasure (it). If you do, …`, `you may pay 2 life. …`, `you may mill two cards. …`: see Game's `pay` effect.
+        if (preg_match('/^you may (?:sacrifice (?:an? ([A-Z][a-z]+)|(it|CARDNAME))|pay (\w+) life|mill (\w+) cards?)\. (?:If|When) you do, (.+)$/u', $text, $match)
+            && (($match[1] ?? '') === '' || self::subtypeOf($match[1]) !== null)) {
+            $pay = match (true) {
+                $match[1] !== '' => 'sacrifice sub:'.self::subtypeOf($match[1]),
+                $match[2] !== '' => 'sacrifice self',
+                $match[3] !== '' => 'life '.self::amount($match[3]),
+                default => 'mill '.self::amount($match[4]),
+            };
+            $text = $match[5];
+        }
+        // `you may forage. If you do, …` and `you may tap an untapped creature you control. If you do, …`: see Game's `pay` effect.
+        if (preg_match('/^you may forage\. (?:If|When) you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ['forage', $match[1]];
+        }
+        if (preg_match('/^you may tap (an|another) untapped (creature|artifact) you control\. (?:If|When) you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ["tap {$match[2]}".($match[1] === 'another' ? ' other' : ''), $match[3]];
+        }
+        // `you may collect evidence 6. If you do, …` (rule 701.59): see Game's `pay` effect.
+        if (preg_match('/^(?:you may )?collect evidence (\d+)\. If you do, (.+)$/u', $text, $match) && ! str_contains($match[2], 'target')) {
+            [$pay, $text] = ["evidence {$match[1]}", $match[2]];
+        }
+        // `you may pay any amount of {E}. Put that many +1/+1 counters on it.`: X is the energy paid.
+        if (preg_match('/^you may pay any amount of \{E\}\. (?:If you do, )?(.+?)(?:, where X is the amount of \{E\} paid)?\.?$/u', $text, $match)) {
+            [$pay, $text] = ['any {E}', preg_replace('/\bthat many\b/', 'X', $match[1])];
+        }
+
+        return [$pay, $text];
+    }
+}
