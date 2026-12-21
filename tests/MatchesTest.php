@@ -1475,6 +1475,170 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
     }
 
+    /** @dataProvider recoverOptions */
+    public function testRecoverPanelPersistsExactOptionalPayment(string $option, bool $payable): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $other = $match->game->players[1 - $seat]->id;
+        $harvest = null;
+        $mana = [];
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, $payable, &$harvest, &$mana): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $fixture = json_decode(file_get_contents(__DIR__.'/Fixtures/recover-damage-ordering.json'), true, flags: JSON_THROW_ON_ERROR);
+            $card = array_values(array_filter($fixture['cards'], fn (array $card) => $card['name'] === 'Grim Harvest'))[0];
+            $harvest = $game->addCard($seat, $card, GameObject::GRAVEYARD)->id;
+            if ($payable) {
+                for ($n = 0; $n < 3; $n++) {
+                    $mana[] = $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Swamp'), GameObject::BATTLEFIELD)->id;
+                }
+            }
+            // Existing engine primitive isolates the persisted action path.
+            $creature = $game->addCard($seat, ['name' => 'Panel death boundary', 'type' => 'Creature', 'power' => '1', 'toughness' => '1'], GameObject::BATTLEFIELD);
+            (new \ReflectionMethod(Game::class, 'moveTo'))->invoke($game, $creature, GameObject::GRAVEYARD);
+            (new \ReflectionMethod(Game::class, 'settle'))->invoke($game);
+        });
+        for ($n = 0; $match->game->choiceAwaiting() === null && $n < 8; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('optional_recover', $choice['type']);
+        $this->assertStringContainsString('pay recover {2}{B}', MatchMessageBuilder::waiting($match)['text']);
+        $json = json_encode(MatchMessageBuilder::actions($match, $player));
+        $this->assertStringContainsString('Pay recover {2}{B}', $json);
+        $this->assertStringContainsString('Decline: exile original card', $json);
+        $this->assertSame(! $payable, $this->sacrificeComponent($match, $player, 'recover:'.$choice['id'].':accept')['disabled']);
+        $this->assertStringNotContainsString('recover:', json_encode(MatchMessageBuilder::actions($match, $other)));
+        $before = $match->game->toArray();
+        foreach ([[$other, (string) $choice['id'], $option], [$player, (string) ($choice['id'] + 1), $option], [$player, (string) $choice['id'], 'both']] as [$actor, $choiceId, $answer]) {
+            $this->assertException(fn () => $panel->run($match->id, $actor, 'recover', [$choiceId, $answer]), 'no longer available');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        if (! $payable) {
+            $this->assertException(fn () => $panel->run($match->id, $player, 'recover', [(string) $choice['id'], 'accept']), 'cannot pay');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        [$match, $changed] = $panel->run($match->id, $player, 'recover', [(string) $choice['id'], $option]);
+        $this->assertTrue($changed);
+        $this->assertSame($option === 'accept' ? GameObject::HAND : GameObject::EXILE, $match->game->objects[$harvest]->zone);
+        foreach ($mana as $id) {
+            $this->assertSame($option === 'accept', $match->game->objects[$id]->tapped);
+        }
+        $this->assertNull($match->game->choiceAwaiting());
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+        $this->assertException(fn () => $panel->run($match->id, $player, 'recover', [(string) $choice['id'], $option]), 'no longer available');
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+    }
+
+    /** @dataProvider optionalLifeOptions */
+    public function testGarzaHalfLifeRecoverPanelPersistsExactOptionalPayment(string $option): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $other = $match->game->players[1 - $seat]->id;
+        $assassin = null;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$assassin): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $fixture = json_decode(file_get_contents(__DIR__.'/Fixtures/garza-assassin-recover.json'), true, flags: JSON_THROW_ON_ERROR);
+            $card = array_values(array_filter($fixture['cards'], fn (array $card) => $card['name'] === "Garza's Assassin"))[0];
+            $assassin = $game->addCard($seat, $card, GameObject::GRAVEYARD)->id;
+            $game->players[$seat]->life = 19;
+            // Panel isolation only: the separate gameplay regression pays both creature casts and sacrifice.
+            $creature = $game->addCard($seat, ['name' => 'Panel death boundary', 'type' => 'Creature', 'power' => '1', 'toughness' => '1'], GameObject::BATTLEFIELD);
+            (new \ReflectionMethod(Game::class, 'moveTo'))->invoke($game, $creature, GameObject::GRAVEYARD);
+            (new \ReflectionMethod(Game::class, 'settle'))->invoke($game);
+        });
+        for ($n = 0; $match->game->choiceAwaiting() === null && $n < 8; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('optional_recover', $choice['type']);
+        $this->assertStringContainsString('pay recover half your life, rounded up', MatchMessageBuilder::waiting($match)['text']);
+        $this->assertStringContainsString('Pay recover half your life, rounded up', json_encode(MatchMessageBuilder::actions($match, $player)));
+        $this->assertFalse($this->sacrificeComponent($match, $player, 'recover:'.$choice['id'].':accept')['disabled']);
+        $this->assertStringNotContainsString('recover:', json_encode(MatchMessageBuilder::actions($match, $other)));
+        $before = $match->game->toArray();
+        foreach ([[$other, $choice['id'], $option], [$player, $choice['id'] + 1, $option], [$player, $choice['id'], 'both']] as [$actor, $id, $answer]) {
+            $this->assertException(fn () => $panel->run($match->id, $actor, 'recover', [(string) $id, $answer]), 'no longer available');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        [$match, $changed] = $panel->run($match->id, $player, 'recover', [(string) $choice['id'], $option]);
+        $this->assertTrue($changed);
+        $this->assertSame($option === 'accept' ? 9 : 19, $match->game->players[$seat]->life);
+        $this->assertSame($option === 'accept' ? GameObject::HAND : GameObject::EXILE, $match->game->objects[$assassin]->zone);
+        $this->assertNull($match->game->choiceAwaiting());
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+        $this->assertException(fn () => $panel->run($match->id, $player, 'recover', [(string) $choice['id'], $option]), 'no longer available');
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+    }
+
+    /** @dataProvider optionalLifeOptions */
+    public function testMadnessPanelPersistsSelectionAndRejectsStaleActions(string $option): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $other = $match->game->players[1 - $seat]->id;
+        $cardId = $target = null;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$cardId, &$target): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $fixture = json_decode(file_get_contents(__DIR__.'/Fixtures/madness-trigger-ordering.json'), true, flags: JSON_THROW_ON_ERROR);
+            $card = array_values(array_filter($fixture['cards'], fn (array $card) => $card['name'] === 'Murderous Compulsion'))[0];
+            $cardId = $game->addCard($seat, $card, GameObject::HAND)->id;
+            for ($n = 0; $n < 2; $n++) {
+                $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Swamp'), GameObject::BATTLEFIELD);
+            }
+            $object = $game->addCard(1 - $seat, ['name' => 'Panel target boundary', 'type' => 'Creature', 'power' => '2', 'toughness' => '2'], GameObject::BATTLEFIELD);
+            $object->tapped = true;
+            $target = $object->id;
+            // Isolate persisted interaction; the separate engine test pays the discard spell.
+            (new \ReflectionMethod(Game::class, 'discardCards'))->invoke($game, $seat, [$cardId]);
+            (new \ReflectionMethod(Game::class, 'settle'))->invoke($game);
+        });
+        for ($n = 0; $match->game->choiceAwaiting() === null && $n < 8; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('optional_madness', $choice['type']);
+        $this->assertStringContainsString('with Madness', MatchMessageBuilder::waiting($match)['text']);
+        $this->assertFalse($this->sacrificeComponent($match, $player, 'madness:'.$choice['id'].':accept')['disabled']);
+        $before = $match->game->toArray();
+        foreach ([[$other, $choice['id'], 'decline'], [$player, $choice['id'] + 1, 'accept']] as [$actor, $id, $answer]) {
+            $this->assertException(fn () => $panel->run($match->id, $actor, 'madness', [(string) $id, $answer]), 'no longer available');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        [$match, $changed] = $panel->run($match->id, $player, 'madness', [(string) $choice['id'], $option]);
+        if ($option === 'accept') {
+            $this->assertFalse($changed, 'Target selection is staged before the engine action.');
+            $this->assertStringContainsString(':tgt', json_encode(MatchMessageBuilder::actions($match, $player)));
+            [$match, $changed] = $panel->run($match->id, $player, 'tgt', [], ['o:'.$target]);
+        }
+        $this->assertTrue($changed);
+        $this->assertSame($option === 'accept' ? GameObject::STACK : GameObject::GRAVEYARD, $match->game->objects[$cardId]->zone);
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+        $this->assertException(fn () => $panel->run($match->id, $player, 'madness', [(string) $choice['id'], $option]), 'no longer available');
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+    }
+
+    public static function recoverOptions(): array
+    {
+        return [['accept', true], ['decline', true], ['decline', false]];
+    }
+
     public static function redGoblinOptions(): array
     {
         return [['accept', true], ['decline', true], ['decline', false]];
@@ -1534,6 +1698,72 @@ final class MatchesTest extends PocketTestCase
     public static function fabricateOptions(): array
     {
         return [['counters'], ['servos']];
+    }
+
+    public function testDamageOrderingPanelPersistsAndRejectsInvalidAndRepeatedAnswers(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $other = $match->game->players[1 - $seat]->id;
+        $quest = $bolt = null;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$quest, &$bolt): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $cards = json_decode(file_get_contents(__DIR__.'/Fixtures/quest-pure-flame.json'), true, flags: JSON_THROW_ON_ERROR)['cards'];
+            foreach ($cards as $card) {
+                if ($card['name'] === 'Quest for Pure Flame') {
+                    $quest = $game->addCard($seat, $card, GameObject::HAND)->id;
+                } elseif ($card['name'] === 'Lightning Bolt') {
+                    $bolt = $game->addCard($seat, $card, GameObject::HAND)->id;
+                }
+            }
+            for ($n = 0; $n < 2; $n++) {
+                $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Mountain'), GameObject::BATTLEFIELD);
+            }
+        });
+        [$match] = $panel->run($match->id, $player, 'play', [], [(string) $quest]);
+        for ($n = 0; $n < 2; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $match = $this->modifyGame($match, function (Game $game) use ($quest): void {
+            $game->objects[$quest]->addCounters('quest', 4); // Activation/UI isolation; earning is tested separately.
+        });
+        [$match] = $panel->run($match->id, $player, 'ability', [], [$quest.'.0']);
+        for ($n = 0; $n < 2; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, $bolt): void {
+            $game->prevent['p:'.(1 - $seat)] = 2;
+            $game->cast($seat, $bolt, 0, ['p:'.(1 - $seat)]);
+        });
+        for ($n = 0; $n < 2; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('damage_order', $choice['type']);
+        $this->assertSame(1 - $seat, $choice['seat']);
+        $json = json_encode(MatchMessageBuilder::actions($match, $other));
+        $this->assertStringContainsString('damageorder:'.$choice['id'], $json);
+        $this->assertStringContainsString('Double the damage', $json);
+        $this->assertStringContainsString('Use the damage prevention shield', $json);
+        $this->assertStringNotContainsString('damageorder:', json_encode(MatchMessageBuilder::actions($match, $player)));
+        $before = $this->pocket->matches->find($match->id)->game->toArray();
+        foreach ([[$player, $choice['id'], 'prevent'], [$other, $choice['id'] + 1, 'prevent'], [$other, $choice['id'], 'unknown']] as [$actor, $id, $option]) {
+            $this->assertException(fn () => $panel->run($match->id, $actor, 'damageorder', [(string) $id], [$option]), 'no longer available');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        [$match, $changed] = $panel->run($match->id, $other, 'damageorder', [(string) $choice['id']], ['prevent']);
+        $this->assertTrue($changed);
+        $this->assertSame(18, $match->game->players[1 - $seat]->life);
+        $this->assertSame(GameObject::GRAVEYARD, $match->game->objects[$bolt]->zone);
+        $this->assertNull($match->game->choiceAwaiting());
+        $after = $this->pocket->matches->find($match->id)->game->toArray();
+        $this->assertException(fn () => $panel->run($match->id, $other, 'damageorder', [(string) $choice['id']], ['prevent']), 'no longer available');
+        $this->assertSame($after, $this->pocket->matches->find($match->id)->game->toArray());
     }
 
     public function testEntryLifePanelPersistsItsChoiceAndRejectsWrongOrRepeatedAnswers(): void
@@ -1706,4 +1936,95 @@ final class MatchesTest extends PocketTestCase
 
         return null;
     }
+    /** @dataProvider recoverOptions */
+    public function testFixedWardPanelPersistsOptionalPaymentAndRejectsStaleAnswers(string $option, bool $payable): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $other = $match->game->players[1 - $seat]->id;
+        $spell = null;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, $payable, &$spell): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $game->setWardExecution(true);
+            $ward = $game->addCard(1 - $seat, ['name' => 'Panel Ward Unit Fixture', 'type' => 'Creature', 'power' => '2', 'toughness' => '5', 'text' => 'Ward {2}'], GameObject::BATTLEFIELD)->id;
+            for ($n = 0; $n < ($payable ? 3 : 1); $n++) {
+                $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Mountain'), GameObject::BATTLEFIELD);
+            }
+            $spell = $game->addCard($seat, $this->pocket->deckBuilder->cardData('shock'), GameObject::HAND)->id;
+            $game->cast($seat, $spell, 0, ['o:'.$ward]);
+            $game->pass($game->priority);
+            $game->pass($game->priority);
+        });
+        $match = $this->pocket->matches->find($match->id);
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('ward_payment', $choice['type']);
+        $this->assertStringContainsString('pay Ward {2}', MatchMessageBuilder::waiting($match)['text']);
+        $json = json_encode(MatchMessageBuilder::actions($match, $player));
+        $this->assertStringContainsString('wardpay:'.$choice['id'].':accept', $json);
+        $this->assertSame(! $payable, $this->sacrificeComponent($match, $player, 'wardpay:'.$choice['id'].':accept')['disabled']);
+        $this->assertStringNotContainsString('wardpay:', json_encode(MatchMessageBuilder::actions($match, $other)));
+        $before = $match->game->toArray();
+        foreach ([[$other, $choice['id'], $option], [$player, $choice['id'] + 1, $option], [$player, $choice['id'], 'cancel']] as [$who, $id, $answer]) {
+            $this->assertException(fn () => $panel->run($match->id, $who, 'wardpay', [(string) $id, $answer]), 'no longer available');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        if (! $payable) {
+            $this->assertException(fn () => $panel->run($match->id, $player, 'wardpay', [(string) $choice['id'], 'accept']), 'cannot pay');
+        }
+        [$match, $changed] = $panel->run($match->id, $player, 'wardpay', [(string) $choice['id'], $option]);
+        $this->assertTrue($changed);
+        $this->assertSame($option === 'accept' ? GameObject::STACK : GameObject::GRAVEYARD, $match->game->objects[$spell]->zone);
+        $this->assertSame($option === 'accept' ? 3 : 1, $match->game->players[$seat]->expended);
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+        $this->assertException(fn () => $panel->run($match->id, $player, 'wardpay', [(string) $choice['id'], $option]), 'no longer available');
+    }
+
+    public function testWholeTriggerGroupPanelPagesStableIdsAndPersistsPartialSelections(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[1 - $seat]->id;
+        $other = $match->game->players[$seat]->id;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $game->setWardExecution(true);
+            $ward = $game->addCard(1 - $seat, ['name' => 'Paged Ward Unit Fixture', 'type' => 'Creature', 'power' => '2', 'toughness' => '5',
+                'text' => implode("\n", array_fill(0, 26, 'Ward {1}'))], GameObject::BATTLEFIELD)->id;
+            $game->addCard(1 - $seat, ['name' => 'Ordinary Cast Watch Unit Fixture', 'type' => 'Enchantment', 'text' => 'Whenever a player casts a spell, you gain 1 life.'], GameObject::BATTLEFIELD);
+            $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Mountain'), GameObject::BATTLEFIELD);
+            $spell = $game->addCard($seat, $this->pocket->deckBuilder->cardData('shock'), GameObject::HAND)->id;
+            $game->cast($seat, $spell, 0, ['o:'.$ward]);
+        });
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('trigger_order', $choice['type']);
+        $this->assertCount(27, $choice['options']);
+        $this->assertCount(25, $match->game->triggerOrderOptions());
+        $this->assertCount(2, $match->game->triggerOrderOptions(1));
+        $this->assertStringContainsString('Earlier selections resolve later', json_encode(MatchMessageBuilder::actions($match, $player)));
+        $this->assertStringNotContainsString('trigorder:', json_encode(MatchMessageBuilder::actions($match, $other)));
+        $this->assertException(fn () => $panel->run($match->id, $other, 'trigpage', [(string) $choice['id'], '1']), 'no longer available');
+        $this->assertException(fn () => $panel->run($match->id, $player, 'trigpage', [(string) $choice['id'], '2']), 'unavailable');
+        [$match, $changed] = $panel->run($match->id, $player, 'trigpage', [(string) $choice['id'], '1']);
+        $this->assertFalse($changed);
+        $this->assertSame(1, $match->choice($player)['triggerOrder']['page']);
+        $json = json_encode(MatchMessageBuilder::actions($match, $player));
+        $this->assertStringContainsString((string) $choice['options'][26], $json);
+        $selected = $choice['options'][26]; // Ordinary trigger shares the Ward group.
+        [$match, $changed] = $panel->run($match->id, $player, 'trigorder', [(string) $choice['id']], [(string) $selected]);
+        $this->assertTrue($changed);
+        $this->assertSame([$selected], $match->game->choiceAwaiting()['selected']);
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+        $this->assertException(fn () => $panel->run($match->id, $player, 'trigorder', [(string) $choice['id']], [(string) $selected]), 'no longer available');
+        $this->assertException(fn () => $panel->run($match->id, $player, 'trigpage', [(string) $choice['id'], '0']), 'no longer available');
+    }
+
 }

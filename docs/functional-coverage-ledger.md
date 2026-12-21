@@ -1,6 +1,8 @@
 # Functional coverage evidence ledger
 
-The [Dog Walker slice](disguise-token-copy.md) covers copying a disguised creature, and records Ward's trigger timing as an explicit gap. The ledger has 60 scoped names, four explicit-gap names, three overlaps and zero whole-card certificates; recognition remains historical.
+The [Garza half-life Recover slice](garza-half-life-recover.md) and [Quest for Pure Flame damage-ordering slice](quest-pure-flame-damage-ordering.md) add resolution-time Recover payment and explicit damage-ordering choices; [Ward execution](ward-fixed-execution-private.md) stays off by default. The ledger has 62 scoped names, five explicit-gap names, four overlaps and zero whole-card certificates; recognition remains historical.
+
+The [Dog Walker slice](disguise-token-copy.md) covers copying a disguised creature, and records Ward's trigger timing as an explicit gap. That milestone recorded 60 scoped names, four explicit-gap names, three overlaps and zero whole-card certificates; recognition remains historical.
 
 The [untap-symbol combat-support slice](untap-symbol-combat-support.md) adds two paid cached-card paths. That milestone recorded 59 scoped names, three explicit-gap names, two overlaps and zero whole-card certificates; recognition remains historical.
 

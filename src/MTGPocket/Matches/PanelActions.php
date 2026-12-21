@@ -43,7 +43,7 @@ final class PanelActions
      *
      * @param string   $matchId
      * @param string   $playerId
-     * @param string   $action   From the custom id: `keep`, `mull`, `bottom`, `play`, `x`, `tgt`, `ability`, `atgt`, `trig`, `cancel`, `pass`, `auto`, `atk`, `atkgo`, `noatk`, `blk`, `blkgo`, `noblk`, `disc`, `away`, `keepall`, `entrylife`, `fabricate`, the `may…` action of an {@see OptionalChoices} kind, `sacpick`, `sacpage`, `sacreset`, `sacgo` or `panel`.
+     * @param string   $action   From the custom id: `keep`, `mull`, `bottom`, `play`, `x`, `tgt`, `ability`, `atgt`, `trig`, `cancel`, `pass`, `auto`, `atk`, `atkgo`, `noatk`, `blk`, `blkgo`, `noblk`, `disc`, `away`, `keepall`, `entrylife`, `fabricate`, `recover`, `madness`, the `may…` action of an {@see OptionalChoices} kind, `sacpick`, `sacpage`, `sacreset`, `sacgo` or `panel`.
      * @param string[] $args     The rest of the custom id.
      * @param string[] $values   What was picked, for select menus.
      *
@@ -76,8 +76,16 @@ final class PanelActions
             'keepall' => $act(fn (Game $game, int $seat) => $game->arrange($seat, [])),
             'take' => $act(fn (Game $game, int $seat) => $game->take($seat, $ints)),
             'takenone' => $act(fn (Game $game, int $seat) => $game->take($seat, [])),
+            'wardpay' => $act(fn (Game $game, int $seat) => $game->chooseWardPayment($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
+            'trigorder' => $act(fn (Game $game, int $seat) => $game->chooseNextTrigger($seat, (int) ($args[0] ?? 0), (int) ($values[0] ?? 0))),
+            'trigpage' => $this->triggerOrderPage($matchId, $playerId, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0)),
+            'damageorder' => $act(fn (Game $game, int $seat) => $game->chooseDamageOrder($seat, (int) ($args[0] ?? 0), $values[0] ?? '')),
             'entrylife' => $act(fn (Game $game, int $seat) => $game->chooseEntryLife($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
             'fabricate' => $act(fn (Game $game, int $seat) => $game->chooseFabricate($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
+            'recover' => $act(fn (Game $game, int $seat) => $game->chooseRecover($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
+            'madness' => ($args[1] ?? '') === 'decline'
+                ? $act(fn (Game $game, int $seat) => $game->chooseMadness($seat, (int) ($args[0] ?? 0), 'decline'))
+                : $this->madnessStart($matchId, $playerId, (int) ($args[0] ?? 0), (string) ($args[1] ?? '')),
             'sacgo' => $act(function (Game $game, int $seat, MatchRecord $match) use ($playerId, $args): void {
                 $choiceId = (int) ($args[0] ?? 0);
                 $picks = $match->choice($playerId)['sacrifice'] ?? [];
@@ -107,6 +115,21 @@ final class PanelActions
             'noblk' => $act(fn (Game $game, int $seat) => $game->declareBlockers($seat, [])),
             default => throw new \InvalidArgumentException('That button does nothing any more.'),
         };
+    }
+
+    /** Page navigation changes presentation only; every selected order identity is engine-owned. */
+    private function triggerOrderPage(string $matchId, string $playerId, int $choiceId, int $page): array
+    {
+        return [$this->matches->act($matchId, $playerId, function (Game $game, int $seat, MatchRecord $match) use ($playerId, $choiceId, $page): void {
+            $choice = $game->choiceAwaiting();
+            if ($game->decision($seat) !== 'trigger_order' || ($choice['id'] ?? null) !== $choiceId) {
+                throw new GameException('That trigger-order choice is no longer available to you.');
+            }
+            if ($page < 0 || $page > intdiv(count($choice['options']) - 1, 25)) {
+                throw new GameException('That trigger-order page is unavailable.');
+            }
+            $match->choices[$playerId]['triggerOrder'] = ['id' => $choiceId, 'page' => $page];
+        }), false];
     }
 
     /** Stages paged selections; only sacgo submits the complete engine choice. */
@@ -151,6 +174,23 @@ final class PanelActions
      *
      * @return array{0: MatchRecord, 1: bool}
      */
+    private function madnessStart(string $matchId, string $playerId, int $choiceId, string $option): array
+    {
+        $match = $this->matches->find($matchId) ?? throw new \OutOfBoundsException('That match no longer exists.');
+        $game = $match->game;
+        $seat = $game->seatOf($playerId);
+        $choice = $game->choiceAwaiting();
+        if ($option !== 'accept' || $seat === null || ($choice['type'] ?? null) !== 'optional_madness'
+            || ($choice['seat'] ?? null) !== $seat || ($choice['id'] ?? null) !== $choiceId || ! $game->canCastMadness($seat)) {
+            throw new GameException('That Madness choice is no longer available or cannot be paid.');
+        }
+        $card = $game->objects[$choice['object']]->printed();
+        $options = Game::castOptions('md');
+
+        return $this->castStep($matchId, $playerId, fn () => ['id' => $choice['object'], 'how' => 'md', 'targets' => [], 'madnessChoiceId' => $choiceId]
+            + (self::xCount($card, $options) > 0 ? [] : ['x' => 0]));
+    }
+
     private function play(string $matchId, string $playerId, string $id, string $how): array
     {
         $id = (int) $id;
@@ -196,7 +236,8 @@ final class PanelActions
      */
     public static function xCount(CardDefinition $card, array $options): int
     {
-        return $options['faceDown'] ? 0 : ($options['flashback'] ? 0 : $card->cost->xCount);
+        return $options['faceDown'] ? 0 : ($options['flashback'] ? 0 : ($options['exiled'] === 'madness'
+            ? \MTGPocket\Game\Mana\ManaCost::parse((string) ($card->altCosts['madness'] ?? ''))->xCount : $card->cost->xCount));
     }
 
     /**
@@ -228,7 +269,14 @@ final class PanelActions
 
         try {
             return [$this->matches->act($matchId, $playerId, function (Game $game, int $seat, MatchRecord $match) use ($cast, $playerId): void {
-                $game->cast($seat, (int) $cast['id'], (int) $cast['x'], array_values($cast['targets']), (string) ($cast['how'] ?? ''));
+                if (isset($cast['madnessChoiceId'])) {
+                    if (($game->choiceAwaiting()['object'] ?? null) !== (int) $cast['id']) {
+                        throw new GameException('That Madness choice is no longer available.');
+                    }
+                    $game->chooseMadness($seat, (int) $cast['madnessChoiceId'], 'accept', array_values($cast['targets']), (int) $cast['x']);
+                } else {
+                    $game->cast($seat, (int) $cast['id'], (int) $cast['x'], array_values($cast['targets']), (string) ($cast['how'] ?? ''));
+                }
                 unset($match->choices[$playerId]);
             }), true];
         } catch (\InvalidArgumentException $e) {

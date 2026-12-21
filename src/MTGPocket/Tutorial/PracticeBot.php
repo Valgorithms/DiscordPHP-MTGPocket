@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace MTGPocket\Tutorial;
 
+use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\GameObject;
@@ -58,6 +59,9 @@ final class PracticeBot
                 $game->concede($seat);
 
                 return;
+            }
+            if ($game->decision($seat) === 'ward_unsupported') {
+                return; // A held interaction requires review; do not concede or spin.
             }
             try {
                 $moved = self::act($game, $seat);
@@ -116,10 +120,55 @@ final class PracticeBot
                 $game->chooseSacrifice($seat, $choice['id'], array_slice($cards, 0, $choice['count']));
 
                 return true;
+            case 'optional_madness':
+                $choice = $game->choiceAwaiting();
+                $card = $game->objects[$choice['object']]->printed();
+                $targets = self::targets($game, $seat, Game::castTargetKinds($card, 'md', $game), $card->spellEffects(), $choice['object']);
+                if ($targets === null || ! $game->canCastMadness($seat)) {
+                    $game->chooseMadness($seat, $choice['id'], 'decline');
+                } else {
+                    try {
+                        $game->chooseMadness($seat, $choice['id'], 'accept', $targets);
+                    } catch (GameException $e) {
+                        if (($game->choiceAwaiting()['id'] ?? null) !== $choice['id']) {
+                            throw $e;
+                        }
+                        $game->chooseMadness($seat, $choice['id'], 'decline');
+                    }
+                }
+
+                return true;
+
+            case 'optional_recover':
+                // Buy back when payable; the simple life-cost policy avoids paying the last life.
+                $choice = $game->choiceAwaiting();
+                $safe = $choice['cost'] !== CardDefinition::RECOVER_HALF_LIFE || $game->players[$seat]->life > 1;
+                $game->chooseRecover($seat, $choice['id'], $safe && $game->canPayRecover($seat) ? 'accept' : 'decline');
+
+                return true;
+
             case 'fabricate':
                 $choice = $game->choiceAwaiting();
                 // Deliberate simple practice policy; humans choose either outcome.
                 $game->chooseFabricate($seat, $choice['id'], 'counters');
+
+                return true;
+            case 'ward_payment':
+                $game->chooseWardPayment($seat, $game->choiceAwaiting()['id'], $game->canPayWard($seat) ? 'accept' : 'decline');
+
+                return true;
+            case 'trigger_order':
+                // Deliberate simple bot policy; a human can choose any order for the complete group.
+                $choice = $game->choiceAwaiting();
+                $game->chooseNextTrigger($seat, $choice['id'], $choice['options'][0]);
+
+                return true;
+            case 'ward_unsupported':
+                return false;
+            case 'damage_order':
+                $choice = $game->choiceAwaiting();
+                $prevention = array_values(array_filter($choice['options'], fn (string $option) => ! str_starts_with($option, 'double:')));
+                $game->chooseDamageOrder($seat, $choice['id'], $prevention[0] ?? $choice['options'][0]);
 
                 return true;
             case 'entry_life':
