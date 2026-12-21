@@ -2,6 +2,8 @@
 
 This is the dated log of rules-engine milestones, kept for reference. It is not loaded into agent sessions. Counts in each paragraph are those of that milestone; the current state is in [the continuation guide](rules-engine-continuation.md) and [the coverage ledger](functional-coverage-ledger.md).
 
+The object-description reader (2026-12-21) reads descriptions such as `nonartifact, nonblack creature` or `artifact or enchantment with mana value 3 or less` once, in `ObjectText`, for every wording that can name a type: targets, spells, graveyard cards, `all` and `each`, team bonuses, triggers, conditions, costs, counts and searches. On the MTGJSON list of that day, Modern cards read whole went from 9,990 to 11,005 of 23,129 (43.2% to 47.6%); this is recognition, not verified play. No card reads less than before, and among those already read whole only three change: Gather the White Lotus, Landbind Ritual and Razor Golem counted no Plains. It also stops an activated ability from choosing its own source as `another target`. The save schema is unchanged.
+
 The [Madness resolution slice](madness-resolution-contract-private.md) offers the Madness cast only while its trigger resolves, instead of while the trigger waits. It is save schema 22; see the [released review hold](madness-schema22-review-hold.md).
 
 The [draft Garza half-life Recover slice](garza-half-life-recover.md) adds exact resolution-time life payment after a reproduced paid baseline. Current draft ledger:39scoped names,3explicit-gap names,2overlaps and zero whole-card certificates; recognition remains historical. Schema21 preserves older ordinary mana-Recover/fixed-Ward saves and the schema17/18 already-paid-action rollout prerequisite. Public #444–449 remain unchanged.

@@ -26,10 +26,10 @@ namespace MTGPocket\Game;
  *
  * Terms about the card: a type (`creature`, `land`, `instant`, …), `basic`,
  * `basic_land`, `snow`, `legendary`, `token`, `colorless`, `multicolored`,
- * `historic`, `color:W`, `sub:Elf`, `changeling`, `x_cost`, `any`, and
+ * `monocolored`, `historic`, `color:W`, `sub:Elf`, `changeling`, `x_cost`, `any`, and
  * `mv_le_3`, `pow_ge_4`, `tou_lt_2`. Terms about the object: `you`, `opp`,
- * `owned`, `other`, `id:12`, `tapped`, `attacking`, `blocking`, `enchanted`,
- * `modified`, `countered`, `flier`, `kw:trample`, `graveyard`, and `card:` in
+ * `owned`, `other`, `id:12`, `tapped`, `attacking`, `blocking`, `enchanted`, `equipped`,
+ * `modified`, `countered`, `counter:charge` (or `counter:any`), `flier`, `kw:trample`, `graveyard`, and `card:` in
  * front of a card term for the printed card. {@see ObjectSelection} says what
  * each means for a permanent, a card and an event. An unknown term selects
  * nothing.
@@ -46,11 +46,11 @@ final class Selector
     public const array KINDS = [
         'any' => 'creature|planeswalker|battle',
         'player_or_planeswalker' => 'planeswalker',
-        'creature_other' => 'creature',
+        'creature_other' => 'creature&other',
         'creature_opponent' => 'creature&opp',
         'creature_opponents' => 'creature&opp',
         'creature_you_control' => 'creature&you',
-        'creature_you_control_other' => 'creature&you',
+        'creature_you_control_other' => 'creature&you&other',
         // Mutate (rule 702.140): a non-Human creature with the same owner.
         'mutate_host' => 'creature&owned&not:sub:Human',
         'creature_nonblack' => 'creature&not:color:B',
@@ -89,16 +89,16 @@ final class Selector
         'nonbasic_land' => 'land&not:basic',
         'snow_land' => 'land&snow',
         'permanent' => 'any',
-        'permanent_other' => 'any',
+        'permanent_other' => 'other',
         'permanent_opponent' => 'opp',
         'permanent_you_control' => 'you',
-        'permanent_you_control_other' => 'you',
+        'permanent_you_control_other' => 'you&other',
         'noncreature_permanent' => 'not:creature',
         'nonland_permanent' => 'not:land',
-        'nonland_permanent_other' => 'not:land',
+        'nonland_permanent_other' => 'not:land&other',
         'nonland_permanent_opponent' => 'not:land&opp',
         'nonland_permanent_you_control' => 'not:land&you',
-        'nonland_permanent_you_control_other' => 'not:land&you',
+        'nonland_permanent_you_control_other' => 'not:land&you&other',
         // Cards in a graveyard.
         'card_yours' => 'graveyard&owned',
         'card_graveyard' => 'graveyard',
@@ -260,6 +260,9 @@ final class Selector
     public static function event(string $kind): array|string
     {
         return self::cached("event {$kind}", function () use ($kind): array|string {
+            if (($described = self::described($kind)) !== null) {
+                return $described;
+            }
             // `an Aura, Equipment, or Vehicle spell`
             if (str_starts_with($kind, 'any:')) {
                 return ['or', array_map(fn (string $subtype) => "sub:{$subtype}", explode('|', substr($kind, 4)))];
@@ -293,6 +296,9 @@ final class Selector
     public static function group(string $group): array|string
     {
         return self::cached("group {$group}", function () use ($group): array|string {
+            if (preg_match('/^(other )?(\{.+\})$/', $group, $m)) {
+                return $m[1] === '' ? self::described($m[2]) : ['and', ['other', self::described($m[2])]];
+            }
             // `Destroy all creatures with power 3 or less.`, or with mana value.
             if (preg_match('/^(.+) with (power|mana value) (\d+) or (less|greater)$/', $group, $m)) {
                 return ['and', [self::group($m[1]), ($m[2] === 'power' ? 'pow' : 'mv').($m[4] === 'less' ? '_le_' : '_ge_').$m[3]]];
@@ -304,6 +310,31 @@ final class Selector
                 '/^other sub:(\w+)$/' => 'other&sub:$1|changeling',
             ], $group) ?? $group);
         });
+    }
+
+    /**
+     * The selector in `{artifact&tapped}`: a longer description, written so
+     * where a creature type or another word could stand; see {@see DescribedText}.
+     *
+     * @param string|null $type
+     *
+     * @return array|string|null Null when it is a plain word.
+     */
+    public static function described(?string $type): array|string|null
+    {
+        return $type !== null && str_starts_with($type, '{') && str_ends_with($type, '}') ? self::cached($type, fn () => self::parse(substr($type, 1, -1))) : null;
+    }
+
+    /**
+     * A selector about cards, as one about the cards that objects are: `card:creature|card:land`.
+     *
+     * @param string $selector
+     *
+     * @return string
+     */
+    public static function ofCard(string $selector): string
+    {
+        return (string) preg_replace('/(^|[&|]|not:)(?!not:)(?=[a-z])/', '$1card:', $selector);
     }
 
     /**
@@ -390,6 +421,9 @@ final class Selector
             'token' => $card->isToken(),
             'colorless' => $card->colors === [],
             'multicolored' => count($card->colors) > 1,
+            'monocolored' => count($card->colors) === 1,
+            // As printed: only for a card that is not on the battlefield.
+            'kw' => in_array($value, $card->keywords, true),
             // Rule 700.6.
             'historic' => $card->is('Artifact') || $card->isLegendary() || in_array('Saga', $card->subtypes, true),
             'x_cost' => $card->cost->xCount > 0,

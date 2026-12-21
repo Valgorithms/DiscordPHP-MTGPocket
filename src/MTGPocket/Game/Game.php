@@ -1739,6 +1739,9 @@ final class Game
         if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'sacrifice_land' && array_filter($this->permanents($seat), fn (GameObject $o) => $o->definition()->isLand()) === []) {
             return "{$card->name} needs a land to sacrifice.";
         }
+        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && ($fodder = self::costSelector($card)) !== null && $this->countYours($seat, $fodder) === 0) {
+            return "{$card->name} needs a permanent to sacrifice: ".ObjectText::say("{{$fodder}}").'.';
+        }
         if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'discard' && count($player->hand) < 2) {
             return "{$card->name} needs another card in your hand to discard.";
         }
@@ -2029,6 +2032,12 @@ final class Game
             if (str_starts_with($keyword, 'affinity for sub:')) {
                 $tax -= count(array_filter($this->permanents($seat), fn (GameObject $o) => in_array(substr($keyword, 17), $o->definition()->subtypes, true)));
             }
+            if (preg_match('/^affinity for (\{.+\})$/', $keyword, $m)) {
+                $tax -= $this->countYours($seat, $m[1]);
+            }
+            if (preg_match('/^costs (\d+) less for each ((?:yours|gy):\{.+\})$/', $keyword, $m)) {
+                $tax -= (int) $m[1] * $this->perCount($seat, $m[2], null);
+            }
             if (preg_match('/^costs (\d+) less for each (\w+)$/', $keyword, $m)) {
                 $tax -= (int) $m[1] * $this->costCount($seat, $id, $m[2]);
             }
@@ -2036,7 +2045,7 @@ final class Game
                 && array_filter($this->permanents($seat), fn (GameObject $o) => match ($m[2]) {
                     'legendary creature' => $this->isCreature($o) && $o->definition()->isLegendary(),
                     'artifact', 'enchantment' => $o->definition()->is(ucfirst($m[2])),
-                    default => in_array($m[2], $o->definition()->subtypes, true) || in_array('changeling', $o->definition()->keywords, true) && $this->isCreature($o),
+                    default => ($described = Selector::described($m[2])) !== null ? $this->selects($o, $described, $seat) : in_array($m[2], $o->definition()->subtypes, true) || in_array('changeling', $o->definition()->keywords, true) && $this->isCreature($o),
                 }) !== []) {
                 $tax -= (int) $m[1];
             }
@@ -2065,8 +2074,9 @@ final class Game
                     'artifact' => $card->is('Artifact'),
                     'enchantment' => $card->is('Enchantment'),
                     'any' => true,
-                    default => str_starts_with($reduction['kind'], 'color_') ? in_array(substr($reduction['kind'], 6), $card->colors, true)
-                        : in_array(substr($reduction['kind'], 8), $card->subtypes, true),
+                    default => Selector::described($reduction['kind']) !== null ? $this->objectFits($this->objects[$id], $reduction['kind'], null, $permanent)
+                        : (str_starts_with($reduction['kind'], 'color_') ? in_array(substr($reduction['kind'], 6), $card->colors, true)
+                        : in_array(substr($reduction['kind'], 8), $card->subtypes, true)),
                 }) {
                     $tax -= $reduction['amount'] * (isset($reduction['each']) ? $this->costCount($seat, $id, $reduction['each']) : 1);
                 }
@@ -2359,7 +2369,7 @@ final class Game
                 $ability['colors'] = [$object->chosen];
             }
             if (isset($ability['countPer'])) {
-                $ability['count'] = count(array_filter($this->permanents($seat), fn (GameObject $o) => in_array($ability['countPer'], $o->definition()->subtypes, true) || $o->definition()->is($ability['countPer'])));
+                $ability['count'] = count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->isOfType($o, $ability['countPer'], $object)));
                 if ($ability['count'] <= 0) {
                     continue;
                 }
@@ -3082,15 +3092,25 @@ final class Game
             'sacrifice_artifact_or_creature' => array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) || $o->definition()->is('Artifact')) !== [],
             'discard' => count(array_diff($this->players[$seat]->hand, [$id])) > 0,
             'exile_creature_card', 'exile_card' => $this->graveyardFodder($seat, $card, $id) !== [],
-            default => true,
+            default => ($fodder = self::costSelector($card)) === null || $this->countYours($seat, $fodder) > 0,
         };
 
         return $can ? '' : $mana;
     }
 
+    /** What `sacrifice a Goblin` or `sacrifice a nonland permanent` as an additional cost names; null for the other costs. */
+    private static function costSelector(CardDefinition $card): ?string
+    {
+        return $card->additionalCost === null || preg_match('/^(?:sacrifice_|exile_|discard)/', $card->additionalCost) ? null : $card->additionalCost;
+    }
+
     private function payAdditionalCost(int $seat, CardDefinition $card): void
     {
-        if ($card->additionalCost === 'sacrifice_land') {
+        if (($fodder = self::costSelector($card)) !== null) {
+            $weakest = $this->weakest($seat, fn (GameObject $o) => $this->selects($o, Selector::group($fodder), $seat));
+            $this->log("{$this->players[$seat]->name} sacrifices {$weakest->name()} to cast {$card->name}.");
+            $this->sacrifice($weakest);
+        } elseif ($card->additionalCost === 'sacrifice_land') {
             // As with other additional sacrifice costs, use the automatic payment policy.
             $land = $this->weakest($seat, fn (GameObject $o) => $o->definition()->isLand());
             $this->log("{$this->players[$seat]->name} sacrifices {$land->name()} to cast {$card->name}.");
@@ -3836,7 +3856,7 @@ final class Game
         $legal = [];
         $chosen = [];
         foreach ($item['targets'] as $slot => $target) {
-            $legal[$slot] = $target !== '-' && $this->isLegalTarget($kinds[$slot], $target, $item['controller'], $item['id']) && ! $this->protectedFrom($this->targetObject($target), $object);
+            $legal[$slot] = $target !== '-' && $this->isLegalTarget($kinds[$slot], $target, $item['controller'], $item['id'], $object) && ! $this->protectedFrom($this->targetObject($target), $object);
             if ($target !== '-') {
                 $chosen[] = $legal[$slot];
             }
@@ -4872,6 +4892,13 @@ final class Game
     private function conditionMet(string $condition, GameObject $source, int $controller): bool
     {
         [$kind, $n] = explode(' ', $condition.' 0');
+        // `if you control two or more other tapped creatures`: `controls_others {creature&tapped}_2`.
+        if (preg_match('/^(opp_|no_)?controls(_others?)? (\{.+\})(?:_(\d+))?$/', $condition, $m)) {
+            $n = count(array_filter($this->permanents(), fn (GameObject $o) => ($o->controller !== $controller) === ($m[1] === 'opp_') && ($m[2] === '' || $o->id !== $source->id)
+                && $this->selects($o, Selector::described($m[3]) ?? 'any', $controller, $source)));
+
+            return $m[1] === 'no_' ? $n === 0 : $n >= (int) ($m[4] ?? 1);
+        }
 
         return match ($kind) {
             'unprepared' => ! $source->prepared,
@@ -4985,6 +5012,7 @@ final class Game
                 in_array($effect['target'] ?? null, ['creature_you_control_other', '?creature_you_control_other'], true) => ['target' => str_replace('creature_you_control_other', "creature_yours_not_{$source->id}", $effect['target'])] + $effect,
                 // `another target permanent you control`, `another target nonland permanent`: not the source.
                 (bool) preg_match('/^\??(nonland_)?permanent_you_control_other$/', $effect['target'] ?? '') => ['target' => str_replace('_you_control_other', "_yours_not_{$source->id}", $effect['target'])] + $effect,
+                (bool) preg_match('/^\??(?:.+&)?other(?:&|$)/', $effect['target'] ?? '') => ['target' => preg_replace('/^(\??(?:.+&)?)other(?=&|$)/', "\$1not:id:{$source->id}", $effect['target'])] + $effect,
                 (bool) preg_match('/^\??(nonland_)?permanent_other$/', $effect['target'] ?? '') => ['target' => str_replace('_other', "_not_{$source->id}", $effect['target'])] + $effect,
                 // `When CARDNAME dies, return it to its owner's hand.`: the card it became in the graveyard (rule 400.7).
                 in_array($event, ['dies', 'to_graveyard'], true) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false)
@@ -4992,11 +5020,13 @@ final class Game
                 default => $effect,
             }, $ability['effects']);
             if (isset($ability['subtype']) && (($ability['other'] ?? false) && $context === $source->id
-                || ! in_array($ability['subtype'], ($contextCharacteristics?->definition ?? ($this->objects[$context] ?? null)?->definition())?->subtypes ?? [], true))) {
+                || (Selector::described($ability['subtype']) !== null
+                    ? ! isset($this->objects[$context]) || ! $this->objectFits($this->objects[$context], $ability['subtype'], $contextCharacteristics, $source)
+                    : ! in_array($ability['subtype'], ($contextCharacteristics?->definition ?? ($this->objects[$context] ?? null)?->definition())?->subtypes ?? [], true)))) {
                 continue;
             }
             // `Whenever you sacrifice another creature, …`: the permanent sacrificed (see Game::sacrifice()).
-            if (isset($ability['objectKind']) && (($ability['other'] ?? false) && $context === $source->id || ! $this->objectFits($this->objects[$context], $ability['objectKind'], $contextCharacteristics))) {
+            if (isset($ability['objectKind']) && (($ability['other'] ?? false) && $context === $source->id || ! $this->objectFits($this->objects[$context], $ability['objectKind'], $contextCharacteristics, $source))) {
                 continue;
             }
             // `Whenever a nontoken creature you control dies, …`: the creature that died, or this one (whose context is its +1/+1 counters).
@@ -5086,7 +5116,7 @@ final class Game
             if (isset($trigger['modes'])) {
                 $options = array_values(array_filter(
                     CardDefinition::choices(count($trigger['modes']), $trigger['choose']),
-                    fn (array $modes) => array_filter(self::targetKindsOf($this->modeEffects($trigger, $modes)), fn (string $kind) => $this->targetOptions($trigger['controller'], $kind) === []) === []
+                    fn (array $modes) => array_filter(self::targetKindsOf($this->modeEffects($trigger, $modes)), fn (string $kind) => $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']) === []) === []
                 ));
                 if ($options === []) {
                     $this->shiftPendingTrigger();
@@ -5114,7 +5144,7 @@ final class Game
             }
             $targets = [];
             foreach ($trigger['kinds'] as $kind) {
-                $options = $this->targetOptions($trigger['controller'], $kind);
+                $options = $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']);
                 if ($options === []) {
                     $this->shiftPendingTrigger();
                     $this->log("{$trigger['label']} has no legal targets and is removed.");
@@ -5321,7 +5351,7 @@ final class Game
         $groups = self::targetGroups($effects);
         $chosen = [];
         foreach ($kinds as $slot => $kind) {
-            if (! $this->isLegalTarget($kind, (string) $targets[$slot], $seat) || $this->protectedFrom($this->targetObject((string) $targets[$slot]), $source)) {
+            if (! $this->isLegalTarget($kind, (string) $targets[$slot], $seat, null, $source) || $this->protectedFrom($this->targetObject((string) $targets[$slot]), $source)) {
                 throw new GameException("That is not a legal target for {$name}.");
             }
             if ($targets[$slot] !== '-') {
@@ -5395,7 +5425,7 @@ final class Game
         $object = $this->objects[$id];
         $ability = $object->definition()->activated[$index];
         foreach (self::targetKindsOf($ability['effects']) as $kind) {
-            if ($this->targetOptions($seat, $kind) === []) {
+            if ($this->targetOptions($seat, $kind, null, $id) === []) {
                 return false;
             }
         }
@@ -5524,10 +5554,10 @@ final class Game
             return 'You have no card to discard.';
         }
         if (isset($cost['fodder']) && $this->fodderMany($seat, $object, $cost['fodder'], $cost['fodderCount'] ?? 1) === null) {
-            return 'You have no '.(explode(' ', $cost['fodder'], 2)[1] ?? 'creature').' to sacrifice.';
+            return 'You have no '.ObjectText::say(explode(' ', $cost['fodder'], 2)[1] ?? 'creature').' to sacrifice.';
         }
         if (isset($cost['tapOthers']) && $this->fodderMany($seat, $object, "any {$cost['tapOthers'][1]}", $cost['tapOthers'][0], true) === null) {
-            return "You have no untapped {$cost['tapOthers'][1]} to tap.";
+            return 'You have no untapped '.ObjectText::say($cost['tapOthers'][1]).' to tap.';
         }
         if (isset($cost['bounce']) && $this->bounceFodder($seat, $object, $cost['bounce']) === null) {
             return 'You have no '.($cost['bounce'][1] ? 'untapped ' : '').explode(' ', $cost['bounce'][0], 2)[1].' to return.';
@@ -5690,7 +5720,7 @@ final class Game
     {
         // `any creature`, `other artifact`, `any Food`, …: see Game::objectFits().
         $kind = explode(' ', $which, 2)[1] ?? 'creature';
-        $fits = $kind === 'creature' ? fn (GameObject $o) => $this->isCreature($o) : fn (GameObject $o) => $this->objectFits($o, $kind);
+        $fits = $kind === 'creature' ? fn (GameObject $o) => $this->isCreature($o) : fn (GameObject $o) => $this->objectFits($o, $kind, null, $source);
 
         return $this->weakest($seat, fn (GameObject $o) => $o->id !== $source->id && ! in_array($o->id, $except, true) && $fits($o))
             ?? (str_starts_with($which, 'any') && ! in_array($source->id, $except, true) && $source->zone === GameObject::BATTLEFIELD && $source->controller === $seat && $fits($source) ? $source : null);
@@ -6084,10 +6114,11 @@ final class Game
      * @param string   $target     `p:{seat}`, `o:{id}` (optionally `:{incarnation}`) or `s:{stackId}`.
      * @param int      $controller
      * @param int|null $self       The stack id of the spell itself, which cannot target itself.
+     * @param GameObject|null $source The permanent whose ability it is, which `another target …` leaves out.
      *
      * @return bool
      */
-    public function isLegalTarget(string $kind, string $target, int $controller, ?int $self = null): bool
+    public function isLegalTarget(string $kind, string $target, int $controller, ?int $self = null, ?GameObject $source = null): bool
     {
         // `up to one target …`: `?kind`, and `-` when none is chosen.
         if (str_starts_with($kind, '?')) {
@@ -6122,13 +6153,13 @@ final class Game
                     return false;
                 }
                 if ($inGraveyard) {
-                    return $this->matchesKind($object, $kind, $controller);
+                    return $this->matchesKind($object, $kind, $controller, $source);
                 }
                 if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && $this->hasKeyword($object, 'hexproof'))) {
                     return false;
                 }
 
-                return $this->matchesKind($object, $kind, $controller);
+                return $this->matchesKind($object, $kind, $controller, $source);
 
             case 's':
                 $stackId = (int) ($parts[1] ?? 0);
@@ -6138,6 +6169,15 @@ final class Game
                 foreach ($this->stack as $item) {
                     if ($item['id'] === $stackId && ! self::isAbility($item)) {
                         $card = $this->objects[$item['object']]->definition();
+
+                        // `target instant or sorcery spell you don't control`: `spell{instant|sorcery&opp}`; X counts on the stack.
+                        if (str_starts_with($kind, 'spell{')) {
+                            return Selector::fits(Selector::described(substr($kind, 5)) ?? '', fn (string $term) => match (true) {
+                                $term === 'you', $term === 'opp' => ($item['controller'] === $controller) === ($term === 'you'),
+                                (Selector::number($term)[0] ?? null) === 'mv' => Selector::compare($term, $card->cost->manaValue((int) ($item['x'] ?? 0))),
+                                default => Selector::cardTerm($card, $term),
+                            });
+                        }
 
                         return match ($kind) {
                             'spell' => true,
@@ -6193,7 +6233,7 @@ final class Game
             $options[] = '-';
         }
 
-        return array_values(array_filter($options, fn (string $target) => $this->isLegalTarget($kind, $target, $seat, $self)
+        return array_values(array_filter($options, fn (string $target) => $this->isLegalTarget($kind, $target, $seat, $self, $from)
             && ($from === null || ! $this->protectedFrom($this->targetObject($target), $from))));
     }
 
@@ -6425,6 +6465,10 @@ final class Game
     private function controlsNeeded(GameObject $creature, string $what): bool
     {
         foreach ($this->keywords($creature) as $keyword) {
+            if (preg_match("/^can't {$what} unless you control (another )?(\\{.+\\})$/", $keyword, $m)
+                && ! $this->conditionMet('controls'.($m[1] === '' ? '' : '_other')." {$m[2]}", $creature, $creature->controller)) {
+                return false;
+            }
             if (preg_match("/^can't {$what} unless you control (another )?(\\w+)$/", $keyword, $m)
                 && array_filter($this->permanents($creature->controller), fn (GameObject $o) => ($m[1] === '' || $o->id !== $creature->id)
                     && (in_array($m[2], ['Artifact', 'Creature', 'Enchantment'], true) ? $o->definition()->is($m[2]) : in_array($m[2], $o->definition()->subtypes, true))) === []) {
@@ -6537,7 +6581,7 @@ final class Game
             // `Whenever one or more Rabbits you control attack, …`: once, with the first such attacker.
             foreach (array_unique(array_column($permanent->definition()->triggersOn('you_attack_kind'), 'objectKind')) as $kind) {
                 foreach ($ids as $id) {
-                    if ($this->objectFits($this->objects[$id], $kind)) {
+                    if ($this->objectFits($this->objects[$id], $kind, null, $permanent)) {
                         $this->trigger($permanent, 'you_attack_kind', $seat, null, $id);
                         break;
                     }
@@ -6677,6 +6721,9 @@ final class Game
             if (preg_match('/^protection from (\w+)$/', $keyword, $m) && isset($types[$m[1]]) && $source->definition()->is($types[$m[1]])) {
                 return true;
             }
+            if (preg_match('/^protection from (\{.+\})$/', $keyword, $m) && Selector::fits(Selector::described($m[1]) ?? '', fn (string $term) => Selector::cardTerm($source->definition(), $term))) {
+                return true;
+            }
             if (str_starts_with($keyword, 'protection from sub:') && in_array(substr($keyword, 20), $source->definition()->subtypes, true)) {
                 return true;
             }
@@ -6785,6 +6832,13 @@ final class Game
     private function blockRestricted(GameObject $attacker, GameObject $blocker): bool
     {
         foreach ($this->keywords($attacker) as $keyword) {
+            if (preg_match("/^(blockable only by|can't be blocked by) (\{.+\})$/", $keyword, $m)) {
+                if ($this->isOfType($blocker, $m[2], $attacker) !== ($m[1] === 'blockable only by')) {
+                    return true;
+                }
+
+                continue;
+            }
             if (! preg_match("/^(blockable only by|can't be blocked by) (kw|sub):(.+)$/", $keyword, $m)) {
                 continue;
             }
@@ -7784,10 +7838,8 @@ final class Game
                 $this->addLore($object);
             }
             // Tribal enters triggers: `Whenever another Elf you control enters, …`.
-            if ($object->definition()->subtypes !== []) {
-                foreach ($this->permanents($controller) as $permanent) {
-                    $this->trigger($permanent, 'subtype_enters', $controller, null, $object->id);
-                }
+            foreach ($this->permanents($controller) as $permanent) {
+                $this->trigger($permanent, 'subtype_enters', $controller, null, $object->id);
             }
             // Evolve (rule 702.100): a bigger creature entering under your control. Graft: any other creature of yours.
             if ($this->isCreature($object)) {
@@ -8085,7 +8137,7 @@ final class Game
     {
         $unless = $object->definition()->entersTappedUnless;
         if (isset($unless['reveal'])) {
-            return array_filter($this->players[$controller]->hand, fn (int $id) => $id !== $object->id && in_array($unless['reveal'], $this->objects[$id]->printed()->subtypes, true)) !== [];
+            return array_filter($this->players[$controller]->hand, fn (int $id) => $id !== $object->id && $this->isOfType($this->objects[$id], $unless['reveal'], $object)) !== [];
         }
         if (isset($unless['player_life'])) {
             return min(array_map(fn (GamePlayer $player) => $player->life, $this->players)) <= $unless['player_life'];
@@ -9079,6 +9131,7 @@ final class Game
             // `for each Aura attached to it`: the Auras (or Equipment) on the creature this is attached to.
             str_starts_with($per, 'attached:') => ($host = $this->objects[$source?->attachedTo ?? -1] ?? null) === null ? 0
                 : count(array_filter($this->attachments($host), fn (GameObject $o) => array_intersect(explode('|', substr($per, 9)), $o->definition()->subtypes) !== [])),
+            str_starts_with($per, 'gy:{') => count(array_filter($this->players[$seat]->graveyard, fn (int $id) => Selector::fits(Selector::described(substr($per, 3)) ?? '', fn (string $term) => Selector::cardTerm($this->objects[$id]->definition(), $term)))),
             str_starts_with($per, 'gy:') => count(array_filter($this->players[$seat]->graveyard, fn (int $id) => $this->objects[$id]->definition()->is(ucfirst(substr($per, 3))))),
             default => $this->countYours($seat, substr($per, 6), $source),
         };
@@ -9135,6 +9188,9 @@ final class Game
         $counts = $object->definition()->countsAs;
         if ($counts === null || ! $counts[$stat] || $object->zone !== GameObject::BATTLEFIELD) {
             return null;
+        }
+        if (str_contains($counts['of'], ':{')) {
+            return $this->perCount($object->controller, $counts['of'], $object);
         }
         $player = $this->players[$object->controller];
         switch ($counts['of']) {
@@ -9319,7 +9375,8 @@ final class Game
             // The Slivers: `All Sliver creatures get +1/+1.`, whoever controls them.
             if ($source->controller !== $object->controller && ! $source->faceDown) {
                 array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['everyone'] ?? false) && $this->gained($source, $anthem)
-                    && (in_array($anthem['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true))));
+                    && (Selector::described($anthem['subtype']) !== null ? $this->isOfType($object, $anthem['subtype'], $source)
+                        : in_array($anthem['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true))));
             }
             if ($source->controller !== $object->controller || $source->faceDown) {
                 continue;
@@ -9353,6 +9410,14 @@ final class Game
                 if (isset($anthem['withKeyword']) && ! in_array($anthem['withKeyword'], $object->definition()->keywords, true)) {
                     continue;
                 }
+                // `Artifacts you control have hexproof.`, `Attacking Pirates you control get +1/+0.`
+                if (Selector::described($anthem['subtype'] ?? null) !== null) {
+                    if ($this->isOfType($object, $anthem['subtype'], $source) && ! ($anthem['other'] && $source->id === $object->id)) {
+                        $anthems[] = $anthem;
+                    }
+
+                    continue;
+                }
                 // A lord: only creatures of its type.
                 if (isset($anthem['subtype']) && ! in_array($anthem['subtype'], $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
                     continue;
@@ -9367,7 +9432,7 @@ final class Game
             }
         }
         if ($anthems !== [] && ! $this->isCreature($object)) {
-            return [];
+            return array_values(array_filter($anthems, fn (array $anthem) => Selector::described($anthem['subtype'] ?? null) !== null));
         }
 
         return $anthems;

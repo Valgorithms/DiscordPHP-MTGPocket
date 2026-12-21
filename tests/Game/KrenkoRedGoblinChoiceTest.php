@@ -435,8 +435,28 @@ final class KrenkoRedGoblinChoiceTest extends GameTestCase
 
     public static function differentWording(): array
     {
-        return [['you may pay {R}', 'you may pay {U}'], ['a 1/1 red Goblin', 'a 2/2 red Goblin'],
-            ['Whenever an artifact is', 'Whenever a permanent is'], ['It gains haste until end of turn.', 'It gains haste.']];
+        return [['It gains haste until end of turn.', 'It gains haste.']];
+    }
+
+    /** @dataProvider generalWording */
+    public function testNearbyWordingIsReadAsWritten(string $from, string $to, string $kind, string $cost, string $power): void
+    {
+        $fixture = json_decode(file_get_contents(__DIR__.'/../Fixtures/all-player-artifact-burial-candidates.json'), true, flags: JSON_THROW_ON_ERROR);
+        $card = array_values(array_filter($fixture['candidates'], fn (array $entry) => $entry['card']['name'] === 'Krenko, Baron of Tin Street'))[0]['card'];
+        $card['text'] = str_replace($from, $to, $card['text']);
+        $definition = new CardDefinition($card);
+        $this->assertSame([], $definition->unsupported);
+        [$trigger] = $definition->triggersOn('permanent_to_graveyard_any');
+        $this->assertSame($kind, $trigger['objectKind']);
+        $this->assertSame(['pay', $cost], [$trigger['effects'][0]['type'], $trigger['effects'][0]['cost']]);
+        $token = $trigger['effects'][0]['then'][0];
+        $this->assertSame([$power, ['Goblin'], ['R'], true], [$token['token']['power'], $token['token']['subtypes'], $token['token']['colors'], $token['haste']]);
+    }
+
+    public static function generalWording(): array
+    {
+        return [['you may pay {R}', 'you may pay {U}', '{artifact}', '{U}', '1'], ['a 1/1 red Goblin', 'a 2/2 red Goblin', '{artifact}', '{R}', '2'],
+            ['Whenever an artifact is', 'Whenever a permanent is', '{permanent}', '{R}', '1']];
     }
 
     /** @dataProvider malformed */

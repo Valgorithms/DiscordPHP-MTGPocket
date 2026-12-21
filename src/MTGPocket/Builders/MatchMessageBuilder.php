@@ -26,6 +26,7 @@ use MTG\Helpers\Text;
 use MTGPocket\Game\Game;
 use MTGPocket\Decks\DeckBuilder;
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\ObjectText;
 use MTGPocket\Game\GameRecord;
 use MTGPocket\Game\OptionalChoices;
 use MTGPocket\Matches\Ladder;
@@ -488,7 +489,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         $keywords = $game->keywords($object);
         if ($keywords !== []) {
-            $notes[] = implode(', ', $keywords);
+            $notes[] = ObjectText::say(implode(', ', $keywords));
         }
         foreach ($object->counters as $kind => $count) {
             if ($kind !== 'loyalty') {
@@ -799,7 +800,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $trigger = $game->triggerAwaitingTargets();
                 $slot = count((array) ($choice['trigger'] ?? []));
                 $kind = $trigger['kinds'][$slot] ?? $trigger['kinds'][0];
-                $message->addComponent(self::targetSelect($id('trig'), $game, $seat, $game->targetOptions($seat, $kind), 'Choose a target for '.$trigger['label'], $slot, count($trigger['kinds'])));
+                $message->addComponent(self::targetSelect($id('trig'), $game, $seat, $game->targetOptions($seat, $kind, null, $trigger['source']), 'Choose a target for '.$trigger['label'], $slot, count($trigger['kinds'])));
                 if ($slot > 0) {
                     $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('cancel'))->setLabel('Start over')));
                 }
@@ -817,7 +818,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     $kinds = array_values(array_filter(array_map(fn (array $effect) => $effect['target'] ?? null, $object->definition()->activated[(int) $activate['index']]['effects'])));
                     $slot = count((array) ($activate['targets'] ?? []));
                     if (isset($kinds[$slot])) {
-                        $message->addComponent(self::targetSelect($id('atgt'), $game, $seat, $game->targetOptions($seat, $kinds[$slot]), "Choose a target for {$object->name()}'s ability", $slot, count($kinds)));
+                        $message->addComponent(self::targetSelect($id('atgt'), $game, $seat, $game->targetOptions($seat, $kinds[$slot], null, $object->id), "Choose a target for {$object->name()}'s ability", $slot, count($kinds)));
                     }
                     $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('cancel'))->setLabel('Cancel')));
                     break;
@@ -1089,7 +1090,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $keywords = $game->keywords($object);
 
         return Option::new(Text::clip($object->name(), 100), (string) $id)
-            ->setDescription(Text::clip($stats.($keywords === [] ? '' : ' · '.implode(', ', $keywords)), 100));
+            ->setDescription(Text::clip($stats.($keywords === [] ? '' : ' · '.ObjectText::say(implode(', ', $keywords))), 100));
     }
 
     /**

@@ -866,10 +866,10 @@ trait TriggerText
             [$pay, $text] = ['discard', $match[1]];
         }
         // `you may sacrifice a Treasure (it). If you do, …`, `you may pay 2 life. …`, `you may mill two cards. …`: see Game's `pay` effect.
-        if (preg_match('/^you may (?:sacrifice (?:an? ([A-Z][a-z]+)|(it|CARDNAME))|pay (\w+) life|mill (\w+) cards?)\. (?:If|When) you do, (.+)$/u', $text, $match)
+        if (preg_match('/^you may (?:sacrifice (?:(?:an?|another) ([A-Z][a-z]+)|(it|CARDNAME))|pay (\w+) life|mill (\w+) cards?)\. (?:If|When) you do, (.+)$/u', $text, $match)
             && (($match[1] ?? '') === '' || self::subtypeOf($match[1]) !== null)) {
             $pay = match (true) {
-                $match[1] !== '' => 'sacrifice sub:'.self::subtypeOf($match[1]),
+                $match[1] !== '' => 'sacrifice '.(str_starts_with($text, 'you may sacrifice another ') ? 'other ' : '').'sub:'.self::subtypeOf($match[1]),
                 $match[2] !== '' => 'sacrifice self',
                 $match[3] !== '' => 'life '.self::amount($match[3]),
                 default => 'mill '.self::amount($match[4]),

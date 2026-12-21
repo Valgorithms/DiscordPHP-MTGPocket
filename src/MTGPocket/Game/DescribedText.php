@@ -1,0 +1,349 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads a line whose objects are described at length, such as `Destroy target
+ * tapped artifact or creature with mana value 3 or less.`, as the same line
+ * about a creature type.
+ *
+ * Every wording can already name a type (`target Elf`, `a Goblin you control`),
+ * so each description {@see ObjectText} understands is swapped for a made-up
+ * type, the line is read again, and the description's selector is put where
+ * the made-up type ended up. If it ends up anywhere this does not know, the
+ * line stays unread.
+ *
+ * @since 0.8.0
+ */
+trait DescribedText
+{
+    /** The most descriptions swapped in one line. */
+    private const int MOST = 6;
+
+    /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
+
+    /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
+    private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_)/';
+
+    /** @var array<string, string>|null Lines to read with their descriptions swapped. */
+    private static ?array $swapped = null;
+
+    /**
+     * Reads a card again with the descriptions in its unread lines swapped for types.
+     *
+     * @param CardDefinition $card
+     * @param array          $result What was read the first time.
+     *
+     * @return array What was read then, when that is more.
+     */
+    private static function describedAgain(CardDefinition $card, array $result): array
+    {
+        $lines = array_filter(self::lines($card), fn (string $line) => array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== []);
+        [$swaps, $described, $names] = [[], [], 0];
+        foreach ($lines as $line) {
+            foreach (self::standIns($line, $names, $card) as [$swapped, $standIns]) {
+                $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
+                self::$swapped = [$line => $swapped, $words($line) => $words($swapped)] + $swaps;
+                try {
+                    $again = self::parse($card);
+                } finally {
+                    self::$swapped = null;
+                }
+                if (count($again['unsupported']) < count($result['unsupported']) && ($again = self::described($again, $standIns + $described, $card)) !== null) {
+                    $result = $again;
+                    $swaps = [$line => $swapped, $words($line) => $words($swapped)] + $swaps;
+                    $described += $standIns;
+                    $names += count($standIns);
+                    if ($result['unsupported'] === []) {
+                        return $result;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The ways to swap the descriptions in a line for made-up types.
+     *
+     * @param string $line
+     * @param int    $names How many names are taken.
+     * @param CardDefinition|null $card
+     *
+     * @return array[] Each the line, and what every made-up type stands for.
+     */
+    private static function standIns(string $line, int $names, ?CardDefinition $card = null): array
+    {
+        // `Create a 1/1 white Soldier creature token` and `becomes a 3/3 blue Dragon creature` say what something is, not which.
+        $skipped = [];
+        if (preg_match_all('/\b[Cc]reates? [^.]*?\btokens?\b(?: named [\w\' ]+)?(?: with [^.]*)?|\b[\dX]+\/[\dX]+ [^.]*?(?:creatures?|tokens?)\b/', $line, $m, PREG_OFFSET_CAPTURE)) {
+            foreach ($m[0] as [$text, $at]) {
+                $skipped[] = [$at, $at + strlen($text)];
+            }
+        }
+        $found = [];
+        $end = 0;
+        preg_match_all('/(?<![\w\'’\/{-])[A-Za-z][A-Za-z\'-]*/', $line, $words, PREG_OFFSET_CAPTURE);
+        foreach ($words[0] as [, $at]) {
+            if ($at < $end || array_filter($skipped, fn (array $span) => $at >= $span[0] && $at < $span[1]) !== [] || ($read = ObjectText::read(substr($line, $at))) === null) {
+                continue;
+            }
+            $end = $at + $read['length'];
+            $found[] = ['at' => $at, 'text' => substr($line, $at)] + $read;
+        }
+        // The longer ones first; then every one but a bare `creature`; then one at a time.
+        $long = array_values(array_filter($found, fn (array $one) => ! $one['plain']));
+        $most = array_values(array_filter($found, fn (array $one) => ! $one['plain'] || ! in_array($one['selector'], ['creature', 'permanent'], true)));
+        $ways = [];
+        foreach ([$long, $most, $found, ...array_map(fn (array $one) => [$one], $found)] as $set) {
+            if ($set === [] || count($set) > self::MOST || $names + count($set) > 26) {
+                continue;
+            }
+            foreach ([false, true] as $folds) {
+                $way = self::swap($line, $set, $folds, $names, $card);
+                $ways[$way[0]] ??= $way;
+            }
+        }
+
+        return array_values($ways);
+    }
+
+    /**
+     * @param string  $line
+     * @param array[] $found The descriptions to swap, in order.
+     * @param bool    $folds Whether `you control` becomes part of the description.
+     * @param int     $names
+     * @param CardDefinition|null $card
+     *
+     * @return array{0: string, 1: array[]}
+     */
+    private static function swap(string $line, array $found, bool $folds, int $names, ?CardDefinition $card): array
+    {
+        $described = [];
+        foreach (array_reverse($found, true) as $i => $one) {
+            $selector = $one['selector'];
+            $name = 'Zz'.chr(ord('a') + $names + $i);
+            $swapped = $name.($one['noun'] !== '' ? " {$one['noun']}" : '').($one['plural'] ? 's' : '');
+            $rest = $one['rest'];
+            if (preg_match('/^ (you control|an opponent controls|you don\'t control|your opponents control|defending player controls)\b/', $rest, $m)) {
+                if ($one['noun'] !== '' || $m[1] === 'you control' && ! $folds) {
+                    $swapped .= $m[0];
+                } else {
+                    $selector .= $m[1] === 'you control' ? '&you' : '&opp';
+                }
+                $rest = substr($rest, strlen($m[0]));
+            }
+            $words = substr($one['text'], 0, strlen($one['text']) - strlen($rest));
+            $before = (string) preg_replace('/\b([Aa])n $/', '$1 ', substr($line, 0, $one['at']));
+            // `CARDNAME or another enchantment you control enters`: when it is one itself, as `an enchantment you control`.
+            if (str_ends_with($before, 'CARDNAME or another ') && $card !== null && ! preg_match(self::LIVE, $selector) && ! str_contains($selector, 'mv_') && self::isDescribed($card, $selector)) {
+                [$swapped, $words, $one['at']] = ["a {$swapped}", "CARDNAME or another {$words}", $one['at'] - 20];
+                $before = substr($before, 0, -20);
+            }
+            $line = $before.$swapped.substr($line, $one['at'] + strlen($words));
+            $described[$name] = ['selector' => $selector, 'creatures' => $one['creatures'], 'swapped' => $swapped, 'words' => $words];
+        }
+
+        return [$line, $described];
+    }
+
+    /**
+     * Puts the descriptions where their made-up types ended up.
+     *
+     * @param array          $read      What was read, or a part of it.
+     * @param array[]        $described By made-up type.
+     * @param CardDefinition $card
+     * @param string         $part      The part of the card it is, such as `anthem`.
+     *
+     * @return array|null Null when one ended up where its description would not be understood.
+     */
+    private static function described(array $read, array $described, CardDefinition $card, string $part = ''): ?array
+    {
+        foreach ($read as $key => $value) {
+            if (is_string($key) && preg_match('/Zz[a-z]/', $key)) {
+                return null;
+            }
+            if (is_array($value)) {
+                $value = self::described($value, $described, $card, $part !== '' ? $part : (string) $key);
+            } elseif (is_string($value) && preg_match('/Zz[a-z]/', $value, $m)) {
+                $value = match (true) {
+                    ! isset($described[$m[0]]) => null,
+                    $key === 'text' || $part === 'unsupported' => self::inWords($value, $described),
+                    default => self::describedValue($key, $value, $m[0], $described[$m[0]], $read, $part),
+                };
+            } else {
+                continue;
+            }
+            if ($value === null || is_string($value) && preg_match('/Zz[a-z]/', $value)) {
+                return null;
+            }
+            $read[$key] = $value;
+        }
+        if ($part === '') {
+            // `Whenever a nontoken creature you control dies`: its own death too, when it is one; see TriggerText::readSubtypeDies().
+            foreach ($read['triggered'] as $i => $ability) {
+                if ($ability['event'] !== 'creature_dies_other' || ! str_starts_with($ability['subtype'] ?? '', '{')) {
+                    continue;
+                }
+                // `Whenever another creature or artifact you control dies`: not only creatures.
+                if (! ObjectText::isCreature(substr($ability['subtype'], 1, -1))) {
+                    $read['triggered'][$i] = ['event' => 'permanent_to_graveyard_yours', 'objectKind' => $ability['subtype']] + array_diff_key($ability, ['subtype' => 0]);
+
+                    continue;
+                }
+                if ($ability['other'] ?? false) {
+                    continue;
+                }
+                // Its own mana value is not known yet.
+                if (str_contains($ability['subtype'], 'mv_')) {
+                    return null;
+                }
+                if (self::isDescribed($card, substr($ability['subtype'], 1, -1))) {
+                    $read['triggered'][] = ['event' => 'dies'] + array_diff_key($ability, ['subtype' => 0, 'other' => 0]);
+                }
+            }
+        }
+
+        return $read;
+    }
+
+    /** Whether a card fits a description of it as printed. */
+    private static function isDescribed(CardDefinition $card, string $selector): bool
+    {
+        return Selector::fits(Selector::parse($selector), fn (string $term) => match ($term) {
+            'you' => true,
+            // Its keywords are being read.
+            'changeling' => str_contains($card->text, 'Changeling'),
+            default => Selector::cardTerm($card, $term),
+        });
+    }
+
+    /**
+     * A line as the card says it, its made-up types replaced by the words they stood for.
+     *
+     * @param string  $line
+     * @param array[] $described
+     *
+     * @return string
+     */
+    private static function inWords(string $line, array $described): string
+    {
+        foreach ($described as $one) {
+            $article = preg_match('/^[aeiou]/i', $one['words']) ? '$1n ' : '$1 ';
+            $line = str_replace($one['swapped'], $one['words'], (string) preg_replace('/\b([Aa]) (?='.preg_quote($one['swapped'], '/').')/', $article, $line));
+        }
+
+        return $line;
+    }
+
+    /**
+     * One value with its made-up type replaced: `controls Zza` becomes `controls {artifact&tapped}`.
+     *
+     * @param int|string $key
+     * @param string     $value
+     * @param string     $name  The made-up type.
+     * @param array      $one   What it stands for.
+     * @param array      $in    What the value is part of.
+     * @param string     $part
+     *
+     * @return string|null
+     */
+    private static function describedValue(int|string $key, string $value, string $name, array $one, array $in, string $part): ?string
+    {
+        $selector = $one['selector'];
+        $live = preg_match(self::LIVE, $selector) === 1;
+        $type = "{{$selector}}";
+        // `Creatures you control with flying get +1/+1.`: printed keywords, so such bonuses don't feed each other; see Game::anthems().
+        if ($part === 'anthem' && $key === 'subtype') {
+            $selector = str_replace('kw:', 'card:kw:', $selector);
+            $type = "{{$selector}}";
+        }
+        // A bonus that asks for a power or keyword would have to wait for itself.
+        if (in_array($part, ['anthem', 'aura', 'equipment'], true) || $part === 'keywords' && str_starts_with($value, 'gets ')
+            ? preg_match(self::FED_BACK, str_replace('card:kw:', '', $selector)) : false) {
+            return null;
+        }
+        if ($key === 'target') {
+            $optional = str_starts_with($value, '?') ? '?' : '';
+            $card = $live || preg_match('/&(?:you|opp)$/', $selector) ? null : 'graveyard&owned&'.Selector::ofCard($selector);
+
+            // Anywhere in a selector: `graveyard&card:sub:Zza|card:changeling`.
+            if (preg_match("/^[^{}]*(?:^|&)(?:card:)?sub:{$name}(?:\\|(?:card:)?changeling)?(?:&[^{}]*)?$/", $value)) {
+                return self::inSelector($value, $name, $selector, $live);
+            }
+
+            return match (substr($value, strlen($optional))) {
+                "subtype_creature_{$name}" => $optional.$selector,
+                "subtype_you_control_{$name}" => "{$optional}{$selector}&you",
+                "spell{sub:{$name}}" => $live ? null : "{$optional}spell{$type}",
+                "subtype_card_yours_{$name}" => $card === null ? null : $optional.$card,
+                default => null,
+            };
+        }
+        if ($key === 'filter') {
+            // `return a green creature you control to its owner's hand` picks a permanent; the other filters are for cards.
+            return ($in['type'] ?? '') === 'return_own' ? self::inSelector($value, $name, $selector, $live) : ($live ? null : self::inSelector($value, $name, $selector, $live));
+        }
+        if ($key === 'all' || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
+            return self::inSelector($value, $name, $selector, $live);
+        }
+        if (in_array($key, ['subtype', 'objectKind'], true)) {
+            // What left the battlefield is no longer tapped, and is its owner's.
+            $gone = preg_match('/dies|graveyard|leaves|sacrifice/', $in['event'] ?? '') === 1;
+
+            return $value !== $name || $gone && ($live || str_ends_with($selector, '&opp')) ? null : $type;
+        }
+        $card = "(?:sub:|subtype_)?{$name}";
+        $standIn = "sub:{$name}\\|changeling";
+        $kept = match (true) {
+            in_array($key, ['if', 'ifCondition'], true) => "/^((?:opp_|no_)?controls(?:_others?)? )(?:{$name}|\\{{$standIn}\\})((?:_\\d+)?)$/",
+            $key === 'fodder' => "/^((?:any|other) ){$name}()$/",
+            $key === 'cost' => "/^(sacrifice ){$card}()$/",
+            // Cards in a graveyard, or permanents.
+            $key === 'per' && str_starts_with($value, 'gy:') || str_contains($value, ' for each gy:') => $live ? null : "/^((?:gets \\+\\d+\\/\\+\\d+ for each )?gy:)\\{{$standIn}\\}()$/",
+            $key === 'per' => "/^(yours:(?:other )?){$card}()$/",
+            $part === 'countsAs' => $live && str_starts_with($value, 'gy:') || preg_match(self::FED_BACK, $selector) ? null : "/^((?:gy|yours):)\\{{$standIn}\\}()$/",
+            $part === 'costReductions' && $key === 'kind', $part === 'tappedUnless' && $key === 'reveal' => $live ? null : "/^(){$card}()$/",
+            $part === 'mana' && $key === 'countPer', $part === 'activated' && $key === 1 => "/^(){$name}s?()$/",
+            $part === 'keywords' && str_starts_with($value, 'costs ') && str_contains($value, ':{') => $live && str_contains($value, 'gy:') ? null : "/^(costs \\d+ less for each (?:yours|gy):)\\{{$standIn}\\}()$/",
+            $part === 'keywords' => "/^(affinity for |(?:can't be blocked|blockable only) by |costs \\d+ less if you control |can't (?:attack|block) unless you control (?:another )?|gets \\+\\d+\\/\\+\\d+ for each (?:other )?|enters counters \\d+ if controls(?:_other)? ".($live ? '' : '|protection from ')."){$card}()$/",
+            default => null,
+        };
+
+        return $kept !== null && preg_match($kept, $value) ? (string) preg_replace_callback($kept, fn (array $m) => $m[1].$type.$m[2], $value) : null;
+    }
+
+    /**
+     * A selector with its made-up type replaced by the selector it stands for.
+     *
+     * @param string $value    Such as `other&sub:Zza|changeling`.
+     * @param string $name
+     * @param string $selector
+     * @param bool   $live     Whether that asks for something only a permanent has.
+     *
+     * @return string|null
+     */
+    private static function inSelector(string $value, string $name, string $selector, bool $live): ?string
+    {
+        if (! preg_match("/^(\\??(?:[^{}]*&)?)(card:)?sub:{$name}(?:\\|(?:card:)?changeling)?((?:&[^{}]*)?)$/", $value, $m)) {
+            return null;
+        }
+
+        return $m[2] === '' ? $m[1].$selector.$m[3] : ($live || preg_match('/&(?:you|opp)$/', $selector) ? null : $m[1].Selector::ofCard($selector).$m[3]);
+    }
+}

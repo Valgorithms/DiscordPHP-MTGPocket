@@ -34,7 +34,7 @@ trait DamageEffects
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
         }
         $each = $fx->effect['each'] ?? null;
-        $hits = match ($each) {
+        $hits = isset($fx->effect['all']) ? array_map(fn (GameObject $o) => "o:{$o->id}", $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source)) : match ($each) {
             'opponent' => array_map(fn (int $seat) => "p:{$seat}", $fx->opponents),
             'player' => array_map(fn (int $seat) => "p:{$seat}", $this->turnOrderSeats()),
             'creature', 'creature_other', 'creature_without_flying', 'creature_with_flying', 'creature_opponents' => array_map(

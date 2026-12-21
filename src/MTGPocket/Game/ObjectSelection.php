@@ -61,7 +61,9 @@ trait ObjectSelection
                 'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),
                 'changeling' => $this->isCreature($object) && Selector::cardTerm($object->definition(), $term),
                 'countered' => $object->counter('+1/+1') > 0,
+                'counter' => $value === 'any' ? array_filter($object->counters) !== [] : $object->counter($value) > 0,
                 'enchanted' => array_filter($this->permanents(), fn (GameObject $o) => $o->attachedTo === $object->id && $o->definition()->isAura()) !== [],
+                'equipped' => array_filter($this->attachments($object), fn (GameObject $o) => in_array('Equipment', $o->definition()->subtypes, true)) !== [],
                 // Modified (rule 700.9): counters, or Equipment or an Aura its controller controls.
                 'modified' => array_filter($object->counters) !== []
                     || array_filter($this->permanents($object->controller), fn (GameObject $o) => $o->attachedTo === $object->id) !== [],
@@ -83,12 +85,30 @@ trait ObjectSelection
      * @param GameObject $object
      * @param string     $kind       A kind from {@see TextParser::TARGETS}, or any selector.
      * @param int        $controller
+     * @param GameObject|null $source  What `another target …` leaves out.
      *
      * @return bool
      */
-    private function matchesKind(GameObject $object, string $kind, int $controller): bool
+    private function matchesKind(GameObject $object, string $kind, int $controller, ?GameObject $source = null): bool
     {
-        return $this->selects($object, Selector::kind($kind), $controller);
+        return $this->selects($object, Selector::kind($kind), $controller, $source);
+    }
+
+    /**
+     * Whether an object is of a type, which may be a longer description; see {@see Selector::described()}.
+     *
+     * @param GameObject $object
+     * @param string     $type   A subtype such as `Elf`, a card type such as `Artifact`, or `{artifact&tapped}`.
+     * @param GameObject $source Whose `you` and `other` it is.
+     *
+     * @return bool
+     */
+    private function isOfType(GameObject $object, string $type, GameObject $source): bool
+    {
+        $described = Selector::described($type);
+
+        return $described !== null ? $this->selects($object, $described, $source->controller, $source)
+            : in_array($type, $object->definition()->subtypes, true) || $object->definition()->is($type);
     }
 
     /**
@@ -123,20 +143,26 @@ trait ObjectSelection
      * @param GameObject                    $object
      * @param string                        $kind            See {@see Selector::event()}.
      * @param DepartureCharacteristics|null $characteristics Battlefield definition/status for departure type/subtype observers; other filters still use current object state.
+     * @param GameObject|null               $source          Whose `you` it is, for a longer description.
      *
      * @return bool
      */
-    private function objectFits(GameObject $object, string $kind, ?DepartureCharacteristics $characteristics = null): bool
+    private function objectFits(GameObject $object, string $kind, ?DepartureCharacteristics $characteristics = null, ?GameObject $source = null): bool
     {
+        if ($characteristics === null && $object->zone === GameObject::BATTLEFIELD && ($described = Selector::described($kind)) !== null) {
+            return $this->selects($object, $described, $source?->controller ?? $object->controller, $source);
+        }
         $card = $characteristics?->definition ?? $object->definition();
         $creature = $characteristics?->isCreature ?? $card->isCreature();
 
-        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature): bool {
+        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source): bool {
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
             $onField = $object->zone === GameObject::BATTLEFIELD;
 
             return match ($name) {
                 'creature' => $creature,
+                'you' => $object->controller === $source?->controller,
+                'opp' => $source !== null && $object->controller !== $source->controller,
                 'kw' => $this->hasKeyword($object, $value),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
                 default => match (Selector::number($term)[0] ?? null) {
