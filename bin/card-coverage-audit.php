@@ -48,7 +48,7 @@ try {
     $report['format'] = $argv[2] ?? 'all';
     $report['legalityDatabase'] = $database;
     $report['codeSha256'] = [];
-    foreach (['Game/CardDefinition.php', 'Game/TextParser.php', 'Game/Game.php', 'Cards/CardPoolImporter.php', 'Cards/CoverageAudit.php'] as $file) {
+    foreach (['Game/CardDefinition.php', 'Game/TextParser.php', 'Game/TriggerText.php', 'Game/Game.php', 'Cards/CardPoolImporter.php', 'Cards/CoverageAudit.php'] as $file) {
         $report['codeSha256'][$file] = hash_file('sha256', __DIR__.'/../src/MTGPocket/'.$file);
     }
     echo json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
