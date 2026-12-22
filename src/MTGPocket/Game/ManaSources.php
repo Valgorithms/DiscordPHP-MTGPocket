@@ -480,7 +480,7 @@ trait ManaSources
             if ($this->objects[$id]->attachedTo === $object->id) {
                 foreach ($this->keywords($this->objects[$id]) as $keyword) {
                     if (preg_match('/^enchanted land adds (\w+)$/', $keyword, $m)) {
-                        array_push($extra, ...($m[1] === 'any' ? [['W', 'U', 'B', 'R', 'G']] : array_map(fn (string $color) => [$color], str_split($m[1]))));
+                        array_push($extra, ...($m[1] === 'any' ? [['W', 'U', 'B', 'R', 'G']] : array_map(fn (string $color) => [$color], str_split($m[1] === 'chosen' ? $this->objects[$id]->chosen ?? 'C' : $m[1]))));
                     }
                 }
             }

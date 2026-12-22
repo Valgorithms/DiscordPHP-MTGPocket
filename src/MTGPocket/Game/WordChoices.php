@@ -29,6 +29,21 @@ trait WordChoices
         'mana' => ['W' => 'White', 'U' => 'Blue', 'B' => 'Black', 'R' => 'Red', 'G' => 'Green', 'C' => 'Colorless'],
         // Any card's name, typed or one of those offered; see askForName().
         'name' => [],
+        'color' => ['W' => 'White', 'U' => 'Blue', 'B' => 'Black', 'R' => 'Red', 'G' => 'Green'],
+        // Any creature type, typed or one of those offered.
+        'type' => [],
+        'land type' => ['Plains' => 'Plains', 'Island' => 'Island', 'Swamp' => 'Swamp', 'Mountain' => 'Mountain', 'Forest' => 'Forest'],
+        'card type' => ['Artifact' => 'Artifact', 'Battle' => 'Battle', 'Creature' => 'Creature', 'Enchantment' => 'Enchantment', 'Instant' => 'Instant', 'Land' => 'Land', 'Planeswalker' => 'Planeswalker', 'Sorcery' => 'Sorcery'],
+        // One of the words, numbers or abilities the card names.
+        'word' => [], 'number' => [], 'ability' => [],
+    ];
+
+    /** Subtypes a card can have that are no creature types. */
+    private const array NO_CREATURE_TYPES = [
+        'Artifact', 'Creature', 'Enchantment', 'Instant', 'Sorcery', 'Land', 'Planeswalker', 'Battle', 'Kindred', 'Tribal', 'Legendary', 'Basic', 'Snow',
+        'Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Cave', 'Desert', 'Gate', 'Lair', 'Locus', 'Mine', 'Planet', 'Power-Plant', 'Sphere', 'Tower', 'Town', 'Urza\'s', 'Cloud',
+        'Attraction', 'Blood', 'Bobblehead', 'Clue', 'Contraption', 'Equipment', 'Food', 'Fortification', 'Gold', 'Incubator', 'Infinity', 'Junk', 'Lander', 'Map', 'Powerstone', 'Spacecraft', 'Treasure', 'Vehicle',
+        'Aura', 'Background', 'Cartouche', 'Case', 'Class', 'Curse', 'Role', 'Room', 'Rune', 'Saga', 'Shard', 'Shrine', 'Adventure', 'Arcane', 'Chorus', 'Lesson', 'Omen', 'Trap', 'Siege',
     ];
 
     /** The most names offered; any other can be typed. */
@@ -51,6 +66,197 @@ trait WordChoices
     private function askForWord(int $seat, GameObject $source, string $why, array $options, ?array $then): void
     {
         $this->pendingChoice = ['type' => 'word', 'id' => $this->nextChoiceId++, 'seat' => $seat, 'object' => $source->id, 'label' => $source->name(), 'why' => $why, 'options' => array_values($options), 'then' => $then];
+    }
+
+    /**
+     * Has a player choose what {@see CardDefinition::$chooses} or an effect
+     * says: `type`, `color`, `word Khans|Dragons`. What is likely to serve
+     * them best is offered first.
+     *
+     * @param int        $seat
+     * @param GameObject $source
+     * @param string     $what
+     * @param array|null $then   The effect that needs it; null when the source is entering.
+     * @param bool       $fear   Whether it is a color to be protected from.
+     *
+     * @return void
+     */
+    private function askToChoose(int $seat, GameObject $source, string $what, ?array $then, bool $fear = false): void
+    {
+        if (str_starts_with($what, 'name ')) {
+            $this->askForName($seat, $source, substr($what, 5), $then);
+
+            return;
+        }
+        preg_match('/^(color|type|land type|card type|word|number)(?: (.+))?$/', $what, $m);
+        $options = isset($m[2]) ? explode('|', $m[2]) : array_map('strval', array_keys(self::WORDS[$m[1]]));
+        $known = match ($m[1]) {
+            'color' => $fear ? $this->colorsToFear($seat) : $this->colorsOfCards($seat),
+            'type', 'card type' => $this->typesOfCards($seat, $m[1] === 'type'),
+            'land type' => array_map(fn (string $color) => ['W' => 'Plains', 'U' => 'Island', 'B' => 'Swamp', 'R' => 'Mountain', 'G' => 'Forest'][$color], $this->colorsOfCards($seat)),
+            default => [],
+        };
+        $options = $m[1] === 'type' && $options === [] ? array_slice($known, 0, self::NAMES) : [...array_intersect($known, $options), ...array_diff($options, $known)];
+        $this->askForWord($seat, $source, $m[1], $options, $then);
+        if ($m[1] === 'type' && ! isset($m[2])) {
+            $this->pendingChoice['any'] = true;
+        }
+    }
+
+    /**
+     * Has a player choose one of the keywords, or kinds of counter, an
+     * effect names; {@see chooseWord()} does the effect with that one.
+     *
+     * @param int         $seat
+     * @param GameObject  $source
+     * @param string      $oneOf  See {@see TextParser::ONE_OF}.
+     * @param array       $then
+     * @param string|null $target What the effect is aimed at.
+     *
+     * @return void
+     */
+    private function askForOneOf(int $seat, GameObject $source, string $oneOf, array $then, ?string $target): void
+    {
+        $options = explode('|', substr($oneOf, strlen(TextParser::ONE_OF)));
+        $fear = array_map(fn (string $color) => 'protection from '.strtolower(self::WORDS['color'][$color]), $this->colorsToFear($seat));
+        $this->askForWord($seat, $source, 'ability', [...array_intersect($fear, $options), ...array_diff($options, $fear)], $then);
+        $this->pendingChoice += ['oneOf' => $oneOf, 'aim' => $target];
+    }
+
+    /** What an effect leaves to choose among its keywords, or as its kind of counter. */
+    private static function oneOfIn(array $effect): ?string
+    {
+        foreach ([$effect['kind'] ?? null, ...is_array($effect['keywords'] ?? null) ? $effect['keywords'] : []] as $word) {
+            if (is_string($word) && str_starts_with($word, TextParser::ONE_OF)) {
+                return $word;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * What is left to do, with a word that was chosen put in its place.
+     *
+     * @param mixed  $left  Effects, or a part of one.
+     * @param string $why   A key of {@see WORDS}.
+     * @param string $word
+     * @param string $oneOf What the word is one of, for `ability`.
+     *
+     * @return mixed
+     */
+    private static function withWord(mixed $left, string $why, string $word, string $oneOf = ''): mixed
+    {
+        if (is_array($left)) {
+            return array_map(fn (mixed $part) => self::withWord($part, $why, $word, $oneOf), $left);
+        }
+        if (! is_string($left)) {
+            return $left;
+        }
+        if ($why === 'ability') {
+            return $left === $oneOf ? $word : $left;
+        }
+        if ($why === 'number') {
+            return str_replace('chosen_number', $word, $left);
+        }
+        if ($why === 'word') {
+            // `Choose land or nonland`: a kind of card.
+            $left = str_replace('kind_is_chosen', "kind_is_{$word}", $left);
+        }
+        [$term, $change] = $why === 'color' ? ['hued', 'colors'] : [$why === 'word' ? 'parity' : 'kind', 'subtypes'];
+
+        return str_replace(["{$term}_is_chosen", "\"{$change}\":[\"#chosen\"]"], ["{$term}_is_{$word}", "\"{$change}\":[\"{$word}\"]"], $left);
+    }
+
+    /** `choose_word`, and `choose_type` in older saves: a color or a type for what follows, which is told by {@see chooseWord()}. */
+    private function effectChooseWord(EffectContext $fx): void
+    {
+        if (! isset($fx->effect['said'])) {
+            $this->askToChoose($fx->controller, $fx->source, $fx->effect['what'] ?? 'type', $fx->effect, $fx->effect['fear'] ?? false);
+        } elseif ($fx->source->definition()->chooses === null && str_contains((string) ($fx->source->definition()->card['text'] ?? ''), ' chosen ')) {
+            // Its other abilities may ask for it.
+            $fx->source->chosen = $fx->effect['said'];
+        }
+    }
+
+    /** @return string[] The colors, those most common in the mana costs of a player's cards first. */
+    private function colorsOfCards(int $seat): array
+    {
+        $counts = array_fill_keys(array_keys(self::WORDS['color']), 0);
+        foreach ($this->objects as $object) {
+            if ($object->owner === $seat && ! $object->definition()->isToken()) {
+                preg_match_all('/[WUBRG]/', (string) ($object->printed()->card['manaCost'] ?? ''), $symbols);
+                foreach ($symbols[0] as $color) {
+                    $counts[$color]++;
+                }
+            }
+        }
+        arsort($counts);
+
+        return array_keys($counts);
+    }
+
+    /** @return string[] The colors, those most common among the permanents and spells of a player's opponent first. */
+    private function colorsToFear(int $seat): array
+    {
+        $counts = array_fill_keys(array_keys(self::WORDS['color']), 0);
+        foreach ($this->permanents() as $object) {
+            foreach ($object->controller === $seat ? [] : $object->definition()->colors as $color) {
+                $counts[$color]++;
+            }
+        }
+        foreach ($this->stack as $item) {
+            foreach ($item['controller'] === $seat ? [] : ($this->objects[$item['object'] ?? -1] ?? null)?->definition()->colors ?? [] as $color) {
+                $counts[$color] += 2;
+            }
+        }
+        arsort($counts);
+
+        return array_keys($counts);
+    }
+
+    /** @return string[] The creature types or card types of cards a player knows of, the most common among their own first. */
+    private function typesOfCards(int $seat, bool $creature): array
+    {
+        [$mine, $theirs] = [[], []];
+        foreach ($this->objects as $object) {
+            $own = $object->owner === $seat;
+            if ($object->zone === GameObject::GONE || $object->definition()->isToken() || ! $own && ($object->faceDown || ! in_array($object->zone, [GameObject::BATTLEFIELD, GameObject::GRAVEYARD, GameObject::STACK], true))) {
+                continue;
+            }
+            $card = $object->printed();
+            foreach ($creature ? ($card->isCreature() ? $card->subtypes : []) : array_filter(array_keys(self::WORDS['card type']), $card->is(...)) as $type) {
+                if (! $creature || self::isCreatureType($type)) {
+                    $own ? $mine[] = $type : $theirs[] = $type;
+                }
+            }
+        }
+        $types = [];
+        foreach ([$mine, $theirs] as $known) {
+            $count = array_count_values($known);
+            arsort($count);
+            array_push($types, ...array_keys($count));
+        }
+        $types = array_values(array_unique($types));
+
+        return $types !== [] ? $types : ($creature ? ['Human'] : []);
+    }
+
+    /** Whether a word can be a creature type. */
+    public static function isCreatureType(string $type): bool
+    {
+        return preg_match('/^[A-Z][a-z]+(?:-[A-Z][a-z]+)?$/', $type) === 1 && ! in_array($type, self::NO_CREATURE_TYPES, true) && ! in_array($type, ['None', 'Odd', 'Even'], true);
+    }
+
+    /** The creature type a player typed. */
+    private static function typeSaid(string $said): string
+    {
+        $type = ucwords(strtolower(trim($said)), '-');
+        if (! self::isCreatureType($type)) {
+            throw new GameException('Choose a creature type, such as Elf or Dragon.');
+        }
+
+        return $type;
     }
 
     /**
@@ -119,13 +325,20 @@ trait WordChoices
         return $said;
     }
 
-    /** An ability that waits for something, with the name chosen now: its source may be gone by then. */
+    /** An ability that waits for something, with the name or another word chosen now: its source may be gone by then. */
     private function withNameChosen(array $ability, GameObject $source): array
     {
+        if ($source->chosen === null) {
+            return $ability;
+        }
         $chosen = Selector::counted('called_is', 'names chosen');
+        array_walk_recursive($ability, function (mixed &$part) use ($chosen, $source): void {
+            foreach (is_string($part) ? [$chosen, '_is_chosen'] : [] as $words) {
+                $part = str_replace($words, $this->countedOut($words, $source, $source->controller), $part);
+            }
+        });
 
-        return $source->chosen === null || ! str_contains($text = (string) json_encode($ability, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $chosen) ? $ability
-            : json_decode(str_replace($chosen, $this->countedOut($chosen, $source, $source->controller), $text), true);
+        return $ability;
     }
 
     /** `choose_name`: the name is kept on what asked for it, and what follows asks there. */
@@ -163,7 +376,10 @@ trait WordChoices
             $word = $this->nameSaid($word, $choice['filter']);
             $this->log("{$this->players[$seat]->name} chooses the name {$word} for {$choice['label']}.");
         } elseif (! in_array($word, $choice['options'], true)) {
-            throw new GameException('Choose one of what is offered.');
+            $word = ($choice['any'] ?? false) ? self::typeSaid($word) : throw new GameException('Choose one of what is offered.');
+        }
+        if (! in_array($choice['why'], ['name', 'mana'], true)) {
+            $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : $word)." for {$choice['label']}.");
         }
         $resume = $choice['resume'] ?? null;
         $this->followed = $resume['followed'] ?? [];
@@ -172,7 +388,11 @@ trait WordChoices
             $this->pendingEntries[0]['entryState']['chosen'] = $word;
             $this->advanceEntries();
         } else {
-            array_unshift($resume['steps'], [['said' => $word] + $choice['then'], null]);
+            $then = $choice['then'];
+            if (! in_array($choice['why'], ['name', 'mana'], true)) {
+                [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
+            }
+            array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);
         }
         if ($resume !== null) {
             $this->runSteps($resume['item'], $resume['steps'], $resume['self']);
@@ -194,12 +414,14 @@ trait WordChoices
         $options = $choice['options'] ?? null;
         $entering = ($choice['then'] ?? null) === null;
         $names = ($choice['why'] ?? '') === 'name';
+        $known = self::WORDS[$choice['why'] ?? ''] ?? [];
         if ($this->stage !== self::PLAYING || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id']
             || ! is_int($choice['seat'] ?? null) || ! isset($this->players[$choice['seat']]) || ! is_int($choice['object'] ?? null) || ! isset($this->objects[$choice['object']])
             || ! is_string($choice['label'] ?? null) || ! isset(self::WORDS[$choice['why'] ?? ''])
-            || ! is_array($options) || ! array_is_list($options) || $options === [] && ! $names || array_filter($options, fn (mixed $word) => ! is_string($word) || ! $names && ! isset(self::WORDS[$choice['why']][$word])) !== []
-            || $names && ! is_string($choice['filter'] ?? null)
-            || ($entering ? ! $names || ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
+            || ! is_array($options) || ! array_is_list($options) || $options === [] && ! $names || array_filter($options, fn (mixed $word) => ! is_string($word) || $known !== [] && ! isset($known[$word])) !== []
+            || $names && ! is_string($choice['filter'] ?? null) || ! is_bool($choice['any'] ?? false) || ! is_string($choice['aim'] ?? '')
+            || ($choice['why'] === 'ability') !== is_string($choice['oneOf'] ?? null)
+            || ($entering ? $choice['why'] === 'mana' || ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
             throw new GameException('Invalid saved choice of a word.');
         }
         if (isset($choice['resume'])) {

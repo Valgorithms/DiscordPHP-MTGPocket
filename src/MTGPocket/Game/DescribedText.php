@@ -53,7 +53,7 @@ trait DescribedText
      */
     private static function describedAgain(CardDefinition $card, array $result): array
     {
-        $lines = array_filter(self::lines($card), fn (string $line) => array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== []);
+        $lines = array_filter(self::lines($card), fn (string $line) => self::isUnread($line, $result['unsupported']));
         [$swaps, $described, $names] = [[], [], 0];
         foreach ($lines as $line) {
             foreach (self::standIns($line, $names, $card) as [$swapped, $standIns]) {
@@ -79,6 +79,14 @@ trait DescribedText
         }
 
         return $result;
+    }
+
+    /** Whether some of a line is among what was not read, which may say `the chosen color` for `the color of your choice`; see choosingFirst(). */
+    private static function isUnread(string $line, array $unsupported): bool
+    {
+        $chosen = (string) preg_replace(['/\bthe '.self::CHOSEN.' of your choice\b/', '/\bthe chosen (?:creature|basic land|card) type\b/', '/\bthat color\b/'], ['the chosen $1', 'the chosen type', 'the chosen color'], $line);
+
+        return array_filter($unsupported, fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line) || $chosen !== $line && str_contains($chosen, trim($unread, '•. '))) !== [];
     }
 
     /**

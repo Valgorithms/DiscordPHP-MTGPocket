@@ -75,7 +75,7 @@ trait PermanentEffects
                 'attacking' => array_filter($this->permanents(), fn (GameObject $o) => isset($this->attackers[$o->id])),
                 default => $this->permanents(),
             });
-        $subtype = ($fx->effect['subtype'] ?? null) === 'chosen' ? $this->chosenType ?? $this->choiceFor($fx->controller, 'type') : $fx->effect['subtype'] ?? null;
+        $subtype = $fx->effect['subtype'] ?? null;
         foreach ($pumped as $object) {
             if (isset($fx->effect['each']) && ! $this->isCreature($object) && Selector::described($subtype) === null || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
                 continue;
@@ -88,18 +88,11 @@ trait PermanentEffects
                 : $subtype !== null && ! in_array($subtype, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
                 continue;
             }
-            $effect = $this->lastingEffect(['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => array_map(fn (string $keyword) => $keyword === 'protection from the color of your choice' ? 'protection from '.$this->colorToFear($fx->controller) : $keyword, $fx->effect['keywords'])] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
+            $effect = $this->lastingEffect(['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
             if ($effect !== null) {
                 $object->untilEndOfTurn[] = $effect;
             }
         }
-    }
-
-    /** `choose_type` */
-    private function effectChooseType(EffectContext $fx): void
-    {
-        $this->chosenType = $this->choiceFor($fx->controller, 'type');
-        $this->log("{$this->players[$fx->controller]->name} chooses {$this->chosenType}.");
     }
 
     /** `tap`, `untap` */

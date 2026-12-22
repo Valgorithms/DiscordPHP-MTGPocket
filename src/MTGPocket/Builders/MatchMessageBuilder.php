@@ -79,18 +79,31 @@ class MatchMessageBuilder extends PocketMessageBuilder
     private const array WORDS = [
         'mana' => ['status' => 'choose what mana to add with', 'select' => 'Add mana of this color…', 'prompt' => 'choose what mana it adds. The mana stays in your pool until the step ends, unless the card says otherwise.'],
         'name' => ['status' => 'choose a card name for', 'select' => 'Choose a card name…', 'prompt' => 'choose a card name. Pick one of these, or type any other.'],
+        'color' => ['status' => 'choose a color for', 'select' => 'Choose a color…', 'prompt' => 'choose a color.'],
+        'type' => ['status' => 'choose a creature type for', 'select' => 'Choose a creature type…', 'prompt' => 'choose a creature type.'],
+        'land type' => ['status' => 'choose a basic land type for', 'select' => 'Choose a basic land type…', 'prompt' => 'choose a basic land type.'],
+        'card type' => ['status' => 'choose a card type for', 'select' => 'Choose a card type…', 'prompt' => 'choose a card type.'],
+        'word' => ['status' => 'choose for', 'select' => 'Choose one…', 'prompt' => 'choose one of these. What it does depends on it.'],
+        'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
+        'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
     ];
 
     /**
-     * The form a card name is typed in, when it is not one of those offered.
+     * The form a card name or a creature type is typed in, when it is not one of those offered.
      *
      * @param string $matchId
      * @param int    $choice  The choice it answers.
+     * @param string $why     `name` or `type`.
      *
      * @return Modal
      */
-    public static function nameForm(string $matchId, int $choice): Modal
+    public static function nameForm(string $matchId, int $choice, string $why = 'name'): Modal
     {
+        if ($why === 'type') {
+            return (new Modal('Choose a creature type', self::id($matchId, 'named', (string) $choice)))
+                ->text('name', 'Creature type', null, true, false, 'Such as Elf or Dragon', 50);
+        }
+
         return (new Modal('Choose a card name', self::id($matchId, 'named', (string) $choice)))
             ->text('name', 'Card name', null, true, false, 'As it is written on the card', 150);
     }
@@ -520,7 +533,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
 
         $notes = [];
         if ($object->chosen !== null) {
-            $notes[] = 'chose '.$object->chosen;
+            $notes[] = 'chose '.(isset(Game::WORDS['color'][$object->chosen]) ? strtolower(Game::WORDS['color'][$object->chosen]) : $object->chosen);
         }
         if ($object->enchantedPlayer !== null) {
             $notes[] = 'enchanting '.$game->players[$object->enchantedPlayer]->name;
@@ -782,9 +795,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 if ($select->getOptions() !== []) {
                     $message->addComponent(ActionRow::new()->addComponent($select));
                 }
-                if ($word['why'] === 'name') {
+                if ($word['why'] === 'name' || ($word['any'] ?? false)) {
                     $message->addComponent(ActionRow::new()
-                        ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('nameform', (string) $word['id']))->setLabel('Type another name')));
+                        ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('nameform', (string) $word['id'], $word['why']))->setLabel($word['why'] === 'name' ? 'Type another name' : 'Type another creature type')));
                 }
                 break;
 

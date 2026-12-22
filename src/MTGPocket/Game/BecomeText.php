@@ -36,7 +36,7 @@ trait BecomeText
     public const string LASTS = 'lasts: ';
 
     /** Phrases {@see withoutChanges()} may swap. */
-    private const string CHANGING = '/\b(?:becomes?|loses? all|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+    private const string CHANGING = '/\b(?:becomes?|(?:is|are) the chosen (?:type|color)|loses? all|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
 
     private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
 
@@ -343,6 +343,8 @@ trait BecomeText
         if ($text === '') {
             return true;
         }
+        $text = (string) preg_replace('/^the (color|basic land type|creature type) of your choice$/', 'the chosen $1', $text);
+        $text = (string) preg_replace('/^the chosen (?:basic land|creature) type$/', 'the chosen type', $text);
         if (in_array($text, ['the chosen type', 'the chosen color', 'all colors', 'every basic land type', 'every creature type'], true)) {
             match ($text) {
                 'the chosen type' => $change['subtypes'] = ['#chosen'],

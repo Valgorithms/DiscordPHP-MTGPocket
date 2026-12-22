@@ -311,7 +311,7 @@ trait PreventText
                 if ($kind === null) {
                     return null;
                 }
-                $found['choose'] = $kind.(isset($m[2]) ? '&chosen_color' : '');
+                $found['choose'] = $kind.(isset($m[2]) ? '&hued_is_chosen' : '');
                 $found['rule']['by'] = ['chosen'];
 
                 continue;

@@ -154,7 +154,7 @@ trait CostText
             return '{'.substr($one, 1, -1).'|'.substr($other, 1, -1).'}';
         }
 
-        return preg_match('/^(.+) of the chosen type$/', $words, $m) && ($one = self::costKind($m[1], $end, $cards)) !== null && $one !== '' ? substr($one, 0, -1).'&chosen_type}' : null;
+        return preg_match('/^(.+) of the chosen type$/', $words, $m) && ($one = self::costKind($m[1], $end, $cards)) !== null && $one !== '' ? substr($one, 0, -1).'&kind_is_chosen}' : null;
     }
 
     /**
@@ -210,6 +210,12 @@ trait CostText
      */
     private static function costedEffects(string $text): ?array
     {
+        if (preg_match('/^[Yy]ou may (choose an? (?:'.self::CHOSEN.'))\. If you do, (.+)$/s', $text, $m)) {
+            // `you may choose a color. If you do, Allies you control gain protection from the chosen color`
+            $then = self::effects(ucfirst("{$m[1]}. ").ucfirst($m[3]));
+
+            return $then === null || array_column($then, 'target') !== [] ? null : [['type' => 'optional_cost', 'text' => rtrim(ucfirst($text), '.'), 'mana' => '', 'items' => [], 'then' => $then]];
+        }
         if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
             // Discarding a card asks which one; see TriggerText::triggerPayment().
             if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2])) === null || $cost['items'] === [] && $m[1] === '') {
@@ -371,16 +377,11 @@ trait CostText
         foreach (preg_split('/(?<=spells) and /', $of[1]) as $words) {
             if (preg_match('/^spells?$/i', $words) && $of[3] === '') {
                 $kinds[] = 'any';
-            } elseif (preg_match('/^(.*)spells? of the chosen type$/i', $words, $chosen)) {
-                if ($of[3] !== '' || $result['chooses'] !== 'type' || ! in_array(strtolower(trim($chosen[1])), ['', 'creature'], true)) {
-                    return false;
-                }
-                $kinds[] = '{'.(trim($chosen[1]) === '' ? '' : 'creature&').'chosen_type}';
             } else {
                 // `Creature spells with flying`, `spells … with flash`
                 $words = (string) preg_replace('/\bspells\b/i', 'spell', $words).$of[3];
                 $words = (string) preg_replace('/^spell with/i', 'permanent with', $words);
-                $named = str_contains($words, ' chosen name');
+                $named = str_contains($words, ' chosen ');
                 $read = ObjectText::read($words, $named) ?? ObjectText::read(lcfirst($words), $named);
                 if ($read === null || $read['rest'] !== '') {
                     return false;

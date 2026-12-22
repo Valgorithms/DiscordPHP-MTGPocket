@@ -159,7 +159,7 @@ trait TokenEffects
             $created[] = $token;
             if (isset($fx->effect['counters'])) {
                 $counters = is_array($fx->effect['counters']) ? $this->settled(['type' => 'counter'] + $fx->effect['counters'], $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
-                $this->putCounters($token, '+1/+1', $counters === 'X' ? $fx->x : (int) $counters, $fx->controller);
+                $this->putCounters($token, $fx->effect['kind'] ?? '+1/+1', $counters === 'X' ? $fx->x : (int) $counters, $fx->controller);
             }
             match ($fx->effect['endCombat'] ?? null) {
                 'sacrifice' => $this->sacrificeAtEndOfCombat[$token->id] = $token->incarnation,

@@ -175,6 +175,6 @@ trait EventText
     /** `Whenever you cast a (creature) spell of the chosen type, …` */
     private static function readCastOfChosen(string $line, array $m, array &$result): ?bool
     {
-        return $result['chooses'] !== $m[2] ? null : self::triggerBody($line, 'you_cast_kind', $m[3], ['objectKind' => '{'.($m[1] === '' ? '' : trim($m[1]).'&')."chosen_{$m[2]}}"], $result);
+        return ! preg_match('/^(?:card )?'.$m[2].'\b/', (string) $result['chooses']) ? null : self::triggerBody($line, 'you_cast_kind', $m[3], ['objectKind' => '{'.($m[1] === '' ? '' : trim($m[1]).'&').($m[2] === 'color' ? 'hued' : 'kind').'_is_chosen}'], $result);
     }
 }

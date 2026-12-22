@@ -74,7 +74,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?= with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name)| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name)/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name)| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name)/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -115,7 +115,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) both .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) both .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -145,7 +145,7 @@ final class ObjectText
      */
     public static function say(string $text): string
     {
-        return (string) preg_replace_callback('/\{([a-z][^{}]*)\}/', function (array $m): string {
+        $said = (string) preg_replace_callback('/\{([a-z][^{}]*)\}/', function (array $m): string {
             [$first, $nouns, $last] = [[], [], []];
             foreach (explode('&', $m[1]) as $part) {
                 $not = str_starts_with($part, 'not:');
@@ -156,6 +156,9 @@ final class ObjectText
                     $number = Selector::number($term);
                     [$kind, $words[]] = match (true) {
                         str_starts_with($term, 'called_') => ['with', 'that name'],
+                        str_starts_with($term, 'hued_is_') => ['adjective', strtolower(Game::WORDS['color'][substr($term, 8)] ?? 'of the chosen color')],
+                        str_starts_with($term, 'kind_is_') => ['noun', $term === 'kind_is_chosen' ? 'card of the chosen type' : substr($term, 8)],
+                        str_starts_with($term, 'parity_is_') => ['with', strtolower(substr($term, 10)).' mana value'],
                         $name === 'named' => ['with', "the name {$value}"],
                         in_array($number[0] ?? strstr($term, '_', true), ['id', 'seat'], true) => ['adjective', 'other'],
                         $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
@@ -182,6 +185,9 @@ final class ObjectText
 
             return implode(' ', [...$first, ...($nouns === [] ? ['permanent'] : $nouns), ...$last]);
         }, (string) preg_replace('/(?<= )sub:(?=[A-Z])/', '', $text));
+
+        // `protection from red`, rather than from red permanents.
+        return (string) preg_replace('/\b((?:protection|hexproof) from [\w-]+(?: [\w-]+)*?) permanent\b(?! with)/', '$1', $said);
     }
 
     /**
@@ -342,7 +348,7 @@ final class ObjectText
      */
     private static function limit(string $text, bool $counts): ?array
     {
-        if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text)) !== null) {
+        if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text) ?? TextParser::chosenLimit($text)) !== null) {
             return $counted;
         }
         if (preg_match('/^ (with|without) ('.self::KEYWORDS.')(?: or ('.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {

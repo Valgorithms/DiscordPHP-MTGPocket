@@ -107,6 +107,9 @@ trait Changes
             if (str_starts_with($keyword, TextParser::EXILED_ABILITIES) && $source->zone === GameObject::BATTLEFIELD) {
                 return "{$keyword} by:{$source->id}";
             }
+            if (str_contains($keyword, '_is_chosen')) {
+                return $this->countedOut($keyword, $source, $controller);
+            }
             if (! str_starts_with($keyword, TextParser::BECOMES) || ! str_contains($keyword, '"#')) {
                 return $keyword;
             }

@@ -177,6 +177,9 @@ final class Selector
         'noncreature permanent' => 'not:creature',
         'instant or sorcery' => 'instant|sorcery',
         'x spell' => 'x_cost',
+        // `Whenever a player casts a spell of the chosen color, …`
+        'of the chosen color' => 'hued_is_chosen',
+        'of the chosen type' => 'kind_is_chosen',
         // `Whenever an equipped creature you control attacks, …`
         'equipped creature' => 'wears:Equipment',
         'enchanted creature' => 'wears:Aura',
@@ -444,7 +447,7 @@ final class Selector
             // A creature card's printed power or toughness.
             default => match (self::number($term)[0] ?? null) {
                 'mv' => self::compare($term, $card->cost->manaValue()),
-                null => self::isCalled($card, $term),
+                null => self::isCalled($card, $term) || self::isChosen($card, $term),
                 'pow' => $card->isCreature() && is_numeric($card->power) && self::compare($term, (int) $card->power),
                 'tou' => $card->isCreature() && is_numeric($card->toughness) && self::compare($term, (int) $card->toughness),
                 default => false,
@@ -495,6 +498,22 @@ final class Selector
     public static function isCalled(CardDefinition $card, string $term): bool
     {
         return str_starts_with($term, 'called_is_') && array_intersect(explode('+', substr($term, 10)), array_map(self::nameNumber(...), self::namesOf($card->name))) !== [];
+    }
+
+    /**
+     * Whether a card is what a term about a choice asks for, once that is made:
+     * `kind_is_Elf`, `kind_is_Artifact`, `hued_is_W`, `parity_is_Odd`.
+     */
+    private static function isChosen(CardDefinition $card, string $term): bool
+    {
+        [$what, $chosen] = explode('_is_', $term, 2) + [1 => ''];
+
+        return match ($what) {
+            'hued' => in_array($chosen, $card->colors, true),
+            'kind' => $chosen === 'Nonland' ? ! $card->is('Land') : $card->is($chosen) || in_array($chosen, $card->subtypes, true) || Game::isCreatureType($chosen) && in_array('changeling', $card->keywords, true),
+            'parity' => $card->cost->manaValue() % 2 === (['Even' => 0, 'Odd' => 1][$chosen] ?? 2),
+            default => false,
+        };
     }
 
     /**

@@ -141,8 +141,7 @@ trait OtherAbilities
         }
         foreach ($rule['any'] ?? [$rule] as $one) {
             if ((! ($one['other'] ?? false) || $source->id !== $permanent->id)
-                && $this->objectFits($source, $one['of'], $source->zone === GameObject::BATTLEFIELD || ! in_array($event, ['dies', 'to_graveyard', 'leaves'], true) ? null : $characteristics, $permanent)
-                && (! ($rule['chosen'] ?? false) || $this->objectFits($source, 'chosen_type', null, $permanent))) {
+                && $this->objectFits($source, $one['of'], $source->zone === GameObject::BATTLEFIELD || ! in_array($event, ['dies', 'to_graveyard', 'leaves'], true) ? null : $characteristics, $permanent)) {
                 return true;
             }
         }

@@ -49,6 +49,7 @@ Continue card functionality through coherent ability families. Small wording fix
 - Which spells or abilities on the stack a card is about, and copies, new targets or countering of them, is read by [StackText](../src/MTGPocket/Game/StackText.php) as a target kind (`spell{…}`, `onstack{…}`), and done by [OnStack](../src/MTGPocket/Game/OnStack.php). Copy with `copyOnStack()`; teach a new property of a spell or ability in `onStack()` and `fitsOnStack()`. Tell events about one inside `whileCaused()`.
 - What a card does to abilities of other objects (they trigger again or never, can't be activated, are lent, or cost mana of any color) is read by [AbilityText](../src/MTGPocket/Game/AbilityText.php) as a made-up keyword, and asked by [OtherAbilities](../src/MTGPocket/Game/OtherAbilities.php). Teach a new cause of a trigger in `CAUSES` and `isCausedBy()`; never put a second trigger on the stack anywhere but in `trigger()`.
 - Which objects have a name (another's, one that is said, or a chosen one) is read by [NameText](../src/MTGPocket/Game/NameText.php) as part of any description. Have a player choose a card name with `askForName()` in [WordChoices](../src/MTGPocket/Game/WordChoices.php); never pick one for them.
+- What a player chooses that is no object (a color, a type, a number, a word, one of several keywords or counters) is read by [ChoiceText](../src/MTGPocket/Game/ChoiceText.php), as something enters (`chooses`) or resolves (`choose_word`), and asked by `askToChoose()` in [WordChoices](../src/MTGPocket/Game/WordChoices.php). What follows is said with the terms `hued_is_chosen`, `kind_is_chosen` and `parity_is_chosen` in any selector; never choose for the player.
 - Who can't cast, play, activate or put onto the battlefield what, from where and when is read by [CastText](../src/MTGPocket/Game/CastText.php) as one rule, and asked by `forbiddenBy()` in [CastLimits](../src/MTGPocket/Game/CastLimits.php). Teach a new limit as a key of the rule, there and in `isForbidden()`; never add a check to `whyNotCast()` for it.
 - Who gets poison counters, wins or loses the game is read by [OutcomeText](../src/MTGPocket/Game/OutcomeText.php) wherever a player can lose life. End the game with the effect `lose_game` and ask `Game::cantLose()` first; never call `lose()` from an effect without it.
 - Effects are associative arrays with string discriminators. Validate new kinds at the parser/engine boundary and extract cohesive families gradually behind existing behavior tests.
@@ -60,7 +61,6 @@ Continue card functionality through coherent ability families. Small wording fix
 
 These substitute engine policy for a player decision and are candidates for explicit choices:
 
-- `Game::choiceFor()` picks a creature type or color from owned cards when a permanent enters.
 - `Game::weakest()` picks what is sacrificed as a cost: the weakest, or the one with the most power, toughness or mana value when the effect counts it.
 - `Remove a counter` of no named kind takes what hurts from its controller's own permanents, and what helps from others'.
 - `Counters::countersBecome()` adds what adds counters before it doubles, instead of asking for the order.

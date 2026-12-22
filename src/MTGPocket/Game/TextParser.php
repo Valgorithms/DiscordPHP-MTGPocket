@@ -51,6 +51,7 @@ final class TextParser
 {
     use AmountText;
     use BecomeText;
+    use ChoiceText;
     use EventText;
     use ConditionText;
     use CostText;
@@ -681,6 +682,12 @@ final class TextParser
 
                 continue;
             }
+            // Utopia Sprawl: `…, its controller adds an additional one mana of the chosen color.`
+            if (! $spell && str_starts_with((string) $result['chooses'], 'color') && preg_match('/^Whenever enchanted (?:land|Plains|Island|Swamp|Mountain|Forest) is tapped for mana, its controller adds an additional one mana of the chosen color\.$/', $line)) {
+                $result['keywords'][] = 'enchanted land adds chosen';
+
+                continue;
+            }
             if (! $spell && self::preventing($line, $result)) {
                 continue;
             }
@@ -1286,6 +1293,7 @@ final class TextParser
 
         $lines = array_merge([], ...array_map(self::sameForEach(...), array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''))));
 
+        $lines = self::withoutModeNames(array_map(self::sayingChosen(...), $lines));
         if (self::$ruled !== null) {
             $lines = array_map(fn (string $line) => self::$ruled[$line] ?? $line, $lines);
         }
@@ -1344,12 +1352,16 @@ final class TextParser
         );
         // `Exile target creature. Then if there are three or more cards exiled with CARDNAME, transform it.`
         $line = (string) preg_replace('/\b(if [^.]* exiled with CARDNAME, [^.]*\b(?:transform|sacrifice)) it\b/i', '$1 CARDNAME', $line);
+        // `Destroy each other creature`: all but itself.
+        $line = (string) preg_replace('/\b(destroy|exile) each other (creature|permanent|artifact|enchantment|land|planeswalker)(?= (?:with|of|you|your|an|that)\b|\.)/i', '$1 all other $2s', $line);
+        // `CARDNAME and up to one other target creature you control both gain haste until end of turn.`
+        $line = (string) preg_replace('/(^|: |\. |, )CARDNAME and (up to one other target creature you control|another target creature you control) (?:both |each )?(gain|get) ([^.]+)\.$/i', '$1CARDNAME $3s $4. $2 $3s $4.', $line);
         // `Exile target card from a graveyard and copy it.`
         $line = (string) preg_replace('/\b(exile [^.]+?) and copy it\. /i', '$1. Copy it. ', $line);
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
-        return self::topTogether(self::copiesTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''))))));
+        return self::choosingFirst(self::topTogether(self::copiesTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== '')))))));
     }
 
     /**
@@ -1434,6 +1446,8 @@ final class TextParser
 
             return true;
         }
+        // `Hexproof from artifacts, creatures, and enchantments`: one keyword.
+        $line = (string) preg_replace('/\b(hexproof from \w+), (\w+), and (\w+)\.?$/i', '$1 and $2 and $3', $line);
         // `Convoke.` and `Rebound.` are written with a period in some sets.
         foreach (array_map('trim', preg_split('/[,;]\s*/', rtrim($line, '.'))) as $part) {
             $word = strtolower($part);
@@ -1561,6 +1575,9 @@ final class TextParser
             } elseif (preg_match('/^protection from (white|blue|black|red|green|artifacts|creatures|enchantments|instants|sorceries|planeswalkers)$/', $word) && ! $spell) {
                 // Protection from a color or a card type (rule 702.16): see Game::protectedFrom().
                 $found['keywords'][] = $word;
+            } elseif (preg_match('/^hexproof from (.+)$/', $word, $m) && ! $spell && ($from = self::fromWhat($m[1])) !== null) {
+                // Hexproof from a quality (rule 702.11d): see Game::hexproofFrom().
+                $found['keywords'][] = "hexproof from {{$from}}";
             } elseif (preg_match('/^[Pp]rotection from ([A-Z][a-z]+s)$/', $part, $m) && ($type = self::subtypeOf($m[1])) !== null && ! $spell) {
                 // Haytham Kenway: `Protection from Assassins`; see Game::protectedFrom().
                 $found['keywords'][] = "protection from sub:{$type}";
@@ -1881,7 +1898,7 @@ final class TextParser
             // `Add two mana in any combination of colors.`, `… of {R} and/or {G}.`: each one of them; see ManaPayer::plan().
             preg_match_all('/\{([WUBRG])\}/', $n[2], $symbols);
             $ability = ['count' => self::amount($n[1]), 'colors' => $symbols[1] !== [] ? array_values(array_unique($symbols[1])) : ['W', 'U', 'B', 'R', 'G']];
-        } elseif (preg_match('/^one mana of the chosen color$/i', $what) && $result['chooses'] === 'color') {
+        } elseif (preg_match('/^one mana of the chosen color$/i', $what) && str_starts_with((string) $result['chooses'], 'color')) {
             // See Game::manaSources().
             $ability = ['count' => 1, 'colors' => ['W', 'U', 'B', 'R', 'G'], 'chosen' => true];
         } elseif (preg_match('/^(\{[WUBRGC]\})+$/', $what)) {
@@ -1982,9 +1999,9 @@ final class TextParser
             return true;
         }
         // "As CARDNAME enters, choose a creature type." (rule 614.12): chosen as it enters.
-        if (preg_match('/^(CARDNAME enters(?: the battlefield)? tapped\. )?As (?:CARDNAME|it) enters(?: the battlefield)?, choose a (creature type|color)\.?$/', $line, $match)) {
+        if (preg_match('/^(CARDNAME enters(?: the battlefield)? tapped\. )?(?:[A-Z][\w ]+ — )?As (?:CARDNAME|it) enters(?: the battlefield)?, choose ([^.]+?)\.?$/u', $line, $match) && ($chosen = self::chosenAsItEnters($match[2])) !== null) {
             $result['entersTapped'] = $result['entersTapped'] || $match[1] !== '';
-            $result['chooses'] = $match[2] === 'color' ? 'color' : 'type';
+            $result['chooses'] = $chosen;
 
             return true;
         }
@@ -2133,6 +2150,12 @@ final class TextParser
 
             return true;
         }
+        // `CARDNAME has protection from the chosen color.`: see ChoiceText.
+        if (preg_match('/^CARDNAME has ([^.]+ the chosen [^.]+)\.$/', $line, $m) && ($keywords = self::keywordList($m[1])) !== null) {
+            $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'other' => false, 'self' => true, 'if' => 'always'];
+
+            return true;
+        }
         // `CARDNAME is the chosen type in addition to its other types.`: with nothing to wait for.
         if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.'|'.self::FORBIDS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => [$m[1]], 'other' => false, 'self' => true, 'if' => 'always'];
@@ -2207,17 +2230,17 @@ final class TextParser
 
             return true;
         }
-        if (preg_match('/^(Other )?[Cc]reatures you control( of the chosen type)? get ([+-]\d+)\/([+-]\d+)(?: and have (.+?))?\.?$/', $line, $m)) {
-            [$power, $toughness, $keywords] = [(int) $m[3], (int) $m[4], self::keywordList($m[5] ?? '')];
-        } elseif (preg_match('/^(Other )?[Cc]reatures you control( of the chosen type)? have (.+?)\.?$/', $line, $m)) {
-            [$power, $toughness, $keywords] = [0, 0, self::keywordList($m[3])];
+        if (preg_match('/^(Other )?[Cc]reatures you control get ([+-]\d+)\/([+-]\d+)(?: and have (.+?))?\.?$/', $line, $m)) {
+            [$power, $toughness, $keywords] = [(int) $m[2], (int) $m[3], self::keywordList($m[4] ?? '')];
+        } elseif (preg_match('/^(Other )?[Cc]reatures you control have (.+?)\.?$/', $line, $m)) {
+            [$power, $toughness, $keywords] = [0, 0, self::keywordList($m[2])];
         } else {
             return self::describedBonus($line, $result);
         }
-        if ($keywords === null || ($m[2] !== '' && $result['chooses'] !== 'type')) {
+        if ($keywords === null) {
             return false;
         }
-        $result['anthem'][] = ['power' => $power, 'toughness' => $toughness, 'keywords' => $keywords, 'other' => $m[1] !== ''] + ($m[2] !== '' ? ['chosenType' => true] : []);
+        $result['anthem'][] = ['power' => $power, 'toughness' => $toughness, 'keywords' => $keywords, 'other' => $m[1] !== ''];
 
         return true;
     }
@@ -3446,7 +3469,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence);
+        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence);
     }
 
     /** Whether an effect is something its controller may do for nothing. */
@@ -3479,7 +3502,7 @@ final class TextParser
             $who = ucfirst($have[1]);
             $then = self::plainSentence("{$who} {$have[2]}s".str_replace(' and gain ', ' and gains ', $have[3])) ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
         } elseif (! preg_match('/^(?:have|pay|cast|play|search|choose|look) /', $m[1])) {
-            $then = self::plainSentence(ucfirst($m[1]));
+            $then = self::plainSentence(ucfirst($m[1])) ?? self::plainSentence('You '.$m[1]);
         }
         $aimed = array_column($then ?? [], 'target');
         if ($then === null || count($aimed) > 1 || in_array('optional_cost', array_column($then, 'type'), true)) {
@@ -3944,6 +3967,13 @@ final class TextParser
 
             return true;
         }
+        // `Create a 3/3 green Beast creature token. Put your choice of a reach counter or a trample counter on it.`
+        if ($effects[$last]['type'] === 'token' && ! isset($effects[$last]['counters']) && ! isset($effects[$last]['xIs']) && ($effects[$last]['amount'] ?? 1) === 1
+            && preg_match('/^Put ((?:your choice of )?an? .+?) on (?:it|that token)$/', $sentence, $m) && count($kinds = self::counterList($m[1]) ?? []) === 1 && is_int($kinds[0][0])) {
+            [$effects[$last]['counters'], $effects[$last]['kind']] = $kinds[0];
+
+            return true;
+        }
         // Tenacity: `Creatures you control get +1/+1 … until end of turn. Untap those creatures.`
         if ($sentence === 'Untap those creatures' && $effects[$last]['type'] === 'pump' && ($effects[$last]['each'] ?? null) === 'yours') {
             $effects[] = ['type' => 'untap', 'each' => 'yours'];
@@ -4327,14 +4357,19 @@ final class TextParser
         }
         // The Swords: `protection from black and from green`.
         $text = (string) preg_replace('/protection from (\w+) and from (\w+)/', 'protection from $1, protection from $2', $text);
+        // `haste and your choice of flying or trample`, `protection from the chosen color`; see ChoiceText.
+        if (preg_match('/^(?:(.+?),? and )?(your choice of .+|protection from \w+ or from the color of your choice)$/', $text, $m)) {
+            return ($others = self::keywordList($m[1], $untilEndOfTurn)) === null || ($one = self::oneOfKeywords($m[2])) === null ? null : [...$others, $one];
+        }
         $words = array_map(fn ($word) => strtolower(trim($word)), preg_split('/,\s*(?:and\s+)?|\s+and\s+/', $text));
+        $words = preg_replace_callback('/^(protection|hexproof) from (?!\{)(.+)$/', fn (array $m) => ($from = self::fromWhat($m[2])) === null || $m[1] === 'protection' && ! str_contains($from, 'chosen') ? $m[0] : "{$m[1]} from {{$from}}", $words);
         foreach ($words as $word) {
             // An ability in quotes or a phrase about combat; see QuotedText and CombatText.
             if (preg_match('/^(?:'.self::QUOTED.'|'.self::RULED.')$/', $word)) {
                 continue;
             }
             // See Game::protectedFrom().
-            if (preg_match('/^protection from (white|blue|black|red|green|artifacts|creatures|enchantments|instants|sorceries|planeswalkers)$/', $word)) {
+            if (preg_match('/^protection from (?:white|blue|black|red|green|colorless|artifacts|creatures|enchantments|instants|sorceries|planeswalkers|\{[^{}]*_is_chosen\})$|^hexproof from \{/', $word)) {
                 continue;
             }
             if (preg_match('/^(?:toxic|bushido) \d+$/', $word)) {
@@ -4344,9 +4379,8 @@ final class TextParser
             if (preg_match('/^ward \{\d+\}$/', $word)) {
                 continue;
             }
-            // `gains protection from the color of your choice until end of turn`: the color is picked as it resolves (see Game::applyEffect()).
             // `It must be blocked this turn if able.`: read as a keyword until end of turn (see TextParser::sentenceEffects() and Game::blockersAllowed()).
-            if (! in_array($word, CardDefinition::KEYWORDS, true) && ! ($untilEndOfTurn && in_array($word, ['protection from the color of your choice', 'must be blocked if able'], true))) {
+            if (! in_array($word, CardDefinition::KEYWORDS, true) && ! ($untilEndOfTurn && $word === 'must be blocked if able')) {
                 return null;
             }
         }
@@ -4784,14 +4818,6 @@ final class TextParser
         // Time Stop, Ultima: `End the turn.`; see Game::endTheTurn().
         if (preg_match('/^end the turn$/i', $s)) {
             return ['type' => 'end_turn'];
-        }
-        // `Choose a creature type.` for a spell: the game picks the type most of your creatures share; see Game::choiceFor().
-        if (preg_match('/^choose a creature type$/i', $s)) {
-            return ['type' => 'choose_type'];
-        }
-        // `Creatures (you control) of the chosen type get +1/+1 until end of turn.` and `Elves you control get +2/+2 until end of turn.`
-        if (preg_match('/^creatures( you control)? of the chosen type get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))? until end of turn$/i', $s, $m) && ($keywords = self::keywordList($m[4] ?? '')) !== null) {
-            return ['type' => 'pump', 'power' => (int) $m[2], 'toughness' => (int) $m[3], 'keywords' => $keywords, 'each' => $m[1] !== '' ? 'yours' : 'all', 'subtype' => 'chosen'];
         }
         // `Other Elves you control get +1/+1 until end of turn.` and `Elves you control gain hexproof until end of turn.`
         if (preg_match('/^([Oo]ther )?([A-Z][a-z]+s?) you control (?:get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))?|gain (.+?)) until end of turn$/', $s, $m) && ($type = self::subtypeOf($m[2])) !== null

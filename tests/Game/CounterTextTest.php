@@ -332,7 +332,7 @@ final class CounterTextTest extends GameTestCase
             ['Put a +1/+1 counter from target creature.'],
             ['Put a +1/+1 counter on target player.'],
             ['Put a +1/+1 counter and a flying counter on a creature you control.'],
-            ['Put your choice of a flying counter or a reach counter on target creature.'],
+            ['Put your choice of a flying counter or a reach marker on target creature.'],
         ];
     }
 }

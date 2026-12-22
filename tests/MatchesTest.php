@@ -96,6 +96,35 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame('Prodigal Pyromancer', $match->game->objects[$needle]->chosen);
     }
 
+    /** A creature type is picked from those offered, or typed; a color has a name. */
+    public function testChoosingATypeAndAColorInThePanel(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        $ids = [self::ALICE, self::BOB];
+        $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $player = $ids[$active = $match->game->active];
+        foreach (['creature type' => ['type', 'elf', 'chose Elf'], 'color' => ['color', 'R', 'chose red']] as $what => [$why, $answer, $note]) {
+            $match = $this->modifyGame($match, function (Game $game) use ($active, $what, &$stone): void {
+                $stone = $game->addCard($active, ['uuid' => "stone-{$what}", 'name' => "Stone of {$what}", 'type' => 'Artifact', 'manaCost' => '{0}', 'text' => "As this artifact enters, choose a {$what}.\nCreatures you control of the chosen ".($what === 'color' ? 'color' : 'type').' get +1/+1.'], GameObject::HAND)->id;
+            });
+            [$match] = $panel->run($match->id, $player, 'play', [], [(string) $stone]);
+            while ($match->game->decision($active) !== 'word') {
+                [$match] = $panel->run($match->id, $ids[$match->game->priority], 'pass');
+            }
+            $json = json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $choice = (string) $match->game->choiceAwaiting()['id'];
+            $this->assertSame($why === 'type', str_contains($json, "nameform:{$choice}:type"));
+            $this->assertSame($why === 'color', str_contains($json, '"label":"Red"'));
+            $this->assertStringContainsString('creature type', (string) json_encode(MatchMessageBuilder::nameForm($match->id, (int) $choice, 'type')));
+            [$match, $changed] = $panel->run($match->id, $player, $why === 'type' ? 'named' : 'word', [$choice], [$answer]);
+            $this->assertTrue($changed);
+            $this->assertSame(GameObject::BATTLEFIELD, $match->game->objects[$stone]->zone);
+            $this->assertStringContainsString($note, MatchMessageBuilder::permanent($match->game, $match->game->objects[$stone]));
+        }
+    }
+
     public function testChallengeRules(): void
     {
         $matches = $this->pocket->matches;

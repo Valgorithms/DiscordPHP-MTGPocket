@@ -227,7 +227,6 @@ trait CastText
     {
         $limit = (string) preg_replace('/ with \{X\} in their mana costs$/', ' with {X} in its mana cost', $limit);
         $terms = match ($limit) {
-            ' of the chosen color' => ['chosen_color'],
             ' with even mana values' => ['even'],
             default => null,
         };

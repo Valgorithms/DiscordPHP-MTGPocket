@@ -210,9 +210,6 @@ trait AbilityText
         if (preg_match('/^an? (\w+) spell you control or another \1 permanent you control$/', $of, $m)) {
             [$of, $rule['spells']] = ["another {$m[1]} permanent you control", true];
         }
-        if (str_ends_with($of, ' of the chosen type')) {
-            [$of, $rule['chosen']] = [substr($of, 0, -19), true];
-        }
         if (str_ends_with($of, " you control but don't own")) {
             [$of, $rule['borrowed']] = [substr($of, 0, -14), true];
         }
@@ -320,7 +317,7 @@ trait AbilityText
     {
         $whose = preg_match('/ (?:(you control)|your opponents control|an opponent controls|you don\'t control)$/', $words, $m) ? (isset($m[1]) ? '&you' : '&opp') : '';
         $words = $whose === '' ? $words : substr($words, 0, -strlen($m[0]));
-        $read = in_array($words, ['permanent', 'permanents'], true) ? ['selector' => 'any', 'rest' => '', 'noun' => ''] : ObjectText::read($words);
+        $read = in_array($words, ['permanent', 'permanents'], true) ? ['selector' => 'any', 'rest' => '', 'noun' => ''] : ObjectText::read($words, str_contains($words, ' the chosen '));
 
         return $read === null || $read['rest'] !== '' || $read['noun'] !== '' ? null : "{{$read['selector']}{$whose}}";
     }

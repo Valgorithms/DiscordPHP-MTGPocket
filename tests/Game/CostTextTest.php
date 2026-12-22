@@ -143,7 +143,7 @@ final class CostTextTest extends GameTestCase
             'Zorp costs {2} less to cast if the moon is full.',
             'Zorp costs {X} less to cast.',
             'Spells you cast that taste good cost {1} less to cast.',
-            'Spells of the chosen type you cast cost {1} less to cast.',
+            'Spells of the chosen flavor you cast cost {1} less to cast.',
             '{2}: Draw a card. This ability costs {1} less to activate if the moon is full.',
             'Activated abilities of creatures you dislike cost {1} less to activate.',
             'Cycling—Do a dance.',
