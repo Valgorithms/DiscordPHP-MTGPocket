@@ -24,10 +24,11 @@ use MTGPocket\Game\Effects\EffectContext;
  */
 trait Searches
 {
-    /** Where `look` asks a player to put what they find, for the prompt; see {@see SearchText}. */
+    /** Where `look` asks a player to put what they find, for the prompt; see {@see SearchText} and {@see TopText}. */
     public const array FOUND_GOES = [
         'hand' => 'into your hand', 'top' => 'on top of your library', 'battlefield' => 'onto the battlefield', 'tapped' => 'onto the battlefield tapped',
         'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'one of each' => 'onto the battlefield tapped and into your hand', 'either' => 'into your hand or graveyard',
+        'bottom' => 'on the bottom of your library', 'stay' => 'aside',
     ];
 
     /**
@@ -44,8 +45,8 @@ trait Searches
         if (($choice['type'] ?? null) !== 'look' || count($ids) > $choice['take'] || array_diff($ids, $choice['eligible']) !== []) {
             return false;
         }
-        $search = $choice['search'] ?? [];
-        if ($search === [] || isset($search['first'])) {
+        $search = $choice['search'] ?? array_intersect_key($choice['top']['acts'][0] ?? [], ['slots' => true, 'different' => true, 'total' => true]);
+        if (! isset($search['slots']) || isset($search['first'])) {
             return true;
         }
         $names = array_map(fn (int $id) => $this->objects[$id]->printed()->name, $ids);

@@ -273,27 +273,6 @@ trait LibraryEffects
         }
     }
 
-    /** `look` */
-    private function effectLook(EffectContext $fx): void
-    {
-        $cards = array_reverse(array_slice($this->players[$fx->controller]->library, -$fx->amount));
-        if ($fx->amount > 0 && $cards !== []) {
-            $eligible = array_values(array_filter($cards, fn (int $id) => $this->matchesFilter($this->objects[$id]->printed(), $fx->effect['filter'])));
-            $this->pendingChoice = [
-                'type' => 'look',
-                'seat' => $fx->controller,
-                'cards' => $cards,
-                'eligible' => $eligible,
-                'take' => min((int) $fx->effect['take'], count($eligible)),
-                'may' => (bool) $fx->effect['may'],
-                'rest' => $fx->effect['rest'],
-                'to' => $fx->effect['to'] ?? 'hand',
-            ];
-
-            return;
-        }
-    }
-
     /** `split_land_search` */
     private function effectSplitLandSearch(EffectContext $fx): void
     {

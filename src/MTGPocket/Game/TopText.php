@@ -1,0 +1,454 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * What {@see TextParser} reads about the top cards of a library: who looks at,
+ * reveals or exiles how many of them, and what happens to each.
+ *
+ * All of it is one effect, `top`:
+ *
+ * - `how`: `look`, `reveal` or `exile`; `count`: how many, a number, `X` or
+ *   `['xIs' => …]`; or `until`: the kind of card (`filter`) that is looked for
+ *   and how many of them (`count`).
+ * - `who`: `target`, `player` or `opponent` when others do it with their own
+ *   library; `whose`: `target` or `player` when the controller does it with
+ *   someone else's.
+ * - `acts`: what is done then, in order. Each has `to`, where the cards go
+ *   (see {@see Searches::FOUND_GOES}; `stay` leaves them), and which cards:
+ *   `slots` as in {@see SearchText} for a choice, or `all` of the cards that are
+ *   `left`, that were looked for (`hits`) or that the last choice took (`took`).
+ *   `may` when choosing none is allowed, `rest` when it is about the others.
+ *   Or it has `do`: other effects.
+ * - An act can wait for something: `fits` (a card that was revealed is of this
+ *   kind), `misfit` (none is), `kin` (it shares a creature type), or `when`:
+ *   the last choice `took` a card or `none`.
+ *
+ * {@see TopCards} carries it out.
+ *
+ * @since 0.8.0
+ */
+trait TopText
+{
+    /** The cards, as the text calls them once they were named. */
+    private const string TOP_CARD = '(?:it|them|that card|those cards|the card|the revealed cards?|that (?!many)\w+ card|those \w+ cards|the exiled cards?|the chosen cards?)';
+
+    /** All of them, of which some are chosen. */
+    private const string AMONG = '(?:from among (?:them|those cards|the (?:revealed|exiled) cards|(?:the )?cards (?:revealed|exiled) this way)|(?:revealed|exiled) this way)';
+
+    /** The ones that were not chosen. */
+    private const string TOP_REST = '(?:the (?:rest|others?|remaining cards|other cards?|rest of (?:the|those) (?:revealed |exiled )?cards|rest of the cards revealed this way)|all other cards revealed this way)';
+
+    /** Where a card can go. */
+    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile|onto the battlefield(?: tapped(?: and attacking)?)?(?: under your control)?(?: with an? [^.,]+? counters? on it)?"
+        ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
+
+    /** How such an effect starts, wherever it is in a sentence. */
+    private const string TOP_STARTS = "(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of )";
+
+    /**
+     * Several sentences about the same cards as the one they are.
+     *
+     * @param string[] $sentences
+     *
+     * @return string[]
+     */
+    private static function topTogether(array $sentences): array
+    {
+        for ($i = 0; $i < count($sentences) - 1; $i++) {
+            if (! preg_match('/^(.*?)\b('.self::TOP_STARTS.'.+)$/i', $sentences[$i], $m) || str_contains($sentences[$i], '"')) {
+                continue;
+            }
+            for ($most = count($sentences) - 1; $most > $i; $most--) {
+                $whole = $m[2].'. '.implode('. ', array_slice($sentences, $i + 1, $most - $i));
+                if (self::topCards($whole) !== null) {
+                    array_splice($sentences, $i, $most - $i + 1, [$m[1].$whole]);
+
+                    break;
+                }
+            }
+        }
+
+        return $sentences;
+    }
+
+    /**
+     * `Reveal the top card of your library. … It gains haste.`: about that card, but not read with the rest above.
+     *
+     * @param string  $sentence
+     * @param array[] $effects  What the sentences before do.
+     *
+     * @return bool
+     */
+    private static function isAboutTop(string $sentence, array $effects): bool
+    {
+        return in_array('top', array_column($effects, 'type'), true) && preg_match('/^(?:then )?(?:it|its|that card|that creature|that permanent)\b/i', $sentence) === 1;
+    }
+
+    /**
+     * Such an effect on its own, or after something else: `Scry 2, then reveal the top card of your library.`
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function topEffects(string $sentence): ?array
+    {
+        if (($found = self::topCards($sentence)) !== null) {
+            return $found;
+        }
+        if (! preg_match('/^(.+?)(?:,? then|,? and) ('.self::TOP_STARTS.'.+)$/i', $sentence, $m) || ($found = self::topCards($m[2])) === null) {
+            return null;
+        }
+        $before = self::sentenceEffects($m[1]);
+
+        // Whose library it is can be what came before.
+        return $before === null || ($found[0]['sameTarget'] ?? false) && array_column($before, 'target') === [] || isset($found[0]['target']) && array_column($before, 'target') !== [] ? null : [...$before, ...$found];
+    }
+
+    /**
+     * `Look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest …`
+     *
+     * @param string $text
+     *
+     * @return array[]|null
+     */
+    private static function topCards(string $text): ?array
+    {
+        // Lesser than what? Nothing here says.
+        if (str_contains($text, 'with lesser ')) {
+            return null;
+        }
+        $who = "(?<may>you may )?(?:(?<who>target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?";
+        $text = (string) preg_replace('/\bthat many cards from the top of /i', 'the top that_many cards of ', $text);
+        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the top (?:card|(?<n>\\w+) cards) of (?<whose>your|their|that player's|target opponent's|target player's|each player's|that) library(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
+            $count = $m['n'] === '' ? 1 : ($m['n'] === 'that_many' ? ['xIs' => 'that_many'] : self::amount($m['n']));
+            if ($m['x'] !== '') {
+                // Whose power "its" is, when nothing else was named: the card's own.
+                $x = $count === 'X' && ($x = self::quantity($m['x'])) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
+                $count = $x === null ? null : ['xIs' => $x[0]['xIs']];
+            }
+            if ($count === null || $count === 0) {
+                return null;
+            }
+            $top = ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count];
+        } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+)\$/i", $text, $m)) {
+            $count = in_array($m['n'], ['a', 'an'], true) ? 1 : self::amount($m['n']);
+            if ($m['x'] !== '') {
+                $x = $count === 'X' && ($x = self::quantity($m['x'])) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
+                $count = $x === null ? null : ['xIs' => $x[0]['xIs']];
+            }
+            if ($count === null || $count === 0 || ($kind = self::searchedCard($m['kind'])) === null || isset($kind['same'])) {
+                return null;
+            }
+            $top = ['type' => 'top', 'how' => strtolower($m['how']), 'until' => $kind + ['count' => $count]];
+        } else {
+            return null;
+        }
+        [$who, $whose] = [strtolower($m['who']), strtolower($m['whose'])];
+        $top += match (true) {
+            $who === '' && $whose === 'your' => [],
+            $who === '' && ($whose === "target opponent's" || $whose === "target player's") => ['whose' => 'target', 'target' => self::TARGETS[substr($whose, 0, -2)]],
+            $who === '' && $whose === "each player's" => ['whose' => 'player'],
+            $who === '' && $whose !== 'their' => ['whose' => 'target', 'sameTarget' => true],
+            $whose !== 'their' => ['type' => null],
+            $who === 'each player', $who === 'each opponent' => ['who' => substr($who, 5)],
+            // With two players there is only one.
+            $who === 'defending player' => ['who' => 'opponent'],
+            $who === 'target player', $who === 'target opponent' => ['who' => 'target', 'target' => self::TARGETS[$who]],
+            $who === '' => ['type' => null],
+            default => ['who' => 'target', 'sameTarget' => true],
+        };
+        if ($whose === 'their' && $who === '' || $whose !== 'their' && $who !== '') {
+            return null;
+        }
+        $may = $m['may'] !== '';
+        // Nothing of it happens unless they do.
+        $then = $may ? (string) preg_replace('/^(\.| and [^.]+\.) If you do, /', '$1 ', $m['then'], 1) : $m['then'];
+        if (($acts = self::topActs($then, $top)) === null) {
+            return null;
+        }
+        // Nobody would do it for nothing, and an effect with a target of its own says so before.
+        $aimed = array_merge(...array_map(fn (array $act) => array_column($act['do'] ?? [], 'target'), $acts), ...[[]]);
+        if (count($aimed) > 1 || $aimed !== [] && (isset($top['target']) || isset($top['sameTarget']))) {
+            return null;
+        }
+        $top += ($aimed === [] ? [] : ['target' => $aimed[0]]) + ['acts' => $acts];
+        // To look costs nothing, so only what can't be declined later is asked for before.
+        $asks = $may && ($top['how'] !== 'look' || array_filter($acts, fn (array $act) => ! ($act['may'] ?? false) && ($act['when'] ?? null) !== 'took') !== []);
+
+        return $asks ? [['type' => 'optional_cost', 'text' => 'You may '.lcfirst(str_replace(['THATONE', 'THAT'], 'that creature', explode('. ', substr($text, 8))[0])), 'mana' => '', 'items' => [], 'then' => [$top]] + array_intersect_key($top, ['target' => true])] : [$top];
+    }
+
+    /**
+     * What is done with the cards, one thing after the other.
+     *
+     * @param string $then Such as `. Put one of them into your hand and the rest into your graveyard`.
+     * @param array  $top  How the cards were found.
+     *
+     * @return array[]|null
+     */
+    private static function topActs(string $then, array $top): ?array
+    {
+        [$card, $among, $rest, $place] = [self::TOP_CARD, self::AMONG, self::TOP_REST, self::TOP_PLACE];
+        $one = ($top['count'] ?? null) === 1;
+        $acts = $waits = [];
+        $fits = $last = null;
+        while (trim($then, '. ') !== '') {
+            if (! preg_match('/^(?:[.,;] | )(?:and )?(?:then )?(.+)$/i', $then, $m)) {
+                return null;
+            }
+            $then = $m[1];
+            // `If it's a land card, …`, `If you don't put the card into your hand, …`: what the next act waits for.
+            if ($waits === []) {
+                $chosen = $last !== null && isset($acts[$last]['slots']);
+                if ($fits !== null && preg_match('/^Otherwise, /', $then, $m)) {
+                    $waits = match (array_keys($fits)) {
+                        ['fits'] => ['misfit' => $fits['fits']],
+                        ['misfit'] => ['fits' => $fits['misfit']],
+                        default => null,
+                    };
+                } elseif ($one && preg_match("/^if (?:it|that card|the card) isn't (an? .+?card), /i", $then, $m)) {
+                    $waits = $fits = ($kind = self::topKind($m[1])) === null || isset($kind['kin']) ? null : ['misfit' => $kind['fits']];
+                } elseif (preg_match("/^if (?:(?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) (.+?)|(it|that card) shares a creature type with CARDNAME), (?=\\w)/i", $then, $m) && $one && self::endsKind($m[0], $then, $m)) {
+                    $waits = $fits = $m[1] === '' ? ['kin' => true] : self::topKind($m[1]);
+                } elseif (preg_match('/^if (an? .+?card)s? (?:is|was) (?:revealed|exiled) this way, /i', $then, $m)) {
+                    $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && $acts[$last]['to'] === 'stay' ? ['when' => 'took'] : []);
+                } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not)(?: (?:put|reveal|exile|play) .+?)?, /i', $then, $m)) {
+                    $waits = ['when' => 'none'];
+                } elseif ($chosen && ($acts[$last]['may'] ?? false) && preg_match('/^if (?:you|they) do, /i', $then, $m)) {
+                    $waits = ['when' => 'took'];
+                } elseif ($chosen && preg_match("/^if you put (a card|an? .+?card|it|that card|the card) {$place}(?: this way)?, /i", $then, $m)) {
+                    $waits = str_starts_with($m[1], 'a ') || str_starts_with($m[1], 'an ') ? ($m[1] === 'a card' ? [] : self::topKind($m[1])) : [];
+                    $waits = $waits === null ? null : $waits + ['when' => 'took'];
+                } else {
+                    $m = [];
+                }
+                if ($waits === null) {
+                    return null;
+                }
+                if ($m !== []) {
+                    $then = ' '.substr($then, strlen($m[0]));
+
+                    continue;
+                }
+            }
+            // `You may reveal it and put a quest counter on CARDNAME.`
+            $then = (string) preg_replace("/^(you may reveal {$card}) and (?!puts? {$card} )/i", '$1. If you do, ', $then);
+            $then = (string) preg_replace('/^(?:that player|the player|they|you) (?!may |lose |gain |draw |discard |sacrifice |get )/i', '', $then);
+            // Which cards "that card" is.
+            $those = match (true) {
+                $last !== null && $acts[$last]['to'] === 'stay' => 'took',
+                isset($top['until']) => 'hits',
+                default => 'left',
+            };
+            $act = $after = null;
+            if (preg_match("/^(you may |(?:that player|they) may )?(reveal|put|choose|exile)s? (?!all\\b)(a random |)([^.]+?) {$among}( with (?:mana value|power|toughness) .+?)?(?: and puts? {$card} ({$place})| ({$place}))?(?=\$|[.,] | and )/i", $then, $m)
+                && ! preg_match("/^{$card}$/i", $m[4])) {
+                $m += [5 => '', 6 => '', 7 => ''];
+                $what = self::searchedFor(($m[3] === '' ? '' : 'a ').$m[4].$m[5]);
+                $to = self::topPlace($m[6].$m[7] !== '' ? $m[6].$m[7] : (strtolower($m[2]) === 'exile' ? 'into exile' : ''));
+                if ($what === null || $to === null || $to['to'] === 'stay' && strtolower($m[2]) === 'put' || array_filter($what['slots'], fn (array $slot) => isset($slot['same'])) !== []) {
+                    return null;
+                }
+                unset($what['least']);
+                $act = $to + $what + ($m[1] !== '' || str_contains($m[4], 'up to ') || $what['slots'][0]['count'] === 'any' ? ['may' => true] : []) + (strtolower($m[2]) === 'reveal' ? ['reveal' => true] : [])
+                    + ($m[3] === '' ? [] : ['random' => true]);
+            } elseif (preg_match("/^puts? all ([^.]+?cards?) {$among}( with (?:mana value|power|toughness) .+?)? ({$place})(?=\$|[.,] | and )/i", $then, $m)) {
+                $kind = $m[1] === 'cards' && $m[2] === '' ? ['filter' => 'any'] : self::searchedCard($m[1].$m[2]);
+                if ($kind === null || isset($kind['same']) || ($to = self::topPlace($m[3])) === null) {
+                    return null;
+                }
+                $act = $to + ['slots' => [$kind + ['count' => 'any']], 'every' => true];
+            } elseif (preg_match("/^(you may )?(put|exile|choose)s? (up to )?(any number|\\w+)(?: of (?:them|those cards|the revealed cards))?(?: ({$place}))?(?=\$|[.,] | and )/i", $then, $m) && ! preg_match('/^(?:it|them|that|those|the|all|your|their|cards?)$/i', $m[4])
+                && ($count = strtolower($m[4]) === 'any number' ? 'any' : self::amount($m[4])) !== null && $count !== 0) {
+                $to = self::topPlace(($m[5] ?? '') !== '' ? $m[5] : (strtolower($m[2]) === 'exile' ? 'into exile' : ''));
+                if ($to === null || $to['to'] === 'stay' && strtolower($m[2]) === 'put') {
+                    return null;
+                }
+                $act = $to + ['slots' => [['filter' => 'any', 'count' => $count]]] + ($m[1].$m[3] !== '' || $count === 'any' ? ['may' => true] : []);
+            } elseif (preg_match("/^(you may |(?:the|that) player may )?(?:(reveal) {$card} and )?(?:puts? {$card} ({$place})|exile {$card}|(reveal) {$card})(?: if (?:it's|it is) (an? [^.]+?cards?(?: with [^.,]+)?))?(?=\$|[.,] | and )/i", $then, $m)) {
+                $m += [2 => '', 3 => '', 4 => '', 5 => ''];
+                $to = self::topPlace($m[3] !== '' ? $m[3] : ($m[4] === '' ? 'into exile' : ''));
+                $if = $m[5] === '' ? [] : self::topKind($m[5]);
+                if ($to === null || $if === null || $if !== [] && $waits !== []) {
+                    return null;
+                }
+                [$waits, $fits] = $if === [] ? [$waits, $fits] : [$if, $if];
+                // `… until they reveal a land card, then puts those cards into their graveyard`: all of them, that one too.
+                if ($those === 'hits' && preg_match('/ (?:them|those cards|the revealed cards)\b/i', $m[0]) && ! preg_match("/^,? and (?:puts? )?{$rest} /i", substr($then, strlen($m[0])))) {
+                    $those = 'left';
+                }
+                // A choice about the one card there is.
+                if ($m[1] !== '' && ! $one) {
+                    return null;
+                }
+                $act = $to + ($m[1] === '' ? ['all' => $those] : ['slots' => [['filter' => 'any', 'count' => 1]], 'may' => true]) + ($m[2].$m[4] !== '' ? ['reveal' => true] : []);
+            } elseif (preg_match("/^(you may )?puts? (?:{$rest}|(all cards revealed this way|the revealed cards)) ({$place})(?=\$|[.,] )/i", $then, $m)) {
+                $act = ($m[1] !== '' ? null : self::topPlace($m[3]));
+                $act = $act === null ? null : $act + ['all' => 'left', 'rest' => true];
+            } elseif (preg_match("/^shuffles? (?:{$rest}|the revealed cards) into (?:your|their|that) library(?=\$|[.,] )/i", $then, $m) || preg_match('/^shuffles?(?: your library)?(?=$|[.,] )/i', $then, $m)) {
+                $act = ['to' => 'shuffle', 'all' => 'left', 'rest' => true];
+            } elseif ($waits !== [] || $last !== null || $top['how'] !== 'look') {
+                // Anything else is an effect of its own, about the card or not.
+                [$act, $length, $about] = self::topDoes($then, $acts[$last ?? -1]['to'] ?? 'stay', $waits !== []) ?? [null, 0, false];
+                if ($about && $last !== null) {
+                    $waits += ['when' => 'took'];
+                }
+                $m = [substr($then, 0, $length)];
+                if ($act !== null && ($entry = array_diff_key($act, ['do' => true])) !== []) {
+                    // `It gains haste. Sacrifice it at the beginning of the next end step.`: how it enters.
+                    $acts[$last] += $entry;
+                    $act = ['do' => $act['do']];
+                    if ($act['do'] === []) {
+                        $then = substr($then, $length);
+                        $waits = [];
+
+                        continue;
+                    }
+                }
+            }
+            if ($act === null) {
+                return null;
+            }
+            $then = substr($then, strlen($m[0]));
+            // `… and the rest into your graveyard`
+            if (! isset($act['do']) && ! ($act['rest'] ?? false) && preg_match("/^,? and (?:puts? )?{$rest} ({$place})(?=\$|[.,] )/i", $then, $m)) {
+                $after = self::topPlace($m[1]);
+                if ($after === null || $waits !== []) {
+                    return null;
+                }
+                $then = substr($then, strlen($m[0]));
+            }
+            // A second thing in the same sentence would wait for the same.
+            if ($waits !== [] && preg_match('/^(?: and |, )/', $then)) {
+                return null;
+            }
+            $acts[] = $act + $waits;
+            if (! isset($act['do']) && ! ($act['rest'] ?? false)) {
+                $last = array_key_last($acts);
+            }
+            if ($after !== null) {
+                $acts[] = $after + ['all' => 'left', 'rest' => true];
+            }
+            $waits = [];
+        }
+
+        return $waits === [] ? $acts : null;
+    }
+
+    /** Makes `If it's an artifact, creature, or land card, ` end where the kind of card does. */
+    private static function endsKind(string $found, string $then, array &$m): bool
+    {
+        if ($m[1] === '' || $m[1] === 'snow') {
+            return true;
+        }
+        // The first comma after `card`, or after what follows it.
+        if (! preg_match("/^(if (?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) )(an? .*?\\bcard(?: with [^,]+| that [^,]+)?), (?=\\w)/i", $then, $all)) {
+            return false;
+        }
+        $m = [$all[0], $all[2]];
+
+        return true;
+    }
+
+    /**
+     * `a creature card with mana value 3 or less`, `snow`: a kind of card to wait for.
+     *
+     * @param string $words
+     *
+     * @return array|null
+     */
+    private static function topKind(string $words): ?array
+    {
+        if ($words === 'snow') {
+            return ['fits' => 'snow'];
+        }
+        $kin = [];
+        if (preg_match('/^(.+ card) that shares a creature type with a creature you control$/', $words, $m)) {
+            [$words, $kin] = [$m[1], ['kin' => 'yours']];
+        }
+        $filter = self::searchedKind((string) preg_replace('/^an? /', '', $words));
+
+        return $filter === null || $filter === 'any' ? null : ['fits' => $filter] + $kin;
+    }
+
+    /**
+     * Where the cards go, and how they enter.
+     *
+     * @param string $words One of {@see self::TOP_PLACE}, or nothing.
+     *
+     * @return array|null
+     */
+    private static function topPlace(string $words): ?array
+    {
+        $words = strtolower($words);
+        if (preg_match('/^onto the battlefield(.*)$/', $words, $m)) {
+            $how = self::howItEnters($m[1]);
+
+            return $how === null || ($how['under'] ?? 'you') !== 'you' ? null : ['to' => 'battlefield'] + array_diff_key($how, ['under' => true]);
+        }
+
+        return match (true) {
+            $words === '' => ['to' => 'stay'],
+            str_ends_with($words, 'hand') => ['to' => 'hand'],
+            str_ends_with($words, 'graveyard') => ['to' => 'graveyard'],
+            $words === 'into exile' => ['to' => 'exile'],
+            str_contains($words, 'bottom') => ['to' => 'bottom'],
+            default => ['to' => 'top'],
+        };
+    }
+
+    /**
+     * Another effect at the start of a text, and how much of the text it is.
+     *
+     * @param string $text
+     * @param string $where Where the card it can be about went.
+     * @param bool   $waits Whether it waits for something; if not, it must be about the card.
+     *
+     * @return array{0: array, 1: int, 2: bool}|null The last says whether it is about the card.
+     */
+    private static function topDoes(string $text, string $where, bool $waits): ?array
+    {
+        $ends = [strlen($text)];
+        for ($at = 0; ($at = strpos($text, '. ', $at)) !== false; $at++) {
+            $ends[] = $at;
+        }
+        $first = $where === 'battlefield' ? 'Return target creature card from your graveyard to the battlefield.' : 'Exile target card from a graveyard.';
+        foreach ($ends as $end) {
+            $said = ucfirst(rtrim(substr($text, 0, $end), '.'));
+            $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);
+            if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', str_replace("CARDNAME to its owner's", '', $said))) {
+                if ($waits && ($does = self::effects("{$said}.")) !== null) {
+                    return [['do' => $does], $end, false];
+                }
+
+                continue;
+            }
+            $before = self::effects($first)[0];
+            $does = self::effects("{$first} {$said}.");
+            if ($does === null || ($does[0]['type'] ?? null) !== $before['type'] || ($does[0]['target'] ?? null) !== $before['target']) {
+                continue;
+            }
+            $entry = array_diff_key($does[0], $before);
+            if ($entry === [] ? count($does) === 1 : $where !== 'battlefield' || $waits) {
+                continue;
+            }
+
+            return [['do' => array_slice($does, 1)] + $entry, $end, true];
+        }
+
+        return null;
+    }
+}

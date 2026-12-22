@@ -418,7 +418,7 @@ trait AmountText
                 }
                 $effect[$key] = str_replace($m[0], $which, $effect[$key]);
             }
-            $finds = $finds || $effect['type'] === 'find';
+            $finds = $finds || in_array($effect['type'], ['find', 'top'], true);
             $before = $effect['target'] ?? $before;
         }
 

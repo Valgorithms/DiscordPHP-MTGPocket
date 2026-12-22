@@ -695,6 +695,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     $placeholder = match ($look['to'] ?? 'hand') {
                         'split' => 'Find up to two basic lands…',
                         'hand' => 'Put into your hand…',
+                        'stay' => 'Reveal…',
                         default => 'Put '.(Game::FOUND_GOES[$look['to']] ?? 'onto the battlefield').'…',
                     };
                     // One of more cards than a menu holds: a few menus, by name.
@@ -1011,23 +1012,13 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'scry', 'surveil' => ucfirst($decision).' '.count($game->choiceAwaiting()['cards']).": from the top of your library, these are\n"
                 .implode("\n", array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), $game->choiceAwaiting()['cards']))
                 ."\nChoose any to put ".($decision === 'scry' ? 'on the bottom' : 'into your graveyard').', or keep them all on top.',
-            'look' => isset($game->choiceAwaiting()['search']) ? self::searchPrompt($game) : (($game->choiceAwaiting()['to'] ?? null) === 'split'
-                ? 'Search your library: find up to two basic lands and reveal them. Choose which enters tapped; the other goes into your hand. Then shuffle once.'
-                : ($game->choiceAwaiting()['rest'] === 'split'
-                    ? 'Choose one of the two revealed lands to put onto the battlefield tapped. The other goes into your hand. Then shuffle your library.'
-                    : ($game->choiceAwaiting()['rest'] === 'library'
-                ? 'Search your library: choose '.($game->choiceAwaiting()['take'] > 1 ? 'up to '.$game->choiceAwaiting()['take'].' cards' : 'a card').' to put '.(($game->choiceAwaiting()['to'] ?? 'hand') === 'hand' ? 'into your hand' : 'onto the battlefield'.(($game->choiceAwaiting()['to'] ?? null) === 'tapped' ? ' tapped' : '')).'. Then your library is shuffled.'
-                : 'From the top of your library, these are'."\n"
-                .implode("\n", array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), $game->choiceAwaiting()['cards']))
-                ."\n".match (true) {
-                    $game->choiceAwaiting()['take'] === 0 => 'None of them can go to your hand.',
-                    $game->choiceAwaiting()['may'] => 'You may put '.($game->choiceAwaiting()['take'] === 1 ? 'one' : 'up to '.$game->choiceAwaiting()['take']).' of the highlighted choices into your hand.',
-                    default => 'Choose '.$game->choiceAwaiting()['take'].' to put into your hand.',
-                }.' '.match ($game->choiceAwaiting()['rest']) {
-                    'graveyard' => 'The rest go into your graveyard.',
-                    'top' => 'They stay on top.',
-                    default => 'The rest go on the bottom in a random order.',
-                }))),
+            'look' => match (true) {
+                isset($game->choiceAwaiting()['top']) => self::topPrompt($game),
+                isset($game->choiceAwaiting()['search']) => self::searchPrompt($game),
+                ($game->choiceAwaiting()['to'] ?? null) === 'split' => 'Search your library: find up to two basic lands and reveal them. Choose which enters tapped; the other goes into your hand. Then shuffle once.',
+                $game->choiceAwaiting()['rest'] === 'split' => 'Choose one of the two revealed lands to put onto the battlefield tapped. The other goes into your hand. Then shuffle your library.',
+                default => 'Search your library: choose '.($game->choiceAwaiting()['take'] > 1 ? 'up to '.$game->choiceAwaiting()['take'].' cards' : 'a card').' to put '.Game::FOUND_GOES[$game->choiceAwaiting()['to'] ?? 'hand'].'. Then your library is shuffled.',
+            },
             'mode' => 'Choose the mode for **'.$game->choiceAwaiting()['label'].'**, which just triggered.',
             'priority' => match (true) {
                 isset($choice['cast']) => 'Finish casting your spell, or cancel.',
@@ -1037,6 +1028,37 @@ class MatchMessageBuilder extends PocketMessageBuilder
             },
             default => $game->stage === Game::OVER ? 'The game is over.' : 'Nothing to do right now; the game is waiting on your opponent.',
         };
+    }
+
+    /** Which of the top cards of a library are asked for, and what happens to the others. */
+    private static function topPrompt(Game $game): string
+    {
+        $choice = $game->choiceAwaiting();
+        $top = $choice['top'];
+        $act = $top['acts'][0] ?? [];
+        $whose = $top['by'] === $top['of'] ? 'your library' : $game->players[$top['of']]->name."'s library";
+        $lines = ["From the top of {$whose}, ".(count($choice['cards']) === 1 ? 'this is' : 'these are')];
+        array_push($lines, ...array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), array_slice($choice['cards'], 0, 30)), ...(count($choice['cards']) > 30 ? ['- and '.(count($choice['cards']) - 30).' more'] : []));
+        if ($choice['take'] === 0) {
+            return implode("\n", [...$lines, 'There is nothing to choose.']);
+        }
+        if ($choice['to'] === 'top' && $choice['take'] === count($choice['cards']) && ($act['all'] ?? null) === 'left') {
+            return implode("\n", [...$lines, 'Choose them in the order you want to draw them. Those you leave out stay below, as they are.']);
+        }
+        $rest = array_values(array_filter($top['acts'], fn (array $act) => $act['rest'] ?? false))[0]['to'] ?? null;
+        $goes = $choice['to'] === 'stay' ? 'reveal' : 'put '.($top['by'] === $top['of'] ? Game::FOUND_GOES[$choice['to']] : str_replace('your library', 'that library', Game::FOUND_GOES[$choice['to']]));
+        $others = match ($rest) {
+            null => '',
+            'graveyard' => ' The rest go into the graveyard.',
+            'hand' => ' The rest go into your hand.',
+            'exile' => ' The rest go into exile.',
+            'top' => ' The rest go back on top.',
+            'shuffle' => ' Then the library is shuffled.',
+            default => ' The rest go on the bottom in a random order.',
+        };
+        $lines[] = ($choice['may'] ? 'You may choose '.($choice['take'] === 1 ? 'one' : "up to {$choice['take']}") : "Choose {$choice['take']}")." to {$goes}.{$others}";
+
+        return implode("\n", $lines);
     }
 
     /** What a search asks for, or what is still to be said about the cards found. */
