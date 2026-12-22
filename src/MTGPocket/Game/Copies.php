@@ -109,7 +109,7 @@ trait Copies
      *
      * @param int        $seat
      * @param GameObject $source
-     * @param string     $why   `populate`, `copy`, `enchant`, `hand`, `source` or `one`, for the prompt.
+     * @param string     $why   `populate`, `copy`, `enchant`, `hand`, `source`, `several` or `one`, for the prompt.
      * @param int[]      $cards
      * @param bool       $may   Whether choosing none is an answer.
      * @param array|null $then  The effect to apply to the one chosen; null when the source is entering.
@@ -148,6 +148,13 @@ trait Copies
         if ($choice['then'] === null) {
             $this->entersAs($this->objects[$choice['object']], $choice['why'], $card);
             $this->advanceEntries();
+        } elseif ($choice['why'] === 'several' && $card !== null && $resume !== null) {
+            $then = $choice['then'];
+            array_unshift(
+                $resume['steps'],
+                [array_diff_key($then, ['among' => true, 'several' => true, 'had' => true]), "o:{$card}:{$this->objects[$card]->incarnation}"],
+                [['several' => is_int($then['several']) ? $then['several'] - 1 : $then['several'], 'had' => [...$then['had'] ?? [], $card]] + $then, null]
+            );
         } elseif ($card !== null && $resume !== null) {
             array_unshift($resume['steps'], [$choice['then'], "o:{$card}:{$this->objects[$card]->incarnation}"]);
         } elseif ($choice['why'] === 'hand' && $resume !== null) {
@@ -196,7 +203,7 @@ trait Copies
         $cards = $choice['cards'] ?? null;
         if ($this->stage !== self::PLAYING || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id']
             || ! is_int($choice['seat'] ?? null) || ! isset($this->players[$choice['seat']]) || ! is_int($choice['object'] ?? null) || ! isset($this->objects[$choice['object']])
-            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'hand', 'source', 'exile'], true) || ! is_bool($choice['may'] ?? null)
+            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'several', 'hand', 'source', 'exile'], true) || ! is_bool($choice['may'] ?? null)
             || ! is_array($cards) || ! array_is_list($cards) || $cards === [] || array_filter($cards, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []
             || ($entering ? ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_array($choice['then']) || ! is_string($choice['then']['type'] ?? null) || $resume === null)
             || $resume !== null && ! is_array($resume)) {

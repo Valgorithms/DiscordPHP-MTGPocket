@@ -54,8 +54,8 @@ trait DamageEffects
             'blocking_self' => array_map(fn (int $id) => "o:{$id}", array_values(array_filter(array_keys($this->blockers, $fx->source->id, true), fn (int $id) => ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD))),
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.
             'that' => ($that = $this->objects[(int) ($fx->effect['that'] ?? -1)] ?? null) !== null && $that->zone === GameObject::BATTLEFIELD ? ["o:{$that->id}"] : [],
-            // `… deals 3 damage to that creature's controller.`
-            default => isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : [$fx->target]),
+            // `… deals 3 damage to that creature's controller.`, `Target creature deals damage equal to its power to itself.`
+            default => isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : (isset($fx->effect['thatObject']) || isset($fx->effect['self']) ? (isset($fx->effect['with']) ? ["o:{$dealer->id}"] : ($fx->affected === null ? [] : ["o:{$fx->affected->id}"])) : [$fx->target])),
         };
         $this->makeCertain($fx->effect['certain'] ?? false, $fx);
         $damage = [];

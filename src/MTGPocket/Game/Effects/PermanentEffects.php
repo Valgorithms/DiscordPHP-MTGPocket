@@ -207,6 +207,16 @@ trait PermanentEffects
         ] + ($fx->x > 0 ? ['x' => $fx->x] : []) + ($this->exiledNow === [] ? [] : ['exiled' => array_values(array_unique($this->exiledNow))]);
     }
 
+    /** `each_done`: `For each creature destroyed this way, its controller …`, about each of them as it was. */
+    private function effectEachDone(EffectContext $fx): void
+    {
+        [, $deed, $kind] = explode(' ', $fx->effect['did'], 3);
+        foreach (array_reverse($this->done($deed, $kind, $fx->controller)) as $object) {
+            $was = $object->zone === GameObject::BATTLEFIELD ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
+            array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, "o:{$object->id}:{$was}"], $fx->effect['effects']));
+        }
+    }
+
     /** `day_night`: `It becomes night.` (rule 731.1) */
     private function effectDayNight(EffectContext $fx): void
     {

@@ -136,15 +136,16 @@ trait GraveyardText
      * What kind of card it is, as a filter about what is printed on it.
      *
      * @param string $words Such as `creature`, `Angel, Demon, or Dragon creature` or `Elf`.
+     * @param string $with  What is said after `card`, such as ` with mana value 3 or less`.
      *
      * @return string|null
      */
-    private static function cardKind(string $words): ?string
+    private static function cardKind(string $words, string $with = ''): ?string
     {
-        if (preg_match('/^[A-Z][a-z]+$/', $words) && ($type = self::subtypeOf($words)) !== null) {
+        if ($with === '' && preg_match('/^[A-Z][a-z]+$/', $words) && ($type = self::subtypeOf($words)) !== null) {
             return self::typeSelector($type);
         }
-        $read = ObjectText::read("{$words} card");
+        $read = ObjectText::read("{$words} card{$with}");
 
         return $read === null || $read['rest'] !== '' || preg_match(self::MOVING, $read['selector']) ? null : $read['selector'];
     }

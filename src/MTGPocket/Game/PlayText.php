@@ -151,7 +151,7 @@ trait PlayText
                 return $from === 'exiled' || $from === null ? $part : [$from => true] + array_diff_key($part, ['exiled' => true]);
             }
             $from = match (true) {
-                in_array('exile', [$part['type'] ?? null, $part['to'] ?? null, $part['how'] ?? null], true) || ($part['exile'] ?? false) === true || ($part['exileCountered'] ?? false) => 'exiled',
+                in_array('exile', [$part['type'] ?? null, $part['to'] ?? null, $part['how'] ?? null], true) || ($part['exile'] ?? false) === true || ($part['counteredTo'] ?? null) === GameObject::EXILE => 'exiled',
                 ($part['type'] ?? null) === 'mill' => 'milled',
                 ($part['type'] ?? null) === 'reveal_hand' => 'shown',
                 default => $from,

@@ -232,6 +232,10 @@ trait Costs
                     $say("{$item['do']}s {$names}");
                     foreach ($picks as $object) {
                         $object->tapped = $item['do'] === 'tap';
+                        if ($object->tapped) {
+                            // `the power of the creature tapped this way`
+                            $this->happens('tapped', $seat, $object);
+                        }
                     }
                     break;
                 case 'discard':
@@ -304,6 +308,7 @@ trait Costs
                             $take = min($left, $object->counter($kind));
                             if ($take > 0) {
                                 $object->addCounters($kind, -$take);
+                                $this->tookOff($kind, $take, $seat);
                                 $left -= $take;
                                 $this->log("{$player->name} removes {$take} {$kind} counter".($take === 1 ? '' : 's')." from {$object->name()}.");
                             }

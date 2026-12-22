@@ -134,6 +134,12 @@ final class PracticeBot
             case 'pick':
                 // The best of them: the biggest creature, or what costs the most; the least of them for a counter that hurts it.
                 $choice = $game->choiceAwaiting();
+                // Any number of its own: it taps and untaps all it may, and gives nothing up.
+                if ($choice['why'] === 'several' && ! in_array($choice['then']['type'], ['tap', 'untap'], true)) {
+                    $game->choosePick($seat, $choice['id'], null);
+
+                    return true;
+                }
                 $worth = function (int $id) use ($game, $seat): array {
                     $object = $game->objects[$id];
                     $card = $object->definition();

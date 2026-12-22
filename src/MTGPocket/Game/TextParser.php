@@ -70,6 +70,7 @@ final class TextParser
     use LaterText;
     use ManaText;
     use OtherwiseText;
+    use ThisWayText;
     use OutcomeText;
     use SearchText;
     use PlayText;
@@ -1386,7 +1387,7 @@ final class TextParser
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
-        return self::choosingFirst(self::topTogether(self::copiesTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== '')))))));
+        return self::sayingThisWay(self::choosingFirst(self::topTogether(self::copiesTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''))))))));
     }
 
     /**
@@ -3292,12 +3293,8 @@ final class TextParser
             return [['type' => 'reflexive', 'text' => ucfirst($m[1]), 'effects' => $then]];
         }
         // `Exile the top card of your library. … When you exile a nonland card this way, …`
-        if (preg_match('/^(.+)\. When you exile (an? [^,.]*?cards?) this way, (.+)$/s', $text, $m)) {
-            $if = self::exileCondition("{$m[2]} was exiled this way");
-            $first = self::effects("{$m[1]}.");
-            $then = $if === null ? null : self::effects("afterwards: {$m[3]}");
-
-            return $then === null || $first === null ? null : [...$first, $then[0] + ['ifCondition' => $if]];
+        if (($found = self::whenDoneThisWay($text)) !== null) {
+            return $found;
         }
         if (! preg_match('/^((?:.+?\. )??)([^.]+)\. When you do, (.+)$/s', $text, $m)) {
             return null;
@@ -3776,6 +3773,9 @@ final class TextParser
 
             return count($found ?? []) !== 1 || array_keys($found[0]) !== ['type', 'target'] ? null : [['type' => 'chosen', 'target' => $found[0]['target']]];
         }
+        if (($several = self::severalOf($sentence)) !== null) {
+            return $several;
+        }
         // `It becomes night.`
         if (preg_match('/^it becomes (day|night)$/i', $sentence, $m)) {
             return [['type' => 'day_night', 'to' => $m[1]]];
@@ -3807,6 +3807,12 @@ final class TextParser
         // `For each Shrine you control, create a 1/1 red Monk creature token.`
         if (preg_match('/^for each ([^,]+), (?:you )?(create .+)$/i', $sentence, $m)) {
             return self::countedEffects("{$m[2]} for each {$m[1]}");
+        }
+        // `For each creature card exiled this way, each opponent loses 1 life and you gain 1 life.`
+        if (preg_match('/^for each ([^,]+), ([^,]+)$/i', $sentence, $m) && ! preg_match('/\b(?:target|it|its|they|their|that|those|them|choose|may|for each|instead)\b/i', $m[2])) {
+            $found = array_map(fn (string $part) => self::countedEffects(ucfirst($part)." for each {$m[1]}"), preg_split('/ and (?=you |each )/', $m[2]));
+
+            return in_array(null, $found, true) ? null : array_merge(...$found);
         }
         // Support N (rule 701.41): a +1/+1 counter on each of up to N other target creatures.
         if (preg_match('/^support (\w+)$/i', $sentence, $m) && is_int($n = self::amount($m[1])) && $n >= 1 && $n <= 5) {
@@ -4020,7 +4026,7 @@ final class TextParser
         if ($last === null) {
             return false;
         }
-        if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::aboutPrevented($sentence, $effects)) {
+        if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::aboutPrevented($sentence, $effects) || self::aboutThisWay($sentence, $effects)) {
             return true;
         }
         // Excess damage (rule 120.4a): `If excess damage was dealt this way, draw a card.`; `Excess damage is dealt to that creature's controller instead.` See Game::runSteps().
@@ -4052,9 +4058,10 @@ final class TextParser
             return true;
         }
         // `Mill four cards. You may put a land card from among them into your hand.`: one of the milled cards; see Game's return_card.
-        if (preg_match('/^(?:Then )?(?:you|You) may (?:put|return) (?:a|an|up to one) (creature|artifact|land|enchantment|instant or sorcery|permanent|nonland|creature or land)? ?card from among (?:them|the milled cards|cards milled this way) (?:into|to) your hand$/', $sentence, $m)
-            && $effects[$last]['type'] === 'mill' && ! isset($effects[$last]['each']) && ! isset($effects[$last]['target'])) {
-            $effects[] = ['type' => 'return_card', 'kind' => ($m[1] ?? '') ?: 'card', 'fromMilled' => true];
+        if (preg_match('/^(?:Then )?(?:you|You) may (?:put|return) (?:a|an|up to one) ((?:(?!target|for each|any number)[^.])*?)? ?card((?: with [^.]+?)?) from among (?:them|the milled cards|cards milled this way) (?:into|to) your hand$/', $sentence, $m)
+            && $effects[$last]['type'] === 'mill' && ! isset($effects[$last]['each']) && ! isset($effects[$last]['target'])
+            && ($kind = in_array($m[1].$m[2], ['', 'creature', 'artifact', 'land', 'enchantment', 'instant or sorcery', 'permanent', 'nonland', 'creature or land'], true) ? $m[1] : self::cardKind($m[1], $m[2])) !== null) {
+            $effects[] = ['type' => 'return_card', 'kind' => $kind ?: 'card', 'fromMilled' => true];
 
             return true;
         }
@@ -4121,7 +4128,7 @@ final class TextParser
             }
         }
         // "If that creature would die this turn, exile it instead." after damage.
-        if (preg_match('/^If (?:that creature(?: or planeswalker)?|that permanent|a creature dealt damage this way|it) would die this turn, exile it instead$/', $sentence)) {
+        if (preg_match('/^If (?:that creature(?: or planeswalker)?|that permanent|a (?:creature|permanent)(?: or planeswalker)? dealt damage this way|it) would die this turn, exile it instead$/', $sentence)) {
             // Or after a targeted -N/-N: `Target creature gets -3/-3 until end of turn. If that creature would die this turn, exile it instead.`
             $damages = array_keys(array_filter($effects, fn (array $effect) => $effect['type'] === 'damage' || ($effect['type'] === 'pump' && isset($effect['target']) && ($effect['toughness'] ?? 0) < 0)));
             foreach ($damages as $i) {
@@ -4129,11 +4136,6 @@ final class TextParser
             }
 
             return $damages !== [];
-        }
-        if ($sentence === "If that spell is countered this way, exile it instead of putting it into its owner's graveyard" && $effects[$last]['type'] === 'counter') {
-            $effects[$last]['exileCountered'] = true;
-
-            return true;
         }
         if (self::aboutStackCopy($sentence, $effects)) {
             return true;
@@ -5061,8 +5063,15 @@ final class TextParser
         if (preg_match('/^attach (?:it|CARDNAME) to target creature you control$/', $s)) {
             return ['type' => 'attach', 'target' => 'creature_you_control'];
         }
-        if (preg_match('/^(untap|tap) (that creature|that permanent|it)$/i', $s, $m)) {
+        if (preg_match('/^(untap|tap|destroy) (that creature|that permanent|it)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'sameTarget' => true];
+        }
+        if (preg_match('/^destroy CARDNAME$/i', $s)) {
+            return ['type' => 'destroy', 'self' => true];
+        }
+        // `Whenever a creature attacks you, CARDNAME deals 1 damage to it.`, `… 1 damage to itself.`
+        if (preg_match('/^(?:CARDNAME|it) deals (\w+) damage to (that creature|that permanent|it|itself|THATONE)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
+            return ['type' => 'damage', 'amount' => $n, ['itself' => 'self', 'THATONE' => 'entering'][$m[2]] ?? 'sameTarget' => true];
         }
         // `Return target creature card with mana value 3 or less from your graveyard to the battlefield.`; see GraveyardText.
         if (($moved = self::fromGraveyard($s) ?? self::allFromGraveyard($s) ?? self::fromExile($s) ?? self::castCopies($s)) !== null) {

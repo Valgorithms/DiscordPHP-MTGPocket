@@ -57,6 +57,7 @@ trait AmountText
         // What a trigger is about; see aboutEvent().
         'the amount of damage dealt' => 'that_many',
         'THAT MANY' => 'that_many',
+        'THAT EXCESS' => 'that_excess',
         "the amassed Army's power" => 'most power did amassed {any}',
         "the amassed Army's toughness" => 'most toughness did amassed {any}',
         'the greatest number of creatures you control that have a creature type in common' => 'alike you {creature}',
@@ -67,7 +68,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered'];
+    private const array DEEDS_DONE = ['discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -94,6 +95,9 @@ trait AmountText
     {
         // It is counted when it resolves, or as near to it as makes no difference.
         $text = (string) preg_replace(['/\bone plus\b/', '/ as (?:this ability resolves|you activate this ability|you cast CARDNAME)$/', '/ attached to (?:him|her|them)$/', '/^(?:his|her) (?=power$|toughness$|mana value$)/'], ['1 plus', '', ' attached to it', 'its '], $text);
+        if (($much = self::amountDone($text)) !== null) {
+            return $much;
+        }
         if (isset(self::QUANTITIES[$text])) {
             return self::QUANTITIES[$text];
         }
@@ -128,6 +132,10 @@ trait AmountText
         if (preg_match("/^the (?<deed>{$deeds}) (?:card|creature|permanent|artifact)'s (?<stat>power|toughness|mana value)$/", $text, $m) && $m['deed'] !== 'sacrificed'
             || preg_match("/^the (?<stat>power|toughness|mana value) of the (?:card|creature|permanent|artifact) (?<deed>{$deeds}) this way$/", $text, $m)) {
             return 'most '.self::STATS[$m['stat']].' did '.self::DEEDS_DONE[$m['deed']].' {any}';
+        }
+        // `the greatest power among creature cards put into your graveyard this way`
+        if (preg_match('/^the greatest (power|toughness|mana value) among (?:the )?(.+ this way)$/', $text, $m) && ($did = self::countOfDone($m[2])) !== null && str_starts_with($did, 'did ')) {
+            return 'most '.self::STATS[$m[1]]." {$did}";
         }
         if (preg_match('/^the greatest power (?:and\/)?or toughness among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : 'most size '.substr($among, 6);
@@ -214,14 +222,7 @@ trait AmountText
         if (preg_match('/^(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:on|among) (.+)$/', $text, $m) && ($among = self::countOf($m[2])) !== null && str_starts_with($among, 'board ')) {
             return 'countered '.($m[1] === '' ? 'any' : $m[1]).' '.substr($among, 6);
         }
-        if (preg_match('/^(?:(.+?) )?(?:cards?|creatures?|permanents?|artifacts?|lands?) ('.implode('|', array_keys(self::DEEDS_DONE)).') this way$/', $text, $m)) {
-            $what = preg_match('/^(?:.+ )?(creature|permanent|artifact|land)s? \w+ this way$/', $text, $noun) && $noun[1] !== 'permanent' ? $noun[1] : 'any';
-            $more = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);
-
-            return $more === null ? null : 'did '.self::DEEDS_DONE[$m[2]].' {'.implode('&', array_unique(array_diff([$what, $more], ['any'])) ?: ['any']).'}';
-        }
-
-        return self::countOf($text) ?? self::countOfHappened($text);
+        return self::countOfDone($text) ?? self::countOf($text) ?? self::countOfHappened($text);
     }
 
     /** `creatures you control`, `artifacts your opponents control`, `Goblins on the battlefield`, `land cards in all graveyards`. */

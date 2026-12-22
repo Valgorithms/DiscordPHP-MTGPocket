@@ -153,6 +153,7 @@ final class EffectTable
         'crewed' => 'effectCrewed',
         'choose_target' => 'effectChooseTarget',
         'reflexive' => 'effectReflexive',
+        'each_done' => 'effectEachDone',
         'move_counters' => 'effectMoveCounters',
         'remove_counters' => 'effectRemoveCounters',
 

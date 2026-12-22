@@ -154,7 +154,7 @@ trait OtherwiseText
         if ($last === null || self::isFreeChoice($last) || ($last['may'] ?? false) || in_array($last['type'], ['exile', 'bounce'], true) && isset($last['target']) && $last['target'][0] !== '?' || ! preg_match("/^If you (?<not>do|don't), (?<does>.+)$/s", $sentence, $m)) {
             return null;
         }
-        $deed = ['sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed'][$last['type']] ?? null;
+        $deed = ['sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
         if ($m['not'] === 'do') {
             return $deed === null || isset($last['ifCondition']) ? null : "If done: {$deed}, {$m['does']}";
         }

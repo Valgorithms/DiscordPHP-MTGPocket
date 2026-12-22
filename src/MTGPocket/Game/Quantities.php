@@ -212,7 +212,8 @@ trait Quantities
         $player = $this->players[$controller];
 
         return match ($word) {
-            'did' => count($this->done($first, $second)),
+            'did' => count($this->done($first, $second, $controller)),
+            'way' => $this->muchDone($first, $second, $controller),
             'library' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->library), $this->seatsOf($first, $controller, $which))),
             'drawn' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->drawnTurn === $this->turn ? $this->players[$seat]->drawn : 0, $this->seatsOf($first, $controller, $which))),
             'lost' => array_sum(array_map(fn (array $fact) => $fact[0] === 'lost_life' && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
@@ -336,7 +337,7 @@ trait Quantities
         [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile', 'did'], true) ? $words : ['board', ...explode(' ', $among, 2)];
         if ($where === 'did') {
             // As it was when it left the battlefield, if it did.
-            return array_map(fn (GameObject $o) => $this->statistic($statistic, in_array($who, ['left', 'sacrificed', 'back'], true) && $o->lastKnownStatistics !== [] ? "o:{$o->id}:".array_key_last($o->lastKnownStatistics) : "o:{$o->id}"), $this->done($who, $kind));
+            return array_map(fn (GameObject $o) => $this->statistic($statistic, in_array($who, ['left', 'sacrificed', 'back'], true) && $o->lastKnownStatistics !== [] ? "o:{$o->id}:".array_key_last($o->lastKnownStatistics) : "o:{$o->id}"), $this->done($who, $kind, $controller));
         }
         $objects = array_values($this->among($where, $who, $kind, $controller, $source, $which));
 
@@ -378,17 +379,39 @@ trait Quantities
      *
      * @return GameObject[]
      */
-    private function done(string $deed, string $kind): array
+    private function done(string $deed, string $kind, int $controller): array
     {
+        [$deed, $whose] = explode(':', $deed) + [1 => 'any'];
         $done = [];
-        [$from, $to] = $this->happenedToPay === [] ? [0, 0] : $this->happenedToPay;
-        foreach ([...array_slice($this->happened, $from, $to - $from), ...array_slice($this->happened, $this->happenedFirst)] as $fact) {
-            if ($fact[0] === $deed && $this->isAFact($fact, $kind)) {
+        foreach ($this->doneSoFar() as $fact) {
+            if ($fact[0] === $deed && ($whose === 'any' || ($fact[1] === $controller) === ($whose === 'you')) && $this->isAFact($fact, $kind)) {
                 $done[$fact[2]] = $this->objects[$fact[2]];
             }
         }
 
         return array_values($done);
+    }
+
+    /** @return array[] What has happened since the spell or ability began to resolve, or to pay for it. */
+    private function doneSoFar(): array
+    {
+        [$from, $to] = $this->happenedToPay === [] ? [0, 0] : $this->happenedToPay;
+
+        return [...array_slice($this->happened, $from, $to - $from), ...array_slice($this->happened, $this->happenedFirst)];
+    }
+
+    /**
+     * How much damage it has dealt, or life was lost, so far.
+     *
+     * @param string $what       `dealt`, `excess`, `hurt_player` or `lost_life`.
+     * @param string $whose      `you`, `opp` or `any`: who was dealt it, or who lost it.
+     * @param int    $controller
+     *
+     * @return int
+     */
+    private function muchDone(string $what, string $whose, int $controller): int
+    {
+        return array_sum(array_map(fn (array $fact) => $fact[0] === $what && ($whose === 'any' || ($fact[1] === $controller) === ($whose === 'you')) ? $fact[2] : 0, $this->doneSoFar()));
     }
 
     /**
@@ -402,10 +425,10 @@ trait Quantities
      */
     private function sayingWhatWasDone(array $effects, GameObject $source, int $controller): array
     {
-        $say = fn (string $count): string => (string) preg_replace_callback('/(?:\b(?:most|total) \w+ )?\bdid \w+ \{[^{}]*\}/', fn (array $m) => (string) $this->quantity($m[0], $source, $controller), $count);
+        $say = fn (string $count): string => (string) preg_replace_callback('/(?:\b(?:most|total) \w+ )?\bdid [\w:]+ \{[^{}]*\}|\bway [^ ]+ \w+/', fn (array $m) => (string) $this->quantity($m[0], $source, $controller), $count);
         array_walk_recursive($effects, function (&$value) use ($say): void {
-            if (is_string($value) && preg_match('/\bdid[ ,]/', $value)) {
-                $value = Selector::count($say($value), fn (string $count) => str_contains($count, 'did ') ? $say($count) : null);
+            if (is_string($value) && preg_match('/\b(?:did|way)[ ,]/', $value)) {
+                $value = Selector::count($say($value), fn (string $count) => preg_match('/\b(?:did|way) /', $count) ? $say($count) : null);
             }
         });
 
