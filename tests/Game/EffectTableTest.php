@@ -23,10 +23,10 @@ use PHPUnit\Framework\TestCase;
 final class EffectTableTest extends TestCase
 {
     /**
-     * Never reach Game::applyEffect(): `clash` is resolved in runSteps(), and `face_up` and `open_door` mark a
+     * Never reach Game::applyEffect(): `clash` and `unless` are resolved in runSteps(), and `face_up` and `open_door` mark a
      * special action.
      */
-    private const array ELSEWHERE = ['clash', 'face_up', 'open_door'];
+    private const array ELSEWHERE = ['clash', 'face_up', 'open_door', 'unless'];
 
     public function testEveryTypeNamesAnEffectMethodOfTheEngine(): void
     {

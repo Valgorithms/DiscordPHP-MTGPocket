@@ -38,7 +38,12 @@ trait Combat
         $cost = '';
         foreach ($ids as $id) {
             foreach ($this->keywords($this->objects[$id]) as $keyword) {
-                $cost .= preg_match("/^{$what} costs ((?:\\{[^{}]+\\})+)/", $keyword, $m) ? $m[1] : '';
+                $cost .= match (1) {
+                    preg_match("/^{$what} costs ((?:\\{[^{}]+\\})+)/", $keyword, $m) => $m[1],
+                    // Myr Prototype's own: `{1} for each +1/+1 counter on it`.
+                    preg_match("/^{$what} costs #(.+)$/", $keyword, $m) => '{'.max(0, $this->quantity($m[1], $this->objects[$id], $this->objects[$id]->controller)).'}',
+                    default => '',
+                };
             }
         }
 

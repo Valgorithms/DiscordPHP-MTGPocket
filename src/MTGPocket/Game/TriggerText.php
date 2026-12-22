@@ -65,6 +65,12 @@ trait TriggerText
         // `When you draw your third card in a turn, …`, `Whenever you cast your third spell in a turn, …`
         '/^(When(?:ever)? you (?:draw|cast) your \w+ [^,]+) in a turn, /' => '$1 each turn, ',
         '/^When(?:ever)? the Ring tempts you, /' => 'Whenever you are tempted by the Ring, ',
+        // `… draw a card unless that player pays {1}.`: with two players, the opponent; see UnlessText.
+        '/^(Whenever [^,.]*\ban opponent\b[^,.]*, (?![^.]*\b(?:player|opponent|target|counter)\b[^.]* unless )[^.]+ unless) that (?:player|opponent) (?=pays |discards |sacrifices |has )/' => '$1 an opponent ',
+        // Athreos: whoever controlled it.
+        '/^(Whenever (?:a|another) (?:nontoken )?creature) you own dies, /' => '$1 is put into your graveyard from the battlefield, ',
+        // Prince of Thralls: permanents are put there from nowhere else.
+        '/^(Whenever a permanent an opponent controls is put into a graveyard)(?: from the battlefield)?, put that card onto /' => '$1 from the battlefield, return that card to ',
         // The God-Eternals.
         '/^(When CARDNAME dies or is) put into exile from the battlefield, /' => '$1 exiled from the battlefield, ',
         // Vengevine.
@@ -200,6 +206,7 @@ trait TriggerText
         // Itself included unless "another"; see Game::moveTo().
         ['/^Whenever (a|another) (nontoken creature|creature token|token|nontoken permanent|creature|permanent|artifact|enchantment|land|[A-Z][a-z]+) you control leaves the battlefield, (.+)$/', 'permanent_leaves_yours', ['not' => 'it|its|that creature|that permanent', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
         ['/^Whenever a creature dealt damage by CARDNAME this turn dies, (.+)$/', 'damaged_dies'],
+        ["/^At the beginning of the (?:upkeep|end step|draw step) of enchanted (?:creature|permanent|artifact|land|enchantment)'s controller, (.+)$/", 'readHostStep'],
         ['/^At the beginning of (combat on your turn|each combat|your draw step|your upkeep|your end step|the end step|each end step), (.+)$/', [1, ['combat on your turn' => 'begin_combat', 'each combat' => 'each_combat', 'your draw step' => 'draw_step', 'your upkeep' => 'upkeep', 'your end step' => 'end_step', 'the end step' => 'each_end_step', 'each end step' => 'each_end_step']]],
         ['/^Whenever an opponent casts a spell, (.+)$/', 'opponent_cast'],
         ['/^Whenever an opponent casts their (first|second) spell each turn, (.+)$/', [1, ['first' => 'opponent_first_spell', 'second' => 'opponent_second_spell']]],
@@ -699,6 +706,40 @@ trait TriggerText
         return true;
     }
 
+    /** `At the beginning of the upkeep of enchanted creature's controller, …`: "that player" controls it, and "it" is that creature. */
+    private static function readHostStep(string $line, array $m, array &$result): ?bool
+    {
+        $event = preg_match('/^At the beginning of the (\w+)/', $line, $step) ? "attached_{$step[1]}" : '';
+        $text = $m[1];
+        // `that player sacrifices that creature`: whoever controls it does.
+        $does = (string) preg_replace('/^that player sacrifices (?:it|that \w+)(?=\.| unless )/', 'HOST GOES', $text);
+        $sacrificed = ['type' => 'sacrifice', 'entering' => true];
+        if ($does === 'HOST GOES.') {
+            self::addTriggers($result, $line, [$event], [$sacrificed]);
+
+            return true;
+        }
+        if (! str_contains($does, 'that player')) {
+            return str_contains($does, 'HOST GOES unless they pay') && ($effects = self::effects(str_replace('HOST GOES', 'Target player loses 1 life', $does))) !== null && count($effects) === 1 && $effects[0]['type'] === 'unless'
+                ? self::addHostTrigger($line, $event, [['text' => ucfirst(substr($text, 0, -1)), 'else' => [$sacrificed]] + (isset($effects[0]['xIs']) ? ['xIs' => str_replace('self mv', 'that mv', $effects[0]['xIs'])] : []) + $effects[0]], $result)
+                : ! str_contains($does, 'HOST GOES') && self::triggerBody($line, $event, $text, [], $result);
+        }
+        $effects = str_contains($text, 'target') || preg_match('/\b(?:it|that (?!player\b)\w+)\b/', $text) ? null : self::effects(str_replace('that player', 'target player', $text));
+
+        return $effects !== null && self::addHostTrigger($line, $event, $effects, $result);
+    }
+
+    /** What is said of target player is done to the controller of what CARDNAME is attached to. */
+    private static function addHostTrigger(string $line, string $event, array $effects, array &$result): bool
+    {
+        if (($effects = self::aboutThatPlayer($effects, true)) === null) {
+            return false;
+        }
+        self::addTriggers($result, $line, [$event], self::aboutThatOne($effects));
+
+        return true;
+    }
+
     /** A curse: "that player" is the enchanted player. */
     private static function readCurse(string $line, array $m, array &$result): ?bool
     {
@@ -841,6 +882,7 @@ trait TriggerText
     {
         return array_map(fn (array $effect) => match (true) {
             $effect['type'] === 'optional_cost' => ['text' => str_replace('THATONE', 'it', str_contains($effect['text'], 'THATONE') ? $effect['text'] : str_replace('CARDNAME', 'it', $effect['text'])), 'then' => self::aboutThatOne($effect['then'])] + $effect,
+            $effect['type'] === 'unless' => ['text' => str_replace('CARDNAME', 'it', $effect['text']), 'else' => self::aboutThatOne($effect['else'])] + $effect,
             // Another one is turned by an effect, not by the ability that turns CARDNAME up at any time.
             $effect['type'] === 'face_up' => ['entering' => true, 'type' => 'turn_face', 'up' => true] + array_diff_key($effect, ['self' => true]),
             $effect['self'] ?? false => ['entering' => true] + array_diff_key($effect, ['self' => true]),
@@ -1020,7 +1062,7 @@ trait TriggerText
             $text = (string) preg_replace("/\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\b/", "the sacrificed creature's \$1", $text);
         }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
-        $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage', 'counters_put', 'counter_put'], true);
+        $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_upkeep', 'attached_end', 'attached_draw', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage', 'counters_put', 'counter_put'], true);
         // What an event of HappeningText is about: CARDNAME itself, the other one, or the one it names.
         if (str_starts_with($event, 'one:')) {
             $entering = isset($extra['about']) ? (bool) preg_match('/\bthat (?:creature|permanent)\b/', $text) : ($extra['is'] ?? null) !== 'self' && ! ($extra['batch'] ?? false);
@@ -1089,6 +1131,12 @@ trait TriggerText
             // `When CARDNAME enters, you may have it deal 2 damage to target creature.`
             $effects = self::effects((string) preg_replace('/^you may have it /', 'you may have CARDNAME ', $text));
         }
+        // `… return it to your hand unless target opponent pays 3 life.`: about what the event is about, too.
+        $effects ??= self::unlessInEvent(explode(', ', $line)[0], $text, function (string $does) use ($line, $event, $extra, $result): ?array {
+            $alone = ['triggered' => []] + $result;
+
+            return self::triggerBody($line, $event, $does, $extra, $alone) && count($alone['triggered']) === 1 ? $alone['triggered'][0]['effects'] : null;
+        });
         $effects = $effects === null ? null : self::whosePlayer($event, $line, $effects);
         // `… destroy that creature`: of an event that says which one it is about.
         if ($effects !== null && self::aimless($effects, true)) {
@@ -1110,7 +1158,7 @@ trait TriggerText
         }
         if ($effects === null
             // `gain control of that creature`: only a target would be followed.
-            || str_starts_with($event, 'one:') && str_contains($json = (string) json_encode($effects), '"sameTarget":true') && ! str_contains($json, '"target":')) {
+            || str_starts_with($event, 'one:') && ! in_array('unless', array_column($effects, 'type'), true) && str_contains($json = (string) json_encode($effects), '"sameTarget":true') && ! str_contains($json, '"target":')) {
             return false;
         }
         if ($dealt) {

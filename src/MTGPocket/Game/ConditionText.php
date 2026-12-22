@@ -181,6 +181,11 @@ trait ConditionText
             in_array($text, ['CARDNAME was cast from a graveyard', 'CARDNAME was cast from your graveyard'], true) => 'cast_as graveyard',
             $text === 'CARDNAME was cast from anywhere other than your hand', $text === "CARDNAME wasn't cast from your hand" => 'ELSE cast_as hand',
             $text === 'CARDNAME was foretold' => 'cast_as foretell',
+            $text === 'CARDNAME escaped' => 'cast_as escape',
+            $text === 'CARDNAME was cast using teamwork' => 'cast_as team',
+            (bool) preg_match('/^(\w+) or more colors of mana were spent to cast CARDNAME$/', $text, $m) => is_int($n = self::amount($m[1])) ? "counts {$n} self spent_colors" : null,
+            (bool) preg_match('/^you control an? (\d+)\/(\d+) creature$/', $text, $m) => self::condition("you control a creature with power {$m[1]} and toughness {$m[2]}"),
+            (bool) preg_match('/^there are (\w+) or more mana values among (.+)$/', $text, $m) => self::condition("there are {$m[1]} or more different mana values among {$m[2]}"),
             // See InsteadText::insteadUnder().
             (bool) preg_match('/^poisoned (\w+) prior$/', $text, $m) => $with('poisoned', $m[1]).' prior {any}',
             $text === 'CARDNAME was kicked at all' => 'was_kicked',
