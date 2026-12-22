@@ -72,6 +72,7 @@ final class TextParser
     use OtherwiseText;
     use ThisWayText;
     use RandomText;
+    use InGraveyardText;
     use SuspectText;
     use OutcomeText;
     use SearchText;
@@ -933,7 +934,7 @@ final class TextParser
                 continue;
             }
             if (! $spell) {
-                if (! self::conditional($line, $result, $card) && ! self::counting($line, $result)) {
+                if (! self::lastingThere($line, $result, $card) && ! self::conditional($line, $result, $card) && ! self::counting($line, $result)) {
                     $result['unsupported'][] = $line;
                 }
 
@@ -943,6 +944,10 @@ final class TextParser
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
             // `When you cycle CARDNAME, …`: of an instant or sorcery, too.
             if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME), /', $line) && self::triggered($line, $result)) {
+                continue;
+            }
+            // Punishing Fire: `Whenever an opponent gains life, you may pay {R}. If you do, return CARDNAME from your graveyard to your hand.`
+            if (self::worksThere($line, $result, 'triggered') || self::worksThere($line, $result, 'activated')) {
                 continue;
             }
             // Harnessed Lightning: `Choose target creature. You get {E}{E}{E}, then you may pay any amount of {E}. CARDNAME deals that much damage to that creature.`
@@ -1309,6 +1314,19 @@ final class TextParser
             ['CARDNAME', 'it deals', 'It deals', 'twice X', '$1', 'defending player'],
             $text,
         );
+        // Every other `he`, `her` or `himself` is a character, too: players are always `they`.
+        $text = (string) preg_replace(
+            ['/\b(?:he|she)\b/', '/\b(?:He|She)\b/', '/\b(?:his|her)(?= (?:owner|controller|power|toughness|loyalty|name|mana|abilities|base|sneak|other types)\b)/', '/\b(?:him|her)\b/', '/\b(?:himself|herself)\b/'],
+            ['it', 'It', 'its', 'it', 'itself'],
+            $text,
+        );
+        // `Enchanted Forest`, of an Aura that enchants a Forest, and `a 1/1 creature you control`.
+        $text = (string) preg_replace(
+            // `Sacrifice another creature. You gain X life, where X is that creature's power.`: the one that was sacrificed.
+            ['/\b([Ee])nchanted (?:Forest|Island|Mountain|Plains|Swamp)\b/', '/\b(a|each) (\d+)\/(\d+) creature you control\b/', '/(?<!may )(\b[Ss]acrifice (?:an?|another) (creature|artifact|permanent|land)\b[^.:"\n]*(?:\. [^."\n]*|, ))(?:that|the sacrificed) \2\'s (power|toughness|mana value)\b/'],
+            ['$1nchanted land', '$1 creature you control with power $2 and toughness $3', '$1the $3 of the $2 sacrificed this way'],
+            $text,
+        );
         // Hooded Hydra: `As CARDNAME is turned face up, put five +1/+1 counters on it.`; see Game::turnFaceUp().
         $text = (string) preg_replace(
             ['/^You may look at the top card of your library and at face-down creatures you don\'t control any time\.$/m', '/^As CARDNAME enters or is turned face up, put (.+? counters?) on it\b(.*)$/m', '/^As CARDNAME is turned face up, (?=put )/m'],
@@ -1350,7 +1368,7 @@ final class TextParser
         // `Zurgo Bellstriker`: "Zurgo can't block …", and `Captain Kathryn Janeway`: "Captain Janeway enters", are about itself.
         $words = explode(' ', $face);
         if ($card->isLegendary() && count($words) > 1) {
-            $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was";
+            $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was|entered";
             foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
                 if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
                     && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever )'.preg_quote($short, '/')." (?:{$verbs})\\b/mu", $card->text)) {
@@ -2974,6 +2992,10 @@ final class TextParser
      */
     private static function activated(string $line, array &$result): bool
     {
+        // `{8}: Return CARDNAME from your graveyard to the battlefield tapped with a finality counter on it.`
+        if (($there = self::worksThere($line, $result, 'activated')) !== null) {
+            return $there;
+        }
         // Exhaust (rule 702.177): `Exhaust — {cost}: …` activates only once.
         [$ever, $exhaust] = [false, false];
         if (str_starts_with($line, 'Exhaust — ')) {
@@ -3779,7 +3801,7 @@ final class TextParser
         if (($picked = self::atRandom($sentence) ?? self::suspects($sentence)) !== null) {
             return $picked;
         }
-        if (($several = self::severalOf($sentence)) !== null) {
+        if (($several = self::severalOf($sentence) ?? self::sacrificesOwn($sentence)) !== null) {
             return $several;
         }
         // `It becomes night.`
@@ -4567,6 +4589,10 @@ final class TextParser
         if (preg_match('/^exile CARDNAME$/i', $s)) {
             return ['type' => 'exile', 'self' => true];
         }
+        // The God-Eternals: `put it into its owner's library third from the top`.
+        if (preg_match("/^put CARDNAME into (?:its owner's|your) library (second|third|fourth|fifth|sixth|seventh) from the top$/i", $s, $m)) {
+            return ['type' => 'top_self', 'self' => true, 'under' => array_search(strtolower($m[1]), ['', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'], true)];
+        }
         // Explore (rule 701.44).
         if ($s === 'CARDNAME explores') {
             return ['type' => 'explore', 'self' => true];
@@ -4726,8 +4752,8 @@ final class TextParser
         if (($returned = self::returned($s) ?? self::chooses($s)) !== null) {
             return $returned;
         }
-        if (preg_match("/^put CARDNAME on the bottom of its owner's library$/i", $s)) {
-            return ['type' => 'bottom_self', 'self' => true];
+        if (preg_match("/^put CARDNAME on (the bottom|top) of its owner's library$/i", $s, $m)) {
+            return ['type' => strtolower($m[1]) === 'top' ? 'top_self' : 'bottom_self', 'self' => true];
         }
         // Haru-Onna: `you may return CARDNAME to its owner's hand` (it always does).
         if (preg_match("/^(?:you may )?return CARDNAME to its owner's hand$/i", $s)) {
@@ -4900,7 +4926,7 @@ final class TextParser
             return ['type' => 'freeze', 'self' => true];
         }
         // `When CARDNAME enters, enchanted creature gains first strike until end of turn.`
-        if (preg_match('/^(?:enchanted|equipped) creature (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/i', $s, $m)
+        if (preg_match('/^(?:enchanted (?:creature|land|permanent|artifact)|equipped creature) (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/i', $s, $m)
             && ($keywords = self::keywordList(($m[4] ?? '') !== '' ? $m[4] : ($m[3] ?? ''))) !== null) {
             return ['type' => 'pump', 'power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => $keywords, 'enchanted' => true];
         }

@@ -212,7 +212,7 @@ trait OnStack
         $this->commitWardExecution($execution, $copy);
         if (! self::isAbility($item)) {
             // `Whenever you cast or copy an instant or sorcery spell, …`
-            $this->announce('you_copy_kind', $this->permanents($controller), $copy['object']);
+            $this->announce('you_copy_kind', $this->watchers($controller), $copy['object']);
         }
         if ($targets === []) {
             return $copy;

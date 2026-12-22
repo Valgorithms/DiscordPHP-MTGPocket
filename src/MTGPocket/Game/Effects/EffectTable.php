@@ -172,6 +172,7 @@ final class EffectTable
         'later' => 'effectLater',
         'return_self' => 'effectReturnSelf',
         'bottom_self' => 'effectBottomSelf',
+        'top_self' => 'effectTopSelf',
         'reanimate' => 'effectReanimate',
         'from_hand' => 'effectFromHand',
         'from_exile' => 'effectFromExile',

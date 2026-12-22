@@ -70,7 +70,7 @@ trait LibraryEffects
             $this->log("{$fx->affected->name()} explores and gets a +1/+1 counter.");
         }
         // `Whenever a creature you control explores, …`
-        foreach ($fx->affected !== null ? $this->permanents($fx->affected->controller) : [] as $permanent) {
+        foreach ($fx->affected !== null ? $this->watchers($fx->affected->controller) : [] as $permanent) {
             $this->trigger($permanent, 'creature_explores', $permanent->controller, null, $fx->affected->id);
         }
     }
@@ -282,8 +282,11 @@ trait LibraryEffects
     {
         $cards = array_reverse(array_slice($this->players[$fx->controller]->library, -$fx->amount));
         // `Whenever you scry, …`, `Whenever you surveil, …` (rule 701.22b: not for scry 0).
-        foreach ($fx->amount > 0 && ! ($fx->effect['quiet'] ?? false) ? $this->permanents($fx->controller) : [] as $permanent) {
+        foreach ($fx->amount > 0 && ! ($fx->effect['quiet'] ?? false) ? $this->watchers($fx->controller) : [] as $permanent) {
             $this->trigger($permanent, "you_{$fx->effect['type']}", $fx->controller);
+        }
+        if ($fx->amount > 0) {
+            $this->happened[] = [$fx->effect['type'] === 'scry' ? 'scried' : 'surveilled', $fx->controller, $fx->amount, ''];
         }
         if ($fx->amount > 0 && $cards !== []) {
             $this->pendingChoice = ['type' => $fx->effect['type'], 'seat' => $fx->controller, 'cards' => $cards];

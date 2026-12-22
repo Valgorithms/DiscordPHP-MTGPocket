@@ -53,7 +53,7 @@ trait Happenings
     private function tell(string $event, int $seat, ?GameObject $object = null, array $more = []): void
     {
         $this->whileTold(['seat' => $seat] + $more, function () use ($event, $object): void {
-            foreach ($this->permanents() as $permanent) {
+            foreach ($this->watchers() as $permanent) {
                 $this->trigger($permanent, $event, $permanent->controller, null, $object?->id ?? 0);
             }
             $this->tellWaiting($event, $object?->id ?? 0);

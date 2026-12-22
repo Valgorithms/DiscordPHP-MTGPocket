@@ -155,7 +155,7 @@ trait Counters
         [$before, $this->countersPut] = [$this->countersPut, [$kind, $by]];
         $amount = $this->eventAmount;
         $this->eventAmount = $n;
-        $this->announce('counters_put', $this->permanents(), $object->id);
+        $this->announce('counters_put', $this->watchers(), $object->id);
         // `Whenever a +1/+1 counter is put on CARDNAME, …`: once for each.
         $waiting = array_filter($this->permanents(), fn (GameObject $permanent) => $permanent->definition()->triggersOn('counter_put') !== []);
         for ($i = 0; $i < min($n, self::MOST_TOKENS) && $waiting !== []; $i++) {

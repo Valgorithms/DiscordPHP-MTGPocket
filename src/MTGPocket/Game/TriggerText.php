@@ -62,6 +62,18 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        // `When you draw your third card in a turn, …`, `Whenever you cast your third spell in a turn, …`
+        '/^(When(?:ever)? you (?:draw|cast) your \w+ [^,]+) in a turn, /' => '$1 each turn, ',
+        '/^When(?:ever)? the Ring tempts you, /' => 'Whenever you are tempted by the Ring, ',
+        // The God-Eternals.
+        '/^(When CARDNAME dies or is) put into exile from the battlefield, /' => '$1 exiled from the battlefield, ',
+        // Vengevine.
+        "/^Whenever you cast a spell, if it's the (\\w+) (\\w+ )?spell you cast this turn, /" => 'Whenever you cast your $1 $2spell each turn, ',
+        '/^(Whenever (?:a|another) creature(?: you control)? enters), if it entered from (?:your|a) graveyard or you cast it from your graveyard, /' => '$1 or was cast from your graveyard, ',
+        // Screams from Within, the Genjus: it has gone there with what it enchanted.
+        '/^(When enchanted \w+) is put into a graveyard, /' => '$1 is put into a graveyard from the battlefield, ',
+        '/^(When enchanted \w+ (?:dies|is put into a graveyard from the battlefield), (?:you may )?return CARDNAME) from your graveyard to your hand\b/' => "$1 to its owner's hand",
+        '/^(When enchanted \w+ (?:dies|is put into a graveyard from the battlefield), (?:you may )?return CARDNAME) from your graveyard /' => '$1 ',
         // The Ordeals: `… put a +1/+1 counter on it. Then if it has three or more +1/+1 counters on it, sacrifice CARDNAME.`
         '/^(Whenever enchanted creature attacks, put [^.]+ on) it\. Then if it has /' => '$1 enchanted creature. Then if enchanted creature has ',
         // Creatures only attack players here (see Game::declareAttackers()), so "or planeswalker" adds nothing.
@@ -331,6 +343,10 @@ trait TriggerText
      */
     private static function triggered(string $line, array &$result, bool $parts = true): bool
     {
+        // `Whenever a land you control enters, you may return CARDNAME from your graveyard to the battlefield.`
+        if (($there = self::worksThere($line, $result, 'triggered')) !== null) {
+            return $there;
+        }
         // `Whenever you cast a noncreature spell during an opponent's turn, …`: the same trigger, checked against whose turn it is.
         if (preg_match("/^(Whenever you cast an? (?!spell\b)[\w ]+? spell) during (your|an opponent's) turn, (.+)$/", $line, $m)) {
             $found = $result;
@@ -1101,7 +1117,7 @@ trait TriggerText
             $effects[0]['amount'] = 'combat_dealt';
         }
         // Returning itself, or the one that died, to the battlefield only makes sense from the graveyard (see Game::trigger()).
-        if (! in_array($event, ['dies', 'to_graveyard'], true) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! (in_array($event, ['one:died', 'one:buried'], true) && ($effect['entering'] ?? false))) !== []) {
+        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! (in_array($event, ['one:died', 'one:buried'], true) && ($effect['entering'] ?? false))) !== []) {
             return false;
         }
         $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + ($kicked ? ['kicked' => true] : []) + ($if !== null ? ['if' => $if] : []) + array_diff_key($extra, ['anyController' => true]);
@@ -1184,10 +1200,10 @@ trait TriggerText
             $text = ucfirst($match[1]).'. '.ucfirst($match[2]);
         }
         // `When CARDNAME dies, you may exile it. If you do, …`: the card it became in the graveyard; see Game's `pay` effect.
-        if (in_array($event, ['dies', 'to_graveyard'], true) && preg_match('/^you may exile (?:it|CARDNAME)\. If you do, (.+)$/u', $text, $match)) {
+        if ((self::$there || in_array($event, ['dies', 'to_graveyard'], true)) && preg_match('/^you may exile (?:it|CARDNAME)\. If you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ['exile self', $match[1]];
         }
-        if (in_array($event, ['dies', 'to_graveyard'], true) && preg_match('/^you may exile (?:it|CARDNAME)\. When you do, (.+)$/u', $text, $match)) {
+        if ((self::$there || in_array($event, ['dies', 'to_graveyard'], true)) && preg_match('/^you may exile (?:it|CARDNAME)\. When you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ['exile self', "afterwards: {$match[1]}"];
         }
         // `you may exile a card from your graveyard. If you do, …`, `you may return a land you control to its owner's hand. …`: see Game's `pay` effect.

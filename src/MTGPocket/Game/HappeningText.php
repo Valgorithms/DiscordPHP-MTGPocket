@@ -42,6 +42,8 @@ trait HappeningText
     /** What an object does, or what is done to it: a pattern for the rest of the event, its name, and what else it asks for. */
     private const array DEEDS = [
         ['enters(?: the battlefield)?(?<under> under your control)?(?<tapped> tapped| untapped)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|your library))?', 'one:entered'],
+        // Prized Amalgam: onto the battlefield from there, or cast from there.
+        ['enters or was cast from your graveyard', 'one:entered', ['how' => ['came:your graveyard']]],
         ['dies(?<under> under your control)?', 'one:died'],
         ['is put into a graveyard from the battlefield', 'one:buried'],
         ['is put into your graveyard from the battlefield', 'one:buried', ['how' => ['to:your graveyard']]],
@@ -92,6 +94,7 @@ trait HappeningText
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['lose life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['(?:are|is) tempted by the Ring', 'did:tempted'],
         ['(?<how>fully) unlock an? (?<kind>.+)', 'one:unlocked'],
         ['shuffle (?:your|their) library', 'did:shuffled'],
         ['search (?:your|their) library', 'did:searched'],
