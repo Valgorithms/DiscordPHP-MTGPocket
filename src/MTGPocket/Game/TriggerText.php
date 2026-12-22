@@ -1028,6 +1028,26 @@ trait TriggerText
         if ($event === 'enters' && preg_match("/^if tribute wasn't paid, (.+)$/", $text, $match) && preg_grep('/^tribute \d+$/', $result['keywords']) !== []) {
             $text = $match[1];
         }
+        // `… return that card to the battlefield and attach CARDNAME to it.`
+        if (preg_match('/^(.*\breturn (?:that card|it) to the battlefield(?: under your control)?)(?: and a|\. A)ttach CARDNAME to (?:it|that creature)\.?$/s', $text, $m)) {
+            $alone = ['triggered' => []] + $result;
+            if (! self::triggerBody($line, $event, "{$m[1]}.", $extra, $alone) || count($alone['triggered']) !== 1) {
+                return false;
+            }
+            $attached = ['type' => 'each_done', 'did' => 'those', 'effects' => [['type' => 'attach', 'sameTarget' => true]]];
+            if ($alone['triggered'][0]['effects'][0]['type'] === 'pay') {
+                $alone['triggered'][0]['effects'][0]['then'][] = $attached;
+            } else {
+                $alone['triggered'][0]['effects'][] = $attached;
+            }
+            $result['triggered'][] = $alone['triggered'][0];
+
+            return true;
+        }
+        // `Whenever CARDNAME attacks, attach up to one target Equipment to it.`
+        if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line)) {
+            $text = (string) preg_replace('/^(attach (?:up to one )?target [^.]+ to )it(?=\.)/', '$1CARDNAME', $text);
+        }
         // `if there are three or more cards in your graveyard`: the same as `if you have …`.
         $text = (string) preg_replace('/^if there are (\w+) or more cards in your graveyard, /', 'if you have $1 or more cards in your graveyard, ', $text);
         // `When CARDNAME enters, if {R} was spent to cast it, …`: how CARDNAME itself was cast.
@@ -1153,6 +1173,8 @@ trait TriggerText
         // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
         if ($entering) {
             $text = self::copyingThatOne($event, $text);
+            // `… attach CARDNAME to that creature`, `… attach it to CARDNAME`
+            $text = (string) preg_replace(['/\b(attach [^.]+? to )(?:it|that \w+)(?=[.,]|$)/', '/\b((?:un)?attach )(?:it|that \w+)(?= to |[.,]|$)/'], '$1THATONE', $text, 1);
         }
         // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`
         if ($event === 'one:hurt' && ! str_contains($text, ' this way')) {
@@ -1170,8 +1192,6 @@ trait TriggerText
             $effects = $effects === null ? null : self::aboutThatOne($effects);
         } elseif ($entering && ($effects = self::eachAboutOne($text)) !== null) {
             // `… put a +1/+1 counter on that creature. Otherwise, put a +1/+1 counter on CARDNAME.`
-        } elseif ($entering && preg_match('/^you may attach CARDNAME to (?:it|that creature)\.?$/', $text)) {
-            $effects = [['type' => 'attach', 'entering' => true]];
         } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
             $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
@@ -1213,6 +1233,9 @@ trait TriggerText
             $effects = [['type' => 'pay', 'cost' => $pay, 'then' => $effects] + ($pay === 'exile self' ? ['self' => true] : [])];
             // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
             $aimed = array_unique(array_column($effects[0]['then'], 'target'));
+            if (count($aimed) > 1 && str_contains($line, ' When you do, ') && ($after = self::effects("afterwards: {$text}")) !== null) {
+                [$effects[0]['then'], $aimed] = [$after, []];
+            }
             if (count($aimed) > 1 || count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1) {
                 return false;
             }

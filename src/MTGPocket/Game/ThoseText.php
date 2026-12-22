@@ -126,7 +126,7 @@ trait ThoseText
 
             return ($found['type'] ?? null) !== 'tuck' ? null : [['sameTarget' => true] + array_diff_key($found, ['target' => true])];
         }
-        if (! preg_match('/^You may (?<does>(?!have|pay|cast|play|search|choose|look)\w+ (?:it|that (?:card|creature|permanent|artifact|land))\b.*)$/', $sentence, $m)) {
+        if (! preg_match('/^You may (?<does>(?!have |pay |cast |play |search |choose |look ).*\b(?:it|that (?:card|creature|permanent|artifact|land))\b.*)$/', $sentence, $m)) {
             return null;
         }
         $all = self::effects(implode('. ', [...$before, ucfirst($m['does'])]).'.');

@@ -1326,7 +1326,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
     {
         $keywords = array_filter($game->keywords($object), fn (string $keyword) => ! str_starts_with($keyword, TextParser::BECOMES));
         $keywords = array_map(fn (string $keyword) => match (true) {
-            str_starts_with($keyword, TextParser::GIVEN) => '"'.substr($keyword, strlen(TextParser::GIVEN)).'"',
+            str_starts_with($keyword, TextParser::GIVEN) => '"'.TextParser::sayingGiver(substr($keyword, strlen(TextParser::GIVEN))).'"',
             str_starts_with($keyword, TextParser::MAY_PLAY.'{') => str_replace('CARDNAME', $object->name(), (string) (json_decode(substr($keyword, strlen(TextParser::MAY_PLAY)), true)['text'] ?? '')),
             default => $keyword,
         }, $keywords);

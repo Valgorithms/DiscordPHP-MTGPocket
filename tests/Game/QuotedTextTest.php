@@ -98,10 +98,18 @@ final class QuotedTextTest extends GameTestCase
         return array_map(fn (string $text) => [$text], [
             'Equipped creature has "Whenever this creature attacks, do a dance."',
             'Equipped creature has flying and "Whenever this creature attacks, draw a card" while it is dancing.',
-            // The giver, not the creature.
-            'Equipped creature has "{T}, Sacrifice Zorp: Draw a card."',
-            'Equipped creature has "{T}, Sacrifice this Equipment: Draw a card."',
+            'Equipped creature has "{T}, Sacrifice Zorp: Do a dance."',
         ]);
+    }
+
+    /** The giver, not the creature. */
+    public function testWhatNamesTheEquipmentThatGivesItIsAboutThat(): void
+    {
+        foreach (['Zorp', 'this Equipment'] as $name) {
+            $card = self::reads("Equipped creature has \"{T}, Sacrifice {$name}: Draw a card.\"\nEquip {1}", 'Artifact — Equipment');
+            $this->assertSame([], $card->unsupported);
+            $this->assertSame(['ability: {T}, Sacrifice THISEquipment: Draw a card.'], $card->equipment['keywords']);
+        }
     }
 
     public function testItsOwnNameInWhatItGivesItselfIsItself(): void

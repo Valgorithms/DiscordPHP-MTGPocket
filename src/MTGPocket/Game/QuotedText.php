@@ -33,6 +33,12 @@ trait QuotedText
     /** What stands for a quoted ability while a line is read. */
     private const string QUOTED = 'zq[a-p]{12}';
 
+    /**
+     * How an ability in quotes names the Equipment or Aura that gives it (`{T}, Unattach
+     * Leonin Bola: …`); its number follows once something gives it, see {@see byGiver()}.
+     */
+    private const string GIVER = '\bTHIS(?:Equipment|Aura)(\d*)\b';
+
     /** The card's text with the quoted abilities swapped, while that is read. */
     private static ?string $requoted = null;
 
@@ -85,6 +91,7 @@ trait QuotedText
             $ends = (bool) preg_match('/[.!]$/', $quote);
             $quote = rtrim($quote, ', ');
             $quote .= preg_match('/[.!]$/', $quote) ? '' : '.';
+            $quote = self::namingGiver($quote, substr($text, 0, (int) strpos($text, $m[0])), $names);
             // The card that was exiled by what gives the ability is not one that has it knows of.
             if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote) || str_contains($quote, 'the exiled card') && ! preg_match('/\b[Ee]xiles?\b/', $quote)) {
                 return $m[0];
@@ -129,6 +136,66 @@ trait QuotedText
         $text = (string) preg_replace('/(\btokens?(?: named [^.]+?)?)\. (?:It has|They have|That token has|Those tokens have) (?=[^.]*'.self::QUOTED.')/', '$1 with ', $text);
 
         return $swapped ? $text : null;
+    }
+
+    /**
+     * An ability that an Equipment or Aura gives to what it is attached to,
+     * with a word for itself where the ability names it.
+     *
+     * @param string   $quote
+     * @param string   $before What the card says before it.
+     * @param string[] $names  Of the card.
+     *
+     * @return string
+     */
+    private static function namingGiver(string $quote, string $before, array $names): string
+    {
+        if (! preg_match('/\b(Equipped|Enchanted) \w+ [^".\n]*\b(?:has|have) (?:[^".\n]* and )?$/', $before, $m)) {
+            return $quote;
+        }
+        $giver = $m[1] === 'Equipped' ? 'THISEquipment' : 'THISAura';
+        $said = str_replace($names, $giver, (string) preg_replace('/\b[Tt]his (?:Equipment|Aura)\b/', $giver, $quote));
+
+        // `{T}, Unattach Razor Boomerang: It deals 1 damage to any target.`
+        return (string) preg_replace("/^([^:]*\b(?:Unattach|Sacrifice) {$giver}: )It (?=deals )/", "\$1{$giver} ", $said);
+    }
+
+    /** The text of an ability as players read it. */
+    public static function sayingGiver(string $text): string
+    {
+        return (string) preg_replace('/\bTHIS(Equipment|Aura)\d*\b/', 'this $1', $text);
+    }
+
+    /** A keyword that gives an ability, with which Equipment or Aura it is that gives it. */
+    public static function givenBy(string $keyword, int $giver): string
+    {
+        return str_starts_with($keyword, self::GIVEN) ? (string) preg_replace('/\b(THIS(?:Equipment|Aura))\b/', "\${1}{$giver}", $keyword) : $keyword;
+    }
+
+    /**
+     * What is done to, or by, the Equipment or Aura that gives an ability:
+     * `Return Razor Boomerang to its owner's hand.`
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function byGiver(string $sentence): ?array
+    {
+        if (! preg_match('/'.self::GIVER.'/', $sentence, $m) || str_contains($sentence, 'CARDNAME')) {
+            return null;
+        }
+        $found = self::sentenceEffects((string) preg_replace('/'.self::GIVER.'/', 'CARDNAME', $sentence));
+        foreach ($found ?? [] as $i => $effect) {
+            $found[$i] = match (true) {
+                $effect['type'] === 'attach' && ! isset($effect['with']) => ['with' => (int) $m[1]] + $effect,
+                $effect['type'] === 'damage' && ! isset($effect['with']) => ['dealer' => (int) $m[1]] + $effect,
+                $effect['self'] ?? false => ['thatObject' => (int) $m[1]] + array_diff_key($effect, ['self' => true]),
+                default => null,
+            };
+        }
+
+        return in_array(null, $found ?? [], true) ? null : $found;
     }
 
     /**

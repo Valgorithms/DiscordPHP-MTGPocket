@@ -59,6 +59,7 @@ final class TextParser
     use ConditionText;
     use CostText;
     use DescribedText;
+    use AttachText;
     use ChanceText;
     use DifferenceText;
     use QuotedText;
@@ -1191,6 +1192,13 @@ final class TextParser
         }
         foreach (['triggered', 'activated'] as $kind) {
             $result[$kind] = array_map(fn (array $ability) => self::countingItself(self::copyingItself(self::tappingItself($ability))), $result[$kind]);
+        }
+
+        // What an ability says to players of the Equipment that gives it; see QuotedText::namingGiver().
+        if (preg_match('/'.self::GIVER.'/', $card->text)) {
+            array_walk_recursive($result, function (mixed &$value, int|string $key): void {
+                $value = $key === 'text' ? self::sayingGiver($value) : $value;
+            });
         }
 
         return $result;
@@ -3816,7 +3824,7 @@ final class TextParser
             }
             $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects) ?? self::aboutTheFirst($sentence, $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`
-            $found ??= self::withThatCard($sentence, $effects) ?? self::aboutThose($sentence, $effects) ?? self::doneToThat($sentence, array_slice($sentences, 0, $index), $effects);
+            $found ??= self::withThatCard($sentence, $effects) ?? self::attachesThat($sentence, $effects) ?? self::aboutThose($sentence, $effects) ?? self::doneToThat($sentence, array_slice($sentences, 0, $index), $effects);
             if ($found === null) {
                 // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
                 foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
@@ -4005,7 +4013,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence);
+        return self::byGiver($sentence) ?? self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::attaches($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence);
     }
 
     /** `Double target creature's power and toughness until end of turn.`: read as what gives +1/+1, of which each gets as much as it has. */
@@ -4071,7 +4079,11 @@ final class TextParser
             $who = ucfirst($have[1]);
             $then = self::plainSentence("{$who} {$have[2]}s".str_replace(' and gain ', ' and gains ', $have[3])) ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
         } elseif (! preg_match('/^(?:have|pay|cast|play|search|choose|look) /', $m[1])) {
-            $then = self::plainSentence(ucfirst($m[1])) ?? self::plainSentence('You '.$m[1]);
+            $then = self::attaches(ucfirst($m[1])) ?? self::plainSentence(ucfirst($m[1])) ?? self::plainSentence('You '.$m[1]);
+        }
+        // `You may attach target Equipment you control to target creature you control.`: both are chosen first.
+        if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && $then[1]['type'] === 'attach') {
+            return [$then[0], ['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'with' => 'previous', 'then' => [$then[1]], 'target' => $then[1]['target']]];
         }
         $aimed = array_column($then ?? [], 'target');
         if ($then === null || count($aimed) > 1 || in_array('optional_cost', array_column($then, 'type'), true)) {

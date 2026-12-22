@@ -34,7 +34,7 @@ trait DamageEffects
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
         }
         // `Target creature you control deals damage equal to its power to …`: that creature, with `amount` times its power.
-        $dealer = $fx->source;
+        $dealer = $this->objects[$fx->effect['dealer'] ?? -1] ?? $fx->source;
         if (array_key_exists('with', $fx->effect)) {
             $dealer = $fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']);
             if ($dealer?->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($dealer)) {

@@ -150,6 +150,9 @@ trait CostText
             $item = ['do' => 'reveal', 'n' => $count($m[1])] + ($what === '' ? [] : ['what' => $what]);
         } elseif ($text === 'tap CARDNAME') {
             $item = ['do' => 'tap', 'n' => 1, 'self' => true];
+        } elseif (preg_match('/^(sacrifice|unattach|tap) (?:CARDNAME|'.self::GIVER.')$/', $text, $m) && ($m[1] === 'unattach' || isset($m[2]))) {
+            // Without a number it is the card itself; see QuotedText::namingGiver().
+            $item = ['do' => $m[1], 'n' => 1] + (isset($m[2]) ? ['by' => (int) $m[2]] : []);
         } elseif ($text === 'discard your hand') {
             $item = ['do' => 'discard_hand', 'n' => 0];
         } elseif ($text === 'exert CARDNAME') {
