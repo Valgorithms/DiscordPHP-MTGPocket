@@ -59,6 +59,7 @@ final class TextParser
     use ConditionText;
     use CostText;
     use DescribedText;
+    use ChanceText;
     use DifferenceText;
     use QuotedText;
     use CombatText;
@@ -485,7 +486,7 @@ final class TextParser
         // A flip card that comes back `flipped`, and `that graveyard` of the only opponent.
         $lines = preg_replace(['/\b(return it to the battlefield) flipped\b/', '/(?<=from an opponent\'s graveyard\. If )no cards are in that graveyard/'], ["$1 transformed under its owner's control", "there are no cards in your opponents' graveyards"], $lines);
         // `they exile cards from their hand equal to …`
-        $lines = preg_replace('/\b(exiles?) cards from (your|their) hand equal to ([^.]+)\./', '$1 X cards from $2 hand, where X is $3.', array_map(self::withDifference(...), $lines));
+        $lines = preg_replace('/\b(exiles?) cards from (your|their) hand equal to ([^.]+)\./', '$1 X cards from $2 hand, where X is $3.', array_map(self::withDifference(...), self::withResults($lines)));
         // `Kicker {G} and/or {1}{U}`: read as one kicker paying both, so either kicker's `if it was kicked with its {G} kicker` happens.
         foreach ($lines as $index => $line) {
             if (preg_match('/^Kicker '.self::COST.' and\/or '.self::COST.'$/', $line, $both)) {
@@ -794,6 +795,11 @@ final class TextParser
                 continue;
             }
             if (! $spell && self::goingElsewhere($line, $result)) {
+                continue;
+            }
+            if (! $spell && ($luck = preg_replace(array_keys(self::LUCK), self::LUCK, $line)) !== $line) {
+                $result['keywords'][] = $luck;
+
                 continue;
             }
             if (! $spell && ($more = self::tappingMakes($line)) !== null) {
@@ -3615,7 +3621,7 @@ final class TextParser
         if (! array_key_exists($text, self::$known[$as])) {
             $said = $as === 'effect' ? $text : self::sayingItsCost(self::aboutItsCounters($text));
             $read = $said !== $text ? self::effects($said) : null;
-            $read ??= $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text)
+            $read ??= $as === 'effect' ? self::readEffect($text) : self::rolledEffects($text) ?? self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text)
                 ?? self::otherwiseEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
@@ -3810,7 +3816,7 @@ final class TextParser
             }
             $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects) ?? self::aboutTheFirst($sentence, $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`
-            $found ??= self::withThatCard($sentence, $effects) ?? self::aboutThose($sentence, $effects);
+            $found ??= self::withThatCard($sentence, $effects) ?? self::aboutThose($sentence, $effects) ?? self::doneToThat($sentence, array_slice($sentences, 0, $index), $effects);
             if ($found === null) {
                 // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
                 foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
@@ -3999,7 +4005,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence);
+        return self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence);
     }
 
     /** `Double target creature's power and toughness until end of turn.`: read as what gives +1/+1, of which each gets as much as it has. */
@@ -4530,6 +4536,14 @@ final class TextParser
             && ! preg_match('/card|spell|stack|graveyard|^\??(?:player|opponent|any)\b/', (string) end($aimed)['target'])
             && array_intersect(array_column($effects, 'type'), ['token', 'copy_token', 'find', 'top', 'reanimate', 'exile', 'bounce', 'destroy', 'sacrifice']) === []) {
             $effects[] = ['type' => 'exile', 'sameTarget' => true];
+
+            return true;
+        }
+        // `Choose target creature. … Return it to its owner's hand.`
+        if (preg_match("/^return (?:it|that (?:creature|permanent|artifact|land)) to its owner's hand$/i", $sentence) && count($aimed = array_column($effects, 'target')) === 1
+            && ! preg_match('/card|spell|stack|graveyard|^\??(?:player|opponent|any)\b/', (string) $aimed[0])
+            && array_diff(array_column($effects, 'type'), ['chosen', 'roll', 'flip', 'tap', 'untap', 'damage', 'pump']) === []) {
+            $effects[] = ['type' => 'bounce', 'sameTarget' => true];
 
             return true;
         }

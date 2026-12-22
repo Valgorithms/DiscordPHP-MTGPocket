@@ -75,6 +75,7 @@ final class Game
     use CommandZone;
     use Dungeons;
     use Elsewhere;
+    use Chance;
     use Turns;
     use OwnChoices;
     use Endowing;
@@ -5719,7 +5720,7 @@ final class Game
             };
             array_walk_recursive($effects, function (&$value, $key) use ($many): void {
                 if (is_string($value)) {
-                    $value = $key === 'xIs' ? str_replace('that_many', (string) $many, $value)
+                    $value = $key === 'xIs' || $key === 'ifCondition' ? str_replace('that_many', (string) $many, $value)
                         : Selector::count($value, fn (string $count) => str_replace('that_many', (string) $many, $count));
                 }
             });
@@ -9149,11 +9150,12 @@ final class Game
             $card = CardDefinition::of($card->faceDownCard($veil));
         }
         // `… a +1/+1 counter on it for each creature you control`: counted before it enters, so it never counts itself.
+        $side = ! $faceDown && $copy === [] && ($transformed || $object->face === 'back' && ($object->card['layout'] ?? null) === 'transform') ? $card->back ?? $card : $card;
         $counted = array_map(fn (int|string $n): int => match (true) {
             $n === 'X' => $x,
             is_string($n) && str_starts_with($n, 'per:') => $faceDown ? 0 : max(0, $this->quantity(substr($n, 4), $object, $controller)),
             default => (int) $n,
-        }, ['' => $card->entersWithCounters] + $card->entersWithOther);
+        }, ['' => $side->entersWithCounters] + $side->entersWithOther);
         // The mana spent to cast it, for what its abilities ask as it enters.
         [$spent, $kicks] = $object->zone === GameObject::STACK ? [$object->spent, $object->kicks] : ['', 0];
         [$from, $face] = [$object->zone, $object->face];

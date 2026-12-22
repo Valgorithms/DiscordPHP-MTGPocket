@@ -29,7 +29,7 @@ trait Control
      *
      * @param GameObject      $object
      * @param int             $seat
-     * @param string          $until       `turn`, `always`, or as long as `by` is under that player's control (`controls`), on the battlefield (`stays`) or tapped (`tapped`).
+     * @param string          $until       `turn`, `next turn` (the end of that player's), `always`, or as long as `by` is under that player's control (`controls`), on the battlefield (`stays`) or tapped (`tapped`).
      * @param GameObject|null $by          What it comes from, for the last three.
      * @param int|null        $incarnation Of `by`, as the ability was put on the stack.
      *
@@ -37,14 +37,18 @@ trait Control
      */
     private function giveControl(GameObject $object, int $seat, string $until, ?GameObject $by = null, ?int $incarnation = null): void
     {
-        $effect = ['seat' => $seat, 'until' => $until, 'by' => $by?->id ?? 0, 'incarnation' => $incarnation ?? $by?->incarnation ?? 0];
+        $effect = ['seat' => $seat, 'until' => $until, 'by' => $by?->id ?? 0, 'incarnation' => $incarnation ?? $by?->incarnation ?? 0] + ($until === 'next turn' ? ['since' => $this->turn] : []);
         // It never begins when what it waits for is over already (rule 611.2b).
         if ($object->zone !== GameObject::BATTLEFIELD || ! $this->controlLasts($object, $effect) || $object->controls === [] && $object->controller === $seat) {
             return;
         }
         $object->borrowedFrom ??= $object->controller;
         $object->controls[] = $effect;
-        $this->controlledBy($object, $seat, $until === 'turn' ? ' until end of turn' : '');
+        $this->controlledBy($object, $seat, match ($until) {
+            'turn' => ' until end of turn',
+            'next turn' => ' until the end of their next turn',
+            default => '',
+        });
     }
 
     /**
@@ -57,7 +61,7 @@ trait Control
      */
     private function controlLasts(GameObject $object, array $effect): bool
     {
-        if (in_array($effect['until'], ['turn', 'always'], true)) {
+        if (in_array($effect['until'], ['turn', 'next turn', 'always'], true)) {
             return true;
         }
         $by = $this->objects[$effect['by']] ?? null;
@@ -115,11 +119,12 @@ trait Control
         }
     }
 
-    /** `… until end of turn`, in the cleanup step. */
+    /** `… until end of turn` and `… until the end of your next turn`, in the cleanup step. */
     private function endControlThisTurn(): void
     {
         foreach ([...$this->permanents(), ...$this->phasedOut()] as $object) {
-            $kept = array_values(array_filter($object->controls, fn (array $effect) => $effect['until'] !== 'turn'));
+            $kept = array_values(array_filter($object->controls, fn (array $effect) => $effect['until'] !== 'turn'
+                && ($effect['until'] !== 'next turn' || $effect['seat'] !== $this->active || $effect['since'] === $this->turn)));
             if ($kept === $object->controls) {
                 continue;
             }

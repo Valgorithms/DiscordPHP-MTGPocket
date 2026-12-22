@@ -108,7 +108,7 @@ trait AmountText
     {
         // It is counted when it resolves, or as near to it as makes no difference.
         $text = (string) preg_replace(['/\bone plus\b/', '/ as (?:this ability resolves|you activate this ability|you cast CARDNAME)$/', '/ attached to (?:him|her|them)$/', '/^(?:his|her) (?=power$|toughness$|mana value$)/'], ['1 plus', '', ' attached to it', 'its '], $text);
-        if (($much = self::amountDone($text)) !== null) {
+        if (($much = self::amountDone($text) ?? self::amountByChance($text)) !== null) {
             return $much;
         }
         if (($apart = self::apart($text)) !== null) {
@@ -259,7 +259,7 @@ trait AmountText
         if (preg_match('/^(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:on|among) (.+)$/', $text, $m) && ($among = self::countOf($m[2])) !== null && str_starts_with($among, 'board ')) {
             return 'countered '.($m[1] === '' ? 'any' : $m[1]).' '.substr($among, 6);
         }
-        $count = self::countOfDone($text) ?? self::countOf($text) ?? self::countOfHappened($text);
+        $count = self::countOfDone($text) ?? self::amountByChance($text) ?? self::countOf($text) ?? self::countOfHappened($text);
         // `for each legendary creature and planeswalker you control`: what is both is counted once.
         if ($count === null && preg_match('/^([\w ]*?(\w+)) and (\w+) you control$/', $text, $m) && ($one = self::countOf("{$m[1]} you control")) !== null && ($other = self::countOf("non{$m[2]} {$m[3]} you control")) !== null) {
             return "{$one} + {$other}";

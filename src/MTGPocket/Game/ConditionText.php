@@ -161,6 +161,8 @@ trait ConditionText
      */
     private static function condition(string $text): ?string
     {
+        // `a blue permanent other than CARDNAME`
+        $text = (string) preg_replace('/^(you control )an? ([^,]+) other than CARDNAME$/', '$1another $2', $text);
         $if = self::staticCondition($text);
 
         return $if !== null && array_intersect(preg_split('/ (?:AND|OR) /', $if), self::ABOUT_IT) !== [] ? null : $if;
@@ -236,6 +238,7 @@ trait ConditionText
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|suspected|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
             (bool) preg_match('/^CARDNAME (attacked(?: a (?:battle|planeswalker))?|blocked|attacked or blocked|was dealt damage|dealt damage) this turn$/', $text, $m) => 'self {'.(ObjectText::read("permanent that {$m[1]} this turn", true)['selector'] ?? '').'}',
+            $text === 'CARDNAME is on the battlefield' => 'self {any}',
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
             $text === 'CARDNAME is not suspected' => 'self {not:suspected}',
             (bool) preg_match('/^CARDNAME is enchanted by (\w+) or more Auras$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} attached self Aura",
@@ -344,7 +347,7 @@ trait ConditionText
         if (preg_match('/^(an opponent|you|(?:that|target) player) (?:was|were) unable to$/', $text, $m)) {
             return 'counts 1 did unable'.(['an opponent' => ':opp', 'you' => ':you'][$m[1]] ?? '').' {any}';
         }
-        if (($at = self::wasDoneAtAll($text)) !== null) {
+        if (($at = self::wasDoneAtAll($text) ?? self::chanceCondition($text)) !== null) {
             return $at;
         }
         // `If the sacrificed creature was a Human`, `If the discarded card wasn't a land card`: what paid for it.
