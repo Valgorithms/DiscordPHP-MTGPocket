@@ -69,6 +69,7 @@ final class TextParser
     use SearchText;
     use PlayText;
     use ExileText;
+    use AbilityText;
     use StackText;
     use TopText;
     use TokenText;
@@ -897,8 +898,8 @@ final class TextParser
             }
 
             // `You may cast creature spells from the top of your library.`, `You may cast CARDNAME from your graveyard.`; see PlayText.
-            if (! $spell && ($about = self::aboutExiled($line)) !== null) {
-                $result['keywords'][] = $about;
+            if (! $spell && ($about = self::aboutExiled($line) ?? self::spendsAnyMana($line) ?? self::lentAbilities($line)) !== null) {
+                array_push($result['keywords'], ...(array) $about);
 
                 continue;
             }
@@ -1303,6 +1304,10 @@ final class TextParser
         $face = explode(' // ', $card->name)[0];
 
         $names = [$card->name, $face, explode(',', $face)[0]];
+        // `Dr. Beverly Crusher`: "Dr. Crusher".
+        if (preg_match('/^(Dr\.|Mr\.|Mrs\.|Ms\.) \S+ (\S+)$/', $face, $titled)) {
+            $names[] = "{$titled[1]} {$titled[2]}";
+        }
         // `Zurgo Bellstriker`: "Zurgo can't block …", and `Captain Kathryn Janeway`: "Captain Janeway enters", are about itself.
         $words = explode(' ', $face);
         if ($card->isLegendary() && count($words) > 1) {
@@ -2121,7 +2126,7 @@ final class TextParser
             return true;
         }
         // `CARDNAME is the chosen type in addition to its other types.`: with nothing to wait for.
-        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && str_starts_with(self::$rules[$m[1]]['keywords'][0] ?? '', self::BECOMES)) {
+        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => [$m[1]], 'other' => false, 'self' => true, 'if' => 'always'];
 
             return true;
@@ -2390,7 +2395,7 @@ final class TextParser
 
     private static function subtypeOf(string $word): ?string
     {
-        if (in_array($word, ['Other', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted'], true)) {
+        if (in_array($word, ['Other', 'Instant', 'Sorcery', 'Planeswalker', 'Planeswalkers', 'Battle', 'Battles', 'Permanent', 'Historic', 'Basic', 'Nonbasic', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted'], true)) {
             return null;
         }
 
@@ -2566,7 +2571,9 @@ final class TextParser
             'saddles Mounts and crews Vehicles as though its power were 2 greater' => ['crews with 2 more power', 'saddles with 2 more power'],
             "can't attack" => ["can't attack"],
             "can't block" => ["can't block"],
-            "can't attack or block", "can't attack, block, or crew Vehicles" => ["can't attack", "can't block"],
+            "can't attack or block" => ["can't attack", "can't block"],
+            // Read by Game::crew().
+            "can't attack, block, or crew Vehicles" => ["can't attack", "can't block", "can't crew"],
             "doesn't untap during its controller's untap step", "doesn't untap during your untap step" => ["doesn't untap"],
             "can't be blocked" => ["can't be blocked"],
             "can't be blocked by more than one creature" => ["can't be blocked by more than one creature"],

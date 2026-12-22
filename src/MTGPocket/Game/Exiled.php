@@ -148,7 +148,8 @@ trait Exiled
         $lines = [];
         foreach ($keywords as $keyword) {
             if (str_starts_with($keyword, TextParser::EXILED_ABILITIES)) {
-                foreach ($this->exiledCards(substr($keyword, strlen(TextParser::EXILED_ABILITIES)), $object, $object->controller) as $card) {
+                [$of, $by] = explode(' by:', substr($keyword, strlen(TextParser::EXILED_ABILITIES))) + [1 => $object->id];
+                foreach ($this->exiledCards($of, $this->objects[(int) $by], $this->objects[(int) $by]->controller) as $card) {
                     array_push($lines, ...TextParser::activatedLines($card->printed()));
                 }
             }

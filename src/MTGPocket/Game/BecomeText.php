@@ -198,6 +198,7 @@ trait BecomeText
             $lasts === 'for as long as CARDNAME remains on the battlefield' => 'stays',
             $lasts === 'for as long as CARDNAME remains tapped' => 'tapped',
             $lasts === 'for as long as you control CARDNAME' => 'controls',
+            $lasts === 'for as long as it remains tapped' => 'itself tapped',
             (bool) preg_match('/^for as long as (?:it has|that \w+ has|they have) an? (\S+) counter on (?:it|them)$/', $lasts, $m) => "counter {$m[1]}",
             default => null,
         };

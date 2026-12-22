@@ -43,6 +43,11 @@ trait SpellEffects
                     $this->log("{$this->players[$item['controller']]->name} pays {$unless}, so {$name} is not countered.");
                     break;
                 }
+                // `… that permanent loses all abilities …`: the one whose ability it was.
+                $of = self::isAbility($item) ? $this->objects[$item['object']] ?? null : null;
+                if ($of !== null && $of->zone === GameObject::BATTLEFIELD && $of->incarnation === $item['incarnation']) {
+                    $this->touch($of);
+                }
                 if ($this->counterStackItem($stackId, $fx->effect['exileCountered'] ?? false) !== null) {
                     // `Its controller loses 2 life.` after it: that player.
                     $this->followed[(string) $fx->target] = "p:{$item['controller']}";

@@ -65,7 +65,7 @@ trait Changes
                         $changed = true;
                     }
                 }
-                $object->give([...TextParser::givenAbilities($found[$index]), ...$this->exiledAbilities($object, $found[$index])], [...$always[$index], ...$lasting[$index]]);
+                $object->give([...TextParser::givenAbilities($found[$index]), ...$this->exiledAbilities($object, $found[$index]), ...$this->lentAbilities($object, $found[$index])], [...$always[$index], ...$lasting[$index]]);
             }
             if (! $changed) {
                 return;
@@ -103,6 +103,10 @@ trait Changes
     private function settledChanges(array $keywords, GameObject $source, int $controller, int $x = 0, ?int $incarnation = null): array
     {
         return array_map(function (string $keyword) use ($source, $controller, $x, $incarnation): string {
+            // `Foods you control have all activated abilities of all creature cards exiled with CARDNAME.`: with that one.
+            if (str_starts_with($keyword, TextParser::EXILED_ABILITIES) && $source->zone === GameObject::BATTLEFIELD) {
+                return "{$keyword} by:{$source->id}";
+            }
             if (! str_starts_with($keyword, TextParser::BECOMES) || ! str_contains($keyword, '"#')) {
                 return $keyword;
             }
@@ -163,6 +167,9 @@ trait Changes
         $lasts = $effect['lasts'] ?? null;
         if ($lasts === null || in_array($lasts['until'], ['always', 'next turn', 'combat'], true)) {
             return true;
+        }
+        if ($lasts['until'] === 'itself tapped') {
+            return $object->tapped;
         }
         if (str_starts_with($lasts['until'], 'counter ')) {
             return $object->counter(substr($lasts['until'], 8)) > 0;

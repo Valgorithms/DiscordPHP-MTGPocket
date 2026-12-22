@@ -125,6 +125,12 @@ trait ManaSources
      */
     private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false): ?array
     {
+        if ($mana !== '' && $this->spendsAnyMana($seat, ($this->spending['do'] ?? '') === 'cast' ? $this->spending['object']->printed() : null, ($this->spending['do'] ?? '') === 'activate' ? $this->spending['object'] : null)) {
+            // What takes mana off takes off generic mana only, so that comes first.
+            $generic = (int) (preg_match('/\{(\d+)\}/', $mana, $m) ? $m[1] : 0);
+            $off = min($generic, max(0, -$tax));
+            [$mana, $tax] = [(string) preg_replace(['/\{\d+\}/', '/\{(?!\d+\}|[XC]\})[^}]+\}/'], ['{'.($generic - $off).'}', '{1}'], $mana), $tax < 0 && ! str_contains($mana, '{X}') ? 0 : $tax + $off];
+        }
         $player = $this->players[$seat];
         $sources = [];
         foreach (array_diff_key($this->manaSources($seat), array_flip($without)) as $id => $source) {

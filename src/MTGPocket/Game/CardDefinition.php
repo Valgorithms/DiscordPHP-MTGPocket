@@ -325,7 +325,7 @@ final class CardDefinition
     /** Whether something on the battlefield may have an ability, or be something else, because of it. */
     public function givesAbilities(): bool
     {
-        return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.'|'.TextParser::EXILED_ABILITIES.')/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
+        return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.'|'.TextParser::EXILED_ABILITIES.'|'.TextParser::LENT_ABILITIES.')/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
     }
 
     /**
