@@ -665,6 +665,7 @@ final class Game
             if ($this->stage !== self::PLAYING || $this->priority === null || $this->pendingChoice !== null) {
                 return;
             }
+            $this->checkStateTriggers();
             if ($this->flushTriggers() || ! $this->shouldAutoPass($this->priority)) {
                 return;
             }
@@ -2641,6 +2642,7 @@ final class Game
         $object->transformed = $options['grave'] === 'disturb';
         $object->spent = (string) ($payment['spent'] ?? '');
         $object->kicks = $options['kicked'] ? max(1, (int) $options['kicks']) : 0;
+        $object->castX = $x;
         if (! $options['faceDown'] && $card->additionalCost !== null && ! $orPaid) {
             $this->payAdditionalCost($seat, $card);
         }
@@ -2984,7 +2986,7 @@ final class Game
         $observation = $this->prepareWardObservation($item['targets'], $controller);
         $execution = $this->prepareWardExecution($item['targets'], $controller);
 
-        return $this->pushAbility([
+        $copy = $this->pushAbility([
             'source' => $spell->id,
             'incarnation' => $spell->incarnation,
             'controller' => $controller,
@@ -2994,6 +2996,10 @@ final class Game
             // Copies use ability-shaped entries but retain this spell characteristic.
             'uncounterable' => $this->hasKeyword($spell, "can't be countered"),
         ], $item['targets'], "is put on the stack ({$why})", observation: $observation, frozenTargets: $item['targets'], execution: $execution);
+        // `Whenever you cast or copy an instant or sorcery spell, …`
+        $this->announce('you_copy_kind', $this->permanents($controller), $spell->id);
+
+        return $copy;
     }
 
     /**
@@ -4698,7 +4704,8 @@ final class Game
         if (isset($effect['per'])) {
             // `Target opponent loses life equal to the number of cards in their hand.`: the targeted player's hand.
             $amount *= $effect['per'] === 'their_hand' ? (str_starts_with((string) $target, 'p:') ? count($this->players[(int) substr((string) $target, 2)]->hand) : 0)
-                : $this->perCount($controller, (string) $effect['per'], $source);
+                // `it gets +1/+1 for each other creature you control`: other than what gets it.
+                : $this->perCount($controller, (string) $effect['per'], $this->objects[$effect['thatObject'] ?? -1] ?? $source);
         }
         $opponents = array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller);
         $affected = match (true) {
@@ -5078,6 +5085,8 @@ final class Game
             'tapped' => $source->tapped,
             'library_le' => count($this->players[$controller]->library) <= (int) $n,
             'no_hands' => array_filter($this->players, fn (GamePlayer $player) => $player->hand !== []) === [],
+            'full_party' => $this->partySize($controller) >= 4,
+            'attack_power' => array_sum(array_map(fn (int $id) => isset($this->objects[$id]) ? $this->power($this->objects[$id]) : 0, array_keys($this->attackers))) >= (int) $n,
             'total_power' => array_sum(array_map(fn (GameObject $o) => $this->power($o), array_filter($this->permanents($controller), fn (GameObject $o) => $this->isCreature($o)))) >= (int) $n,
             'attackers' => $this->players[$controller]->attackedTurn === $this->turn && $this->attackedWith >= (int) $n,
             'hand_behind' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && count($player->hand) > count($this->players[$controller]->hand)) !== [],
@@ -5185,7 +5194,7 @@ final class Game
         $said = (string) json_encode($effects);
         if (str_contains($said, 'that_many')) {
             $many = match ($event) {
-                'dealt_damage' => $context,
+                'dealt_damage', 'deals_damage' => $context,
                 'combat_damage' => $this->combatDealt[$source->id] ?? 0,
                 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other' => $this->combatDealt[$context] ?? 0,
                 default => $this->eventAmount,
@@ -5228,11 +5237,15 @@ final class Game
     private function trigger(GameObject $source, string $event, int $controller, ?int $incarnation = null, int $context = 0, ?DepartureCharacteristics $contextCharacteristics = null, ?CardDefinition $sourceDefinition = null): void
     {
         $definition = $sourceDefinition ?? $source->definition();
+        // X is what it was for the spell the event is about, or for the source as it enters (rule 107.3m).
+        $x = str_contains($event, 'cast') && $this->castSpell !== null ? $this->objects[$this->castSpell]->castX : ($event === 'enters' ? $source->castX : 0);
         foreach ($definition->triggersOn($event) as $ability) {
             // Modular: the +1/+1 counters it had as it died. Graft: the creature that entered. Mentor: lesser power than it has now.
             $ability['effects'] = array_map(fn (array $effect) => match (true) {
                 // `Whenever another creature you control enters, put a +1/+1 counter on it.`: the creature that entered.
                 ($effect['entering'] ?? false) => ['thatObject' => $context] + $effect,
+                // `… you may pay {3}. If you do, put a +1/+1 counter on that creature.`
+                $effect['type'] === 'pay' && in_array(true, array_column($effect['then'] ?? [], 'entering'), true) => ['then' => array_map(fn (array $then) => ($then['entering'] ?? false) ? ['thatObject' => $context] + $then : $then, $effect['then'])] + $effect,
                 // `Whenever a player casts a (noncreature) spell, … that player.`: the spell's controller.
                 ($effect['thatPlayer'] ?? false) => ['player' => in_array($event, ['any_cast', 'any_cast_kind'], true) ? ($this->objects[$context] ?? null)?->controller ?? $controller : $context] + $effect,
                 ($effect['amount'] ?? null) === 'counters' => ['amount' => $context] + $effect,
@@ -5270,6 +5283,10 @@ final class Game
             if (isset($ability['objectKind']) && (($ability['other'] ?? false) && $context === $source->id || ! $this->objectFits($this->objects[$context], $ability['objectKind'], $contextCharacteristics, $source))) {
                 continue;
             }
+            // `Whenever a creature you control with toughness 4 or greater dies, …`: this one, as it was.
+            if (isset($ability['ownKind']) && ! $this->objectFits($source, $ability['ownKind'], $contextCharacteristics, $source)) {
+                continue;
+            }
             // `Whenever a nontoken creature you control dies, …`: the creature that died, or this one (whose context is its +1/+1 counters).
             if (($ability['nontoken'] ?? false) && (($event === 'dies' ? $source : ($this->objects[$context] ?? null))?->definition()->isToken() ?? true)) {
                 continue;
@@ -5289,8 +5306,13 @@ final class Game
             if (isset($ability['minPower']) && $this->power($this->objects[$context] ?? $source) < $ability['minPower']) {
                 continue;
             }
-            // "When this creature enters, if it was kicked, …"
-            if (($ability['kicked'] ?? false) && ! $source->kicked) {
+            // `Whenever you cast an instant or sorcery spell that targets a creature, …`, `…, if at least four mana was spent to cast it, …`
+            if (isset($ability['spellTargets']) && ! $this->spellTargets($context, $ability['spellTargets'], $source)
+                || isset($ability['minSpent']) && strlen(($this->objects[$this->castSpell ?? -1] ?? null)?->spent ?? '') < $ability['minSpent']) {
+                continue;
+            }
+            // "When this creature enters, if it was kicked, …"; as it is cast, too.
+            if (($ability['kicked'] ?? false) && ! $source->kicked && $source->kicks === 0) {
                 continue;
             }
             // "Whenever this creature attacks while saddled, …"
@@ -5328,8 +5350,66 @@ final class Game
                 'kinds' => self::targetKindsOf($ability['effects']),
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
-            ] + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
+            ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
                 + (isset($ability['if']) && ! preg_match(self::ABOUT_SOURCE, $ability['if']) ? ['if' => $ability['if']] : []);
+        }
+    }
+
+    /**
+     * Tells permanents that something happened, each under its own controller.
+     *
+     * @param string       $event
+     * @param GameObject[] $permanents
+     * @param int          $context    See {@see trigger()}.
+     *
+     * @return void
+     */
+    private function announce(string $event, array $permanents, int $context = 0): void
+    {
+        foreach ($permanents as $permanent) {
+            $this->trigger($permanent, $event, $permanent->controller, null, $context);
+        }
+    }
+
+    /**
+     * Whether a spell being cast targets something of a kind.
+     *
+     * @param int        $spell
+     * @param string     $kind   See {@see objectFits()}.
+     * @param GameObject $source Whose ability asks.
+     *
+     * @return bool
+     */
+    private function spellTargets(int $spell, string $kind, GameObject $source): bool
+    {
+        foreach ($this->stack as $item) {
+            foreach (! self::isAbility($item) && $item['object'] === $spell ? $item['targets'] : [] as $target) {
+                $object = str_starts_with((string) $target, 'o:') ? $this->targetObject((string) $target) : null;
+                if ($object?->zone === GameObject::BATTLEFIELD && $this->objectFits($object, $kind, null, $source)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Abilities that trigger whenever something is so, such as `When you
+     * control no Islands, …` (rule 603.8): not again while one waits or is on the stack.
+     *
+     * @return void
+     */
+    private function checkStateTriggers(): void
+    {
+        foreach ($this->permanents() as $permanent) {
+            foreach ($permanent->definition()->triggersOn('state') === [] ? [] : [...$this->pendingTriggers, ...$this->stack] as $waiting) {
+                // One on the stack names its source `object`, as a spell does itself.
+                if (($waiting['source'] ?? (self::isAbility($waiting) ? $waiting['object'] : null)) === $permanent->id && $waiting['incarnation'] === $permanent->incarnation) {
+                    continue 2;
+                }
+            }
+            $this->trigger($permanent, 'state', $permanent->controller);
         }
     }
 
@@ -5943,6 +6023,9 @@ final class Game
         foreach ($watchers as $watcher) {
             $actual = $this->objects[$watcher->id];
             $watcher->used = array_replace($watcher->used, $actual->used);
+            if ($watcher->id === $object->id) {
+                $this->trigger($watcher, 'sacrificed', $seat, $watcher->incarnation, sourceDefinition: $watcher->definition());
+            }
             $this->trigger($watcher, $watcher->controller === $seat ? 'you_sacrifice' : 'opponent_sacrifices', $watcher->controller, $watcher->incarnation, $object->id, $characteristics, $watcher->definition());
             $this->trigger($watcher, 'player_sacrifices', $watcher->controller, $watcher->incarnation, $object->id, $characteristics, $watcher->definition());
             if ($actual->zone === GameObject::BATTLEFIELD && $actual->incarnation === $watcher->incarnation) {
@@ -6598,6 +6681,7 @@ final class Game
                 $object->transformed = $next === 'night';
             }
         }
+        $this->announce('day_night', $this->permanents());
     }
 
     /**
@@ -6785,9 +6869,12 @@ final class Game
             $this->players[$seat]->attackedTurn = $this->turn;
             $this->attackedWith = count($ids);
         }
+        // All of them attack before any ability asks how many do.
         foreach ($ids as $id) {
             $this->objects[$id]->attackedTurn = $this->turn;
             $this->attackers[$id] = true;
+        }
+        foreach ($ids as $id) {
             if ($this->hasKeyword($this->objects[$id], 'decayed')) {
                 $this->sacrificeAtEndOfCombat[$id] = $this->objects[$id]->incarnation;
             }
@@ -6802,6 +6889,7 @@ final class Game
                     $this->trigger($permanent, 'opponent_creature_attacks', $permanent->controller, null, $id);
                 }
             }
+            $this->announce('any_creature_attacks', $this->permanents(), $id);
             // `Whenever a creature you control attacks, it gets …`
             foreach ($this->permanents($seat) as $permanent) {
                 $this->trigger($permanent, 'creature_attacks', $seat, null, $id);
@@ -6872,6 +6960,7 @@ final class Game
         if (count($ids) === 1) {
             // `Whenever CARDNAME attacks alone, …`, `Whenever a creature you control attacks alone, …`
             $this->trigger($this->objects[$ids[0]], 'attacks_alone', $seat);
+            $this->attachedTrigger($ids[0], 'attached_attacks_alone');
             foreach ($this->permanents($seat) as $permanent) {
                 $this->trigger($permanent, 'creature_attacks_alone', $seat, null, $ids[0]);
             }
@@ -7257,6 +7346,7 @@ final class Game
         // `Whenever this creature becomes blocked`, afflict.
         foreach (array_keys($this->blocked) as $id) {
             $this->trigger($this->objects[$id], 'blocked', $this->objects[$id]->controller);
+            $this->attachedTrigger($id, 'attached_becomes_blocked');
             // `Whenever a creature you control becomes blocked, …`: "it" is that creature.
             foreach ($this->permanents($this->objects[$id]->controller) as $permanent) {
                 $this->trigger($permanent, 'creature_becomes_blocked', $permanent->controller, null, $id);
@@ -7603,6 +7693,16 @@ final class Game
                 $this->players[(int) $parts[1]]->life -= $amount;
                 $this->lostLife((int) $parts[1], $amount);
             }
+            // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
+            $this->eventAmount = $amount;
+            $yours = $this->permanents((int) $parts[1]);
+            $others = array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== (int) $parts[1]);
+            $this->announce('you_dealt_damage', $yours);
+            $this->announce('opponent_dealt_damage', $others, (int) $parts[1]);
+            if (! $combat) {
+                $this->announce('opponent_dealt_noncombat_damage', $others, (int) $parts[1]);
+                $this->announce('your_source_noncombat_damages_opponent', array_filter($others, fn (GameObject $o) => $o->controller === $source->controller), (int) $parts[1]);
+            }
             // `Whenever CARDNAME deals damage to a player (an opponent), …`: that player is the context.
             if ($this->damageSourceCanTrigger($source)) {
                 $this->trigger($source, 'damages_player', $source->controller, null, (int) $parts[1]);
@@ -7667,6 +7767,9 @@ final class Game
             }
             // Boros Reckoner: `Whenever CARDNAME is dealt damage, it deals that much damage to any target.`: the amount is the context.
             $this->trigger($object, 'dealt_damage', $object->controller, null, $amount);
+            foreach ($this->permanents() as $permanent) {
+                $this->trigger($permanent, $permanent->controller === $object->controller ? 'yours_dealt_damage' : 'opponents_dealt_damage', $permanent->controller, null, $object->id);
+            }
             // `Whenever CARDNAME deals damage to a creature, destroy that creature.`: that creature, not targeted.
             foreach ($this->isCreature($object) && $source->zone === GameObject::BATTLEFIELD ? $source->definition()->triggersOn('damages_creature') : [] as $ability) {
                 $this->pendingTriggers[] = [
@@ -7990,7 +8093,7 @@ final class Game
         [$spent, $kicks] = $object->zone === GameObject::STACK ? [$object->spent, $object->kicks] : ['', 0];
         $this->removeFromZone($object);
         $object->moveTo(GameObject::BATTLEFIELD);
-        [$object->spent, $object->kicks] = [$spent, $kicks];
+        [$object->spent, $object->kicks, $object->castX] = [$spent, $kicks, $x];
         // Celebration: nonland permanents that entered under each player's control this turn.
         if ($faceDown || ! $card->isLand()) {
             $entrant = $this->players[$controller];
@@ -8013,6 +8116,11 @@ final class Game
         $object->tapped = $tapped || $card->entersTapped || ! $untapped
             // `Creatures your opponents control enter tapped.`, and Blind Obedience's artifacts and creatures.
             || (! $faceDown && ($card->isCreature() || $card->is('Artifact')) && array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $controller && (($card->isCreature() && $this->hasKeyword($o, 'opponent creatures enter tapped')) || $this->hasKeyword($o, 'opponent artifacts and creatures enter tapped'))) !== []);
+        // Entering tapped is not becoming tapped, nor is coming back untapped becoming untapped; see checkStateBasedActions().
+        $this->seenTapped = array_values(array_diff($this->seenTapped, [$object->id]));
+        if ($object->tapped) {
+            $this->seenTapped[] = $object->id;
+        }
         if ($card->isPlaneswalker() && $card->loyalty !== null) {
             $object->addCounters('loyalty', $card->loyalty);
         }
@@ -8567,7 +8675,12 @@ final class Game
                 // From-anywhere abilities use post-event sources, not departure lookback.
                 foreach ($this->permanents($card->owner) as $observer) {
                     if ($this->deathObserverBatch?->characteristicsOf($observer) === null) {
-                        $this->trigger($observer, 'card_to_graveyard_yours', $observer->controller);
+                        $this->trigger($observer, 'card_to_graveyard_yours', $observer->controller, null, $card->id);
+                    }
+                }
+                foreach ($this->permanents() as $observer) {
+                    if ($observer->controller !== $card->owner && $this->deathObserverBatch?->characteristicsOf($observer) === null) {
+                        $this->trigger($observer, 'card_to_graveyard_opponent', $observer->controller, null, $card->id);
                     }
                 }
             }
@@ -8576,7 +8689,7 @@ final class Game
             [$this->died, $this->diedTurn] = [$this->diedTurn === $this->turn ? $this->died + 1 : 1, $this->turn];
             $this->diedPower = $diedPower;
             $this->diedWithCounter = $plusCounters > 0;
-            $this->trigger($object, 'dies', $controller, $incarnation, $plusCounters, sourceDefinition: $departingDefinition);
+            $this->trigger($object, 'dies', $controller, $incarnation, $plusCounters, $departingCharacteristics, $departingDefinition);
             // `Whenever another creature (you control) dies, …`
             // $dies captured creature status before the move; animation is gone in the graveyard.
             $death = new CreatureDeath($object->id, $incarnation, $controller, $departingCharacteristics, $diedPower, $plusCounters > 0);
@@ -8690,6 +8803,7 @@ final class Game
                 break;
             case GameObject::GRAVEYARD:
                 $this->happens('left_graveyard', $object->owner, $object);
+                $this->announce('left_graveyard_yours', $this->permanents($object->owner), $object->id);
                 $owner->graveyard = $remove($owner->graveyard);
                 break;
             case GameObject::EXILE:
@@ -8824,6 +8938,7 @@ final class Game
                 $tapped[] = $object->id;
                 if (! in_array($object->id, $this->seenTapped, true)) {
                     $this->trigger($object, 'becomes_tapped', $object->controller);
+                    $this->attachedTrigger($object->id, 'attached_becomes_tapped');
                     foreach ($this->isCreature($object) ? $this->permanents($object->controller) : [] as $permanent) {
                         $this->trigger($permanent, 'creature_becomes_tapped', $permanent->controller, null, $object->id);
                     }
@@ -8834,6 +8949,9 @@ final class Game
                         }
                     }
                 }
+            } elseif (in_array($object->id, $this->seenTapped, true)) {
+                $this->trigger($object, 'becomes_untapped', $object->controller);
+                $this->announce('permanent_becomes_untapped', $this->permanents($object->controller), $object->id);
             }
         }
         $this->seenTapped = $tapped;
@@ -10054,7 +10172,8 @@ final class Game
             'kinds' => array_values(array_map('strval', (array) $trigger['kinds'])),
             'label' => (string) $trigger['label'],
             'text' => (string) ($trigger['text'] ?? ''),
-        ] + (isset($trigger['modes']) ? ['modes' => array_values((array) $trigger['modes']), 'choose' => (array) $trigger['choose']] : [])
+        ] + (isset($trigger['x']) ? ['x' => (int) $trigger['x']] : [])
+            + (isset($trigger['modes']) ? ['modes' => array_values((array) $trigger['modes']), 'choose' => (array) $trigger['choose']] : [])
             + (isset($trigger['if']) ? ['if' => (string) $trigger['if']] : [])
             + (array_key_exists('orderId', $trigger) ? ['orderId' => $trigger['orderId']] : [])
             + (($data['wardExecution']['enabled'] ?? false) && array_key_exists('targets', $trigger) ? ['targets' => $trigger['targets']] : []), (array) ($data['pendingTriggers'] ?? [])));

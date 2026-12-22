@@ -29,19 +29,20 @@ final class Tokens
      * @param string[] $colors    Color letters; empty for colorless.
      * @param string   $power
      * @param string   $toughness
-     * @param bool     $artifact  Whether it is an artifact creature.
+     * @param bool|string|null $kind Another card type it has, such as `Enchantment`; true for an artifact creature.
      * @param string   $text      Rules text, usually its keywords.
      *
      * @return array<string, mixed>
      */
-    public static function creature(array $subtypes, array $colors, string $power, string $toughness, bool $artifact = false, string $text = ''): array
+    public static function creature(array $subtypes, array $colors, string $power, string $toughness, bool|string|null $kind = null, string $text = ''): array
     {
         $name = implode(' ', $subtypes);
+        $kind = $kind === true ? 'Artifact' : ($kind ?: null);
 
         return [
             'name' => "{$name} Token",
-            'type' => 'Token '.($artifact ? 'Artifact ' : '')."Creature — {$name}",
-            'types' => $artifact ? ['Artifact', 'Creature'] : ['Creature'],
+            'type' => 'Token '.($kind !== null ? "{$kind} " : '')."Creature — {$name}",
+            'types' => $kind !== null ? [$kind, 'Creature'] : ['Creature'],
             'subtypes' => $subtypes,
             'colors' => $colors,
             'power' => $power,

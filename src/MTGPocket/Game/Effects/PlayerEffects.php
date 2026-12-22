@@ -109,6 +109,9 @@ trait PlayerEffects
     {
         $this->players[$fx->controller]->energy += $fx->amount;
         $this->log("{$this->players[$fx->controller]->name} gets {$fx->amount} energy.");
+        if ($fx->amount > 0) {
+            $this->announce('you_get_energy', $this->permanents($fx->controller));
+        }
     }
 
     /** `extra_turn` */

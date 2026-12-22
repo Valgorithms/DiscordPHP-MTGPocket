@@ -50,6 +50,7 @@ namespace MTGPocket\Game;
 final class TextParser
 {
     use AmountText;
+    use EventText;
     use ConditionText;
     use DescribedText;
     use TriggerText;
@@ -1035,8 +1036,30 @@ final class TextParser
         if ($result['unsupported'] !== [] && self::$swapped === null && ! self::$withoutAbilityWords) {
             return self::describedAgain($card, $result);
         }
+        foreach (['triggered', 'activated'] as $kind) {
+            $result[$kind] = array_map(self::tappingItself(...), $result[$kind]);
+        }
 
         return $result;
+    }
+
+    /**
+     * `CARDNAME gains indestructible until end of turn. Tap it.`: with
+     * nothing targeted, what an ability taps or untaps is its own permanent.
+     *
+     * @param array $ability
+     *
+     * @return array
+     */
+    private static function tappingItself(array $ability): array
+    {
+        $effects = $ability['effects'] ?? [];
+        if (array_filter($effects, fn (array $effect) => isset($effect['target'])) === []) {
+            $ability['effects'] = array_map(fn (array $effect) => in_array($effect['type'], ['tap', 'untap'], true) && ($effect['sameTarget'] ?? false)
+                ? ['self' => true] + array_diff_key($effect, ['sameTarget' => true]) : $effect, $effects);
+        }
+
+        return $ability;
     }
 
     /**
@@ -3461,6 +3484,11 @@ final class TextParser
             && count($found) === 1 && $found[0]['type'] === 'token' && ($found[0]['amount'] ?? 1) === 1) {
             return [$found[0] + ['attachSelf' => true]];
         }
+        // Zaxara, the Exemplary: `create a 0/0 green Hydra creature token, then put X +1/+1 counters on it`: before it can die.
+        if (preg_match('/^(create an? .+ token), then put (\w+) \+1\/\+1 counters? on it$/i', $sentence, $m) && ($n = self::amount($m[2])) !== null && ($found = self::sentenceEffects($m[1])) !== null
+            && count($found) === 1 && $found[0]['type'] === 'token' && ($found[0]['amount'] ?? 1) === 1 && ! isset($found[0]['counters'])) {
+            return [$found[0] + ['counters' => $n]];
+        }
         // Strive: `any number of target creatures`, read as up to three (a choice the game offers as optional targets).
         if (preg_match('/\bany number of target /i', $sentence)) {
             return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three target ', $sentence));
@@ -4671,12 +4699,13 @@ final class TextParser
         }
         $tokenColors = array_values(array_filter(array_map(fn ($word) => $colors[strtolower($word)] ?? null, preg_split('/, | and /', $m[4]))));
         $subtypes = preg_split('/\s+/', trim($m[5]));
-        $artifact = ($m[6] ?? '') !== '';
+        // `a 2/2 blue Bird enchantment creature token`: a card type, not a subtype.
+        $kind = count($subtypes) > 1 && end($subtypes) === 'enchantment' ? ucfirst((string) array_pop($subtypes)) : (($m[6] ?? '') !== '' ? 'Artifact' : null);
 
         return [
             'type' => 'token',
             'amount' => $count,
-            'token' => Tokens::creature($subtypes, $tokenColors, $m[2], $m[3], $artifact, implode(', ', array_map('ucfirst', $keywords))),
+            'token' => Tokens::creature($subtypes, $tokenColors, $m[2], $m[3], $kind, implode(', ', array_map('ucfirst', $keywords))),
         ] + (($m[8] ?? '') !== '' ? ['attacking' => true] : []);
     }
 

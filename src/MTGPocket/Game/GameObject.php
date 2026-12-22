@@ -78,6 +78,9 @@ final class GameObject
     /** How often it was kicked as it was cast. */
     public int $kicks = 0;
 
+    /** What X was as it was cast. */
+    public int $castX = 0;
+
     /** Regeneration shields until end of turn (rule 701.15). */
     public int $shields = 0;
 
@@ -323,6 +326,7 @@ final class GameObject
         $this->transformed = false;
         $this->kicked = false;
         $this->kicks = 0;
+        $this->castX = 0;
         $this->shields = 0;
         $this->borrowedFrom = null;
         $this->unearthed = false;
@@ -402,6 +406,7 @@ final class GameObject
             'transformed' => $this->transformed,
             'kicked' => $this->kicked,
             'kicks' => $this->kicks,
+            'castX' => $this->castX,
             'shields' => $this->shields,
             'unearthed' => $this->unearthed,
             'awakened' => $this->awakened,
@@ -503,6 +508,7 @@ final class GameObject
         $object->transformed = (bool) ($data['transformed'] ?? false);
         $object->kicked = (bool) ($data['kicked'] ?? false);
         $object->kicks = (int) ($data['kicks'] ?? 0);
+        $object->castX = (int) ($data['castX'] ?? 0);
         $object->shields = (int) ($data['shields'] ?? 0);
         $object->unearthed = (bool) ($data['unearthed'] ?? false);
         $object->awakened = (bool) ($data['awakened'] ?? false);

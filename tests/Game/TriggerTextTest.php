@@ -43,7 +43,7 @@ final class TriggerTextTest extends TestCase
     {
         $engine = '';
         foreach ([...glob(__DIR__.'/../../src/MTGPocket/Game/*.php'), ...glob(__DIR__.'/../../src/MTGPocket/Game/Effects/*.php')] as $file) {
-            $engine .= in_array(basename($file), ['TextParser.php', 'TriggerText.php'], true) ? '' : file_get_contents($file);
+            $engine .= in_array(basename($file), ['TextParser.php', 'TriggerText.php', 'EventText.php'], true) ? '' : file_get_contents($file);
         }
         $events = [...array_values(self::table('OWN_EVENTS')), ...array_values(self::table('CASTS')), ...array_values(self::table('CASTER_KIND'))];
         foreach (self::table('FIXED') as $row) {
