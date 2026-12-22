@@ -32,6 +32,7 @@ trait PaidActionContinuation
             case 'cycle':
                 $this->payWay($seat, $object, 'cycling');
                 $this->moveTo($object, GameObject::GRAVEYARD);
+                $object->castX = $after['x'] ?? 0;
                 // `When you cycle CARDNAME, …` and `Whenever you cycle a card, …`, above the cycling draw.
                 $this->trigger($object, 'cycled', $seat);
                 foreach ($this->permanents($seat) as $permanent) {
@@ -40,6 +41,7 @@ trait PaidActionContinuation
                     $this->trigger($permanent, 'you_discard', $seat);
                     $this->trigger($permanent, 'you_discard_batch', $seat);
                 }
+                $object->castX = 0;
                 $this->discardedBy($seat, $object->id);
                 $this->pushAbility([
                     'source' => $object->id,
@@ -126,7 +128,7 @@ trait PaidActionContinuation
                 $this->moveTo($object, GameObject::EXILE);
                 $object->exiledBy = 'suspend';
                 $object->exiledOn = $this->turn;
-                $object->addCounters('time', self::suspendTime($card));
+                $object->addCounters('time', $after['x'] ?? self::suspendTime($card));
                 $this->log("{$this->players[$seat]->name} suspends {$object->name()} with {$object->counter('time')} time counters.", $seat, "suspend {$object->name()}");
                 $this->settle();
 
@@ -172,9 +174,12 @@ trait PaidActionContinuation
                 'bloodrush' => 'attacker', 'ninjutsu' => 'returned', 'embalm' => 'way'
             };
         }
+        if (in_array($kind, ['cycle', 'suspend'], true) && isset($after['x'])) {
+            $keys[] = 'x';
+        }
         $object = $this->objects[$after['object']];
         $zone = in_array($kind, ['unearth', 'regrow', 'embalm'], true) ? GameObject::GRAVEYARD : GameObject::HAND;
-        if (array_keys($after) !== $keys || $object->zone !== $zone || $object->owner !== $after['seat']) {
+        if (array_keys($after) !== $keys || ! is_int($after['x'] ?? 0) || ($after['x'] ?? 0) < 0 || $object->zone !== $zone || $object->owner !== $after['seat']) {
             throw new GameException('Invalid saved paid utility action.');
         }
         $card = $object->printed();

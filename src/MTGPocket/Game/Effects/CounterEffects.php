@@ -252,22 +252,36 @@ trait CounterEffects
     /** `proliferate` */
     private function effectProliferate(EffectContext $fx): void
     {
-        // Proliferate (rule 701.27): your permanents' counters grow (not -1/-1, stun or age); your opponents' -1/-1 and stun counters,
-        // and each player's poison (opponents) or energy (you).
+        // `Proliferate twice.`
+        for ($times = isset($fx->effect['amount']) ? $fx->amount : 1; $times > 0; $times--) {
+            $this->proliferate($fx->controller, $fx->opponents);
+        }
+    }
+
+    /**
+     * Proliferate (rule 701.27): your permanents' counters grow (not -1/-1,
+     * stun or age); your opponents' -1/-1 and stun counters, and each player's
+     * poison (opponents) or energy (you).
+     *
+     * @param int   $seat
+     * @param int[] $opponents
+     */
+    private function proliferate(int $seat, array $opponents): void
+    {
         foreach ($this->permanents() as $object) {
-            $yours = $object->controller === $fx->controller;
+            $yours = $object->controller === $seat;
             foreach (array_keys($object->counters) as $kind) {
                 if ($yours !== in_array($kind, ['-1/-1', 'stun', 'age'], true)) {
-                    $this->putCounters($object, $kind, 1, $fx->controller);
+                    $this->putCounters($object, $kind, 1, $seat);
                 }
             }
         }
-        foreach ($fx->opponents as $seat) {
-            $this->players[$seat]->poison += $this->players[$seat]->poison > 0 ? $this->playerCountersBecome(1, 'poison', $fx->controller) : 0;
+        foreach ($opponents as $other) {
+            $this->players[$other]->poison += $this->players[$other]->poison > 0 ? $this->playerCountersBecome(1, 'poison', $seat) : 0;
         }
-        $this->players[$fx->controller]->energy += $this->players[$fx->controller]->energy > 0 ? $this->playerCountersBecome(1, 'energy', $fx->controller) : 0;
-        $this->log("{$this->players[$fx->controller]->name} proliferates.");
-        $this->tell('did:proliferated', $fx->controller);
+        $this->players[$seat]->energy += $this->players[$seat]->energy > 0 ? $this->playerCountersBecome(1, 'energy', $seat) : 0;
+        $this->log("{$this->players[$seat]->name} proliferates.");
+        $this->tell('did:proliferated', $seat);
     }
 
     /** `scavenge` */

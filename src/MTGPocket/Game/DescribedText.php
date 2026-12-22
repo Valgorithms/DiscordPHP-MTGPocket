@@ -315,18 +315,18 @@ trait DescribedText
             $event = $ability['event'];
             $about = preg_match(self::ABOUT_ONE, $event) || preg_match(self::ABOUT_SPELL, $event) ? 'that' : null;
             // X is known from the cast, or paid as it resolves.
-            $x = $event === 'enters' || str_contains($event, 'cast') || str_contains((string) json_encode($ability), '{X}');
+            $x = $event === 'enters' || $event === 'cycled' || str_contains($event, 'cast') || preg_match('/\{X\}|"n":"X"/', (string) json_encode($ability)) === 1;
             $read['triggered'][$i] = $within($ability, $about, $x, in_array($event, self::ABOUT_AMOUNT, true), true);
         }
         foreach ($read['activated'] as $i => $ability) {
             // A cost with an X that nothing asks for was not read right.
-            if (str_contains($ability['cost']['mana'] ?? '', '{X}') && ! preg_match('/"X"|xPump|_#(?:[^"]*,)?x\b/', $effects = (string) json_encode($ability['effects'])) && ! self::changesByX($effects)) {
+            if (($x = Game::leavesX($ability['cost'])) && ! self::saysX($ability['effects'])) {
                 return null;
             }
-            $read['activated'][$i] = $within($ability, null, str_contains($ability['cost']['mana'] ?? '', '{X}'), false, true);
+            $read['activated'][$i] = $within($ability, null, $x, false, true);
         }
         $rest = array_diff_key($read, ['triggered' => true, 'activated' => true]);
-        $read = $within($rest, null, str_contains((string) ($card->card['manaCost'] ?? ''), '{X}'), false, $card->isPermanentCard()) + $read;
+        $read = $within($rest, null, str_contains((string) ($card->card['manaCost'] ?? ''), '{X}') || str_contains((string) json_encode($rest['costItems']), '"X"') || preg_match('/_#(?:\d+,\+,)?x\b/', (string) json_encode($rest['costItems'])), false, $card->isPermanentCard()) + $read;
 
         return $clear ? self::aimed($read) : null;
     }

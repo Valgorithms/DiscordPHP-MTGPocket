@@ -323,17 +323,35 @@ trait Costs
      * @param int        $seat
      * @param GameObject $spell
      * @param array      $options See {@see castOptions()}.
+     * @param int|null   $x       The X chosen, or null before it is: without what depends on it.
      *
      * @return array[]
      */
-    private function castItems(int $seat, GameObject $spell, array $options): array
+    private function castItems(int $seat, GameObject $spell, array $options, ?int $x = 0): array
     {
         $card = $spell->printed();
-        $owed = self::isPermitted($options['exiled']) ? $this->permittedItems($seat, $spell, $options['exiled']) : [];
+        $items = [
+            ...self::isPermitted($options['exiled']) ? $this->permittedItems($seat, $spell, $options['exiled']) : [],
+            // With `or pay {2}`, that instead when it cannot.
+            ...self::itemsToCast($card, $options, isset($card->costItems['additional']) && $this->orPay($seat, $spell->id, $card) !== ''),
+        ];
+
+        return $x === null ? array_values(array_filter($items, fn (array $item) => ! self::itemsLeaveX([$item]))) : self::itemsWithX($items, $x);
+    }
+
+    /**
+     * What a card says casting it a given way asks for besides mana.
+     *
+     * @param bool $orPaid Whether mana is paid instead of its additional cost.
+     *
+     * @return array[]
+     */
+    private static function itemsToCast(CardDefinition $card, array $options, bool $orPaid = false): array
+    {
+        $owed = [];
         foreach ($options['faceDown'] ? [] : $card->costItems as $way => $items) {
             if (match ($way) {
-                // With `or pay {2}`, that instead when it cannot.
-                'additional' => $this->orPay($seat, $spell->id, $card) === '',
+                'additional' => ! $orPaid,
                 'conditional', 'evoke' => $options['alt'] === $way,
                 'entwine' => $options['entwined'],
                 'flashback', 'buyback' => $options[$way],

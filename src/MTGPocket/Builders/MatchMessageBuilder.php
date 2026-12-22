@@ -32,7 +32,6 @@ use MTGPocket\Game\OptionalChoices;
 use MTGPocket\Game\TextParser;
 use MTGPocket\Matches\Ladder;
 use MTGPocket\Matches\MatchRecord;
-use MTGPocket\Matches\PanelActions;
 use MTGPocket\Modes\GameMode;
 use MTGPocket\Modes\GameModes;
 use MTGPocket\Panels\Modal;
@@ -87,6 +86,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
         'share' => ['status' => 'divide what is dealt or put by', 'select' => 'How much…', 'prompt' => 'divide it among its targets.'],
+        'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
     ];
 
     /**
@@ -793,7 +793,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $word = $game->choiceAwaiting();
                 $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
                 foreach (array_slice(array_filter($word['options'], fn (string $option) => mb_strlen($option) <= self::OPTION_LENGTH), 0, 25) as $option) {
-                    $select->addOption(Option::new(Game::WORDS[$word['why']][$option] ?? $option, $option));
+                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : (Game::WORDS[$word['why']][$option] ?? $option), $option));
                 }
                 if ($select->getOptions() !== []) {
                     $message->addComponent(ActionRow::new()->addComponent($select));
@@ -908,9 +908,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $activate = $choice['activate'] ?? null;
                 if ($activate !== null && $game->canActivate($seat, (int) $activate['id'], (int) $activate['index'])) {
                     $object = $game->objects[(int) $activate['id']];
-                    $kinds = $game->abilityKinds($seat, $object->id, (int) $activate['index']);
+                    $asksX = $game->abilityLeavesX($object->id, (int) $activate['index']) && ! isset($activate['x']);
+                    $kinds = $asksX ? [] : $game->abilityKinds($seat, $object->id, (int) $activate['index'], $activate['x'] ?? null);
                     $slot = count((array) ($activate['targets'] ?? []));
-                    if (isset($kinds[$slot])) {
+                    if ($asksX) {
+                        $message->addComponent(self::xSelect($id('abilityx'), "{$object->name()}'s ability", $game->abilityXs($seat, $object->id, (int) $activate['index'])));
+                    } elseif (isset($kinds[$slot])) {
                         $message->addComponent(self::targetSelect($id('atgt'), $game, $seat, $game->targetOptions($seat, $kinds[$slot], null, $object->id), "Choose a target for {$object->name()}'s ability", $slot, count($kinds)));
                     }
                     $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('cancel'))->setLabel('Cancel')));
@@ -965,16 +968,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $object = $game->objects[(int) $cast['id']];
         $card = $object->printed();
         $how = (string) ($cast['how'] ?? '');
-        $options = Game::castOptions($how);
+        $options = in_array($how, Game::SPECIAL_PLAYS, true) ? null : Game::castOptions($how);
 
-        if (PanelActions::xCount($card, $options) > 0 && ! isset($cast['x'])) {
-            $max = min(24, $game->maxX($seat, $object->id, 20, $how));
-            $select = StringSelect::new(self::id($match->id, 'x'))->setPlaceholder("Choose X for {$card->name}");
-            for ($x = 0; $x <= $max; $x++) {
-                $select->addOption(Option::new("X = {$x}", (string) $x));
-            }
-            $message->addComponent(ActionRow::new()->addComponent($select));
-        } else {
+        if (Game::castLeavesX($card, $how) && ! isset($cast['x'])) {
+            $message->addComponent(self::xSelect(self::id($match->id, 'x'), $card->name, $game->castXs($seat, $object->id, $how)));
+        } elseif ($options !== null) {
             $kinds = Game::castTargetKinds($card, $options, $game, (int) $cast['x']);
             $slot = count((array) ($cast['targets'] ?? []));
             if (isset($kinds[$slot])) {
@@ -983,6 +981,25 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
 
         $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, self::id($match->id, 'cancel'))->setLabel('Cancel')));
+    }
+
+    /**
+     * A menu of each X that can be chosen.
+     *
+     * @param string $customId
+     * @param string $for
+     * @param int[]  $xs
+     *
+     * @return ActionRow
+     */
+    private static function xSelect(string $customId, string $for, array $xs): ActionRow
+    {
+        $select = StringSelect::new($customId)->setPlaceholder(Text::clip("Choose X for {$for}", 150));
+        foreach (array_slice($xs === [] ? [0] : $xs, 0, 25) as $x) {
+            $select->addOption(Option::new("X = {$x}", (string) $x));
+        }
+
+        return ActionRow::new()->addComponent($select);
     }
 
     /**
@@ -1031,6 +1048,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
             'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt']
                 .($game->choiceAwaiting()['why'] === 'share' ? " {$game->choiceAwaiting()['left']} left to divide. How much does **{$game->describeTarget($game->choiceAwaiting()['aim'])}** get? Each target gets at least 1, and the last one gets the rest." : '')
+                .($game->choiceAwaiting()['why'] === 'x' ? ' '.str_replace('CARDNAME', $game->choiceAwaiting()['label'], $game->choiceAwaiting()['then']['text'] ?? '').'.' : '')
                 .(isset($game->choiceAwaiting()['seen']) ? "\nTheir hand: ".(implode(', ', $game->choiceAwaiting()['seen']) ?: 'no cards').'.' : ''),
             'sacrifice' => self::sacrificePrompt($game, $choice),
             'ward_payment' => '**'.$game->choiceAwaiting()['label'].'**: you may pay this cost. Declining counters only the referenced spell or ability if it is still counterable. This ability does not target.',
@@ -1070,7 +1088,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'mode' => 'Choose the mode for **'.$game->choiceAwaiting()['label'].'**, which just triggered.',
             'priority' => match (true) {
                 isset($choice['cast']) => 'Finish casting your spell, or cancel.',
-                isset($choice['activate']) => 'Choose targets for the ability, or cancel.',
+                isset($choice['activate']) => 'Finish using the ability, or cancel.',
                 $game->stack === [] => "You have priority ({$game->step->label()}).",
                 default => 'Something is on the stack: respond, or let it resolve.',
             },

@@ -121,8 +121,6 @@ final class XTextTest extends GameTestCase
         ] as $text) {
             $this->assertNotSame([], (new CardDefinition(['name' => 'Reader', 'type' => 'Sorcery', 'text' => $text, 'manaCost' => '{1}']))->unsupported, $text);
         }
-        // Nobody chooses X for an ability yet.
-        $this->assertNotSame([], (new CardDefinition(['name' => 'Reader', 'type' => 'Artifact', 'text' => '{X}: Tap X target creatures.', 'manaCost' => '{1}']))->unsupported);
     }
 
     public function testTheNumberPaidIsCountedWith(): void

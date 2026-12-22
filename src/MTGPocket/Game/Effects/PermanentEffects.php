@@ -200,7 +200,7 @@ trait PermanentEffects
             'source' => $fx->source->id,
             'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation,
             'controller' => $fx->controller,
-            'effects' => $effects = $this->sayingWhatWasDone($fx->effect['effects'], $fx->source, $fx->controller),
+            'effects' => $effects = $this->sayingWhatWasDone(self::forX($fx->effect['effects'], $fx->x), $fx->source, $fx->controller),
             'kinds' => self::kindsForX(self::targetKindsOf($effects), $fx->x),
             'label' => "{$fx->source->name()}'s ability",
             'text' => str_replace('CARDNAME', $fx->source->name(), $fx->effect['text']),

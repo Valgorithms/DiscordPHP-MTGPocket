@@ -66,6 +66,7 @@ final class Game
     use Copies;
     use WordChoices;
     use Dividing;
+    use ChosenX;
     use Permissions;
     use Exiled;
     use CastLimits;
@@ -320,8 +321,6 @@ final class Game
     /** Set by `End the turn.`; acted on once the spell finishes resolving, see {@see endTheTurn()}. */
     private bool $endingTurn = false;
 
-    /** The X {@see abilityPayment()} found for an ability with {X} in its cost. */
-    private int $abilityX = 0;
 
     /** The spell whose casting is triggering abilities, for `copy that spell`; see {@see castTriggers()}. */
     private ?int $castSpell = null;
@@ -1675,7 +1674,7 @@ final class Game
             return false;
         }
 
-        return $this->paymentFor($seat, $id, 0, $options) !== null;
+        return $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::aimsByX($card, $options) ? self::MOST_X : 0) !== [];
     }
 
     /** Whether each target of a spell has something to choose; for `mana value X`, with an X its caster can pay. */
@@ -1701,6 +1700,11 @@ final class Game
         if ($options['exiled'] === 'madness' && ($madnessChoice === null || ($madnessChoice['seat'] ?? null) !== $seat
             || ($madnessChoice['object'] ?? null) !== $id || ($madnessChoice['incarnation'] ?? null) !== $object?->incarnation)) {
             return 'Madness can be cast only while its original trigger resolves.';
+        }
+        // A legendary instant or sorcery (rule 205.4e).
+        if ($object !== null && $object->printed()->isLegendary() && ! $object->printed()->isPermanentCard()
+            && array_filter($this->permanents($seat), fn (GameObject $o) => ($this->isCreature($o) || $o->definition()->is('Planeswalker')) && $o->definition()->isLegendary()) === []) {
+            return "{$object->name()} can be cast only while you control a legendary creature or planeswalker.";
         }
         // `Your opponents can't cast spells during your turn.`
         foreach ($this->active !== $seat ? $this->permanents($this->active) : [] as $permanent) {
@@ -1863,7 +1867,7 @@ final class Game
                 default => 'a permanent to sacrifice: '.ObjectText::say("{{$card->additionalCost}}").'.',
             };
         }
-        if ($this->costPlan($seat, $object, $this->castItems($seat, $object, $options)) === null) {
+        if ($this->costPlan($seat, $object, $this->castItems($seat, $object, $options, null)) === null) {
             return "{$card->name} needs more to be cast that way than you have.";
         }
         if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'discard' && count($player->hand) < 2) {
@@ -2105,15 +2109,7 @@ final class Game
      */
     public function maxX(int $seat, int $id, int $limit = 20, string|array $how = ''): int
     {
-        $best = 0;
-        for ($x = 1; $x <= $limit; $x++) {
-            if ($this->paymentFor($seat, $id, $x, self::castOptions($how)) === null) {
-                break;
-            }
-            $best = $x;
-        }
-
-        return $best;
+        return max([0, ...$this->castXs($seat, $id, $how, $limit)]);
     }
 
     /**
@@ -2133,7 +2129,7 @@ final class Game
     {
         // `Spend this mana only to cast a creature spell.`: see maySpend().
         return $this->spendingOn(['do' => 'cast', 'object' => $this->objects[$id], 'options' => self::castOptions($options), 'mana' => self::castCost($this->objects[$id]->printed(), self::castOptions($options))], function () use ($seat, $id, $x, $options, $wardMana, $wardLife, $targets): ?array {
-            $payment = $this->spellPayment($seat, $id, $x, $options, $wardMana, $wardLife, $targets, $this->costReserved($seat, $this->objects[$id], $this->castItems($seat, $this->objects[$id], self::castOptions($options))));
+            $payment = $this->spellPayment($seat, $id, $x, $options, $wardMana, $wardLife, $targets, $this->costReserved($seat, $this->objects[$id], $this->castItems($seat, $this->objects[$id], self::castOptions($options), $x)));
             $card = $this->objects[$id]->printed();
             if ($payment === null || (self::castOptions($options)['faceDown']) || ($fits = $this->sacrificedToCast($seat, $card)) === null) {
                 return $payment;
@@ -2485,9 +2481,12 @@ final class Game
         if ($revealed !== null || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)) {
             $options['kicked'] = true;
         }
-        $xCount = ManaCost::parse(self::castCost($card, $options))->xCount;
+        $xCount = max(ManaCost::parse(self::castCost($card, $options))->xCount, self::castLeavesX($card, $options) ? 1 : 0);
         if ($x < 0 || ($x > 0 && $xCount === 0)) {
             throw new GameException("{$card->name} has no X to choose.");
+        }
+        if ($xCount > 0 && $x < self::leastXToCast($card)) {
+            throw new GameException("X can't be {$x} for {$card->name}.");
         }
 
         $kinds = self::castTargetKinds($card, $options, $this, $x);
@@ -2502,6 +2501,9 @@ final class Game
         [$wardMana, $wardLife, $wardDiscard] = $this->wardCost($targets, $seat);
         if ($wardDiscard > count($this->players[$seat]->hand) - (in_array($id, $this->players[$seat]->hand, true) ? 1 : 0)) {
             throw new GameException('You need a card in your hand to discard for ward.');
+        }
+        if ($xCount > 0 && ($items = $this->castItems($seat, $object, $options, $x)) !== [] && $this->costPlan($seat, $object, $items) === null) {
+            throw new GameException('You cannot '.self::sayItems($items).'.');
         }
         $payment = $this->paymentFor($seat, $id, $x, $options, $wardMana, $wardLife, $targets);
         if ($payment === null) {
@@ -2613,7 +2615,7 @@ final class Game
             $this->commanders[$id]++;
         }
         $orPaid = ! $options['faceDown'] && $this->orPay($seat, $id, $card) !== '';
-        $items = $this->castItems($seat, $object, $options);
+        $items = $this->castItems($seat, $object, $options, $x);
         $rule = self::isPermitted($options['exiled']) ? $this->usePermission($seat, $id, $options['exiled']) : null;
         $this->removeFromZone($object);
         $before = $object->incarnation;
@@ -3378,12 +3380,13 @@ final class Game
      * Cycles a card (rule 702.29): pay its cycling cost and discard it, and
      * an ability that draws a card goes on the stack.
      *
-     * @param int $seat
-     * @param int $id
+     * @param int      $seat
+     * @param int      $id
+     * @param int|null $x    For a cost with {X}; null for the most that can be paid.
      *
      * @return void
      */
-    public function cycle(int $seat, int $id): void
+    public function cycle(int $seat, int $id, ?int $x = null): void
     {
         $this->expect($seat, 'priority');
         if (($reason = $this->whyNotCycle($seat, $id)) !== null) {
@@ -3391,8 +3394,9 @@ final class Game
         }
         $object = $this->objects[$id];
         $card = $object->printed();
-        $payment = $this->wayPayment($seat, $object, 'cycling', (string) $card->cycling) ?? throw new GameException("You cannot pay {$card->costText('cycling')}.");
-        $after = ['kind' => 'cycle', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation];
+        [$mana, $x] = $this->specialWithX($seat, $id, 'cycle', $x);
+        $payment = $this->wayPayment($seat, $object, 'cycling', $mana) ?? throw new GameException("You cannot pay {$card->costText('cycling')}.");
+        $after = ['kind' => 'cycle', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation] + ($x > 0 ? ['x' => $x] : []);
         if (! $this->pay($seat, $payment, $after)) {
             $this->finishPaidUtility($after);
         }
@@ -3742,16 +3746,16 @@ final class Game
      *
      * @return void
      */
-    public function suspend(int $seat, int $id): void
+    public function suspend(int $seat, int $id, ?int $x = null): void
     {
         $this->expect($seat, 'priority');
         if (($reason = $this->whyNotSuspend($seat, $id)) !== null) {
             throw new GameException($reason);
         }
         $object = $this->objects[$id];
-        $card = $object->printed();
-        $after = ['kind' => 'suspend', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation];
-        if (! $this->pay($seat, $this->payFor($seat, $card->altCosts['suspend']), $after)) {
+        [$mana, $x] = $this->specialWithX($seat, $id, 'suspend', $x);
+        $after = ['kind' => 'suspend', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation] + ($x > 0 ? ['x' => $x] : []);
+        if (! $this->pay($seat, $this->payFor($seat, $mana), $after)) {
             $this->finishPaidUtility($after);
         }
     }
@@ -3783,7 +3787,7 @@ final class Game
         if (! $card->hasInstantSpeed() && ! $this->sorcerySpeed($seat)) {
             return 'Suspend it when you could cast it.';
         }
-        if ($this->payFor($seat, $card->altCosts['suspend']) === null) {
+        if ($this->payFor($seat, $card->altCosts['suspend']) === null || self::castLeavesX($card, 'suspend') && $this->castXs($seat, $id, 'suspend') === []) {
             return "You cannot pay {$card->altCosts['suspend']}.";
         }
 
@@ -4020,7 +4024,8 @@ final class Game
         $self = $ability && $object->zone === GameObject::BATTLEFIELD && $object->incarnation === $item['incarnation'] ? [$object->id, $object->incarnation] : null;
         $steps = [];
         $slot = 0;
-        $previous = null;
+        $previous = $dealer = null;
+        $dealing = false;
         if (($item['sacrificed'] ?? '') !== '') {
             $effects = $this->telling($effects, 'sacrificed', $item['sacrificed']);
         }
@@ -4049,7 +4054,12 @@ final class Game
                 $target = $item['targets'][$slot];
                 // A fight needs both its creatures; it keeps the first one's target, legal or not.
                 if ($effect['type'] === 'fight' || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen' || ($effect['with'] ?? $effect['to'] ?? null) === 'previous') {
-                    $effect['with'] = $previous;
+                    // `… deals damage equal to its power to each of two target creatures`: the same one deals it to both.
+                    $again = ($effect['with'] ?? null) === 'previous';
+                    $dealer = $dealing && $again ? $dealer : $previous;
+                    [$effect['with'], $dealing] = [$dealer, $again];
+                } else {
+                    $dealing = false;
                 }
                 $previous = $legal[$slot] ? $target : null;
                 // Effects whose target has become illegal are skipped.
@@ -4195,7 +4205,27 @@ final class Game
 
                 continue;
             }
-            if ($effect['type'] === 'optional_cost' && ! $this->canPayChoice($item['controller'], $source, $effect)) {
+            // `you may pay {X}. If you do, …`: X was chosen, or `no`; see ChosenX.
+            if ($effect['type'] === 'optional_cost' && isset($effect['said'])) {
+                if ($effect['said'] === 'no') {
+                    array_unshift($steps, ...$this->stepsFor($effect['else'] ?? [], $target));
+
+                    continue;
+                }
+                $item['x'] = (int) $effect['said'];
+                $effect = self::costWithX($effect, $item['x']);
+                $payment = $this->payFor($item['controller'], $effect['mana'], 0, $this->costReserved($item['controller'], $source, $effect['items']));
+                array_unshift($steps, [['type' => 'paid_cost', 'seat' => $item['controller'], 'items' => $effect['items'], 'then' => $effect['then']], $target]);
+                if ($payment !== null && $this->pay($item['controller'], $payment, ['kind' => 'resolution'])) {
+                    $this->pendingChoice['resume'] = ['item' => $item, 'steps' => $steps, 'self' => $self, 'followed' => $this->followed];
+                    $this->sealDamageChoice();
+
+                    return;
+                }
+
+                continue;
+            }
+            if ($effect['type'] === 'optional_cost' && (self::leavesX($effect) ? $this->optionalXs($item['controller'], $source, $effect, $target) === [] : ! $this->canPayChoice($item['controller'], $source, $effect))) {
                 array_unshift($steps, ...$this->stepsFor($effect['else'] ?? [], $target));
 
                 continue;
@@ -4779,6 +4809,12 @@ final class Game
         $this->handleNext($effect['type'], OptionalChoices::has($effect['type']) ? null : $affected);
 
         // Every "you may …" decision: its controller answers through chooseOptional().
+        if ($effect['type'] === 'optional_cost' && self::leavesX($effect)) {
+            $this->askForWord($controller, $source, 'x', ['no', ...array_map('strval', $this->optionalXs($controller, $source, $effect, $target))], $effect);
+            $this->pendingChoice['aim'] = $target;
+
+            return true;
+        }
         if (OptionalChoices::has($effect['type'])) {
             $this->pendingChoice = [
                 'type' => $effect['type'], 'id' => $this->nextChoiceId++, 'seat' => $controller,
@@ -5423,7 +5459,8 @@ final class Game
         $definition = $sourceDefinition ?? $source->definition();
         // X is what it was for the spell the event is about, or for the source as it enters (rule 107.3m).
         $x = str_contains($event, 'cast') && ($cast = $this->castSpell ?? ($event === 'one:cast' ? $context : null)) !== null ? $this->objects[$cast]->castX : match ($event) {
-            'enters' => $source->castX,
+            // Or for cycling it.
+            'enters', 'cycled' => $source->castX,
             // `When CARDNAME becomes monstrous, …`: X is how monstrous.
             'monstrous' => $context,
             default => 0,
@@ -5588,7 +5625,7 @@ final class Game
                 'incarnation' => $incarnation ?? $source->incarnation,
                 'controller' => $controller,
                 'effects' => $effects,
-                'kinds' => self::kindsForX(self::targetKindsOf($effects), $x),
+                'kinds' => self::kindsBeforeX($effects, $x),
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
             ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
@@ -6062,6 +6099,10 @@ final class Game
         }
         $object = $this->objects[$id];
         $ability = $object->definition()->activated[$index];
+        if (self::leavesX($ability['cost'])) {
+            // An X that can be paid, and with a target for it, was found.
+            return true;
+        }
         foreach ($this->abilityKinds($seat, $id, $index) as $kind) {
             if ($this->targetOptions($seat, $kind, null, $id) === []) {
                 return false;
@@ -6072,26 +6113,40 @@ final class Game
     }
 
     /**
-     * The targets an ability needs. For `mana value X`, whatever an X its
-     * controller can pay would allow: X follows from the targets.
+     * The targets an ability needs. For `mana value X`, with no X chosen,
+     * whatever an X its controller can pay would allow.
      *
-     * @param int $seat
-     * @param int $id
-     * @param int $index Among the card's {@see CardDefinition::$activated}.
+     * @param int      $seat
+     * @param int      $id
+     * @param int      $index Among the card's {@see CardDefinition::$activated}.
+     * @param int|null $x     The X its controller chose.
      *
      * @return string[]
      */
-    public function abilityKinds(int $seat, int $id, int $index): array
+    public function abilityKinds(int $seat, int $id, int $index, ?int $x = null): array
     {
-        $object = $this->objects[$id];
-        $ability = $object->definition()->activated[$index];
-        $kinds = self::targetKindsOf($ability['effects']);
-        if (preg_match('/_#(?:\S*,)?x\b/', implode(' ', $kinds))) {
-            $this->abilityPayment($seat, $object, $ability);
-            $kinds = self::kindsForX($kinds, $this->abilityX, true);
+        $ability = $this->objects[$id]->definition()->activated[$index];
+        if (! self::leavesX($ability['cost'])) {
+            return self::targetKindsOf($ability['effects']);
         }
+        $most = $x ?? max([0, ...$this->abilityXs($seat, $id, $index)]);
 
-        return $kinds;
+        return self::kindsForX(self::targetKindsOf(self::forX($ability['effects'], $most)), $most, $x === null);
+    }
+
+    /**
+     * The targets picked so far for an ability, as {@see withoutMore()}.
+     *
+     * @param int      $id
+     * @param int      $index
+     * @param int|null $x
+     * @param string[] $targets
+     *
+     * @return string[]
+     */
+    public function activateWithoutMore(int $id, int $index, ?int $x, array $targets): array
+    {
+        return self::withoutMore(self::abilityWithX($this->objects[$id]->definition()->activated[$index] ?? ['cost' => [], 'effects' => []], (int) $x)['effects'], $targets);
     }
 
     /**
@@ -6121,7 +6176,8 @@ final class Game
             && self::targetKindsOf($ability['effects']) === [] && ! isset($ability['cost']['loyalty']);
     }
 
-    private function whyNotActivate(int $seat, int $id, int $index): ?string
+    /** @param int|null $x The X chosen for its cost, or null before it is: then any that can be paid will do. */
+    private function whyNotActivate(int $seat, int $id, int $index, ?int $x = null): ?string
     {
         $object = $this->objects[$id] ?? null;
         $fromHand = (bool) ($object?->definition()->activated[$index]['hand'] ?? false);
@@ -6192,6 +6248,12 @@ final class Game
             return "You have already activated that ability of {$card->name}.";
         }
         $cost = $ability['cost'];
+        if (self::leavesX($cost)) {
+            if ($x === null && $this->abilityXs($seat, $id, $index, 1) === []) {
+                return "There is no X you can choose for {$card->name}'s ability.";
+            }
+            $cost = $x === null ? ['items' => []] + (($cost['loyalty'] ?? null) === '-X' ? ['loyalty' => 0] : []) + $cost : self::costWithX($cost, $x);
+        }
         if (isset($cost['loyalty'])) {
             // One loyalty ability per planeswalker per turn (rule 606.3).
             foreach ($object->used as $used => $turn) {
@@ -6563,16 +6625,16 @@ final class Game
      *
      * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>}|null
      */
-    private function abilityPayment(int $seat, GameObject $object, array $ability, string $wardMana = '', int $wardLife = 0, ?array $targets = null, int $most = 20): ?array
+    private function abilityPayment(int $seat, GameObject $object, array $ability, string $wardMana = '', int $wardLife = 0, ?array $targets = null): ?array
     {
         return $this->spendingOn(
-            ['do' => 'activate', 'object' => $object, 'ability' => $ability, 'mana' => $ability['cost']['mana'] ?? ''],
-            fn (): ?array => $this->abilityPlan($seat, $object, $ability, $wardMana, $wardLife, $targets, $most)
+            ['do' => 'activate', 'object' => $object, 'ability' => $ability, 'mana' => (isset($ability['cost']['x']) ? '{X}' : '').($ability['cost']['mana'] ?? '')],
+            fn (): ?array => $this->abilityPlan($seat, $object, $ability, $wardMana, $wardLife, $targets)
         );
     }
 
     /** Works out {@see abilityPayment()}. */
-    private function abilityPlan(int $seat, GameObject $object, array $ability, string $wardMana, int $wardLife, ?array $targets, int $most): ?array
+    private function abilityPlan(int $seat, GameObject $object, array $ability, string $wardMana, int $wardLife, ?array $targets): ?array
     {
         // Reserve the source for its tap or untap cost rather than using it to produce mana.
         $exclude = (($ability['cost']['tap'] ?? false) || ($ability['cost']['untap'] ?? false)) ? [$object->id] : [];
@@ -6580,27 +6642,13 @@ final class Game
             $exclude = [...$exclude, ...$this->costReserved($seat, $object, $ability['cost']['items'], self::givesUpItself($ability['cost']))];
         }
         $mana = $ability['cost']['mana'] ?? '';
-        $this->abilityX = 0;
         [$tax, $mana, $floor] = $this->abilityTax($seat, $object, $ability, $mana, $targets);
         // Waterbend (TLA): its generic cost can be paid by tapping untapped artifacts and creatures, {1} each; not ward's.
         if (($ability['cost']['waterbend'] ?? false) && $wardMana === '') {
             return $this->payFor($seat, $mana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor), true, true);
         }
-        if (! str_contains($mana, '{X}')) {
-            return $this->payFor($seat, $mana.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor));
-        }
-        // X is as much as can be paid, and at least 1 unless a token's mana value could be meant.
-        $least = preg_match('/_#(?:[^"]*,)?x\b/', (string) json_encode($ability['effects'])) ? 0 : 1;
-        for ($n = min($most, count($this->permanents($seat)) + $this->players[$seat]->manaPool->total()); $n >= $least; $n--) {
-            $cost = str_replace('{X}', "{{$n}}", $mana);
-            if (($payment = $this->payFor($seat, $cost.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($cost, $tax, $floor))) !== null) {
-                $this->abilityX = $n;
 
-                return $payment;
-            }
-        }
-
-        return null;
+        return $this->payFor($seat, $mana.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor));
     }
 
     /**
@@ -6614,19 +6662,28 @@ final class Game
      * @param int      $id      A permanent they control.
      * @param int      $index   Among its card's {@see CardDefinition::$activated}.
      * @param string[] $targets One per target, as for {@see cast()}.
+     * @param int|null $x       The X its controller chose, for a cost that leaves one; null for the most that can be paid and fits the targets.
      *
      * @return array|null
      */
-    public function activate(int $seat, int $id, int $index, array $targets = []): ?array
+    public function activate(int $seat, int $id, int $index, array $targets = [], ?int $x = null): ?array
     {
         $this->expect($seat, 'priority');
-        if (($reason = $this->whyNotActivate($seat, $id, $index)) !== null) {
+        $targets = array_values($targets);
+        $leaves = isset($this->objects[$id]->definition()->activated[$index]) && $this->abilityLeavesX($id, $index);
+        if ($x !== null && ($x < 0 || ! $leaves)) {
+            throw new GameException('That ability has no X to choose.');
+        }
+        if (($reason = $this->whyNotActivate($seat, $id, $index, $x)) !== null) {
             throw new GameException($reason);
         }
         $object = $this->objects[$id];
-        $ability = $object->definition()->activated[$index];
-        $kinds = $this->abilityKinds($seat, $id, $index);
-        $targets = array_values($targets);
+        if ($leaves && $x === null) {
+            $x = $this->xForTargets($seat, $id, $index, $targets);
+        }
+        $x = (int) $x;
+        $ability = self::abilityWithX($object->definition()->activated[$index], $x);
+        $kinds = self::kindsForX(self::targetKindsOf($ability['effects']), $x);
         $label = "{$object->name()}'s ability";
         $this->checkTargets($kinds, $targets, $seat, $label, $object, $ability['effects']);
         $frozenTargets = $this->freezeChosenTargets($targets);
@@ -6637,20 +6694,8 @@ final class Game
             throw new GameException('You need a card in your hand to discard for ward.');
         }
         $payment = $this->abilityPayment($seat, $object, $ability, $wardMana, $wardLife, $frozenTargets);
-        $x = $this->abilityX;
         if ($payment === null) {
             throw new GameException('You cannot pay '.(($ability['cost']['mana'] ?? '').$wardMana ?: 'that cost').'.');
-        }
-        // `Destroy target artifact with mana value X.`: the most X that fits the targets.
-        $needs = self::targetKindsOf($ability['effects']);
-        if ($needs !== self::kindsForX($needs, 0)) {
-            while ($payment !== null && array_filter(self::kindsForX($needs, $x), fn (string $kind, int $slot) => ! $this->isLegalTarget($kind, $targets[$slot], $seat, null, $object), ARRAY_FILTER_USE_BOTH) !== []) {
-                $payment = $this->abilityPayment($seat, $object, $ability, $wardMana, $wardLife, $frozenTargets, $x - 1);
-                $x = $this->abilityX;
-            }
-            if ($payment === null) {
-                throw new GameException("No X you can pay for ".lcfirst($label).' fits those targets.');
-            }
         }
 
         $player = $this->players[$seat];
@@ -6675,10 +6720,10 @@ final class Game
             'x' => $x, 'wardDiscard' => $wardDiscard, 'crew' => $crew] = $after;
         $object = $this->objects[$id];
         $snapshot = $this->damageSourceSnapshot($object, $seat, $after['incarnation']);
-        $ability = GameObject::fromArray($snapshot['object'])->definition()->activated[$index];
+        $ability = self::abilityWithX(GameObject::fromArray($snapshot['object'])->definition()->activated[$index], $x);
         $cost = $ability['cost'];
         $player = $this->players[$seat];
-        $kinds = self::targetKindsOf($ability['effects']);
+        $kinds = self::kindsForX(self::targetKindsOf($ability['effects']), $x);
         $label = "{$object->name()}'s ability";
         $this->startPaying($object);
         if ($cost['tap'] ?? false) {
