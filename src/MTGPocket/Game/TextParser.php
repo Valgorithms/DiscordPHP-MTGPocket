@@ -55,6 +55,7 @@ final class TextParser
     use CostText;
     use DescribedText;
     use QuotedText;
+    use CopyText;
     use TokenText;
     use TriggerText;
 
@@ -410,7 +411,7 @@ final class TextParser
             'keywords' => [], 'mana' => null, 'entersTapped' => false, 'counters' => 0, 'effects' => [], 'modes' => [], 'choose' => null,
             'aura' => null, 'equipment' => null, 'triggered' => [], 'activated' => [], 'wardInstances' => [], 'wardLegacyClauses' => [], 'targetingTaxes' => [],
             'ward' => null, 'kicker' => null, 'kickerCounters' => 0, 'entwine' => null, 'flashback' => null, 'cycling' => null, 'cyclingFinds' => null, 'unearth' => null, 'bestow' => null, 'chooses' => null, 'stationBands' => [], 'maxSpeed' => null, 'countsAs' => null, 'yourTurnKeywords' => [], 'otherCounters' => [], 'costReductions' => [], 'altCosts' => [], 'morph' => null, 'levels' => [],
-            'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null, 'costItems' => [], 'abilityCosts' => [],
+            'entersAs' => null, 'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null, 'costItems' => [], 'abilityCosts' => [],
             'unsupported' => [],
         ];
         $spell = ! $card->isPermanentCard();
@@ -1030,7 +1031,7 @@ final class TextParser
             return self::describedAgain($card, $result);
         }
         foreach (['triggered', 'activated'] as $kind) {
-            $result[$kind] = array_map(self::tappingItself(...), $result[$kind]);
+            $result[$kind] = array_map(fn (array $ability) => self::copyingItself(self::tappingItself($ability)), $result[$kind]);
         }
 
         return $result;
@@ -1883,6 +1884,12 @@ final class TextParser
     {
         if (preg_match('/^CARDNAME enters(?: the battlefield)? tapped\.?$/', $line)) {
             $result['entersTapped'] = true;
+
+            return true;
+        }
+        // Clone: what it enters as is chosen as it enters; see CopyText.
+        if (($as = self::entersAsCopy($line)) !== null) {
+            $result['entersAs'] = $as;
 
             return true;
         }
@@ -3465,7 +3472,7 @@ final class TextParser
             return $tokens;
         }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
-        if (preg_match('/^until end of turn, (.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
+        if (preg_match('/^until end of turn, (?!it becomes a copy)(.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
             return $found;
         }
         // `CARDNAME deals X damage to each creature and each player, where X is …`: one X for both, before anything splits them.
@@ -3526,7 +3533,7 @@ final class TextParser
                 : array_map(fn (array $effect) => ($effect['target'] ?? null) === 'spell' ? ['target' => "spell{sub:{$typed[1]}}"] + $effect : $effect, $effects);
         }
         // `Target Elf you control gets +2/+2 until end of turn.` and `Destroy target Dragon.`: read as a creature (you control), then narrowed to that type.
-        if (preg_match('/\b[Tt]arget ([A-Z][a-z]+)( you control)?\b(?! card| spell| or| and|,)/', $sentence, $typed) && substr_count($sentence, 'arget ') === 1 && ($subtype = self::subtypeOf($typed[1])) === $typed[1]
+        if (preg_match('/\b[Tt]arget ([A-Z][a-z]+)( you control)?\b(?! card| spell| or| and(?! that.s tapped)|,(?! except ))/', $sentence, $typed) && substr_count($sentence, 'arget ') === 1 && ($subtype = self::subtypeOf($typed[1])) === $typed[1]
             && ! in_array($subtype, ['Creature', 'Permanent', 'Nonland', 'Noncreature', 'Aura', 'Equipment', 'Vehicle', 'Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Saga', 'Gate', 'Desert', 'Cave', 'Town', 'Sphere', 'Lesson', 'Class', 'Room', 'Shrine', 'Curse', 'Role', 'Background', 'Case', 'Spacecraft', 'Planet', 'Incubator', 'Powerstone', 'Gold', 'Junk', 'Lander', 'Planeswalker', 'Battle', 'Player', 'Opponent', 'Spell', 'Card'], true)) {
             $kind = ($typed[2] ?? '') !== '' ? 'creature_you_control' : 'creature';
             $effects = self::sentenceEffects((string) preg_replace('/\b([Tt])arget [A-Z][a-z]+'.(($typed[2] ?? '') !== '' ? ' you control' : '').'\b/', '$1arget '.str_replace('_', ' ', $kind), $sentence, 1));
@@ -3936,8 +3943,27 @@ final class TextParser
 
             return true;
         }
+        // `You may create a token that's a copy of … . That token gains haste. Exile it …`: about the token, when there is one.
+        if ($effects[$last]['type'] === 'optional_cost' && self::isFreeChoice($effects[$last]) && in_array(end($effects[$last]['then'])['type'] ?? null, ['token', 'copy_token'], true)
+            && preg_match('/\b(?:(?:That|that|The|the) tokens?|(?:Those|those) tokens|[Ii]t|[Tt]hem|They)\b/', $sentence) && ! str_starts_with($sentence, 'If ') && self::modifies($sentence, $effects[$last]['then'])) {
+            return true;
+        }
+        // `Create a token that's a copy of … . The token enters tapped and attacking.`
+        if ($effects[$last]['type'] === 'copy_token' && preg_match('/^(?:The|That) token enters tapped( and attacking)?$/', $sentence, $m)) {
+            $effects[$last][isset($m[1]) ? 'attacking' : 'tapped'] = true;
+
+            return true;
+        }
+        // `Exile target creature card from a graveyard. CARDNAME becomes a copy of that card.`, `… Create a token that's a copy of it.`
+        if (isset($effects[$last]['target']) && self::isObjectTarget($effects[$last]['target'])
+            && preg_match('/^(?:If you exiled a card this way, )?(.+ (?:a copy|copies) of )(?:it|that (?:card|creature|permanent|artifact|enchantment|land)|the exiled card)(?=,|$| until end of turn)(.*)$/', $sentence, $m)
+            && ($copy = self::copiedToken("{$m[1]}THATONE{$m[2]}") ?? self::becomesCopy("{$m[1]}THATONE{$m[2]}")) !== null) {
+            $effects[] = ['sameTarget' => true] + array_diff_key($copy, ['entering' => true]);
+
+            return true;
+        }
         // Kiki-Jiki: `Create a token that's a copy of target creature you control. It gains haste.`
-        if ($effects[$last]['type'] === 'copy_token' && preg_match('/^(?:It|That token) gains haste(?: until end of turn)?$/', $sentence)) {
+        if ($effects[$last]['type'] === 'copy_token' && preg_match('/^(?:(?:It|That token) gains|They gain|Those tokens gain) haste(?: until end of turn)?$/', $sentence)) {
             $effects[$last]['haste'] = true;
 
             return true;
@@ -3945,7 +3971,7 @@ final class TextParser
         // "It gains haste. Exile it at the beginning of the next end step." after a token or a creature returned to the battlefield.
         for ($made = $last; $made > 0 && $effects[$made]['type'] === 'pump' && ($effects[$made]['sameTarget'] ?? false); $made--);
         if (in_array($effects[$made]['type'], ['token', 'reanimate', 'copy_token'], true)
-            && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|that creature) at the beginning of the next end step$/', $sentence, $m)) {
+            && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?|that creature) at the beginning of the next end step$/', $sentence, $m)) {
             $effects[$made]['endStep'] = strtolower($m[1]);
 
             return true;
@@ -4061,7 +4087,7 @@ final class TextParser
             return true;
         }
         // `… that's tapped and attacking. Exile that token at end of combat.`
-        if ($effects[$last]['type'] === 'token' && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?) at end of combat$/', $sentence, $m)) {
+        if (in_array($effects[$last]['type'], ['token', 'copy_token'], true) && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?) at end of combat$/', $sentence, $m)) {
             $effects[$last]['endCombat'] = strtolower($m[1]);
 
             return true;
@@ -4220,6 +4246,9 @@ final class TextParser
         }
         if ($s === 'sacrifice CARDNAME' || $s === 'Sacrifice CARDNAME' || $s === 'sacrifice it' || $s === 'Sacrifice it') {
             return ['type' => 'sacrifice', 'self' => true];
+        }
+        if (preg_match('/^exile CARDNAME$/i', $s)) {
+            return ['type' => 'exile', 'self' => true];
         }
         // Explore (rule 701.44).
         if ($s === 'CARDNAME explores') {
@@ -4431,14 +4460,21 @@ final class TextParser
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (?:its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]];
         }
+        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under its owner's control$/i", $s)) {
+            return ['type' => 'flicker', 'self' => true];
+        }
         // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`
         if (preg_match('/^(?:then )?(?:you may )?put a land card from your hand onto the battlefield( tapped)?$/i', $s, $m)) {
             return ['type' => 'land_from_hand', 'tapped' => ($m[1] ?? '') !== ''];
         }
         // Cackling Counterpart: `Create a token that's a copy of target creature you control.`
-        // Kiki-style: `…, except it has haste`.
-        if (preg_match("/^create a token that's a copy of ({$targets})(, except it has haste)?$/i", $s, $m) && self::isPermanentTarget($m[1])) {
-            return ['type' => 'copy_token', 'target' => self::TARGETS[strtolower($m[1])]] + (isset($m[2]) ? ['haste' => true] : []);
+        // `CARDNAME becomes a copy of target land.`; see CopyText.
+        if (($copy = self::copiedToken($s) ?? self::becomesCopy($s)) !== null) {
+            return $copy;
+        }
+        // Populate (rule 701.32): which token is its controller's choice.
+        if (preg_match('/^populate$/i', $s)) {
+            return ['type' => 'populate'];
         }
         // Justice Strike: `Target creature deals damage to itself equal to its power.`
         if (preg_match("/^({$targets}) deals damage to itself equal to its power$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? '', self::CREATURE_KINDS, true)) {
@@ -4905,6 +4941,12 @@ final class TextParser
     private static function signed(string $text): ?int
     {
         return preg_match('/^[+-]\d+$/', $text) ? (int) $text : null;
+    }
+
+    /** Whether a kind of target is an object rather than a player, or a spell. */
+    private static function isObjectTarget(string $kind): bool
+    {
+        return ! in_array(ltrim($kind, '?'), ['any', 'player', 'opponent', 'player_or_planeswalker'], true) && ! preg_match('/spell/', $kind);
     }
 
     private static function isPermanentTarget(string $phrase): bool

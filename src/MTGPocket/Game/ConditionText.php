@@ -139,6 +139,7 @@ trait ConditionText
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
+            $text === "CARDNAME isn't a token" => 'nontoken',
             (bool) preg_match('/^CARDNAME is an? (creature|artifact|enchantment|land)$/', $text, $m) => "self {{$m[1]}}",
             (bool) preg_match("/^CARDNAME's (power|toughness) is (\d+) or (greater|less)$/", $text, $m) => 'self {'.substr($m[1], 0, 3).'_'.($m[3] === 'greater' ? 'ge' : 'le')."_{$m[2]}}",
             (bool) preg_match('/^CARDNAME (has|doesn\'t have) an? ([+-]1\/[+-]1|[a-z]+) counter on it$/', $text, $m) => ($m[1] === 'has' ? '' : 'NOT ')."counters {$m[2]} 1",

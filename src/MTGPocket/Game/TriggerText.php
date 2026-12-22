@@ -399,6 +399,7 @@ trait TriggerText
             }
             $text = end($m);
             $event = is_array($event) ? $event[1][$m[$event[0]]] ?? null : self::filled($event, $m);
+            $text = self::copyingThatOne($options['whole'][0] ?? $event ?? '', $text);
             if ($event === null || (isset($options['not']) && preg_match("/\\b(?:{$options['not']})\\b/", $text))
                 || (isset($options['on']) && ($options['on'] === 'creature') !== self::$creature)
                 || (isset($options['number']) && ! is_int($m[$options['number']] = self::amount($m[$options['number']])))
@@ -443,6 +444,12 @@ trait TriggerText
         }
 
         return false;
+    }
+
+    /** `create a token that's a copy of that creature`, `have CARDNAME become a copy of it`: what the event was about; see CopyText::copySource(). */
+    private static function copyingThatOne(string $event, string $text): string
+    {
+        return preg_match(self::ABOUT_ONE, $event) && ! preg_match('/\btarget\b.*(?:a copy|copies) of (?:it|that) /', $text) ? (string) preg_replace('/\b(a copy|copies) of (?:it|that [a-z]+)(?=[., ]|$)/', '$1 of THATONE', $text, 1) : $text;
     }
 
     /** Puts the groups of a match where `$1`, `$2`, … stand. */
@@ -743,8 +750,9 @@ trait TriggerText
     private static function readSubtypeDies(string $line, array $m, array &$result): ?bool
     {
         preg_match('/^Whenever (an?|another) (nontoken )?([A-Z][a-z]+) /', $line, $words);
+        $about = (string) preg_replace('/THATONE, except .*/', '', self::copyingThatOne('creature_dies_other', $m[1]));
         $nontoken = $words[2] !== '' ? ['nontoken' => true] : [];
-        if (preg_match('/\b(it|its|that creature)\b/', $m[1]) || ! self::triggerBody($line, 'creature_dies_other', $m[1], ['subtype' => $words[3], 'other' => $words[1] === 'another'] + $nontoken, $result)) {
+        if (preg_match('/\b(it|its|that creature)\b/', $about) || ! self::triggerBody($line, 'creature_dies_other', $m[1], ['subtype' => $words[3], 'other' => $words[1] === 'another'] + $nontoken, $result)) {
             return null;
         }
         if ($words[1] !== 'another' && self::$creature && in_array($words[3], self::$subtypes, true)) {
@@ -788,7 +796,7 @@ trait TriggerText
     private static function aboutThatOne(array $effects): array
     {
         return array_map(fn (array $effect) => match (true) {
-            $effect['type'] === 'optional_cost' => ['text' => str_replace('CARDNAME', 'it', $effect['text']), 'then' => self::aboutThatOne($effect['then'])] + $effect,
+            $effect['type'] === 'optional_cost' => ['text' => str_replace('THATONE', 'it', str_contains($effect['text'], 'THATONE') ? $effect['text'] : str_replace('CARDNAME', 'it', $effect['text'])), 'then' => self::aboutThatOne($effect['then'])] + $effect,
             $effect['self'] ?? false => ['entering' => true] + array_diff_key($effect, ['self' => true]),
             default => $effect,
         }, $effects);
@@ -824,6 +832,10 @@ trait TriggerText
         // `Whenever CARDNAME attacks, if its toughness is 3 or less, …`
         if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME (?!dies)/u', $line)) {
             $text = (string) preg_replace('/^if its (power|toughness) is /', "if CARDNAME's $1 is ", $text);
+        }
+        // `When CARDNAME dies, if it isn't a token, …`; `Whenever CARDNAME attacks, it becomes a copy of …`
+        if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line)) {
+            $text = (string) preg_replace(["/^if it(?: isn't|'s not) a token, /", '/^it becomes a copy of /'], ["if CARDNAME isn't a token, ", 'CARDNAME becomes a copy of '], $text);
         }
         // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
         $if = null;
@@ -893,8 +905,14 @@ trait TriggerText
         }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
         $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage'], true);
-        // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
-        if (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
+        // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
+        if ($entering) {
+            $text = self::copyingThatOne($event, $text);
+        }
+        if (str_contains($text, 'THATONE') && ($effects = self::effects($text)) !== null) {
+            $effects = self::aboutThatOne($effects);
+            // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
+        } elseif (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
             $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
         } elseif ($entering && preg_match('/^you may attach CARDNAME to (?:it|that creature)\.?$/', $text)) {
@@ -906,8 +924,8 @@ trait TriggerText
         } else {
             $effects = self::effects($text);
         }
-        if ($effects === null && ! $entering && ! str_contains($text, 'target')) {
-            // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME.
+        if ($effects === null && ! $entering && ! str_contains($text, 'target') && ! (preg_match(self::ABOUT_ONE, $event) && preg_match('/\bexile (?:it|that)\b/', $text))) {
+            // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME; but what died and is exiled is not.
             $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
         }
         if ($effects === null && preg_match('/^(?:[^—]+ — )?When(?:ever)? (?:CARDNAME|you cycle CARDNAME)\b/u', $line)) {

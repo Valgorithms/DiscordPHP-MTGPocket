@@ -1,0 +1,244 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * What a copy of an object is, and what enters or becomes one (rule 707);
+ * see {@see CopyText} for how its differences are read.
+ *
+ * Used by {@see Game}.
+ *
+ * @since 0.8.0
+ */
+trait Copies
+{
+    /**
+     * The card data a copy of an object has: its copiable values, never its
+     * counters, attachments or what lasts until end of turn (rule 707.2).
+     * Only a token has both faces of a transforming one.
+     *
+     * @param GameObject $object
+     * @param bool       $token  Whether a token is to be the copy.
+     *
+     * @return array<string, mixed>
+     */
+    private function copiableCard(GameObject $object, bool $token = false): array
+    {
+        $printed = $object->printed();
+        if ($object->faceDown && in_array($printed->morph['kind'] ?? null, ['morph', 'megamorph', 'disguise'], true)) {
+            // Copy face-down characteristics, not our synthetic turn-up action.
+            // Disguise's ward is copiable (702.168b, 708.2).
+            return array_replace($printed->faceDownCard(), [
+                'name' => '',
+                'text' => $printed->morph['kind'] === 'disguise' ? 'Ward {2}' : '',
+            ]);
+        }
+
+        if ($token) {
+            return $printed->card;
+        }
+
+        return array_diff_key(($object->transformed ? $printed->back : null)?->card ?? $printed->card, ['back' => true, 'token' => true]);
+    }
+
+    /**
+     * What an effect copies, as it is or as it last was (rule 608.2h).
+     *
+     * @param array                 $effect
+     * @param Effects\EffectContext $fx
+     *
+     * @return GameObject|null
+     */
+    private function copied(array $effect, Effects\EffectContext $fx): ?GameObject
+    {
+        return match (true) {
+            isset($effect['thatObject']) => $this->objects[$effect['thatObject']] ?? null,
+            (bool) ($effect['self'] ?? false) => $fx->source,
+            // The card an earlier instruction moved is a new object by now.
+            ($effect['sameTarget'] ?? false) && $fx->target !== null && str_starts_with($fx->target, 'o:') => $this->objects[(int) explode(':', $fx->target)[1]] ?? null,
+            default => $fx->affected,
+        };
+    }
+
+    /**
+     * What a permanent may enter as a copy of, as it is now.
+     *
+     * @param array      $as         See {@see CopyText::entersAsCopy()}.
+     * @param int        $controller Who puts it onto the battlefield.
+     * @param GameObject $object     The permanent itself, which is not one of them.
+     *
+     * @return int[]
+     */
+    private function mayEnterAs(array $as, int $controller, GameObject $object): array
+    {
+        if (isset($as['if']) && ! $this->conditionMet($as['if'], $object, $controller)) {
+            return [];
+        }
+        $cards = $as['graveyard'] ? array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players))) : $this->battlefield;
+
+        return array_values(array_filter($cards, fn (int $id) => $id !== $object->id && ($as['graveyard']
+            ? $this->objectFits($this->objects[$id], $as['of'], null, $object) : $this->selects($this->objects[$id], Selector::described($as['of']), $controller, $object))));
+    }
+
+    /**
+     * What an Aura that enters as a copy can enchant (rule 303.4f).
+     *
+     * @param CardDefinition $card
+     * @param int            $controller
+     *
+     * @return int[]
+     */
+    private function mayEnchant(CardDefinition $card, int $controller): array
+    {
+        return array_values(array_filter($this->battlefield, fn (int $id) => $this->matchesKind($this->objects[$id], $card->aura['enchant'] ?? 'permanent', $controller)));
+    }
+
+    /**
+     * Has a player choose one of several objects; {@see choosePick()} takes the answer.
+     *
+     * @param int        $seat
+     * @param GameObject $source
+     * @param string     $why   `populate`, `copy` or `enchant`, for the prompt.
+     * @param int[]      $cards
+     * @param bool       $may   Whether choosing none is an answer.
+     * @param array|null $then  The effect to apply to the one chosen; null when the source is entering.
+     *
+     * @return void
+     */
+    private function askForOne(int $seat, GameObject $source, string $why, array $cards, bool $may, ?array $then = null): void
+    {
+        $this->pendingChoice = ['type' => 'pick', 'id' => $this->nextChoiceId++, 'seat' => $seat, 'object' => $source->id, 'label' => $source->name(), 'why' => $why, 'cards' => $cards, 'may' => $may, 'then' => $then];
+    }
+
+    /**
+     * Answers a pending choice of one object: which token to populate, or what
+     * a permanent enters as a copy of. Stale and illegal answers change nothing.
+     *
+     * @param int      $seat
+     * @param int      $choiceId Identity from choiceAwaiting().
+     * @param int|null $card     One of choiceAwaiting()['cards'], or null for none.
+     *
+     * @throws GameException
+     *
+     * @return void
+     */
+    public function choosePick(int $seat, int $choiceId, ?int $card): void
+    {
+        $choice = $this->pendingChoice;
+        if ($this->stage !== self::PLAYING || $choice === null || $choice['type'] !== 'pick' || $choice['seat'] !== $seat || $choice['id'] !== $choiceId) {
+            throw new GameException('That choice is no longer available to you.');
+        }
+        if ($card === null ? ! $choice['may'] : ! in_array($card, $choice['cards'], true)) {
+            throw new GameException($card === null ? 'Choose one of them.' : 'Choose one of what is offered.');
+        }
+        $this->followed = $choice['resume']['followed'] ?? [];
+        $this->pendingChoice = null;
+        $resume = $choice['resume'] ?? null;
+        if ($choice['then'] === null) {
+            $this->entersAs($this->objects[$choice['object']], $choice['why'], $card);
+            $this->advanceEntries();
+        } elseif ($card !== null && $resume !== null) {
+            array_unshift($resume['steps'], [$choice['then'], "o:{$card}:{$this->objects[$card]->incarnation}"]);
+        }
+        if ($resume !== null) {
+            $this->runSteps($resume['item'], $resume['steps'], $resume['self']);
+        }
+        $this->settle();
+    }
+
+    /** Writes what was chosen for the permanent that waits to enter. */
+    private function entersAs(GameObject $object, string $why, ?int $card): void
+    {
+        $entry = &$this->pendingEntries[0];
+        if ($why === 'enchant') {
+            $entry['entryState']['attachedTo'] = $card;
+
+            return;
+        }
+        $as = $object->printed()->entersAs;
+        $entry['entryState']['copy'] = $card === null ? [] : self::exceptedCard($this->copiableCard($this->objects[$card]), $as['except'], $object);
+        if ($card !== null) {
+            $entry['tapped'] = $entry['tapped'] || $as['tapped'];
+            if (($counters = $as['except']['counters'] ?? 0) !== 0) {
+                $entry['entryState']['counters']['+1/+1'] = ($entry['entryState']['counters']['+1/+1'] ?? 0) + ($counters === 'X' ? $entry['x'] : $counters);
+            }
+            $this->log("{$this->players[$entry['controller']]->name} has {$object->name()} enter as a copy of {$this->objects[$card]->name()}.");
+        }
+    }
+
+    /**
+     * Checks a saved choice of one object.
+     *
+     * @param array $choice
+     *
+     * @throws GameException
+     *
+     * @return void
+     */
+    private function assertSavedPick(array $choice): void
+    {
+        $resume = $choice['resume'] ?? null;
+        $entering = ($choice['then'] ?? null) === null;
+        $cards = $choice['cards'] ?? null;
+        if ($this->stage !== self::PLAYING || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id']
+            || ! is_int($choice['seat'] ?? null) || ! isset($this->players[$choice['seat']]) || ! is_int($choice['object'] ?? null) || ! isset($this->objects[$choice['object']])
+            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate'], true) || ! is_bool($choice['may'] ?? null)
+            || ! is_array($cards) || ! array_is_list($cards) || $cards === [] || array_filter($cards, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []
+            || ($entering ? ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_array($choice['then']) || ! is_string($choice['then']['type'] ?? null) || $resume === null)
+            || $resume !== null && (! is_array($resume) || ! is_array($resume['item'] ?? null) || ! is_int($resume['item']['object'] ?? null) || ! isset($this->objects[$resume['item']['object']])
+                || ! is_int($resume['item']['controller'] ?? null) || ! isset($this->players[$resume['item']['controller']]) || ! is_array($resume['steps'] ?? null) || ! array_is_list($resume['steps'])
+                || ! array_key_exists('self', $resume) || ($resume['self'] !== null && (! is_array($resume['self']) || ! isset($this->objects[$resume['self'][0] ?? -1]) || ! is_int($resume['self'][1] ?? null)))
+                || ! is_array($resume['followed'] ?? null))) {
+            throw new GameException('Invalid saved choice of one object.');
+        }
+        if ($resume !== null) {
+            self::assertSavedSteps($resume['steps'], 'Invalid saved choice of one object.');
+            self::assertSavedFollowed($resume['followed'], 'Invalid saved choice of one object.');
+        }
+    }
+
+    /**
+     * Card data with a copy's differences written on it.
+     *
+     * @param array      $card
+     * @param array      $except See {@see CopyText::copyExceptions()}.
+     * @param GameObject $source Whose name `its name is CARDNAME` means.
+     *
+     * @return array<string, mixed>
+     */
+    private static function exceptedCard(array $card, array $except, GameObject $source): array
+    {
+        if ($except === []) {
+            return $card;
+        }
+        $is = CardDefinition::of($card);
+        $types = array_values(array_unique([...$except['types'] ?? [], ...$is->types]));
+        $supertypes = array_values(array_filter($is->supertypes, fn (string $type) => $type !== 'Legendary' || ($except['legendary'] ?? true)));
+        if (($except['legendary'] ?? false) && ! in_array('Legendary', $supertypes, true)) {
+            array_unshift($supertypes, 'Legendary');
+        }
+        $subtypes = array_values(array_unique([...$except['onlySubtypes'] ?? $is->subtypes, ...$except['subtypes'] ?? []]));
+        $power = array_filter(array_intersect_key($except, ['power' => 1, 'toughness' => 1]), fn (?string $stat) => $stat !== null);
+        // What defines its power, toughness or color is not copied when that is given (rule 707.9d).
+        $lines = array_filter(explode("\n", $is->text), fn (string $line) => $line !== '' && ! ($power !== [] && preg_match("/\\b(?:power|toughness)\\b.* (?:is|are each) equal to /", $line)));
+
+        return array_merge($card, [
+            'name' => ($except['name'] ?? '') === 'CARDNAME' ? (string) ($source->card['name'] ?? '') : $except['name'] ?? $is->name,
+            'type' => trim(implode(' ', [...$supertypes, ...$types]).($subtypes === [] ? '' : ' — '.implode(' ', $subtypes))),
+            'supertypes' => $supertypes, 'types' => $types, 'subtypes' => $subtypes,
+            'colors' => array_values(array_unique([...$except['colors'] ?? $is->colors, ...$except['addColors'] ?? []])),
+            'text' => implode("\n", [...$lines, ...isset($except['text']) ? [$except['text']] : []]),
+        ], $power);
+    }
+}

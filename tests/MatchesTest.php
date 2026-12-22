@@ -1695,6 +1695,63 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
     }
 
+    /** @dataProvider copyAnswers */
+    public function testCopyPanelPagesPersistsAndRejectsWrongOrRepeatedAnswers(bool $copies): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $other = $match->game->players[1 - $seat]->id;
+        $clone = null;
+        $bears = [];
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$clone, &$bears): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Island'), GameObject::BATTLEFIELD);
+            for ($n = 0; $n < 26; $n++) {
+                $bears[] = $game->addCard(1 - $seat, ['uuid' => "panel-bear-{$n}", 'name' => "Panel Bear {$n}", 'type' => 'Creature — Bear', 'power' => '2', 'toughness' => '2'], GameObject::BATTLEFIELD)->id;
+            }
+            $clone = $game->addCard($seat, ['uuid' => 'panel-clone', 'name' => 'Panel Clone', 'type' => 'Creature — Shapeshifter', 'manaCost' => '{U}', 'power' => '0', 'toughness' => '0',
+                'text' => 'You may have Panel Clone enter as a copy of any creature on the battlefield.'], GameObject::HAND)->id;
+        });
+        [$match] = $panel->run($match->id, $player, 'play', [], [(string) $clone]);
+        for ($n = 0; $match->game->choiceAwaiting() === null && $n < 8; $n++) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $choice = $match->game->choiceAwaiting();
+        $this->assertSame('pick', $choice['type']);
+        $this->assertStringContainsString('Panel Clone', MatchMessageBuilder::waiting($match)['text']);
+        $json = json_encode(MatchMessageBuilder::actions($match, $player));
+        $this->assertStringContainsString('Panel Bear 0', $json);
+        $this->assertStringNotContainsString('Panel Bear 25', $json);
+        $this->assertStringContainsString('Choose none', $json);
+        $this->assertStringNotContainsString('pick', json_encode(MatchMessageBuilder::actions($match, $other)));
+        $before = $match->game->toArray();
+        foreach ([[$other, $choice['id'], $bears[25]], [$player, $choice['id'] + 1, $bears[25]], [$player, $choice['id'], $clone]] as [$actor, $choiceId, $answer]) {
+            $this->assertException(fn () => $panel->run($match->id, $actor, 'pick', [(string) $choiceId], [(string) $answer]), $answer === $clone ? 'Choose one of what is offered' : 'no longer available');
+            $this->assertSame($before, $this->pocket->matches->find($match->id)->game->toArray());
+        }
+        [$match] = $panel->run($match->id, $player, 'pickpage', [(string) $choice['id'], '1']);
+        $this->assertStringContainsString('Panel Bear 25', json_encode(MatchMessageBuilder::actions($match, $player)));
+        [$match, $changed] = $copies
+            ? $panel->run($match->id, $player, 'pick', [(string) $choice['id']], [(string) $bears[25]])
+            : $panel->run($match->id, $player, 'picknone', [(string) $choice['id']]);
+        $this->assertTrue($changed);
+        $this->assertNull($match->game->choiceAwaiting());
+        $this->assertSame($copies ? GameObject::BATTLEFIELD : GameObject::GRAVEYARD, $match->game->objects[$clone]->zone);
+        $this->assertSame($copies ? 'Panel Bear 25' : 'Panel Clone', $match->game->objects[$clone]->definition()->name);
+        $this->assertSame($match->game->toArray(), $this->pocket->matches->find($match->id)->game->toArray());
+        $this->assertException(fn () => $panel->run($match->id, $player, 'picknone', [(string) $choice['id']]), 'no longer available');
+    }
+
+    public static function copyAnswers(): array
+    {
+        return ['a creature' => [true], 'none' => [false]];
+    }
+
     public static function fabricateOptions(): array
     {
         return [['counters'], ['servos']];
