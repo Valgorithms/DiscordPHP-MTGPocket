@@ -88,7 +88,9 @@ trait PermanentEffects
                 : $subtype !== null && ! in_array($subtype, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
                 continue;
             }
-            $effect = $this->lastingEffect(['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
+            // `Double its power and toughness`: +X/+X, where X is as much as each has of it (rule 701.10).
+            $doubles = fn (string $what): bool => in_array($what, $fx->effect['double'] ?? [], true);
+            $effect = $this->lastingEffect(['power' => $doubles('power') ? $this->power($object) : $fx->effect['power'], 'toughness' => $doubles('toughness') ? $this->toughness($object) : $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
             if ($effect !== null) {
                 // `Target creature can't be the target of spells your opponents control this turn.`: opponents of who said so, whoever controls it.
                 $effect['keywords'] = preg_replace('/^(untargetable \w+) opp /', '$1 seat:'.$this->opponent($fx->controller).' ', $effect['keywords']);

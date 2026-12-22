@@ -65,7 +65,7 @@ trait HappeningText
         ['is returned to your hand(?: from the battlefield)?', 'one:left', ['how' => ['to:your hand']]],
         ['is returned to (?:its owner\'s |a player\'s |their owners\' |their owner\'s )?hand(?: from the battlefield)?', 'one:left', ['how' => ['to:hand']]],
         ['attacks', 'one:attacked'],
-        ['attacks (?<to>a player|an opponent|one of your opponents|you)', 'one:attacked'],
+        ['attacks (?<to>a player|an opponent|one of your opponents|you|a battle|a planeswalker)', 'one:attacked', ['about' => null]],
         ['attacks and isn\'t blocked', 'one:unblocked'],
         ['becomes attached to (?<to>.+)', 'one:attached', ['about' => 'to']],
         ['attacks (?:a player )?alone', 'one:attacked', ['how' => ['alone']]],
@@ -95,7 +95,7 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that\'s both) [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly) [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
         ['draw a card', 'did:drew'],

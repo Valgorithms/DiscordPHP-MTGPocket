@@ -83,8 +83,8 @@ trait TriggerText
         '/^(When enchanted \w+ (?:dies|is put into a graveyard from the battlefield), (?:you may )?return CARDNAME) from your graveyard /' => '$1 ',
         // The Ordeals: `… put a +1/+1 counter on it. Then if it has three or more +1/+1 counters on it, sacrifice CARDNAME.`
         '/^(Whenever enchanted creature attacks, put [^.]+ on) it\. Then if it has /' => '$1 enchanted creature. Then if enchanted creature has ',
-        // Creatures only attack players here (see Game::declareAttackers()), so "or planeswalker" adds nothing.
-        '/deals combat damage to a player(?:, planeswalker,)? or (?:planeswalker|battle)\b/' => 'deals combat damage to a player',
+        // What else it may be is kept as `orTo`; see Battles::insteadOfAPlayer().
+        '/((?:deals|deal) combat damage to (?:a player|an opponent)|attacks (?:a player|an opponent))(?:, planeswalker,)? or (?:planeswalker|battle)\b/' => '$1',
         // Creatures attack only opponents, so their combat damage to a player is always to an opponent.
         '/^(Whenever CARDNAME deals combat damage to) an opponent,/' => '$1 a player,',
         '/^(Whenever an? [^,]+? you control deals combat damage to) an opponent,(?=.* that player\'s library)/' => '$1 a player,',
@@ -423,11 +423,19 @@ trait TriggerText
                 return true;
             }
         }
+        // `Whenever CARDNAME deals combat damage to a player or planeswalker, …`: read as about a player, and `orTo` says what else.
+        $orTo = preg_match('/^When[^.]*? (?:(?:to|attack|attacks) (?:a player|an opponent)|attacks you)((?:,? (?:or )?(?:a )?(?:planeswalker|battle)(?: you control| that player controls)?\b)+)/', $line, $m)
+            ? array_values(array_filter(['planeswalker', 'battle'], fn (string $kind) => str_contains($m[1], $kind))) : [];
         foreach (self::REWORDINGS as $from => $to) {
             $line = (string) preg_replace($from, $to, $line);
         }
+        $before = count($result['triggered'] ?? []);
+        $read = self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result) ?: ($parts && self::triggeredInParts($line, $result)) || self::happening($line, $result);
+        for ($i = $before; $orTo !== [] && $i < count($result['triggered'] ?? []); $i++) {
+            $result['triggered'][$i]['orTo'] = $orTo;
+        }
 
-        return self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result) ?: ($parts && self::triggeredInParts($line, $result)) || self::happening($line, $result);
+        return $read;
     }
 
     /**

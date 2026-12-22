@@ -206,7 +206,7 @@ trait ConditionText
             (bool) preg_match('/^X is (\w+) or (more|greater|less)$/', $text, $m) && is_int($n = self::amount($m[1])) => $m[2] === 'less' ? 'NOT counts '.($n + 1).' x' : "counts {$n} x",
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|suspected|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
-            (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked|was dealt damage|dealt damage) this turn$/', $text, $m) => 'self {'.(ObjectText::read("permanent that {$m[1]} this turn", true)['selector'] ?? '').'}',
+            (bool) preg_match('/^CARDNAME (attacked(?: a (?:battle|planeswalker))?|blocked|attacked or blocked|was dealt damage|dealt damage) this turn$/', $text, $m) => 'self {'.(ObjectText::read("permanent that {$m[1]} this turn", true)['selector'] ?? '').'}',
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
             $text === 'CARDNAME is not suspected' => 'self {not:suspected}',
             $text === 'CARDNAME is enchanted or equipped' => 'self {enchanted|equipped}',

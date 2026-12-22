@@ -526,7 +526,7 @@ trait AmountText
 
     private static function isAboutPlayer(string $target): bool
     {
-        return in_array(ltrim($target, '?'), ['any', 'player', 'opponent', 'player_or_planeswalker'], true);
+        return in_array(ltrim($target, '?'), ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true);
     }
 
     /**

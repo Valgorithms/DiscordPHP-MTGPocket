@@ -73,7 +73,11 @@ trait Faces
     /** Why a card can't be played as the face that was asked for, if it can't. */
     private function whyNotFace(GameObject $object, string $face): ?string
     {
+        // The back of a battle is cast only once that has been defeated, and then nothing else of it is.
+        $turned = array_filter($object->mayPlay, fn (array $rule) => $rule['turned'] ?? false) !== [];
+
         return match (true) {
+            $turned !== ($face === 'back') && ($turned || ($object->card['layout'] ?? null) === 'transform') => "{$object->name()} can't be cast that way.",
             $face !== '' && $object->face !== $face => "{$object->name()} has no such face.",
             $face === '' && $object->face === null && $object->printed()->isRoom() => "Choose which door of {$object->name()} to cast.",
             default => null,

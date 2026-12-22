@@ -84,6 +84,7 @@ final class Game
     use TopCards;
     use Control;
     use Combat;
+    use Battles;
     use Happenings;
     use Later;
     use Counters;
@@ -195,7 +196,7 @@ final class Game
     /** Ways in {@see plays()} that are not casting a spell. */
     public const array SPECIAL_PLAYS = ['cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
 
-    /** @var array<int, true> Attacking creatures. */
+    /** @var array<int, string|true> Attacking creatures, and what each attacks: true for the player; see {@see Battles}. */
     public array $attackers = [];
 
     /** @var array<int, int> Blocking creature => the attacker it blocks, in declaration order. */
@@ -5643,6 +5644,9 @@ final class Game
         // A card that was in a graveyard already, and not one that has just been put there.
         $there = $source->zone === GameObject::GRAVEYARD && in_array($incarnation, [null, $source->incarnation], true) && ! in_array($event, self::OF_THE_CARD, true);
         foreach ($abilities ?? $definition->triggersOn($event) as $ability) {
+            if ($this->notAPlayer !== null && ! in_array($this->notAPlayer, $ability['orTo'] ?? [], true)) {
+                continue;
+            }
             if ($abilities === null && (($ability['from'] ?? 'battlefield') === 'graveyard' && ! $there || ! isset($ability['from']) && $there)) {
                 continue;
             }
@@ -7122,8 +7126,8 @@ final class Game
                 }
 
                 return match ($kind) {
-                    'any', 'player', 'player_or_planeswalker' => true,
-                    'opponent' => $seat !== $controller,
+                    'any', 'player', 'player_or_planeswalker', 'player_or_battle' => true,
+                    'opponent', 'opponent_or_battle' => $seat !== $controller,
                     default => false,
                 };
 
@@ -7505,15 +7509,16 @@ final class Game
     }
 
     /**
-     * Declares attackers; they all attack the defending player. Attacking
-     * taps a creature unless it has vigilance.
+     * Declares attackers; they attack the defending player, or the planeswalker
+     * or battle named for them. Attacking taps a creature unless it has vigilance.
      *
      * @param int   $seat
      * @param int[] $ids  May be empty: no attack.
+     * @param array<int, int> $at Attacker id => one of {@see attackTargets()}.
      *
      * @return void
      */
-    public function declareAttackers(int $seat, array $ids): void
+    public function declareAttackers(int $seat, array $ids, array $at = []): void
     {
         $this->expect($seat, 'attack');
         $ids = array_values(array_unique(array_map('intval', $ids)));
@@ -7523,6 +7528,7 @@ final class Game
                 throw new GameException(($this->objects[$id] ?? null)?->name().' cannot attack.');
             }
         }
+        $attacks = $this->attacksAt($ids, $at);
         // Creatures that attack each combat if able always join (rule 508.1d), unless that costs something.
         foreach ($candidates as $id) {
             if (! in_array($id, $ids, true) && $this->hasKeyword($this->objects[$id], 'attacks each combat if able') && $this->combatCost([$id], 'attack') === '') {
@@ -7544,8 +7550,11 @@ final class Game
         // All of them attack before any ability asks how many do.
         foreach ($ids as $id) {
             $this->objects[$id]->attackedTurn = $this->turn;
-            $this->attackers[$id] = true;
+            $this->attackers[$id] = $attacks[$id] ?? true;
             $this->happens('attacked', $seat, $this->objects[$id]);
+            if (($attacked = $this->attackedBy($id) ?: null) !== null) {
+                $this->happens('attacked_'.self::attackedAs($attacked), $seat, $this->objects[$id]);
+            }
         }
         foreach ($ids as $id) {
             if ($this->hasKeyword($this->objects[$id], 'decayed')) {
@@ -7556,13 +7565,16 @@ final class Game
             }
             $this->trigger($this->objects[$id], 'attacks', $seat);
             $this->attachedTrigger($id, 'attached_attacks');
-            $this->tell('one:attacked', $seat, $this->objects[$id], ['to' => $this->opponent($seat), 'how' => count($ids) === 1 ? ['alone'] : []]);
+            $attacked = $this->attackedBy($id) ?: null;
+            $this->tell('one:attacked', $seat, $this->objects[$id], ['to' => $attacked ?? $this->opponent($seat), 'how' => count($ids) === 1 ? ['alone'] : []]);
             // `Whenever a creature attacks you, …` (two players: each attacker attacks its controller's opponent).
-            foreach ($this->watchers() as $permanent) {
-                if ($permanent->controller !== $seat) {
-                    $this->trigger($permanent, 'opponent_creature_attacks', $permanent->controller, null, $id);
+            $this->insteadOfAPlayer($attacked, function () use ($seat, $id): void {
+                foreach ($this->watchers() as $permanent) {
+                    if ($permanent->controller !== $seat) {
+                        $this->trigger($permanent, 'opponent_creature_attacks', $permanent->controller, null, $id);
+                    }
                 }
-            }
+            });
             $this->announce('any_creature_attacks', $this->watchers(), $id);
             // `Whenever a creature you control attacks, it gets …`
             foreach ($this->watchers($seat) as $permanent) {
@@ -7653,7 +7665,7 @@ final class Game
             // No attackers: the blockers and damage steps are skipped (rule 508.8).
             $this->enterStep(Step::EndCombat);
         } else {
-            $attacking = implode(', ', array_map(fn ($id) => $this->objects[$id]->name(), $ids));
+            $attacking = implode(', ', array_map(fn ($id) => $this->objects[$id]->name().(($attacked = $this->attackedBy($id) ?: null) === null ? '' : " (at {$attacked->name()})"), $ids));
             $this->log("{$this->players[$seat]->name} attacks with {$attacking}.", $seat, "atk {$attacking}");
             $this->priority = $this->active;
         }
@@ -8192,9 +8204,17 @@ final class Game
             if (! $deals($attacker) || ($power = $this->power($attacker)) <= 0) {
                 continue;
             }
-            $defender = 'p:'.$this->defender();
+            // What it attacked may be gone: then it deals no damage but to its blockers.
+            $attacked = $this->attackedBy($id);
+            $defender = match ($attacked) {
+                null => 'p:'.$this->defender(),
+                false => null,
+                default => "o:{$attacked->id}",
+            };
             if (! isset($this->blocked[$id])) {
-                $assignments[] = [$attacker, $defender, $power];
+                if ($defender !== null) {
+                    $assignments[] = [$attacker, $defender, $power];
+                }
 
                 continue;
             }
@@ -8205,7 +8225,7 @@ final class Game
             ));
             $trample = $this->hasKeyword($attacker, 'trample');
             if ($blockers === []) {
-                if ($trample) {
+                if ($trample && $defender !== null) {
                     $assignments[] = [$attacker, $defender, $power];
                 }
 
@@ -8216,13 +8236,13 @@ final class Game
                 $object = $this->objects[$blocker];
                 $lethal = $deathtouch ? 1 : max(0, $this->toughness($object) - $object->damage);
                 $last = $index === count($blockers) - 1;
-                $amount = $last && ! $trample ? $power : min($power, $lethal);
+                $amount = $last && (! $trample || $defender === null) ? $power : min($power, $lethal);
                 if ($amount > 0) {
                     $assignments[] = [$attacker, "o:{$blocker}", $amount];
                 }
                 $power -= $amount;
             }
-            if ($power > 0) {
+            if ($power > 0 && $defender !== null) {
                 $assignments[] = [$attacker, $defender, $power];
             }
         }
@@ -8256,17 +8276,30 @@ final class Game
         $this->startDamageBatch(array_map(fn (array $assignment) => [...$assignment, true], $assignments), 'combat');
     }
 
+    /** `Whenever CARDNAME (equipped creature, a creature you control) deals combat damage to a player, …` */
+    private function tellCombatDamage(GameObject $source): void
+    {
+        $this->trigger($source, 'combat_damage', $source->controller);
+        $this->attachedTrigger($source->id, 'attached_combat_damage');
+        foreach ($this->watchers($source->controller) as $permanent) {
+            $this->trigger($permanent, 'creature_combat_damage', $source->controller, null, $source->id);
+            if ($permanent->id !== $source->id) {
+                $this->trigger($permanent, 'creature_combat_damage_other', $source->controller, null, $source->id);
+            }
+        }
+    }
+
     /** Completes one combat batch after every ordering decision, using actual final damage. */
     private function finishCombatDamage(array $assignments): void
     {
         // All combat damage is dealt at once (rule 510.2).
-        $lines = $hitPlayer = $toPlayers = [];
+        $lines = $hitPlayer = $hitOther = $toPlayers = [];
         $this->combatDealt = [];
         foreach ($assignments as [$source, $target, $amount]) {
             $hurt = $target[0] === 'o' ? $this->objects[(int) substr($target, 2)] : null;
             $lines[] = "{$source->name()} deals {$amount} to ".$this->describeTarget($target);
             // `Whenever CARDNAME deals combat damage to a creature, tap that creature …`: that creature, not targeted.
-            foreach ($hurt !== null ? $source->definition()->triggersOn('combat_damage_creature') : [] as $ability) {
+            foreach ($hurt !== null && $this->isCreature($hurt) ? $source->definition()->triggersOn('combat_damage_creature') : [] as $ability) {
                 $this->pendingTriggers[] = [
                     'source' => $source->id, 'incarnation' => $source->incarnation, 'controller' => $source->controller,
                     // `… you gain that much life.`: the damage it dealt to that creature.
@@ -8274,6 +8307,11 @@ final class Game
                     'kinds' => $kinds = self::targetKindsOf($ability['effects']), 'targets' => $kinds === [] ? [] : ["o:{$hurt->id}:{$hurt->incarnation}"],
                     'label' => "{$source->name()}'s ability", 'text' => str_replace('CARDNAME', $source->name(), $ability['text']),
                 ];
+            }
+            // `Whenever CARDNAME deals combat damage to a player or planeswalker, …`, once for each kind of thing it was dealt to.
+            if ($hurt !== null && ($hurt->definition()->isPlaneswalker() || $hurt->definition()->isBattle())) {
+                $hitOther[self::attackedAs($hurt)." {$source->id}"] = [$source, $hurt];
+                $this->combatDealt[$source->id] = ($this->combatDealt[$source->id] ?? 0) + $amount;
             }
             if ($target[0] === 'p') {
                 // Toxic (rule 702.164): poison counters too.
@@ -8302,15 +8340,18 @@ final class Game
                 $this->trigger($permanent, 'you_combat_damage_batch', $seat);
             }
         }
-        foreach ($hitPlayer as $source) {
-            $this->trigger($source, 'combat_damage', $source->controller);
-            $this->attachedTrigger($source->id, 'attached_combat_damage');
-            foreach ($this->watchers($source->controller) as $permanent) {
-                $this->trigger($permanent, 'creature_combat_damage', $source->controller, null, $source->id);
-                if ($permanent->id !== $source->id) {
-                    $this->trigger($permanent, 'creature_combat_damage_other', $source->controller, null, $source->id);
+        $told = array_unique(array_map(fn (GameObject $source) => $source->controller, $hitPlayer));
+        foreach ($hitOther as [$source, $hurt]) {
+            $this->insteadOfAPlayer($hurt, function () use ($source, $told): void {
+                foreach (in_array($source->controller, $told, true) ? [] : $this->watchers($source->controller) as $permanent) {
+                    $this->trigger($permanent, 'you_combat_damage_batch', $source->controller);
                 }
-            }
+                $this->tellCombatDamage($source);
+            });
+            $told[] = $source->controller;
+        }
+        foreach ($hitPlayer as $source) {
+            $this->tellCombatDamage($source);
             // The Ring, fourth level.
             if ($this->ringLevel($source) >= 4) {
                 $this->ringTrigger($source, 'Each opponent loses 3 life.');
@@ -8492,8 +8533,11 @@ final class Game
             if ($planeswalker) {
                 $object->addCounters('loyalty', -$amount);
             }
+            if ($battle = $object->definition()->isBattle()) {
+                $object->addCounters('defense', -min($amount, $object->counter('defense')));
+            }
             // A permanent that is both a creature and a planeswalker has both results.
-            if (! $planeswalker || $this->isCreature($object)) {
+            if (! $planeswalker && ! $battle || $this->isCreature($object)) {
                 if (in_array('infect', $damageKeywords, true) || in_array('wither', $damageKeywords, true)) {
                     // Infect and wither (rules 702.90 and 702.80): -1/-1 counters instead of damage.
                     $this->putCounters($object, '-1/-1', $amount, $source->controller);
@@ -8551,6 +8595,9 @@ final class Game
         }
         if ($object->definition()->isPlaneswalker()) {
             $needed[] = $object->counter('loyalty');
+        }
+        if ($object->definition()->isBattle()) {
+            $needed[] = $object->counter('defense');
         }
 
         return $needed === [] ? 0 : max(0, $amount - max($needed));
@@ -8900,6 +8947,8 @@ final class Game
             $object->hide($veil);
         }
         $object->kicked = $kicked;
+        // A Siege that was cast transformed enters so, and can't turn back into a battle but as any other card does.
+        [$transformed, $object->face] = $object->face === 'back' && ($object->card['layout'] ?? null) === 'transform' ? [true, null] : [$transformed, $object->face];
         $object->transformed = $transformed && $object->printed()->back !== null;
         // Daybound (rule 702.145): it becomes day if it is neither, and it enters transformed at night.
         if (! $faceDown && $object->printed()->back !== null && in_array('daybound', $object->printed()->keywords, true)) {
@@ -8923,6 +8972,9 @@ final class Game
         }
         if ($card->isPlaneswalker() && $card->loyalty !== null) {
             $object->addCounters('loyalty', $card->loyalty);
+        }
+        if ($card->isBattle() && $card->defense !== null) {
+            $object->addCounters('defense', $card->defense);
         }
         $counters = $counted[''] + ($kicked ? $card->kickerCounters : 0);
         if ($counters > 0) {
@@ -9937,6 +9989,9 @@ final class Game
                 }
                 if ($card->isPlaneswalker() && $object->counter('loyalty') <= 0) {
                     $toGraveyard[$id] = "{$object->name()} has no loyalty left";
+                }
+                if ($card->isBattle() && ($lost = $this->battleLost($object)) !== null) {
+                    $toGraveyard[$id] = $lost;
                 }
                 // A Saga is sacrificed once its last chapter has resolved (rule 714.4).
                 if (($last = $this->keywordAmount($object, 'saga')) > 0 && $object->counter('lore') >= $last && ! $this->waitsOn($object)) {
@@ -11004,6 +11059,7 @@ final class Game
                 $board[] = $object->name()
                     .($this->isCreature($object) ? ' '.$this->power($object).'/'.$this->toughness($object) : '')
                     .($object->definition()->isPlaneswalker() ? ' ['.$object->counter('loyalty').']' : '')
+                    .($object->definition()->isBattle() ? ' ['.$object->counter('defense').']' : '')
                     .($object->attachedTo !== null && isset($this->objects[$object->attachedTo]) ? ' (on '.$this->objects[$object->attachedTo]->name().')' : '')
                     .($object->tapped ? ' (tapped)' : '');
             }
@@ -11058,6 +11114,7 @@ final class Game
             'command' => $this->command,
             'commanders' => array_map(fn ($id, $casts) => [$id, $casts], array_keys($this->commanders), $this->commanders),
             'attackers' => array_keys($this->attackers),
+            'attacksAt' => array_filter($this->attackers, is_string(...)),
             'blockers' => array_map(fn ($blocker, $attacker) => [$blocker, $attacker, ...$this->extraBlocks[$blocker] ?? []], array_keys($this->blockers), $this->blockers),
             'blocked' => array_keys($this->blocked),
             'struckFirst' => array_keys($this->struckFirst),
@@ -11224,6 +11281,9 @@ final class Game
             $game->commanders[(int) $id] = (int) $casts;
         }
         $game->attackers = array_fill_keys(array_map('intval', (array) ($data['attackers'] ?? [])), true);
+        foreach (array_intersect_key((array) ($data['attacksAt'] ?? []), $game->attackers) as $attacker => $at) {
+            $game->attackers[(int) $attacker] = (string) $at;
+        }
         foreach ((array) ($data['blockers'] ?? []) as $row) {
             [$blocker, $attacker] = $row;
             $game->blockers[(int) $blocker] = (int) $attacker;

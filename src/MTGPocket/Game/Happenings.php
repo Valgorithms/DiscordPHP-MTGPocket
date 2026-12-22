@@ -35,7 +35,7 @@ trait Happenings
     private const array COPIES = ['copy_token', 'become_copy'];
 
     /** What a permanent can be that its card does not say. */
-    public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown'];
+    public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed'];
 
     /** @var int[] What has dealt damage already in the damage being dealt at once. */
     private array $hitters = [];
@@ -164,6 +164,11 @@ trait Happenings
             if (count(array_filter($told['ids'] ?? [], fn (int $id) => $this->objectFits($this->objects[$id], $kind, null, $source))) < $least) {
                 return false;
             }
+        }
+
+        // `deals damage to an opponent or battle`
+        if (($to = $told['to'] ?? null) instanceof GameObject && isset($ability['orTo'])) {
+            return in_array(self::attackedAs($to), $ability['orTo'], true) && ($to->definition()->isBattle() || $to->definition()->isPlaneswalker());
         }
 
         return ! isset($ability['to']) || $this->doneTo($ability['to'], $told['to'] ?? null, $whose, $source, $controller);
