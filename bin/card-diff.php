@@ -16,6 +16,7 @@ declare(strict_types=1);
  *
  *   php bin/card-diff.php AtomicCards.json.gz before.json    first run: saves how each card reads now
  *   php bin/card-diff.php AtomicCards.json.gz before.json    later runs: compares with that
+ *   php bin/card-diff.php AtomicCards.json.gz before.json 9999    the same, naming more than 25 cards of each kind
  *
  * AtomicCards.json.gz is from https://mtgjson.com/api/v5/; this script downloads
  * nothing. Exits with 1 when any card reads less than before. Reading a card is
@@ -52,8 +53,8 @@ if (($argv[1] ?? '') === '--part') {
     exit(0);
 }
 
-if ($argc !== 3 || ! is_file($argv[1])) {
-    fwrite(STDERR, "Usage: php bin/card-diff.php AtomicCards.json.gz SNAPSHOT\n");
+if ($argc < 3 || $argc > 4 || ! is_file($argv[1])) {
+    fwrite(STDERR, "Usage: php bin/card-diff.php AtomicCards.json.gz SNAPSHOT [NAMES]\n");
     exit(2);
 }
 [, $source, $snapshot] = $argv;
@@ -104,8 +105,9 @@ if (! is_file($snapshot)) {
 
 $before = json_decode(file_get_contents($snapshot), true, flags: JSON_THROW_ON_ERROR);
 $both = array_intersect_key($now, $before);
-$list = function (string $what, array $names): void {
-    printf("%s: %d%s\n", $what, count($names), $names === [] ? '' : '  '.implode(' | ', array_slice($names, 0, 25)));
+$most = (int) ($argv[3] ?? 25);
+$list = function (string $what, array $names) use ($most): void {
+    printf("%s: %d%s\n", $what, count($names), $names === [] ? '' : '  '.implode(' | ', array_slice($names, 0, $most)));
 };
 $list('Newly read whole', array_keys(array_filter($both, fn (array $card, string $name) => $card[2] === 0 && $before[$name][2] > 0, ARRAY_FILTER_USE_BOTH)));
 $list('Read whole before, but differently', array_keys(array_filter($both, fn (array $card, string $name) => $before[$name][2] === 0 && $card[2] === 0 && $card[1] !== $before[$name][1], ARRAY_FILTER_USE_BOTH)));

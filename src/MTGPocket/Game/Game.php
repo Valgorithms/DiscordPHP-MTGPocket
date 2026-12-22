@@ -146,6 +146,9 @@ final class Game
     /** Players who have passed in succession with nothing happening since. */
     public int $passes = 0;
 
+    /** Conditions about the source of an ability, which may have left or changed since: asked only as it triggers. */
+    private const string ABOUT_SOURCE = '/\b(?:self|counters|tapped|untapped|attacking|has_counter|enchanted|equipped|renowned|monstrous|entered_self|cast_it|cast_hand|spent|spent_none|unprepared|self_attacked)\b(?![^{]*\})/';
+
     /** Ways in {@see plays()} that are not casting a spell. */
     public const array SPECIAL_PLAYS = ['cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
 
@@ -198,6 +201,17 @@ final class Game
     public int $died = 0;
 
     public int $diedTurn = 0;
+
+    /**
+     * What happened this turn, for `if you sacrificed a permanent this turn`:
+     * what, who, the object, and what its card does not say (see {@see happens()}).
+     *
+     * @var list<array{string, int, int, string}>
+     */
+    public array $happened = [];
+
+    /** Each player's starting life, for `if your life total is greater than your starting life total`. */
+    public int $startingLife = GamePlayer::STARTING_LIFE;
 
     /** The last turn a nonland permanent left the battlefield, and the last turn a spell was cast for its warp cost, for Void. */
     public int $nonlandLeftTurn = 0;
@@ -313,6 +327,7 @@ final class Game
         }
 
         $game = new self($id, $seed);
+        $game->startingLife = $life;
         foreach (array_values($players) as $seat => $player) {
             $game->players[$seat] = new GamePlayer($seat, (string) $player['id'], (string) $player['name']);
             $game->players[$seat]->life = $life;
@@ -716,6 +731,7 @@ final class Game
     {
         $this->recordPosition();
         $this->turn++;
+        $this->happened = [];
         // The most recently created extra turn is taken first (rule 500.7).
         $this->active = $this->extraTurns !== [] ? array_shift($this->extraTurns) : $this->opponent($this->active);
         foreach ($this->players as $player) {
@@ -2049,6 +2065,9 @@ final class Game
                 }) !== []) {
                 $tax -= (int) $m[1];
             }
+            if (preg_match('/^costs (\d+) less when (.+)$/', $keyword, $m) && $this->conditionMet($m[2], $this->objects[$id], $seat)) {
+                $tax -= (int) $m[1];
+            }
             // `This spell costs {2} less to cast if it targets a tapped creature.`; before targets are chosen, if one could.
             if (preg_match('/^costs (\d+) less if it targets a tapped creature$/', $keyword, $m)) {
                 $candidates = $targets === null ? $this->permanents() : array_filter(array_map(fn ($target) => $this->targetObject((string) $target), $targets));
@@ -2196,7 +2215,7 @@ final class Game
         $pain = [];
         foreach ($payment['made'] ?? [] as $source => $type) {
             $object = $this->objects[$source];
-            if (in_array($type, $object->definition()->manaAbility['pain'] ?? [], true)) {
+            if (in_array($type, $this->manaOf($object)['pain'] ?? [], true)) {
                 $pain[] = [$object, "p:{$seat}", 1, false, $seat, $object->incarnation];
             }
         }
@@ -2258,7 +2277,7 @@ final class Game
         }
         foreach ($payment['made'] ?? [] as $source => $type) {
             $object = $this->objects[$source];
-            if (in_array($type, $object->definition()->manaAbility['pain'] ?? [], true)) {
+            if (in_array($type, $this->manaOf($object)['pain'] ?? [], true)) {
                 // Painful-mana damage is committed once, from its mana-ability source incarnation.
                 $this->note("{$object->name()} deals 1 damage to {$player->name} for {{$type}}.", $seat);
             }
@@ -2337,6 +2356,29 @@ final class Game
     }
 
     /**
+     * A permanent's mana ability as it is now, with the mana it makes only
+     * under a condition: `{T}: Add {W}. Activate only if you control a Plains.`
+     *
+     * @param GameObject $object
+     *
+     * @return array|null
+     */
+    private function manaOf(GameObject $object): ?array
+    {
+        $ability = $object->definition()->manaAbility;
+        if (! isset($ability['onlyIf'])) {
+            return $ability;
+        }
+        $colors = [$ability, ...array_filter($ability['onlyIf'], fn (array $only) => $this->conditionMet($only['if'], $object, $object->controller))];
+        $all = array_values(array_unique(array_merge(...array_column($colors, 'colors'))));
+        // A color that one of them makes without pain is never painful, and those come first.
+        $painless = array_merge(...array_map(fn (array $one) => array_diff($one['colors'], $one['pain'] ?? []), $colors));
+        $pain = array_values(array_diff($all, $painless));
+
+        return $all === [] ? null : ['count' => 1, 'colors' => [...array_diff($all, $pain), ...$pain]] + ($pain === [] ? [] : ['pain' => $pain]);
+    }
+
+    /**
      * A player's untapped permanents with a mana ability they can use.
      *
      * @param int $seat
@@ -2349,7 +2391,7 @@ final class Game
         // Chromatic Lantern: `Lands you control have "{T}: Add one mana of any color."`
         $lantern = array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands tap for any color')) !== [];
         foreach ($this->permanents($seat) as $object) {
-            $ability = $object->definition()->manaAbility;
+            $ability = $this->manaOf($object);
             if ($lantern && $object->definition()->isLand() && ($ability === null || (($ability['count'] ?? 0) === 1 && ! isset($ability['fixed']) && ! ($ability['filter'] ?? false) && ! ($ability['noTap'] ?? false) && ! ($ability['sacrifice'] ?? false)))) {
                 $ability = ['count' => 1, 'colors' => array_values(array_unique([...($ability['colors'] ?? []), 'W', 'U', 'B', 'R', 'G']))] + ($ability ?? []);
             }
@@ -2590,6 +2632,7 @@ final class Game
         $object->controller = $seat;
         $object->faceDown = $options['faceDown'];
         $object->transformed = $options['grave'] === 'disturb';
+        $object->spent = (string) ($payment['spent'] ?? '');
         if (! $options['faceDown'] && $card->additionalCost !== null && ! $orPaid) {
             $this->payAdditionalCost($seat, $card);
         }
@@ -2602,7 +2645,7 @@ final class Game
             'targets' => $targets,
         ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
-            'spent' => implode('', array_intersect(['W', 'U', 'B', 'R', 'G'], [...array_values($payment['made'] ?? []), ...array_keys(array_filter($payment['pool'] ?? []))])),
+            'spent' => $object->spent,
             // Compleated (rule 702.150): life paid for Phyrexian mana.
             'compleated' => in_array('compleated', $card->keywords, true) ? $payment['life'] - $wardLife : 0,
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
@@ -3229,6 +3272,10 @@ final class Game
         if (! $card->isCreature()) {
             $caster->noncreatureCastTurn = $this->turn;
         }
+        $this->happens('cast', $seat, $spell);
+        if ($from === GameObject::HAND) {
+            $this->happens('cast_hand', $seat, $spell);
+        }
         $kicked = $card->kicker !== null && $item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false);
         $events = [...($from === GameObject::GRAVEYARD ? ['cast_from_graveyard'] : []), ...($from === GameObject::EXILE ? ['cast_from_exile'] : []), ...($from !== GameObject::HAND ? ['cast_not_from_hand'] : []), ...($kicked ? ['cast_kicked'] : []), ...($caster->cast === 1 ? ['first_spell', ...($this->active !== $seat ? ['first_spell_opponent_turn'] : [])] : []), ...($caster->cast === 2 ? ['second_spell'] : []), ...($caster->cast === 3 ? ['third_spell'] : []), 'cast_spell', ($this->active !== $seat ? 'cast_spell_opponent_turn' : 'cast_spell_your_turn'), ...($card->isCreature() ? ['cast_creature'] : ['cast_noncreature']), ...($card->is('Artifact') ? ['cast_artifact'] : []), ...($card->is('Enchantment') ? ['cast_enchantment'] : []), ...($card->isPermanentCard() ? [] : ['cast_instant_sorcery']),
             ...(array_intersect(['Spirit', 'Arcane'], $card->subtypes) !== [] ? ['cast_spirit_arcane'] : []),
@@ -3821,6 +3868,9 @@ final class Game
         if ($this->splitSecond() !== null) {
             return 'Nothing can be activated while a spell with split second is on the stack.';
         }
+        if (isset($object->printed()->altCosts['regrowOnly']) && ! $this->conditionMet($object->printed()->altCosts['regrowOnly'], $object, $seat)) {
+            return "You can't activate that now.";
+        }
         if ($this->payFor($seat, $object->printed()->altCosts['regrow']) === null) {
             return "You cannot pay {$object->printed()->altCosts['regrow']}.";
         }
@@ -3885,6 +3935,13 @@ final class Game
             return;
         }
 
+        // An intervening "if" is asked again as the ability resolves (rule 603.4).
+        if ($ability && isset($item['if']) && ! $this->conditionMet($item['if'], $object, $item['controller'])) {
+            $this->log("{$name} does nothing: its condition no longer holds.");
+
+            return;
+        }
+
         // Gift: the opponent gets it before the spell's other effects.
         if (! $ability && ($item['kicked'] ?? false) && isset($card->altCosts['gift'])) {
             $this->giveGift($this->opponent($item['controller']), (string) $card->altCosts['gift'], $object);
@@ -3913,14 +3970,6 @@ final class Game
             }
             foreach (($item['escaped'] ?? false) ? $card->keywords : [] as $keyword) {
                 if (preg_match('/^escapes with (\d+)$/', $keyword, $m)) {
-                    $object->addCounters('+1/+1', (int) $m[1]);
-                }
-            }
-            foreach ($card->keywords as $keyword) {
-                if (preg_match('/^raid counters (\d+)$/', $keyword, $m) && $this->players[$item['controller']]->attackedTurn === $this->turn) {
-                    $object->addCounters('+1/+1', (int) $m[1]);
-                }
-                if (preg_match('/^enters counters (\d+) if (.+)$/', $keyword, $m) && $this->conditionMet($m[2], $object, $item['controller'])) {
                     $object->addCounters('+1/+1', (int) $m[1]);
                 }
             }
@@ -4891,14 +4940,42 @@ final class Game
      */
     private function conditionMet(string $condition, GameObject $source, int $controller): bool
     {
+        // Joined conditions, of one join only; see ConditionText.
+        foreach ([' OR ' => true, ' AND ' => false] as $join => $enough) {
+            if (str_contains($condition, $join)) {
+                foreach (explode($join, $condition) as $part) {
+                    if ($this->conditionMet($part, $source, $controller) === $enough) {
+                        return $enough;
+                    }
+                }
+
+                return ! $enough;
+            }
+        }
+        if (str_starts_with($condition, 'NOT ')) {
+            return ! $this->conditionMet(substr($condition, 4), $source, $controller);
+        }
         [$kind, $n] = explode(' ', $condition.' 0');
         // `if you control two or more other tapped creatures`: `controls_others {creature&tapped}_2`.
-        if (preg_match('/^(opp_|no_)?controls(_others?)? (\{.+\})(?:_(\d+))?$/', $condition, $m)) {
-            $n = count(array_filter($this->permanents(), fn (GameObject $o) => ($o->controller !== $controller) === ($m[1] === 'opp_') && ($m[2] === '' || $o->id !== $source->id)
+        if (preg_match('/^(opp_|no_|all_)?controls(_others?)? (\{.+\})(?:_(\d+))?$/', $condition, $m)) {
+            $n = count(array_filter($this->permanents(), fn (GameObject $o) => ($m[1] === 'all_' || ($o->controller !== $controller) === ($m[1] === 'opp_')) && ($m[2] === '' || $o->id !== $source->id)
                 && $this->selects($o, Selector::described($m[3]) ?? 'any', $controller, $source)));
 
             return $m[1] === 'no_' ? $n === 0 : $n >= (int) ($m[4] ?? 1);
         }
+        // `happened you sacrificed other 1 {artifact}`, `gy 2 {instant|sorcery}`, `self {creature}`.
+        if (preg_match('/^happened (you|opp|any) (\w+) (other|-) (\d+) (\{.+\})$/', $condition, $m)) {
+            return $this->timesHappened($m[2], $m[1], $m[5], $m[3] === 'other' ? $source->id : null, $controller) >= (int) $m[4];
+        }
+        if (preg_match('/^gy (\d+) (\{.+\})$/', $condition, $m)) {
+            return $this->perCount($controller, "gy:{$m[2]}", $source) >= (int) $m[1];
+        }
+        if (preg_match('/^self (\{.+\})$/', $condition, $m)) {
+            return $source->zone === GameObject::BATTLEFIELD && $this->selects($source, Selector::described($m[1]) ?? '', $controller, $source);
+        }
+        $you = $this->players[$controller];
+        $opponents = array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost);
+        $anyone = fn (array $players, \Closure $fits) => array_filter($players, $fits) !== [];
 
         return match ($kind) {
             'unprepared' => ! $source->prepared,
@@ -4968,8 +5045,88 @@ final class Game
             'lands_behind' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && $this->countYours($player->seat, 'land') > $this->countYours($controller, 'land')) !== [],
             'creatures_behind' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && $this->countYours($player->seat, 'creature') > $this->countYours($controller, 'creature')) !== [],
             'life_behind' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && $player->life > $this->players[$controller]->life) !== [],
+            'sorcery' => $this->sorcerySpeed($controller),
+            'blessed' => $you->blessed,
+            'speed' => $you->speed >= (int) $n,
+            'drawn' => $you->drawnTurn === $this->turn && $you->drawn >= (int) $n,
+            'lost_life' => $you->lostLifeOnTurn === $this->turn,
+            'life_over' => $you->life >= $this->startingLife + (int) $n,
+            'any_hand_le' => $anyone([$you, ...$opponents], fn (GamePlayer $player) => count($player->hand) <= (int) $n),
+            'hand_lead' => ! $anyone($opponents, fn (GamePlayer $player) => count($player->hand) >= count($you->hand)),
+            'opp_hand_ge' => $anyone($opponents, fn (GamePlayer $player) => count($player->hand) >= (int) $n),
+            'opp_hand_le' => $anyone($opponents, fn (GamePlayer $player) => count($player->hand) <= (int) $n),
+            'opp_poison' => $anyone($opponents, fn (GamePlayer $player) => $player->poison >= (int) $n),
+            'opp_damaged' => $anyone($opponents, fn (GamePlayer $player) => $player->damagedOnTurn === $this->turn),
+            'greatest' => $this->hasGreatest((string) $n, $controller),
+            'entered_self' => array_filter($this->happened, fn (array $fact) => $fact[0] === 'entered' && $fact[2] === $source->id) !== [],
+            'renowned' => $source->renowned,
+            'monstrous' => $source->monstrous,
+            // `counters oil 2`
+            'counters' => $source->counter((string) $n) >= (int) explode(' ', $condition)[2],
+            // `spent RRR` (adamant): so much mana of the color was spent to cast it.
+            'spent' => array_filter(count_chars((string) $n, 1), fn (int $least, int $color) => substr_count($source->spent, chr($color)) < $least, ARRAY_FILTER_USE_BOTH) === [],
+            'spent_none' => $source->spent === '',
             default => false,
         };
+    }
+
+    /**
+     * Writes down that something happened this turn, for {@see timesHappened()}.
+     *
+     * @param string     $what   `entered`, `left`, `buried` (put into a graveyard from the battlefield), `sacrificed`, `discarded`,
+     *                           `descended`, `left_graveyard`, `cast` or `cast_hand`.
+     * @param int        $seat   Whose doing or whose permanent it was.
+     * @param GameObject $object As it was then: before it moves, when it leaves.
+     *
+     * @return void
+     */
+    private function happens(string $what, int $seat, GameObject $object): void
+    {
+        $this->happened[] = [$what, $seat, $object->id, ($this->isCreature($object) ? 'c' : '').($object->faceDown ? 'd' : '').($object->transformed ? 't' : '')];
+    }
+
+    /**
+     * How often something happened this turn to an object of a kind.
+     *
+     * @param string   $what       See {@see happens()}.
+     * @param string   $who        `you`, `opp` or `any`.
+     * @param string   $kind       A selector in braces, about what its card says.
+     * @param int|null $except     An object that does not count.
+     * @param int      $controller Who `you` is.
+     *
+     * @return int
+     */
+    private function timesHappened(string $what, string $who, string $kind, ?int $except, int $controller): int
+    {
+        return count(array_filter($this->happened, function (array $fact) use ($what, $who, $kind, $except, $controller): bool {
+            [$did, $seat, $id, $was] = $fact;
+            if ($did !== $what || $id === $except || $who !== 'any' && ($seat === $controller) !== ($who === 'you')) {
+                return false;
+            }
+            $card = $this->objects[$id]->printed();
+            $card = match (true) {
+                str_contains($was, 'd') => CardDefinition::of($card->faceDownCard()),
+                str_contains($was, 't') => $card->back ?? $card,
+                default => $card,
+            };
+
+            return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => $term === 'creature' ? str_contains($was, 'c') : Selector::cardTerm($card, $term));
+        }));
+    }
+
+    /** Whether a player controls a creature with the greatest power or toughness, or tied for it. */
+    private function hasGreatest(string $what, int $controller): bool
+    {
+        $yours = $most = null;
+        foreach ($this->permanents() as $object) {
+            if ($this->isCreature($object)) {
+                $value = $what === 'power' ? $this->power($object) : $this->toughness($object);
+                $most = max($most ?? $value, $value);
+                $yours = $object->controller === $controller ? max($yours ?? $value, $value) : $yours;
+            }
+        }
+
+        return $yours !== null && $yours === $most;
     }
 
     /**
@@ -5087,7 +5244,8 @@ final class Game
                 'kinds' => self::targetKindsOf($ability['effects']),
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
-            ] + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : []);
+            ] + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
+                + (isset($ability['if']) && ! preg_match(self::ABOUT_SOURCE, $ability['if']) ? ['if' => $ability['if']] : []);
         }
     }
 
@@ -5321,7 +5479,7 @@ final class Game
             'effects' => $ability['effects'],
             'kinds' => $ability['kinds'],
             'label' => $ability['label'],
-        ] + (array_key_exists('uncounterable', $ability) ? ['uncounterable' => $ability['uncounterable']] : []);
+        ] + (array_key_exists('uncounterable', $ability) ? ['uncounterable' => $ability['uncounterable']] : []) + (isset($ability['if']) ? ['if' => $ability['if']] : []);
         $this->passes = 0;
         $named = array_map(fn (string $target) => $this->describeTarget($target), $targets);
         $line = "{$ability['label']} {$verb}".($named === [] ? '' : ' targeting '.implode(', ', $named));
@@ -5671,6 +5829,7 @@ final class Game
      */
     private function discardedBy(int $seat, int $id): void
     {
+        $this->happens('discarded', $seat, $this->objects[$id]);
         foreach ($this->permanents() as $permanent) {
             if ($permanent->controller === $seat) {
                 $this->trigger($permanent, 'you_discard_kind', $seat, null, $id);
@@ -5695,6 +5854,7 @@ final class Game
         $characteristics = $this->deathObserverBatch?->characteristicsOf($object);
         $watchers = $characteristics !== null ? $this->deathObserverBatch->observers : array_map(fn (GameObject $watcher) => clone $watcher, $this->permanents());
         $characteristics ??= new DepartureCharacteristics($object->definition(), $this->isCreature($object), manaValue: $object->battlefieldManaValue());
+        $this->happens('sacrificed', $seat, $object);
         $this->moveTo($object, GameObject::GRAVEYARD);
         foreach ($watchers as $watcher) {
             $actual = $this->objects[$watcher->id];
@@ -7731,8 +7891,11 @@ final class Game
         // `… a +1/+1 counter on it for each creature you control`: counted before it enters, so it never counts itself.
         $perCounters = ! $faceDown && is_string($card->entersWithCounters) && str_starts_with($card->entersWithCounters, 'per:')
             ? $this->perCount($controller, substr($card->entersWithCounters, 4), $object) : null;
+        // The mana spent to cast it, for what its abilities ask as it enters.
+        $spent = $object->zone === GameObject::STACK ? $object->spent : '';
         $this->removeFromZone($object);
         $object->moveTo(GameObject::BATTLEFIELD);
+        $object->spent = $spent;
         // Celebration: nonland permanents that entered under each player's control this turn.
         if ($faceDown || ! $card->isLand()) {
             $entrant = $this->players[$controller];
@@ -7749,6 +7912,7 @@ final class Game
         $card = $object->definition();
         $object->controller = $controller;
         $object->sick = true;
+        $this->happens('entered', $controller, $object);
         $object->prepared = ! $faceDown && in_array('enters prepared', $card->keywords, true) && $card->prepare !== null;
         $untapped = $card->entersTappedUnless === null || $this->entersUntapped($object, $controller, $payLife ?? false);
         $object->tapped = $tapped || $card->entersTapped || ! $untapped
@@ -7812,6 +7976,15 @@ final class Game
         $object->alt = $entryState['alt'] ?? null;
         $object->endExileContext = $entryState['endExileContext'] ?? null;
         $object->cast = $entryState['cast'] ?? '';
+        // `… enters with a +1/+1 counter on it if …`, however it enters.
+        foreach ($faceDown ? [] : $card->keywords as $keyword) {
+            if (preg_match('/^raid counters (\d+)$/', $keyword, $m) && $this->players[$controller]->attackedTurn === $this->turn) {
+                $object->addCounters('+1/+1', (int) $m[1]);
+            }
+            if (preg_match('/^enters counters (minus )?(\d+) if (.+)$/', $keyword, $m) && $this->conditionMet($m[3], $object, $controller)) {
+                $object->addCounters($m[1] === '' ? '+1/+1' : '-1/-1', (int) $m[2]);
+            }
+        }
         $object->unearthed = $entryState['unearthed'] ?? false;
         if ($object->unearthed || ($entryState['haste'] ?? false)) {
             $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']];
@@ -8136,6 +8309,9 @@ final class Game
     private function entersUntapped(GameObject $object, int $controller, bool $payLife = false): bool
     {
         $unless = $object->definition()->entersTappedUnless;
+        if (isset($unless['if'])) {
+            return $this->conditionMet($unless['if'], $object, $controller);
+        }
         if (isset($unless['reveal'])) {
             return array_filter($this->players[$controller]->hand, fn (int $id) => $id !== $object->id && $this->isOfType($this->objects[$id], $unless['reveal'], $object)) !== [];
         }
@@ -8222,6 +8398,10 @@ final class Game
         $departingCharacteristics = $leaves ? new DepartureCharacteristics($object->definition(), $this->isCreature($object), manaValue: $object->battlefieldManaValue()) : null;
         $departingDefinition = $departingCharacteristics?->definition;
         if ($leaves) {
+            $this->happens('left', $controller, $object);
+            if ($toGraveyard) {
+                $this->happens('buried', $controller, $object);
+            }
             $damageSource = clone $object;
             $damageSource->lastKnownDamage = $damageSource->lastKnownStatistics = [];
             $object->lastKnownDamage[$incarnation] = ['object' => $damageSource->toArray(),
@@ -8286,6 +8466,9 @@ final class Game
         foreach ($cardIdentities as $id => $isCard) {
             $card = $this->objects[$id];
             if ($isCard && $card->zone === GameObject::GRAVEYARD && $from !== GameObject::GRAVEYARD) {
+                if ($card->printed()->isPermanentCard()) {
+                    $this->happens('descended', $card->owner, $card);
+                }
                 // From-anywhere abilities use post-event sources, not departure lookback.
                 foreach ($this->permanents($card->owner) as $observer) {
                     if ($this->deathObserverBatch?->characteristicsOf($observer) === null) {
@@ -8411,6 +8594,7 @@ final class Game
                 $owner->library = $remove($owner->library);
                 break;
             case GameObject::GRAVEYARD:
+                $this->happens('left_graveyard', $object->owner, $object);
                 $owner->graveyard = $remove($owner->graveyard);
                 break;
             case GameObject::EXILE:
@@ -9389,11 +9573,15 @@ final class Game
                     && (Selector::described($anthem['subtype']) !== null ? $this->isOfType($object, $anthem['subtype'], $source)
                         : in_array($anthem['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true))));
             }
+            // `Equipped creature has flying as long as …`: what it is attached to, whoever controls that.
+            if ($source->attachedTo === $object->id && ! $source->faceDown) {
+                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['attached'] ?? false) && $this->conditionMet($anthem['if'], $source, $source->controller)));
+            }
             if ($source->controller !== $object->controller || $source->faceDown) {
                 continue;
             }
             foreach ($sourceAnthems as $anthem) {
-                if (($anthem['enchantedPlayer'] ?? false) || ($anthem['opponents'] ?? false) || ! $this->gained($source, $anthem) || (($anthem['withCounter'] ?? false) && ($anthem['withCounter'] === 'any' ? array_filter($object->counters) === [] : $object->counter('+1/+1') === 0))) {
+                if (($anthem['attached'] ?? false) || ($anthem['enchantedPlayer'] ?? false) || ($anthem['opponents'] ?? false) || ! $this->gained($source, $anthem) || (($anthem['withCounter'] ?? false) && ($anthem['withCounter'] === 'any' ? array_filter($object->counters) === [] : $object->counter('+1/+1') === 0))) {
                     continue;
                 }
                 if (($anthem['chosenType'] ?? false) && ! in_array($source->chosen, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
@@ -9651,6 +9839,8 @@ final class Game
             'warpedTurn' => $this->warpedTurn,
             'died' => $this->died,
             'diedTurn' => $this->diedTurn,
+            'happened' => $this->happened,
+            'startingLife' => $this->startingLife,
             'spellsTurn' => $this->spellsTurn,
             'spellsBefore' => $this->spellsBefore,
             'dayNight' => $this->dayNight,
@@ -9734,7 +9924,7 @@ final class Game
             'effects' => array_values((array) $item['effects']),
             'kinds' => array_values(array_map('strval', (array) $item['kinds'])),
             'label' => (string) $item['label'],
-        ] + (array_key_exists('uncounterable', $item) ? ['uncounterable' => $item['uncounterable']] : []) : array_filter([
+        ] + (array_key_exists('uncounterable', $item) ? ['uncounterable' => $item['uncounterable']] : []) + (isset($item['if']) ? ['if' => (string) $item['if']] : []) : array_filter([
             'modes' => array_values(array_map('intval', (array) ($item['modes'] ?? []))),
             'kicked' => (bool) ($item['kicked'] ?? false),
             'kicks' => (int) ($item['kicks'] ?? 0),
@@ -9760,6 +9950,7 @@ final class Game
             'label' => (string) $trigger['label'],
             'text' => (string) ($trigger['text'] ?? ''),
         ] + (isset($trigger['modes']) ? ['modes' => array_values((array) $trigger['modes']), 'choose' => (array) $trigger['choose']] : [])
+            + (isset($trigger['if']) ? ['if' => (string) $trigger['if']] : [])
             + (array_key_exists('orderId', $trigger) ? ['orderId' => $trigger['orderId']] : [])
             + (($data['wardExecution']['enabled'] ?? false) && array_key_exists('targets', $trigger) ? ['targets' => $trigger['targets']] : []), (array) ($data['pendingTriggers'] ?? [])));
         $game->pendingChoice = isset($data['pendingChoice']) ? (array) $data['pendingChoice'] : null;
@@ -9806,6 +9997,9 @@ final class Game
         $game->warpedTurn = (int) ($data['warpedTurn'] ?? 0);
         $game->died = (int) ($data['died'] ?? 0);
         $game->diedTurn = (int) ($data['diedTurn'] ?? 0);
+        $game->happened = array_values((array) ($data['happened'] ?? []));
+        // A game saved before this was kept: only Commander starts elsewhere.
+        $game->startingLife = (int) ($data['startingLife'] ?? (($data['commanders'] ?? []) !== [] ? 40 : GamePlayer::STARTING_LIFE));
         $game->spellsTurn = (int) ($data['spellsTurn'] ?? 0);
         $game->spellsBefore = (int) ($data['spellsBefore'] ?? 0);
         $game->dayNight = isset($data['dayNight']) ? (string) $data['dayNight'] : null;
