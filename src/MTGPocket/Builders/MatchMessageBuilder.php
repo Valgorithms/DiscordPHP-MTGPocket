@@ -64,6 +64,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
     private const array PICKS = [
         'populate' => ['status' => 'choose which token to populate for', 'select' => 'Copy this token…', 'prompt' => 'choose a creature token you control. You create a token that is a copy of it.'],
         'copy' => ['status' => 'choose what to copy with', 'select' => 'Enter as a copy of…', 'prompt' => 'it may enter as a copy of one of these. If you choose none, it enters as itself.'],
+        'one' => ['status' => 'choose one permanent for', 'select' => 'Choose…', 'prompt' => 'choose one of these. It is not a target.'],
         'enchant' => ['status' => 'choose what to enchant with', 'select' => 'Enchant…', 'prompt' => 'it enters as an Aura. Choose what it enchants.'],
     ];
 

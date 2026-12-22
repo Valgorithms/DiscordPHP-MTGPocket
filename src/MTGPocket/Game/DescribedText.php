@@ -329,7 +329,7 @@ trait DescribedText
             $part === 'costReductions' && $key === 'kind', $part === 'tappedUnless' && $key === 'reveal' => $live ? null : "/^(){$card}()$/",
             $part === 'mana' && $key === 'countPer', $part === 'activated' && $key === 1 => "/^(){$name}s?()$/",
             $part === 'keywords' && str_starts_with($value, 'costs ') && str_contains($value, ':{') => $live && str_contains($value, 'gy:') ? null : "/^(costs \\d+ less for each (?:yours|gy):)\\{{$standIn}\\}()$/",
-            $part === 'keywords' => "/^(affinity for |(?:can't be blocked|blockable only) by |costs \\d+ less if you control |can't (?:attack|block) unless you control (?:another )?|gets \\+\\d+\\/\\+\\d+ for each (?:other )?|enters counters \\d+ if controls(?:_other)? ".($live ? '' : '|protection from ')."){$card}()$/",
+            $part === 'keywords' => "/^(affinity for |(?:can't be blocked|blockable only) by |costs \\d+ less if you control |can't (?:attack|block) unless you control (?:another )?|gets \\+\\d+\\/\\+\\d+ for each (?:other )?|enters counters (?:minus )?\\d+(?: [a-z ]+)? if controls(?:_other)? ".($live ? '' : '|protection from ')."){$card}()$/",
             default => null,
         };
 

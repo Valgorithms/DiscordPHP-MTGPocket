@@ -56,6 +56,7 @@ final class TextParser
     use DescribedText;
     use QuotedText;
     use CopyText;
+    use CounterText;
     use GraveyardText;
     use TokenText;
     use TriggerText;
@@ -638,11 +639,8 @@ final class TextParser
 
                 continue;
             }
-            // `Each other creature you control enters with an additional +1/+1 counter on it.`, `… other Elf …`, `… other non-Human creature …`,
-            // and `Creatures you control enter with an additional +1/+1 counter on them.`, itself included; see Game::putOntoBattlefield().
-            if (! $spell && preg_match('/^(?:Each (other )?(creature|(non-)?[A-Z][a-z]+(?: creature)?) you control enters|(Creatures) you control enter)(?: the battlefield)? with an additional \+1\/\+1 counter on (?:it|them)\.$/', $line, $match)
-                && ($kind = in_array($match[2], ['creature', ''], true) ? 'Creature' : self::subtypeOf(explode(' ', substr($match[2], strlen($match[3] ?? '')))[0])) !== null) {
-                $result['keywords'][] = ($match[1] !== '' ? 'others' : 'creatures').' enter with counter '.($match[3] ?? '').$kind;
+            if (! $spell && ($enter = self::othersEnterWithCounters($line)) !== null) {
+                array_push($result['keywords'], ...$enter);
 
                 continue;
             }
@@ -1266,7 +1264,7 @@ final class TextParser
     private static function sentences(string $line): array
     {
         // `tap target creature an opponent controls and put a stun counter on it.`: two sentences, see modifies().
-        $line = preg_replace('/\b(tap target [^.]+?) and put a stun counter on it\./i', '$1. Put a stun counter on it.', $line);
+        $line = preg_replace('/\b(tap target [^.]+?) and put (\w+) stun counters? on it\./i', '$1. Put $2 stun counters on it.', $line);
 
         return array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''));
     }
@@ -1956,6 +1954,9 @@ final class TextParser
         if (preg_match('/^CARDNAME enters(?: the battlefield)? with (\w+) \+1\/\+1 counters? on it\.?$/', $line, $match) && ($n = self::amount($match[1])) !== null) {
             $result['counters'] = $n;
 
+            return true;
+        }
+        if (self::entersWithCounters($line, $result)) {
             return true;
         }
         // `CARDNAME enters with a +1/+1 counter on it for each other creature you control.`: counted as it enters; see Game::perCount().
@@ -3212,6 +3213,10 @@ final class TextParser
             if ($found === null && $effects !== [] && str_starts_with($sentence, 'Then ')) {
                 $found = self::sentenceEffects(ucfirst(substr($sentence, 5)));
             }
+            // `Put a +1/+1 counter on CARDNAME. It gains flying until end of turn.`: still about CARDNAME.
+            if ($found === null && ($effects[array_key_last($effects) ?? -1]['self'] ?? false) && ($about = (string) preg_replace(['/^(Then )?(?:it|he|she|they) (?=\w)/i', '/\b(on|from) (?:it|him|her|them)$/'], ['CARDNAME ', '$1 CARDNAME'], $sentence)) !== $sentence) {
+                $found = self::sentenceEffects((string) preg_replace('/^CARDNAME (gain|get|have|become)(?= )/', 'CARDNAME $1s', $about));
+            }
             if ($found === null) {
                 return null;
             }
@@ -3589,6 +3594,9 @@ final class TextParser
         if (($effect = self::effect($sentence)) !== null || ($effect = self::typedEffect($sentence)) !== null) {
             return [$effect];
         }
+        if (($effects = self::countersOn($sentence)) !== null) {
+            return $effects;
+        }
         // `When CARDNAME dies, you gain life equal to its toughness.`: its own power or toughness as it last was (a target's is read in modifies()).
         if (preg_match("/^((?:.+ )?(?:[Gg]ains?|[Ll]oses?|[Dd]raws?)) (life|cards) equal to (?:its|CARDNAME's) (power|toughness)$/", $sentence, $m)
             && ($found = self::effect("{$m[1]} 1 ".($m[2] === 'cards' ? 'card' : 'life'))) !== null && in_array($found['type'], ['gain_life', 'lose_life', 'draw'], true) && ($found['amount'] ?? null) === 1) {
@@ -3727,7 +3735,10 @@ final class TextParser
             && count($withTarget = array_keys(array_filter($found, fn (array $effect) => isset($effect['target'])))) === 1) {
             $effect = $found[$withTarget[0]];
             $effect['target'] = '?'.$effect['target'];
-            array_splice($found, $withTarget[0], 1, self::repeatedTargets($effect, $n));
+            // What else happens to that target happens to each of them.
+            $more = array_slice($found, $withTarget[0] + 1);
+            $more = $more !== [] && count(array_column($more, 'sameTarget')) === count($more) ? $more : [];
+            array_splice($found, $withTarget[0], 1 + count($more), array_merge(...array_map(fn (array $each) => [$each, ...$more], self::repeatedTargets($effect, $n))));
 
             return $found;
         }
@@ -4117,7 +4128,7 @@ final class TextParser
             $tapped[] = $i;
         }
         $freeze = preg_match("/^(?:It|They|That creature|Those creatures|That permanent|Those permanents) (?:doesn't|don't) untap during (?:its|their) (?:controller's next untap step|controllers' next untap steps)$/i", $sentence);
-        if ($tapped !== [] && ($freeze || preg_match('/^Put a stun counter on (?:it|that creature|that permanent|each of them)$/i', $sentence))) {
+        if ($tapped !== [] && ($freeze || preg_match('/^Put (?:a stun counter|a stun counters) on (?:it|that creature|that permanent|each of them)$/i', $sentence))) {
             foreach ($tapped as $i) {
                 $effects[$i][$freeze ? 'freeze' : 'stun'] = $freeze ? true : 1;
             }
@@ -4126,6 +4137,14 @@ final class TextParser
         }
         if (preg_match('/^(?:It|They|That token|Those tokens) gains? haste until end of turn$/', $sentence) && $effects[$last]['type'] === 'token') {
             $effects[$last]['haste'] = true;
+
+            return true;
+        }
+        // `Untap target creature. Put a +1/+1 counter and a flying counter on it.`: on the target before.
+        if ((isset($effects[$last]['target']) && self::isObjectTarget($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && ! isset($effects[$last]['distinctTargets'])
+            && preg_match('/^(?:Then )?([Pp]ut|[Rr]emove) (.+? counters?) (?:on|from) (?:it|that (?:creature|permanent|land|artifact|planeswalker|Vehicle))$/', $sentence, $m)
+            && ($put = self::countersOn(ucfirst($m[1])." {$m[2]} ".(strtolower($m[1]) === 'put' ? 'on' : 'from').' CARDNAME')) !== null) {
+            array_push($effects, ...array_map(fn (array $effect) => ['sameTarget' => true] + array_diff_key($effect, ['self' => true]), $put));
 
             return true;
         }
