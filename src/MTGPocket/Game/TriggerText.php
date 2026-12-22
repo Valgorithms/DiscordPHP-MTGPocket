@@ -1006,6 +1006,9 @@ trait TriggerText
         if (in_array($event, ['dies', 'to_graveyard'], true) && preg_match('/^you may exile (?:it|CARDNAME)\. If you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ['exile self', $match[1]];
         }
+        if (in_array($event, ['dies', 'to_graveyard'], true) && preg_match('/^you may exile (?:it|CARDNAME)\. When you do, (.+)$/u', $text, $match)) {
+            [$pay, $text] = ['exile self', "afterwards: {$match[1]}"];
+        }
         // `you may exile a card from your graveyard. If you do, …`, `you may return a land you control to its owner's hand. …`: see Game's `pay` effect.
         if (preg_match("/^you may (?:exile (a|two|three) cards? from your graveyard|return a land you control to its owner's hand)\\. (?:If|When) you do, (.+)$/u", $text, $match)) {
             [$pay, $text] = [$match[1] !== '' ? 'exile grave '.self::amount($match[1] === 'a' ? 'one' : $match[1]) : 'bounce land', $match[2]];

@@ -56,6 +56,7 @@ final class TextParser
     use DescribedText;
     use QuotedText;
     use CopyText;
+    use GraveyardText;
     use TokenText;
     use TriggerText;
 
@@ -3101,7 +3102,7 @@ final class TextParser
     private static function remembered(string $as, string $text): ?array
     {
         if (! array_key_exists($text, self::$known[$as])) {
-            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text);
+            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
                 self::$known[$as] = [];
@@ -3110,6 +3111,49 @@ final class TextParser
         }
 
         return self::$known[$as][$text];
+    }
+
+    /**
+     * `Mill four cards. When you do, return target creature card …`: a
+     * triggered ability of its own (rule 603.12), whose targets are chosen
+     * once the first part is done.
+     *
+     * @param string $text
+     *
+     * @return array[]|null
+     */
+    private static function reflexive(string $text): ?array
+    {
+        // What a choice or a payment leads to; see below.
+        if (preg_match('/^afterwards: (.+)$/s', $text, $m)) {
+            $then = self::effects(ucfirst($m[1]));
+            // What only the first part or its trigger knows is not passed on.
+            if ($then === null || preg_match('/"(?:entering|thatPlayer|thatSpell|thatObject)"|that_much|combat_dealt|sacrificed|milled|THATONE/i', (string) json_encode($then)) || ($then[0]['sameTarget'] ?? false)) {
+                return null;
+            }
+
+            return [['type' => 'reflexive', 'text' => ucfirst($m[1]), 'effects' => $then]];
+        }
+        if (! preg_match('/^((?:.+?\. )??)([^.]+)\. When you do, (.+)$/s', $text, $m)) {
+            return null;
+        }
+        if (preg_match('/^you may discard a card$/i', $m[2])) {
+            $then = self::effects("afterwards: {$m[3]}");
+            $before = $m[1] === '' ? [] : self::effects($m[1]);
+
+            return $then === null || $before === null ? null : [...$before, ['type' => 'pay', 'cost' => 'discard', 'then' => $then]];
+        }
+        if (preg_match('/^you may /i', $m[2])) {
+            return self::costedEffects("{$m[1]}{$m[2]}. If you do, afterwards: {$m[3]}");
+        }
+        $first = self::effects("{$m[1]}{$m[2]}.");
+        $then = self::effects("afterwards: {$m[3]}");
+        $last = $first === null ? [] : $first[array_key_last($first)];
+        if ($then === null || ! in_array($last['type'] ?? null, ['mill', 'token', 'surveil', 'scry', 'amass', 'counters', 'draw', 'sacrifice'], true) || isset($last['target'])) {
+            return null;
+        }
+
+        return [...$first, ($last['type'] === 'sacrifice' ? ['once' => 'sacrificed'] : []) + $then[0]];
     }
 
     /** Reads a text for {@see effects()}. */
@@ -3663,6 +3707,19 @@ final class TextParser
         // `Up to two target creatures (each) get +2/+2 until end of turn.`: as `… target creatures gets …`.
         if (preg_match('/^(up to \w+ target creatures(?: [^.]*?)??) (?:each )?get (.+)$/i', $sentence, $m)) {
             return self::sentenceEffects($m[1].' gets '.preg_replace('/^(\S+ and) gain /', '$1 gains ', $m[2]));
+        }
+        // `Return up to one target creature card and up to one target land card from your graveyard to your hand.`: one after the other.
+        if (preg_match('/^((?:return|exile|put) )((?:up to one )?target [^.]*?cards?) and ((?:up to one )?target [^.]*?cards?)( from (?:your|a) graveyard\b[^,.]*)$/i', $sentence, $m)
+            && ($one = self::sentenceEffects($m[1].$m[2].$m[4])) !== null && ($two = self::sentenceEffects($m[1].$m[3].$m[4])) !== null) {
+            return [...$one, ...$two];
+        }
+        // `Return two target creature cards …`, `Exile one or two target cards …`: so many different targets.
+        if (preg_match('/^((?:return|exile|put|destroy|tap|untap) )(one or )?(two|three) (target .+)$/i', $sentence, $m)
+            && ($found = self::sentenceEffects($m[1].str_replace(["to their owners' hands", "of their owners' libraries", "of their owner's library"], ["to its owner's hand", "of its owner's library", "of its owner's library"], (string) preg_replace('/^((?:[\w\/-]+ )*?)(\w+)s\b/', '$1$2', $m[4])))) !== null
+            && count($found) === 1 && isset($found[0]['target']) && ! str_starts_with($found[0]['target'], '?')) {
+            $found = self::repeatedTargets($found[0], (int) self::amount($m[3]));
+
+            return $m[2] === '' ? $found : array_map(fn (array $effect, int $i) => $i === 0 ? $effect : ['target' => "?{$effect['target']}"] + $effect, $found, array_keys($found));
         }
         // "Return up to two target creature cards from your graveyard to your hand": that many optional targets.
         if (preg_match('/^(.*)\bup to (two|three|four|five) target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2]))
@@ -4480,10 +4537,6 @@ final class TextParser
         if (preg_match("/^({$targets}) deals damage to itself equal to its power$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? '', self::CREATURE_KINDS, true)) {
             return ['type' => 'self_damage', 'target' => self::TARGETS[strtolower($m[1])]];
         }
-        // `Put target card from a graveyard on the bottom of its owner's library.` (Junktroller)
-        if (preg_match("/^put (target card from a graveyard|target card from your graveyard) on (top|the bottom) of (?:its owner's|your) library$/i", $s, $m)) {
-            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => strtolower($m[2]) !== 'top'];
-        }
         if (preg_match("/^({$targets})'s owner puts it on (?:their choice of )?the top or bottom of their library$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => false];
         }
@@ -4737,24 +4790,9 @@ final class TextParser
         if (preg_match('/^(untap|tap) (that creature|that permanent|it)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'sameTarget' => true];
         }
-        // `Return target land card from your graveyard to the battlefield tapped.`: any permanent card returns to the battlefield.
-        if (preg_match("/^return ({$targets}) to (your hand|the battlefield)( tapped)?$/i", $s, $m)
-            && in_array($kind = self::TARGETS[strtolower($m[1])], ['creature_card_yours', 'creature_card_yours_other', 'legendary_creature_card_yours', 'card_yours', 'instant_sorcery_card_yours', 'artifact_card_yours', 'land_card_yours', 'enchantment_card_yours', 'permanent_card_yours'], true)
-            && ($m[2] === 'your hand' ? ! isset($m[3]) : ! in_array($kind, ['card_yours', 'instant_sorcery_card_yours'], true))) {
-            return ['type' => $m[2] === 'your hand' ? 'bounce' : 'reanimate', 'target' => $kind] + (isset($m[3]) ? ['tapped' => true] : []);
-        }
-        // `Return target Elf card from your graveyard to your hand.`: any card with that subtype.
-        if (preg_match('/^[Rr]eturn target ([A-Z][a-z]+) card from your graveyard to your hand$/', $s, $m)
-            && ! in_array($m[1], ['Creature', 'Land', 'Artifact', 'Enchantment', 'Instant', 'Sorcery', 'Permanent', 'Legendary', 'Planeswalker', 'Nonland', 'Noncreature', 'Spirit', 'Historic', 'Basic', 'Nonbasic'], true)) {
-            return ['type' => 'bounce', 'target' => "subtype_card_yours_{$m[1]}"];
-        }
-        // `Return target creature card with mana value 3 or less from your graveyard to the battlefield.`
-        if (preg_match("/^return ({$targets}) to (your hand|the battlefield)$/i", $s, $m) && str_starts_with($kind = self::TARGETS[strtolower($m[1])], 'creature_card_yours_mv_le_')) {
-            return ['type' => $m[2] === 'your hand' ? 'bounce' : 'reanimate', 'target' => $kind];
-        }
-        // Reanimate: `Put target creature card from a graveyard onto the battlefield under your control.`
-        if (preg_match("/^put ({$targets}) onto the battlefield under your control$/i", $s, $m) && self::TARGETS[strtolower($m[1])] === 'creature_card_graveyard') {
-            return ['type' => 'reanimate', 'target' => 'creature_card_graveyard'];
+        // `Return target creature card with mana value 3 or less from your graveyard to the battlefield.`; see GraveyardText.
+        if (($moved = self::fromGraveyard($s)) !== null) {
+            return $moved;
         }
         if (preg_match('/^empower jace (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
             return ['type' => 'empower', 'amount' => $n];

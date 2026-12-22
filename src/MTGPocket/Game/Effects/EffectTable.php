@@ -136,6 +136,7 @@ final class EffectTable
         'saddled' => 'effectSaddled',
         'crewed' => 'effectCrewed',
         'choose_target' => 'effectChooseTarget',
+        'reflexive' => 'effectReflexive',
 
         // {@see ZoneEffects}
         'destroy' => 'effectDestroy',

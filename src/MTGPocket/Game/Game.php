@@ -124,6 +124,9 @@ final class Game
      */
     public const int STATE_VERSION = 22;
 
+    /** Counters that give what they are called (rule 122.1b). */
+    private const array KEYWORD_COUNTERS = ['flying', 'first strike', 'double strike', 'deathtouch', 'decayed', 'exalted', 'haste', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'shadow', 'trample', 'vigilance'];
+
     /** The most tokens an effect leaves one player with. Not a rule of Magic: it keeps one match from holding up all others. */
     public const int MOST_TOKENS = 100;
 
@@ -8740,6 +8743,10 @@ final class Game
         if ($object->exileIfDies === $this->turn && $object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && ($this->isCreature($object) || $object->definition()->is('Planeswalker'))) {
             $zone = GameObject::EXILE;
         }
+        // Finality counters (rule 122.1h).
+        if ($object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && $object->counter('finality') > 0) {
+            $zone = GameObject::EXILE;
+        }
         // `If a creature an opponent controls would die, exile it instead.`
         if ($object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && $this->isCreature($object)
             && array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $object->controller && $this->hasKeyword($o, 'exile dying opponent creatures')) !== []) {
@@ -9903,6 +9910,12 @@ final class Game
             foreach ($object->definition()->stationBands as $band) {
                 if ($object->counter('charge') >= $band['min']) {
                     array_push($keywords, ...$band['keywords']);
+                }
+            }
+            // Keyword counters (rule 122.1b).
+            foreach (array_keys(array_filter($object->counters)) as $counter) {
+                if (in_array($counter, self::KEYWORD_COUNTERS, true)) {
+                    $keywords[] = $counter;
                 }
             }
             foreach ($this->attachments($object) as $attached) {

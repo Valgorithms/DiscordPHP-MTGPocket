@@ -184,8 +184,15 @@ trait ZoneEffects
     /** `reanimate` */
     private function effectReanimate(EffectContext $fx): void
     {
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD) {
-            $this->putOntoBattlefield($fx->affected, $fx->controller, tapped: $fx->effect['tapped'] ?? false, entryState: $this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation));
+        // Only a permanent card can enter the battlefield (rule 110.4).
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD && $fx->affected->printed()->isPermanentCard()) {
+            $this->putOntoBattlefield(
+                $fx->affected,
+                ($fx->effect['owner'] ?? false) ? $fx->affected->owner : $fx->controller,
+                tapped: $fx->effect['tapped'] ?? false,
+                entryState: $this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation) + ['counters' => $fx->effect['counters'] ?? [],
+                    'attacking' => ($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]
+            );
             $this->log("{$fx->affected->name()} returns to the battlefield.");
             $this->followed = [(string) $fx->target => "o:{$fx->affected->id}:{$fx->affected->incarnation}"];
         }
