@@ -1126,7 +1126,7 @@ final class TextParser
             return $result;
         }
         foreach (['triggered', 'activated'] as $kind) {
-            $result[$kind] = array_map(fn (array $ability) => self::copyingItself(self::tappingItself($ability)), $result[$kind]);
+            $result[$kind] = array_map(fn (array $ability) => self::countingItself(self::copyingItself(self::tappingItself($ability))), $result[$kind]);
         }
 
         return $result;
@@ -1336,6 +1336,12 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
+        // `CARDNAME deals 2 damage to each opponent and each creature they control.`
+        $text = (string) preg_replace('/\b(each opponent and each (?:other )?(?:\w+ )?(?:creature|planeswalker|permanent)(?: and planeswalker)?) they control\b/', '$1 your opponents control', $text);
+        // `… if this is the first time this ability has resolved this turn. If it's the second time, …`
+        if (str_contains($text, 'time this ability has resolved this turn')) {
+            $text = (string) preg_replace("/\b([Ii]f )it's (the \w+ time)(?=, )/", '$1this is $2 this ability has resolved this turn', $text);
+        }
         // `Whenever CARDNAME or another creature you control dies`: the same as "a creature you control", which includes itself.
         $text = preg_replace_callback('/\bCARDNAME or another (nontoken creature|creature|[A-Z][a-z]+) you control\b/', function (array $m) {
             $kind = str_ends_with($m[1], 'creature') ? self::$creature : in_array($m[1], self::$subtypes, true);
@@ -4336,9 +4342,13 @@ final class TextParser
 
             return true;
         }
-        // `You may draw a card. If you do, discard a card.`: the game always draws (see TextParser::effect()), so it loots.
-        if (preg_match('/^If you do, discard (\w+) cards?$/', $sentence, $m) && is_int($n = self::amount($m[1])) && $effects[$last]['type'] === 'draw' && ! isset($effects[$last]['per'])) {
-            $effects[] = ['type' => 'discard', 'amount' => $n];
+        // `You may draw a card. If you do, discard a card.`, `… If you don't, scry 1.`: they are asked once, about all of it.
+        // Something that can be paid (`You may tap CARDNAME.`) is a cost instead; see CostText.
+        if (preg_match("/^If you (do|don't), (.+)$/", $sentence, $m) && self::isFreeChoice($effects[$last]) && ! isset($effects[$last]['else'])
+            && self::costedEffects(rtrim($effects[$last]['text'], '.').'. If you do, draw a card') === null
+            && ($more = self::effects(ucfirst($m[2]))) !== null && array_column($more, 'target') === []) {
+            $effects[$last]['text'] = rtrim($effects[$last]['text'], '.').'. '.$sentence;
+            $effects[$last] = $m[1] === 'do' ? ['then' => [...$effects[$last]['then'], ...$more]] + $effects[$last] : $effects[$last] + ['else' => $more];
 
             return true;
         }
@@ -4608,6 +4618,30 @@ final class TextParser
     }
 
     /**
+     * An ability that asks how often it has resolved this turn, or that is
+     * done once each turn: with something of its own for the `@` that stands
+     * for `this ability`, and writing down each time that it resolves.
+     *
+     * @param array $ability
+     *
+     * @return array
+     */
+    private static function countingItself(array $ability): array
+    {
+        $said = (string) json_encode($ability['effects'] ?? []);
+        if (! str_contains($said, ' @')) {
+            return $ability;
+        }
+        $effects = str_contains($said, 'times resolved @') ? [['type' => 'counted', 'deed' => 'resolved @'], ...$ability['effects']] : $ability['effects'];
+        $key = (string) crc32($ability['text']);
+        array_walk_recursive($effects, function (mixed &$value) use ($key): void {
+            $value = is_string($value) ? (string) preg_replace('/\b(resolved|once) @/', "$1 {$key}", $value) : $value;
+        });
+
+        return ['effects' => $effects] + $ability;
+    }
+
+    /**
      * One sentence of an instant or sorcery as an effect.
      *
      * @param string $sentence Without its final period.
@@ -4624,15 +4658,6 @@ final class TextParser
     {
         $targets = self::$targets ??= implode('|', array_map(fn ($phrase) => preg_quote($phrase, '/'), array_keys(self::TARGETS)));
         $s = $sentence;
-
-        // `you may draw a card`, `you may mill two cards`: the game always does.
-        // Leonin Snarecaster: `you may tap target creature`; tapping is always worth it.
-        if (preg_match('/^you may ((?:tap|untap) target .+)$/i', $s, $m) && ($effect = self::effect($m[1])) !== null && in_array($effect['type'], ['tap', 'untap'], true)) {
-            return $effect;
-        }
-        if (preg_match('/^you may ((?:draw|mill) .+)$/i', $s, $m) && ($effect = self::effect($m[1])) !== null && in_array($effect['type'], ['draw', 'mill'], true)) {
-            return $effect;
-        }
 
         // Adapt and monstrosity (rules 701.46 and 701.37).
         if (preg_match('/^(adapt|monstrosity) (\d+)$/i', $s, $m)) {

@@ -42,7 +42,7 @@ final class EffectTable
         // {@see PlayerEffects}
         'gain_life' => 'effectGainLife',
         'poison' => 'effectPoison',
-        'emblem' => 'effectEmblem', 'monarch' => 'effectMonarch', 'venture' => 'effectVenture', 'initiative' => 'effectInitiative',
+        'emblem' => 'effectEmblem', 'monarch' => 'effectMonarch', 'venture' => 'effectVenture', 'counted' => 'effectCounted', 'initiative' => 'effectInitiative',
         'lose_game' => 'effectLoseGame',
         'lose_life' => 'effectLoseLife',
         'extort' => 'effectExtort',

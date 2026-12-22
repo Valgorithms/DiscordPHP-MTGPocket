@@ -235,7 +235,7 @@ final class SolemnOptionalDrawTest extends GameTestCase
         $this->assertSame([], $definition->unsupported);
         $this->assertSame('draw', $definition->triggersOn('dies')[0]['effects'][0]['type']);
         $card['text'] = 'When this creature enters, you may draw a card.';
-        $this->assertSame('draw', (new CardDefinition($card))->triggersOn('enters')[0]['effects'][0]['type']);
+        $this->assertSame('optional_cost', (new CardDefinition($card))->triggersOn('enters')[0]['effects'][0]['type'], 'Asked, too.');
     }
 
     public static function options(): array

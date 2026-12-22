@@ -8548,6 +8548,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $this->put(0, 'Sea Loot Lite', GameObject::HAND), 0);
         $this->resolve();
         $this->resolve();
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->assertSame('discard', $game->decision(0), 'Drew, then discards.');
         $this->assertCount(2, $game->players[0]->hand);
         $game->discard(0, [$kept]);
