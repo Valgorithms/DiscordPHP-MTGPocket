@@ -230,7 +230,8 @@ trait CostText
 
             return count($aimed) > 1 ? null : [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. If you do, {$m[3]}", '.')] + $cost + ['then' => $then] + ($aimed === [] ? [] : ['target' => reset($aimed)])];
         }
-        if (preg_match('/^(.+) unless you ([^.]+)\.?$/', $text, $m) && ! str_contains($m[1], '. ')) {
+        // `Put a counter on CARDNAME, then sacrifice it unless you pay …`: only the sacrifice is spared; see joinedEffects().
+        if (preg_match('/^(.+) unless you ([^.]+)\.?$/', $text, $m) && ! preg_match('/\. |, then /', $m[1])) {
             if (($cost = self::costOf($m[2])) === null || ($else = self::effects($m[1])) === null || array_filter($else, fn (array $effect) => isset($effect['target'])) !== []) {
                 return null;
             }

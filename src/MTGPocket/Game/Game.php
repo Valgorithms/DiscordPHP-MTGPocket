@@ -252,6 +252,9 @@ final class Game
     /** @var array<int, int> Decayed creatures that attacked, to sacrifice at end of combat, by id, with the incarnation that was marked. */
     public array $sacrificeAtEndOfCombat = [];
 
+    /** @var array<int, int> Tokens to exile at end of combat, by id, with the incarnation that was marked. */
+    public array $exileAtEndOfCombat = [];
+
     /** @var array<string, true> Turn-based choices already made this step: `attack`, `block`. */
     public array $declared = [];
 
@@ -731,6 +734,14 @@ final class Game
                 }
             }
             $this->sacrificeAtEndOfCombat = [];
+            // `Exile that token at end of combat.`
+            foreach ($this->exileAtEndOfCombat as $id => $incarnation) {
+                if (($object = $this->objects[$id] ?? null) !== null && $object->incarnation === $incarnation && $object->zone === GameObject::BATTLEFIELD) {
+                    $this->log("{$object->name()} is exiled at end of combat.");
+                    $this->moveTo($object, GameObject::EXILE);
+                }
+            }
+            $this->exileAtEndOfCombat = [];
             $this->attackers = $this->blockers = $this->extraBlocks = $this->blocked = $this->struckFirst = [];
         }
         $this->enterStep($this->step->next());
@@ -6224,8 +6235,11 @@ final class Game
      */
     private function crew(int $seat, GameObject $vehicle, int $power): ?array
     {
-        $crew = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $vehicle->id && $this->isCreature($o) && ! $o->tapped && $this->power($o) > 0));
-        usort($crew, fn (GameObject $a, GameObject $b) => [! ($a->sick && ! $this->hasKeyword($a, 'haste')), $this->power($a)] <=> [! ($b->sick && ! $this->hasKeyword($b, 'haste')), $this->power($b)]);
+        // A Pilot token `crews Vehicles as though its power were 2 greater`.
+        $does = in_array('Mount', $vehicle->definition()->subtypes, true) ? 'saddles' : 'crews';
+        $counts = fn (GameObject $o): int => $this->power($o) + ($this->hasKeyword($o, "{$does} with 2 more power") ? 2 : 0);
+        $crew = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $vehicle->id && $this->isCreature($o) && ! $o->tapped && $counts($o) > 0));
+        usort($crew, fn (GameObject $a, GameObject $b) => [! ($a->sick && ! $this->hasKeyword($a, 'haste')), $counts($a)] <=> [! ($b->sick && ! $this->hasKeyword($b, 'haste')), $counts($b)]);
         $chosen = [];
         $total = 0;
         foreach ($crew as $creature) {
@@ -6233,7 +6247,7 @@ final class Game
                 break;
             }
             $chosen[] = $creature->id;
-            $total += $this->power($creature);
+            $total += $counts($creature);
         }
 
         return $total >= $power ? $chosen : null;
@@ -7218,7 +7232,7 @@ final class Game
     /**
      * Whether an attacker's keyword or creature-type restriction stops this blocker
      * (`can't be blocked except by creatures with flying`, `… except by Walls`,
-     * `can't be blocked by creatures with defender`).
+     * `can't be blocked by creatures with defender`), or the blocker's own.
      *
      * @param GameObject $attacker
      * @param GameObject $blocker
@@ -7227,6 +7241,12 @@ final class Game
      */
     private function blockRestricted(GameObject $attacker, GameObject $blocker): bool
     {
+        foreach ($this->keywords($blocker) as $keyword) {
+            // `can't block or be blocked by non-Spirit creatures`
+            if (preg_match('/^can block only sub:(.+)$/', $keyword, $m) && ! in_array($m[1], $attacker->definition()->subtypes, true) && ! $this->hasKeyword($attacker, 'changeling')) {
+                return true;
+            }
+        }
         foreach ($this->keywords($attacker) as $keyword) {
             if (preg_match("/^(blockable only by|can't be blocked by) (\{.+\})$/", $keyword, $m)) {
                 if ($this->isOfType($blocker, $m[2], $attacker) !== ($m[1] === 'blockable only by')) {
@@ -8123,7 +8143,7 @@ final class Game
      * @param bool       $triggers   Whether its "enters" abilities trigger.
      * @param bool       $faceDown
      * @param bool       $kicked
-     * @param array{alt?: string, endExileContext?: array{source: int, incarnation: int, controller: int}, cast?: string, unearthed?: bool, haste?: bool, counters?: array<string, int>, attacking?: bool} $entryState State applied after entering, including after a saved decision.
+     * @param array{alt?: string, endExileContext?: array{source: int, incarnation: int, controller: int}, cast?: string, unearthed?: bool, haste?: bool, counters?: array<string, int>, attacking?: bool, attachedTo?: int} $entryState State applied after entering, including after a saved decision.
      *
      * @return void
      */
@@ -8253,6 +8273,9 @@ final class Game
         }
         foreach ($entryState['counters'] ?? [] as $kind => $count) {
             $object->addCounters($kind, $count);
+        }
+        if (isset($entryState['attachedTo'])) {
+            $object->attachedTo = $entryState['attachedTo'];
         }
         if ($entryState['attacking'] ?? false) {
             $this->attackers[$object->id] = true;
@@ -9116,6 +9139,7 @@ final class Game
 
             $toGraveyard = [];
             $legends = [];
+            $roles = [];
             foreach ($this->battlefield as $id) {
                 $object = $this->objects[$id];
                 $card = $object->definition();
@@ -9163,6 +9187,15 @@ final class Game
                 }
                 if ($card->isLegendary()) {
                     $legends[$object->controller.':'.$card->name][] = $id;
+                }
+                if (in_array('Role', $card->subtypes, true) && $object->attachedTo !== null) {
+                    $roles[$object->controller.':'.$object->attachedTo][] = $id;
+                }
+            }
+            // The Role rule (704.5y): of one player's Roles on a permanent, the newest one stays.
+            foreach ($roles as $ids) {
+                foreach (array_diff($ids, [max($ids)]) as $id) {
+                    $toGraveyard[$id] = "{$this->objects[$id]->name()} makes way for a newer Role";
                 }
             }
             // The legend rule (704.5j): the newest one stays.
@@ -9733,9 +9766,27 @@ final class Game
         }));
     }
 
+    /**
+     * The base power and toughness its newest Aura that sets them gives it (rule 613.4b).
+     *
+     * @param GameObject $object
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    private function baseFromAuras(GameObject $object): ?array
+    {
+        $base = null;
+        foreach ($this->attachments($object) as $attached) {
+            $base = $this->bonusOf($attached)['base'] ?? $base;
+        }
+
+        return $base;
+    }
+
     public function power(GameObject $object): int
     {
         $power = $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
+        $power = $this->baseFromAuras($object)[0] ?? $power;
         foreach ($object->untilEndOfTurn as $effect) {
             // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
             $power = $effect['base'][0] ?? $power;
@@ -9759,6 +9810,7 @@ final class Game
     public function toughness(GameObject $object): int
     {
         $toughness = $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
+        $toughness = $this->baseFromAuras($object)[1] ?? $toughness;
         foreach ($object->untilEndOfTurn as $effect) {
             // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
             $toughness = $effect['base'][1] ?? $toughness;
@@ -10161,6 +10213,7 @@ final class Game
             'struckFirst' => array_keys($this->struckFirst),
             'destroyAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->destroyAtEndOfCombat), $this->destroyAtEndOfCombat),
             'sacrificeAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->sacrificeAtEndOfCombat), $this->sacrificeAtEndOfCombat),
+            'exileAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->exileAtEndOfCombat), $this->exileAtEndOfCombat),
             'declared' => array_keys($this->declared),
             'autoPass' => $this->autoPass,
             'winner' => $this->winner,
@@ -10317,6 +10370,9 @@ final class Game
         }
         foreach ((array) ($data['sacrificeAtEndOfCombat'] ?? []) as [$id, $incarnation]) {
             $game->sacrificeAtEndOfCombat[(int) $id] = (int) $incarnation;
+        }
+        foreach ((array) ($data['exileAtEndOfCombat'] ?? []) as [$id, $incarnation]) {
+            $game->exileAtEndOfCombat[(int) $id] = (int) $incarnation;
         }
         $game->declared = array_fill_keys(array_map('strval', (array) ($data['declared'] ?? [])), true);
         foreach ((array) ($data['autoPass'] ?? []) as $seat => $on) {

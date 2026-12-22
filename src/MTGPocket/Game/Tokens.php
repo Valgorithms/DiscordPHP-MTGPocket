@@ -15,8 +15,8 @@ namespace MTGPocket\Game;
 
 /**
  * Card data for tokens the rules create, in the shape {@see CardDefinition}
- * reads. Predefined artifact tokens (Food, Clue, Treasure, …) stay with the
- * parser; see {@see TextParser::artifactToken()}.
+ * reads. Predefined artifact tokens (Food, Clue, Treasure, …) and
+ * the tokens a card describes stay with the parser; see {@see TokenText}.
  *
  * @since 0.8.0
  */

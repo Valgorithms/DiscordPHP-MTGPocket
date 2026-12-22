@@ -88,7 +88,12 @@ trait QuotedText
             if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote)) {
                 return $m[0];
             }
+            // `Create Redwing, a legendary … token with "Whenever Redwing attacks, surveil 1."`: the token's own name.
+            if (preg_match('/\b[Cc]reates? ([A-Z][^".]*?), a legendary [^".]*$/', substr($text, 0, (int) strpos($text, $m[0])), $named)) {
+                $quote = str_replace($named[1], 'this creature', (string) preg_replace('/(^|[.:] )'.preg_quote($named[1], '/').'/', '$1This creature', $quote));
+            }
             $type = match (true) {
+                str_starts_with($quote, 'Equipped creature ') => 'artifact — Equipment',
                 (bool) preg_match('/\b[Tt]his land\b/', $quote) => 'land',
                 (bool) preg_match('/\b[Tt]his (?:artifact|enchantment)\b/', $quote, $kind) => substr(strtolower($kind[0]), 5),
                 (bool) preg_match('/\b[Tt]his permanent\b/', $quote) => 'permanent',
@@ -116,22 +121,30 @@ trait QuotedText
             return $standIn.(str_ends_with($m[1], ',') ? ',' : ($ends && ($after === '' || preg_match('/^(?:\n| [A-Z•])/u', $after)) ? '.' : ''));
         }, $text);
         // `Create a 0/1 colorless Eldrazi Spawn creature token. It has "…"`
-        $text = (string) preg_replace('/(\btokens?) with ([^.]+)\. (?:It has|They have) (?=[^.]*'.self::QUOTED.')/', '$1 with $2 and ', $text);
-        $text = (string) preg_replace('/(\btokens?)\. (?:It has|They have) (?=[^.]*'.self::QUOTED.')/', '$1 with ', $text);
+        $text = (string) preg_replace('/(\btokens?(?: named [^.]+?)?) with ([^.]+)\. (?:It has|They have|That token has|Those tokens have) (?=[^.]*'.self::QUOTED.')/', '$1 with $2 and ', $text);
+        $text = (string) preg_replace('/(\btokens?(?: named [^.]+?)?)\. (?:It has|They have|That token has|Those tokens have) (?=[^.]*'.self::QUOTED.')/', '$1 with ', $text);
 
         return $swapped ? $text : null;
     }
 
-    /** Whether an ability is read whole on something of a type. */
+    /**
+     * Whether an ability is read whole on something of a type, also while another card is being read.
+     *
+     * @param string $ability
+     * @param string $type    `creature`, or `Artifact — Equipment`.
+     *
+     * @return bool
+     */
     private static function isRead(string $ability, string $type): bool
     {
-        [$creature, $subtypes] = [self::$creature, self::$subtypes];
+        $reading = [self::$creature, self::$subtypes, self::$requoted];
+        self::$requoted = null;
         try {
             return (new CardDefinition([
                 'name' => 'What has it', 'type' => ucfirst($type === 'permanent' ? 'artifact' : $type), 'text' => $ability, 'manaCost' => '{0}',
-            ] + ($type === 'creature' ? ['power' => '1', 'toughness' => '1'] : [])))->unsupported === [];
+            ] + (stripos($type, 'creature') !== false || str_contains($type, 'Vehicle') ? ['power' => '1', 'toughness' => '1'] : [])))->unsupported === [];
         } finally {
-            [self::$creature, self::$subtypes] = [$creature, $subtypes];
+            [self::$creature, self::$subtypes, self::$requoted] = $reading;
         }
     }
 

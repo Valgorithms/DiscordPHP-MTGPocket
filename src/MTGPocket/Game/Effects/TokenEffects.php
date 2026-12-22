@@ -79,12 +79,44 @@ trait TokenEffects
     /** `token` */
     private function effectToken(EffectContext $fx): void
     {
-        // Beast Within: the destroyed permanent's last controller.
-        $for = isset($fx->effect['toController']) && $fx->target !== null && str_starts_with($fx->target, 'o:') ? ($this->objects[(int) explode(':', $fx->target)[1]] ?? null)?->controller ?? $fx->controller : $fx->controller;
+        if (isset($fx->effect['each'])) {
+            // `Each player creates …`: in turn order.
+            foreach (array_filter($this->turnOrderSeats(), fn (int $seat) => $fx->effect['each'] === 'player' || in_array($seat, $fx->opponents, true)) as $seat) {
+                $this->createTokens($seat, $fx);
+            }
+
+            return;
+        }
+        $for = match (true) {
+            // `Target opponent creates …`, `That player creates …`.
+            $fx->target !== null && str_starts_with($fx->target, 'p:') => (int) substr($fx->target, 2),
+            // `Whenever a creature dies, its controller creates …`
+            isset($fx->effect['toController'], $fx->effect['thatObject']) => ($this->objects[$fx->effect['thatObject']] ?? null)?->controller ?? $fx->controller,
+            // Beast Within: the destroyed permanent's last controller.
+            isset($fx->effect['toController']) && $fx->target !== null && str_starts_with($fx->target, 'o:') => ($this->objects[(int) explode(':', $fx->target)[1]] ?? null)?->controller ?? $fx->controller,
+            default => $fx->controller,
+        };
+        $this->createTokens($for, $fx);
+    }
+
+    /** Creates an effect's tokens for a player. */
+    private function createTokens(int $for, EffectContext $fx): void
+    {
+        $card = (array) $fx->effect['token'];
+        foreach (['power', 'toughness'] as $stat) {
+            // `Create an X/X … token`: the X of the spell; one that is counted is a number by now.
+            if (($card[$stat] ?? null) === 'X') {
+                $card[$stat] = (string) $fx->x;
+            }
+        }
+        // A Role enters attached, or not at all (rule 303.4g).
+        if (($fx->effect['attach'] ?? false) && ($fx->affected === null || $fx->affected->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($fx->affected))) {
+            return;
+        }
         $this->creatingTokens = true;
         $created = [];
         for ($i = 0; $i < $fx->amount; $i++) {
-            $token = $this->createToken((array) $fx->effect['token'], $for);
+            $token = $this->createToken($card, $for, ($fx->effect['attach'] ?? false) ? ['attachedTo' => $fx->affected?->id] : []);
             $created[] = $token;
             if (isset($fx->effect['counters'])) {
                 $counters = is_array($fx->effect['counters']) ? $this->settled(['type' => 'counter'] + $fx->effect['counters'], $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
@@ -96,6 +128,11 @@ trait TokenEffects
             foreach ($this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation) as $key => $value) {
                 $token->$key = $value;
             }
+            match ($fx->effect['endCombat'] ?? null) {
+                'sacrifice' => $this->sacrificeAtEndOfCombat[$token->id] = $token->incarnation,
+                'exile' => $this->exileAtEndOfCombat[$token->id] = $token->incarnation,
+                default => null,
+            };
             if ($fx->effect['tapped'] ?? false) {
                 $token->tapped = true;
             }
