@@ -642,9 +642,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
 
             case 'discard':
                 $count = $game->discardCount();
-                $message->addComponent(self::cardSelect($id('disc'), "Discard {$count}", $game->choiceAwaiting()['cards'] ?? $player->hand, $cardOption, $count, $count));
+                $message->addComponent(self::cardSelect($id('disc'), (($exiles = $game->choiceAwaiting()['exile'] ?? false) ? 'Exile' : 'Discard')." {$count}", $game->choiceAwaiting()['cards'] ?? $player->hand, $cardOption, $count, $count));
                 if ($game->choiceAwaiting()['may'] ?? false) {
-                    $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('nodisc'))->setLabel("Don't discard")));
+                    $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('nodisc'))->setLabel($exiles ? "Don't exile" : "Don't discard")));
                 }
                 break;
 
@@ -858,7 +858,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
 
             case 'priority':
                 $cast = $choice['cast'] ?? null;
-                if ($cast !== null && in_array((int) $cast['id'], [...$player->hand, ...$game->commandCards($seat), ...$player->graveyard, ...$game->exile], true)) {
+                if ($cast !== null && in_array((int) $cast['id'], [...$player->hand, ...$game->commandCards($seat), ...$player->graveyard, ...$game->exile, ...array_column($game->plays($seat), 'id')], true)) {
                     self::castControls($message, $match, $seat, $cast);
                     break;
                 }
@@ -1004,9 +1004,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'block' => 'For each attacker, choose the creatures that block it, then **Confirm blocks**. Each creature blocks one attacker.',
             'discard' => match (true) {
                 $game->choiceAwaiting() === null => 'You have more than seven cards. Choose what to discard.',
-                ($game->choiceAwaiting()['from'] ?? $seat) !== $seat => 'Choose a card for '.$game->players[$game->choiceAwaiting()['from']]->name.' to discard.',
+                ($game->choiceAwaiting()['from'] ?? $seat) !== $seat => 'Choose a card for '.$game->players[$game->choiceAwaiting()['from']]->name.' to '.(($game->choiceAwaiting()['exile'] ?? false) ? 'have exiled' : 'discard').'.',
                 $game->choiceAwaiting()['may'] ?? false => 'You may discard a card'.(($game->choiceAwaiting()['draw'] ?? 0) > 0 ? ' to draw '.$game->choiceAwaiting()['draw'] : '').'.',
-                default => 'Choose '.$game->discardCount().' card'.($game->discardCount() === 1 ? '' : 's').' to discard.',
+                default => 'Choose '.$game->discardCount().' card'.($game->discardCount() === 1 ? '' : 's').' to '.(($game->choiceAwaiting()['exile'] ?? false) ? 'exile' : 'discard').'.',
             },
             'trigger' => 'Choose targets for **'.$game->triggerAwaitingTargets()['label'].'**, which just triggered: '.$game->triggerAwaitingTargets()['text'],
             'scry', 'surveil' => ucfirst($decision).' '.count($game->choiceAwaiting()['cards']).": from the top of your library, these are\n"
@@ -1148,7 +1148,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $options['exiled'] === 'plot' ? 'plotted, free' : '',
             $options['exiled'] === 'suspended' ? 'suspended, free' : '',
             $options['exiled'] === 'cascade' ? 'cascade, free' : '',
-            in_array($options['exiled'], ['warp', 'impulse'], true) ? 'from exile' : '',
+            $options['exiled'] === 'warp' ? 'from exile' : '',
+            in_array($options['exiled'], ['permitted', 'any mana', 'free'], true) || str_starts_with($options['exiled'], 'for {')
+                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
             $options['exiled'] === 'madness' ? "madness {$card->altCosts['madness']}" : '',
             $options['exiled'] === 'foretell' ? "foretold, {$card->altCosts['foretell']}" : '',
             $options['exiled'] === 'airbend' ? 'airbent, {2}' : '',
@@ -1192,7 +1194,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
     private static function keywordsOf(Game $game, GameObject $object): array
     {
         $keywords = array_filter($game->keywords($object), fn (string $keyword) => ! str_starts_with($keyword, TextParser::BECOMES));
-        $keywords = array_map(fn (string $keyword) => str_starts_with($keyword, TextParser::GIVEN) ? '"'.substr($keyword, strlen(TextParser::GIVEN)).'"' : $keyword, $keywords);
+        $keywords = array_map(fn (string $keyword) => match (true) {
+            str_starts_with($keyword, TextParser::GIVEN) => '"'.substr($keyword, strlen(TextParser::GIVEN)).'"',
+            str_starts_with($keyword, TextParser::MAY_PLAY.'{') => str_replace('CARDNAME', $object->name(), (string) (json_decode(substr($keyword, strlen(TextParser::MAY_PLAY)), true)['text'] ?? '')),
+            default => $keyword,
+        }, $keywords);
 
         return [
             ...$object->changes() === [] ? [] : ["now {$object->definition()->typeLine}"],

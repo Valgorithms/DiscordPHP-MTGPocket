@@ -43,6 +43,9 @@ trait Later
     /** @var int[] Everything the spell or ability has exiled so far. */
     private array $exiledNow = [];
 
+    /** @var array{0: int, 1: int}|null What does what is being done or paid for, for `cards exiled with CARDNAME`. */
+    private ?array $exiler = null;
+
     /** What the last step did, or null while nothing resolves. */
     private ?string $lastDid = null;
 
@@ -53,12 +56,15 @@ trait Later
      */
     private function handleNothing(bool $resolving): void
     {
-        [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid] = [[], [], [], [], $resolving ? '' : null];
+        [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid, $this->exiler] = [[], [], [], [], $resolving ? '' : null, null];
     }
 
     /** Remembers what a step exiles or puts onto the battlefield. */
     private function touch(GameObject $object): void
     {
+        if ($object->zone === GameObject::EXILE && $this->exiler !== null) {
+            $object->exiledWith = ['id' => $this->exiler[0], 'incarnation' => $this->exiler[1], 'turn' => $this->turn];
+        }
         if ($this->lastDid === null) {
             return;
         }
@@ -193,16 +199,19 @@ trait Later
      *
      * @throws GameException When it names objects there are not.
      *
-     * @return array{0: int[], 1: int[], 2: int[], 3: int[], 4: string|null}
+     * @return array{0: int[], 1: int[], 2: int[], 3: int[], 4: string|null, 5: array{0: int, 1: int}|null}
      */
     private function savedHandled(mixed $saved): array
     {
-        if (! is_array($saved) || array_keys($saved) !== [0, 1, 2, 3, 4] || ! is_string($saved[4] ?? '')
+        // Older saves don't say what exiled the cards.
+        $exiler = is_array($saved) ? $saved[5] ?? null : null;
+        if (! is_array($saved) || ! in_array(array_keys($saved), [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5]], true) || ! is_string($saved[4] ?? '')
+            || $exiler !== null && (! is_array($exiler) || array_keys($exiler) !== [0, 1] || ! is_int($exiler[1]) || ! isset($this->objects[$exiler[0]]))
             || array_filter(array_slice($saved, 0, 4), fn (mixed $ids) => ! is_array($ids) || array_filter($ids, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []) !== []) {
             throw new GameException('Invalid saved objects of a resolving effect.');
         }
 
-        return $saved;
+        return [...array_slice($saved, 0, 5), $exiler];
     }
 
     /**

@@ -197,7 +197,8 @@ trait Costs
     {
         $plan = $this->costPlan($seat, $source, $items, $gone) ?? throw new GameException("You cannot pay for {$for}.");
         $player = $this->players[$seat];
-        $sacrificed = [];
+        [$sacrificed, $exiler] = [[], $this->exiler];
+        $this->exiler = [$source->id, $source->incarnation];
         foreach ($plan as [$item, $picks]) {
             $names = implode(' and ', array_map(fn (GameObject $o) => $o->name(), $picks));
             $say = fn (string $what) => $this->log("{$player->name} {$what} for {$for}.");
@@ -302,6 +303,7 @@ trait Costs
                     break;
             }
         }
+        $this->exiler = $exiler;
 
         return count($sacrificed) === 1 ? $sacrificed[0] : null;
     }
@@ -318,7 +320,7 @@ trait Costs
     private function castItems(int $seat, GameObject $spell, array $options): array
     {
         $card = $spell->printed();
-        $owed = [];
+        $owed = self::isPermitted($options['exiled']) ? $this->permittedItems($seat, $spell, $options['exiled']) : [];
         foreach ($options['faceDown'] ? [] : $card->costItems as $way => $items) {
             if (match ($way) {
                 // With `or pay {2}`, that instead when it cannot.

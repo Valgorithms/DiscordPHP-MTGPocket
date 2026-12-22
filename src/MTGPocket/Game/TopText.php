@@ -162,15 +162,16 @@ trait TopText
             $who === '' && ($whose === "target opponent's" || $whose === "target player's") => ['whose' => 'target', 'target' => self::TARGETS[substr($whose, 0, -2)]],
             $who === '' && $whose === "each player's" => ['whose' => 'player'],
             $who === '' && $whose !== 'their' => ['whose' => 'target', 'sameTarget' => true],
+            // `Whenever CARDNAME deals combat damage to a player, exile the top X cards of their library`
+            $who === '' => ['whose' => 'target', 'sameTarget' => true],
             $whose !== 'their' => ['type' => null],
             $who === 'each player', $who === 'each opponent' => ['who' => substr($who, 5)],
             // With two players there is only one.
             $who === 'defending player' => ['who' => 'opponent'],
             $who === 'target player', $who === 'target opponent' => ['who' => 'target', 'target' => self::TARGETS[$who]],
-            $who === '' => ['type' => null],
             default => ['who' => 'target', 'sameTarget' => true],
         };
-        if ($whose === 'their' && $who === '' || $whose !== 'their' && $who !== '') {
+        if ($whose !== 'their' && $who !== '') {
             return null;
         }
         $may = $m['may'] !== '';
@@ -223,7 +224,7 @@ trait TopText
                     $waits = $fits = ($kind = self::topKind($m[1])) === null || isset($kind['kin']) ? null : ['misfit' => $kind['fits']];
                 } elseif (preg_match("/^if (?:(?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) (.+?)|(it|that card) shares a creature type with CARDNAME), (?=\\w)/i", $then, $m) && $one && self::endsKind($m[0], $then, $m)) {
                     $waits = $fits = $m[1] === '' ? ['kin' => true] : self::topKind($m[1]);
-                } elseif (preg_match('/^if (an? .+?card)s? (?:is|was) (?:revealed|exiled) this way, /i', $then, $m)) {
+                } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card)s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
                     $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && $acts[$last]['to'] === 'stay' ? ['when' => 'took'] : []);
                 } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not)(?: (?:put|reveal|exile|play) .+?)?, /i', $then, $m)) {
                     $waits = ['when' => 'none'];
@@ -249,12 +250,26 @@ trait TopText
             $then = (string) preg_replace('/^(?:that player|the player|they|you) (?!may |lose |gain |draw |discard |sacrifice |get )/i', '', $then);
             // Which cards "that card" is.
             $those = match (true) {
-                $last !== null && $acts[$last]['to'] === 'stay' => 'took',
+                $last !== null && in_array($acts[$last]['to'], ['stay', 'exile'], true) => 'took',
                 isset($top['until']) => 'hits',
                 default => 'left',
             };
             $act = $after = null;
-            if (preg_match("/^(you may |(?:that player|they) may )?(reveal|put|choose|exile)s? (?!all\\b)(a random |)([^.]+?) {$among}( with (?:mana value|power|toughness) .+?)?(?: and puts? {$card} ({$place})| ({$place}))?(?=\$|[.,] | and )/i", $then, $m)
+            // `Exile one of them face down`
+            $then = (string) preg_replace('/^((?:you may )?exiles? [^.,]+?) face down(?=$|[.,] | and )/i', '$1', $then, 1, $down);
+            // `You may play one of those cards this turn.`, once they are exiled; see PlayText.
+            $play = self::mayPlay($then);
+            if ($play !== null) {
+                if ($top['how'] !== 'exile' && ($last === null || $acts[$last]['to'] !== 'exile') && $play[0]['lasts'] !== 'now' || isset($play[0]['linked']) || isset($play[0]['grave'])) {
+                    return null;
+                }
+                [$rule, $length] = $play;
+                $m = [substr($then, 0, $length)];
+                $act = ['play' => array_diff_key($rule, ['rest' => true]), 'all' => $those];
+                // `Then put the exiled cards that weren't cast this way on the bottom of your library.`: those that never could be, too.
+                // `If you don't cast it, put it into your hand.`: also when it was not of the kind that could be.
+                $after = ($rule['rest'] ?? false) || $waits !== [] && isset($rule['else']) ? ['to' => $rule['else']] : null;
+            } elseif (preg_match("/^(you may |(?:that player|they) may )?(reveal|put|choose|exile)s? (?!all\\b)(a random |)([^.]+?) {$among}( with (?:mana value|power|toughness) .+?)?(?: and puts? {$card} ({$place})| ({$place}))?(?=\$|[.,] | and )/i", $then, $m)
                 && ! preg_match("/^{$card}$/i", $m[4])) {
                 $m += [5 => '', 6 => '', 7 => ''];
                 $what = self::searchedFor(($m[3] === '' ? '' : 'a ').$m[4].$m[5]);
@@ -279,7 +294,7 @@ trait TopText
                 }
                 $act = $to + ['slots' => [['filter' => 'any', 'count' => $count]]] + ($m[1].$m[3] !== '' || $count === 'any' ? ['may' => true] : []);
             } elseif (preg_match("/^(you may |(?:the|that) player may )?(?:(reveal) {$card} and )?(?:puts? {$card} ({$place})|exile {$card}|(reveal) {$card})(?: if (?:it's|it is) (an? [^.]+?cards?(?: with [^.,]+)?))?(?=\$|[.,] | and )/i", $then, $m)) {
-                $m += [2 => '', 3 => '', 4 => '', 5 => ''];
+                $m += [1 => '', 2 => '', 3 => '', 4 => '', 5 => ''];
                 $to = self::topPlace($m[3] !== '' ? $m[3] : ($m[4] === '' ? 'into exile' : ''));
                 $if = $m[5] === '' ? [] : self::topKind($m[5]);
                 if ($to === null || $if === null || $if !== [] && $waits !== []) {
@@ -322,9 +337,15 @@ trait TopText
             if ($act === null) {
                 return null;
             }
+            if ($down > 0) {
+                if (($act['to'] ?? null) !== 'exile') {
+                    return null;
+                }
+                $act['down'] = true;
+            }
             $then = substr($then, strlen($m[0]));
             // `… and the rest into your graveyard`
-            if (! isset($act['do']) && ! ($act['rest'] ?? false) && preg_match("/^,? and (?:puts? )?{$rest} ({$place})(?=\$|[.,] )/i", $then, $m)) {
+            if (! isset($act['do']) && ! isset($act['play']) && ! ($act['rest'] ?? false) && preg_match("/^,? and (?:puts? )?{$rest} ({$place})(?=\$|[.,] )/i", $then, $m)) {
                 $after = self::topPlace($m[1]);
                 if ($after === null || $waits !== []) {
                     return null;
@@ -336,13 +357,21 @@ trait TopText
                 return null;
             }
             $acts[] = $act + $waits;
-            if (! isset($act['do']) && ! ($act['rest'] ?? false)) {
+            if (! isset($act['do']) && ! isset($act['play']) && ! ($act['rest'] ?? false)) {
                 $last = array_key_last($acts);
             }
             if ($after !== null) {
                 $acts[] = $after + ['all' => 'left', 'rest' => true];
             }
             $waits = [];
+        }
+
+        foreach ($acts as $i => $act) {
+            // `You may cast one of them … Put the rest on the bottom`: what was not cast is of the rest.
+            $rest = isset($act['play']) && $act['play']['lasts'] === 'now' ? array_values(array_filter(array_slice($acts, $i + 1), fn (array $later) => $later['rest'] ?? false))[0] ?? null : null;
+            if ($rest !== null) {
+                $acts[$i]['play'] += ['else' => $rest['to']];
+            }
         }
 
         return $waits === [] ? $acts : null;
@@ -428,6 +457,10 @@ trait TopText
         $first = $where === 'battlefield' ? 'Return target creature card from your graveyard to the battlefield.' : 'Exile target card from a graveyard.';
         foreach ($ends as $end) {
             $said = ucfirst(rtrim(substr($text, 0, $end), '.'));
+            // Playing the card is an act of its own.
+            if (preg_match('/\. (?:'.self::playWhile().', )?you may (?:play|cast) /i', $said)) {
+                continue;
+            }
             $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);
             if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', str_replace("CARDNAME to its owner's", '', $said))) {
                 if ($waits && ($does = self::effects("{$said}.")) !== null) {

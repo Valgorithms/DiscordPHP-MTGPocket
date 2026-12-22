@@ -67,6 +67,7 @@ final class TextParser
     use ManaText;
     use OutcomeText;
     use SearchText;
+    use PlayText;
     use TopText;
     use TokenText;
     use TriggerText;
@@ -893,6 +894,13 @@ final class TextParser
                 continue;
             }
 
+            // `You may cast creature spells from the top of your library.`, `You may cast CARDNAME from your graveyard.`; see PlayText.
+            if (($standing = self::standingPlay($line)) !== null && (! $spell || str_contains($standing, '"self":true'))) {
+                $result['keywords'][] = $standing;
+
+                continue;
+            }
+
             if (self::costChange($line, $result, $spell) || ! $spell && self::abilitiesCost($line, $result) || self::castingCost($line, $result, $spell)) {
                 continue;
             }
@@ -904,17 +912,6 @@ final class TextParser
                 continue;
             }
 
-            if (($impulse = self::impulse($line)) !== null) {
-                $result['effects'][] = $impulse;
-
-                continue;
-            }
-            // Haste Magic: other sentences, then the impulse.
-            if (preg_match('/^(.+?\.)\s+(Exile the top .*)$/s', $line, $split) && ($impulse = self::impulse($split[2])) !== null && ($before = self::effects($split[1])) !== null) {
-                array_push($result['effects'], ...$before, ...[$impulse]);
-
-                continue;
-            }
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
             if (str_starts_with($line, 'When the creature CARDNAME haunts dies, ') && self::triggered($line, $result)) {
                 continue;
@@ -1039,6 +1036,7 @@ final class TextParser
         if (in_array('prowess', $result['keywords'], true)) {
             $result['triggered'][] = ['text' => 'Prowess', 'event' => 'cast_noncreature', 'effects' => [['type' => 'pump', 'power' => 1, 'toughness' => 1, 'keywords' => [], 'self' => true]]];
         }
+        $result = self::playedFrom($result);
         // `Flurry — Whenever you cast your second spell each turn, …`: an ability word some lines aren't read with; read them again without it.
         if ($result['unsupported'] !== [] && ! self::$withoutAbilityWords && preg_match('/^(?:'.self::ABILITY_WORDS.') — /mu', $card->text)) {
             self::$withoutAbilityWords = true;
@@ -1326,7 +1324,7 @@ final class TextParser
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
-        return self::topTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''))));
+        return self::topTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== '')))));
     }
 
     /**
@@ -3228,15 +3226,6 @@ final class TextParser
         if (preg_match('/^[Ll]ook at the top card of your library\. You may put (?:that card|it) into your graveyard\.?$/', trim($text))) {
             return [['type' => 'surveil', 'amount' => 1, 'quiet' => true]];
         }
-        if (($impulse = self::impulse($text)) !== null) {
-            return [$impulse];
-        }
-        // Haste Magic: `Target creature gets +3/+1 … Exile the top card of your library. You may play it until your next end step.`
-        if (preg_match('/^(.+?\.)\s+(Exile the top .*)$/s', trim($text), $split) && ($impulse = self::impulse($split[2])) !== null) {
-            $before = self::effects($split[1]);
-
-            return $before === null ? null : [...$before, $impulse];
-        }
         $effects = [];
         if (($reveal = self::revealDiscard($text)) !== null) {
             [$effects[], $text] = $reveal;
@@ -3292,38 +3281,6 @@ final class TextParser
     }
 
     /**
-     * `Exile the top two cards of your library. Until the end of your next
-     * turn, you may play those cards.`, or `… You may play that card this turn.`
-     *
-     * @param string $text
-     *
-     * @return array|null
-     */
-    private static function impulse(string $text): ?array
-    {
-        // Also inside a trigger: `When CARDNAME enters, exile the top card of your library. …`
-        if (! preg_match('/^[Ee]xile the top (card|(\w+) cards) of your library\. (.+?)\.?$/', trim($text), $m)) {
-            return null;
-        }
-        $it = '(?:that card|those cards|them|it|the card|the exiled cards?)';
-        $until = match (true) {
-            (bool) preg_match("/^(?:Until end of turn, you may play {$it}|You may play {$it} (?:this turn|until end of turn))$/", $m[3]) => 'this',
-            (bool) preg_match("/^(?:Until the end of your next turn, you may play {$it}|You may play {$it} until the end of your next turn)$/", $m[3]) => 'next',
-            // Haste Magic: the end step of this turn when it is yours, else of your next turn.
-            (bool) preg_match("/^You may play {$it} until your next end step$/", $m[3]) => 'end_step',
-            // Galvanic Relay: only during your next turn.
-            (bool) preg_match("/^During your next turn, you may play {$it}$/", $m[3]) => 'during_next',
-            default => null,
-        };
-        $n = $m[1] === 'card' ? 1 : self::amount($m[2]);
-        if ($until === null || ! is_int($n) || $n < 1) {
-            return null;
-        }
-
-        return ['type' => 'impulse', 'amount' => $n, 'until' => $until];
-    }
-
-    /**
      * The cards a phrase like `creature or land`, `Dwarf or Equipment` or
      * `nonland permanent` names, as a filter for {@see Game::matchesFilter()}:
      * kinds joined by `|`, subtypes as `sub:Dwarf`.
@@ -3368,6 +3325,10 @@ final class TextParser
      */
     private static function revealDiscard(string $text): ?array
     {
+        // `Look at target opponent's hand. You may exile a nonland card from it.`
+        $may = false;
+        $text = (string) preg_replace("/^look at (target (?:opponent|player))'s hand\\. You may exile (an? [^.]+? from it)\\./i", 'Target $1 reveals their hand. You choose $2. Exile that card.', trim($text), 1, $may);
+        $text = $may ? (string) preg_replace('/^Target target/', 'Target', $text) : $text;
         $filters = ['card' => 'any', 'nonland card' => 'nonland', 'creature card' => 'creature', 'noncreature card' => 'noncreature', 'noncreature, nonland card' => 'noncreature_nonland', 'instant or sorcery card' => 'instant_sorcery', 'nonland permanent card' => 'nonland_permanent', 'creature or planeswalker card' => 'creature|planeswalker', 'artifact or creature card' => 'artifact|creature'];
         // `… That player discards that card.`, or `… and exile that card.` / `… Exile that card.`
         // `You may choose …. If you do, that player discards that card.`: choosing is always worth it.
@@ -3377,7 +3338,7 @@ final class TextParser
             return null;
         }
 
-        return [['type' => 'discard', 'amount' => 1, 'target' => self::TARGETS[strtolower($m[1])], 'chooser' => 'you', 'filter' => $filter] + (str_contains($m[4], 'xile') ? ['exile' => true] : []), trim($m[5])];
+        return [['type' => 'discard', 'amount' => 1, 'target' => self::TARGETS[strtolower($m[1])], 'chooser' => 'you', 'filter' => $filter] + (str_contains($m[4], 'xile') ? ['exile' => true] : []) + ($may ? ['may' => true] : []), trim($m[5])];
     }
 
     /**
@@ -3510,6 +3471,15 @@ final class TextParser
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
         if (preg_match('/\b(?:top|cards from the top) of |\bthe top /i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
+        }
+        // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
+        if (preg_match('/^(.+? )?exiles? (an?|\w+) (cards?) from (?:their|your) hand$/i', $sentence, $m) && ($exiled = self::sentenceEffects(ucfirst($m[1].($m[1] === '' ? 'discard' : 'discards')." {$m[2]} {$m[3]}"))) !== null
+            && count($exiled) === 1 && $exiled[0]['type'] === 'discard' && ! isset($exiled[0]['draw'])) {
+            return [$exiled[0] + ['exile' => true]];
+        }
+        // `You may play that card this turn.`, `You may cast target instant card from your graveyard without paying its mana cost.`; see PlayText.
+        if (preg_match('/ may (?:play|cast) /i', $sentence) && ($plays = self::playEffects($sentence)) !== null) {
+            return $plays;
         }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
         if (preg_match('/^until end of turn, (?!it becomes a copy)(.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
@@ -4480,7 +4450,8 @@ final class TextParser
                 'each player has no cards in hand' => 'no_hands',
                 'creatures you control have total power 10 or greater' => 'total_power 10',
                 'you attacked with three or more creatures this turn' => 'attackers 3',
-                default => null,
+                'a library has twenty or fewer cards in it' => 'library_le 20 OR opp_library_le 20',
+                default => self::condition($m[1]),
             };
             if ($if !== null) {
                 return ['type' => 'play_hidden'] + ($if === '' ? [] : ['if' => $if]);

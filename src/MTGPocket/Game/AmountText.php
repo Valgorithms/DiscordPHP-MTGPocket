@@ -52,6 +52,7 @@ trait AmountText
         'the amount of mana spent to cast CARDNAME' => 'self spent',
         'the amount of mana spent to cast that spell' => 'its:spell spent',
         // What a trigger is about; see aboutEvent().
+        'the amount of damage dealt' => 'that_many',
         'THAT MANY' => 'that_many',
     ];
 
@@ -478,7 +479,7 @@ trait AmountText
     private const string ABOUT_ONE = '/^(?:one:(?!cast|activated)\w+|creature_(?:enters_other|attacks|attacks_other|attacks_alone|blocks|becomes_blocked|combat_damage|combat_damage_other|dies_other|dies_any|becomes_tapped)|any_creature_attacks|attached_\w+|permanent_(?:becomes_untapped|enters_yours|enters_any|enters_opponent|turned_face_up|leaves_yours|to_graveyard_yours|to_graveyard_any)|any_creature_enters|opponent_creature_enters|opponent_creature_attacks|subtype_enters|attached_\w+|enchanted_dies|damaged_dies|counters?_put|(?:you|opponent|player)_sacrifices?|artifact_to_graveyard(?:_any)?)$/';
 
     /** Events that are the casting of a spell. */
-    private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|heroic_any|cast_targets_opponent_creature)$/';
+    private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
     private const array ABOUT_AMOUNT = ['did:gained', 'did:lost', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',

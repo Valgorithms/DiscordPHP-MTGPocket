@@ -65,6 +65,7 @@ final class Game
     use ManaSources;
     use Copies;
     use WordChoices;
+    use Permissions;
     use Searches;
     use TopCards;
     use Control;
@@ -1133,6 +1134,9 @@ final class Game
      */
     private function exileFromHand(int $seat, array $ids): void
     {
+        if ($ids === []) {
+            return;
+        }
         foreach ($ids as $id) {
             $this->moveTo($this->objects[$id], GameObject::EXILE);
         }
@@ -1317,15 +1321,13 @@ final class Game
         foreach ($this->exile as $id) {
             $exiled = $this->objects[$id];
             if ($exiled->printed()->isLand()) {
-                if ($this->impulsePlayable($seat, $id) && $this->canPlayLand($seat, $id)) {
-                    $plays[] = ['id' => $id, 'how' => ''];
-                }
-            } elseif (in_array($exiled->exiledBy, ['plot', 'warp', 'madness', 'suspended', 'impulse', 'foretell', 'cascade', 'airbend'], true) && $exiled->owner === $seat) {
+                // See Permissions.
+            } elseif (in_array($exiled->exiledBy, ['plot', 'warp', 'madness', 'suspended', 'foretell', 'cascade', 'airbend'], true) && $exiled->owner === $seat) {
                 foreach (self::castWays($exiled->printed(), false) as $how) {
                     if (preg_match('/kick|dash|evoke|warp|morph|bestow|blitz|buyback|awaken|freerunning|surge|spectacle|cleave|mastery|webslinging|mutate/', $how)) {
                         continue;
                     }
-                    $how = implode(',', array_filter([['plot' => 'pl', 'warp' => 'wx', 'madness' => 'md', 'suspended' => 'sp', 'impulse' => 'ix', 'foretell' => 'ft', 'cascade' => 'cc', 'airbend' => 'ab'][$exiled->exiledBy] ?? null, $how]));
+                    $how = implode(',', array_filter([['plot' => 'pl', 'warp' => 'wx', 'madness' => 'md', 'suspended' => 'sp', 'foretell' => 'ft', 'cascade' => 'cc', 'airbend' => 'ab'][$exiled->exiledBy] ?? null, $how]));
                     if ($this->canCast($seat, $id, $how)) {
                         $plays[] = ['id' => $id, 'how' => $how];
                     }
@@ -1337,6 +1339,23 @@ final class Game
                     if (! str_contains($how, 'kick') && $this->canCast($seat, $id, $how)) {
                         $plays[] = ['id' => $id, 'how' => $how];
                     }
+                }
+            }
+        }
+        // `You may play that card this turn.`: from exile or a graveyard, its own or another player's.
+        foreach ($this->permittedCards($seat) as $id => $code) {
+            $card = $this->objects[$id]->printed();
+            if ($card->isLand()) {
+                if ($this->canPlayLand($seat, $id) && ! in_array(['id' => $id, 'how' => ''], $plays, true)) {
+                    $plays[] = ['id' => $id, 'how' => ''];
+                }
+
+                continue;
+            }
+            foreach (self::castWays($card, false) as $how) {
+                if (! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how)
+                    && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
+                    $plays[] = ['id' => $id, 'how' => $how];
                 }
             }
         }
@@ -1455,9 +1474,11 @@ final class Game
                 $options['faceDown'] = true;
             } elseif (in_array($part, ['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'], true)) {
                 $options['alt'] = $part;
-            } elseif (in_array($part, ['pl', 'wx', 'md', 'sp', 'ix', 'ft', 'cc', 'ab'], true)) {
-                // Cast from exile after plotting it, after warp exiled it, discarded with madness, its last time counter removed, foretold, cascaded into, or airbent.
-                $options['exiled'] = ['pl' => 'plot', 'wx' => 'warp', 'md' => 'madness', 'sp' => 'suspended', 'ix' => 'impulse', 'ft' => 'foretell', 'cc' => 'cascade', 'ab' => 'airbend'][$part];
+            } elseif (preg_match('/^mc((?:\{[^{},]+\})+)$/', $part, $other)) {
+                $options['exiled'] = "for {$other[1]}";
+            } elseif (in_array($part, ['pl', 'wx', 'md', 'sp', 'ft', 'cc', 'ab', 'mp', 'ma', 'mf'], true)) {
+                // Cast from exile after plotting it, after warp exiled it, discarded with madness, its last time counter removed, foretold, cascaded into, airbent, or because of a rule; see Permissions.
+                $options['exiled'] = ['pl' => 'plot', 'wx' => 'warp', 'md' => 'madness', 'sp' => 'suspended', 'ft' => 'foretell', 'cc' => 'cascade', 'ab' => 'airbend'][$part] ?? self::PERMITTED[$part];
             } elseif (preg_match('/^splice\d+(?:\+\d+)*$/', $part)) {
                 // Splice onto Arcane (rule 702.47): the cards in hand spliced onto it.
                 $options['splice'] = array_map('intval', explode('+', substr($part, 6)));
@@ -1541,21 +1562,6 @@ final class Game
      * @return bool
      */
     /**
-     * Whether a card exiled by `Exile the top card … you may play it` can still be played.
-     *
-     * @param int $seat
-     * @param int $id
-     *
-     * @return bool
-     */
-    private function impulsePlayable(int $seat, int $id): bool
-    {
-        $object = $this->objects[$id] ?? null;
-
-        return $object !== null && $object->zone === GameObject::EXILE && $object->exiledBy === 'impulse' && $object->owner === $seat && $this->turn <= $object->exiledOn && $this->turn >= $object->playableFrom;
-    }
-
-    /**
      * `You may play lands from the top of your library.` and `You may play
      * lands and cast spells from the top of your library.`: the top card,
      * while a permanent of the player's says so.
@@ -1589,13 +1595,14 @@ final class Game
         // `You may play lands from your graveyard.`
         $fromGraveyard = $object !== null && in_array($id, $this->players[$seat]->graveyard, true)
             && array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands from graveyard')) !== [];
-        if ($object === null || (! in_array($id, $this->players[$seat]->hand, true) && ! $this->impulsePlayable($seat, $id) && ! $fromGraveyard && ! $this->playableFromTop($seat, $id))) {
+        if ($object === null || (! in_array($id, $this->players[$seat]->hand, true) && ($allowed = $this->permission($seat, $id)) === null && ! $fromGraveyard && ! $this->playableFromTop($seat, $id))) {
             return 'That card is not in your hand.';
         }
         if (! $object->definition()->isLand()) {
             return 'That is not a land.';
         }
-        if (! $this->sorcerySpeed($seat)) {
+        // While an ability that says so waits, too (rule 608.2g), but only in your own turn (rule 305.3).
+        if (! (($allowed['lasts'] ?? null) === 'now' ? $this->active === $seat && $this->priority === $seat : $this->sorcerySpeed($seat))) {
             return 'You can play a land only in your own main phase, when the stack is empty.';
         }
         if ($this->players[$seat]->landsPlayed >= 1 + count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'additional land')))) {
@@ -1620,6 +1627,7 @@ final class Game
             throw new GameException($reason);
         }
         $object = $this->objects[$id];
+        $this->usePermission($seat, $id);
         $this->putOntoBattlefield($object, $seat);
         $this->players[$seat]->landsPlayed++;
         $this->happens('played', $seat, $this->objects[$id]);
@@ -1700,6 +1708,10 @@ final class Game
             if ($this->step !== Step::Upkeep || $this->active !== $seat) {
                 return 'A card exiled with rebound is cast in your upkeep.';
             }
+        } elseif (self::isPermitted($options['exiled'])) {
+            if (($allowed = $this->permission($seat, $id, $options['exiled'])) === null) {
+                return 'You may not cast that card now.';
+            }
         } elseif ($options['exiled'] !== '') {
             if ($object === null || $object->exiledBy !== $options['exiled'] || $object->zone !== GameObject::EXILE || $object->owner !== $seat) {
                 return "That card was not exiled with {$options['exiled']}.";
@@ -1707,13 +1719,7 @@ final class Game
             if ($options['exiled'] === 'suspended' && ($this->step !== Step::Upkeep || $this->active !== $seat || $object->exiledOn !== $this->turn)) {
                 return 'A suspended card is cast in the upkeep its last time counter is removed.';
             }
-            if ($options['exiled'] === 'impulse' && $this->turn > $object->exiledOn) {
-                return 'The time to play it has passed.';
-            }
-            if ($options['exiled'] === 'impulse' && $this->turn < $object->playableFrom) {
-                return 'It can be played during your next turn.';
-            }
-            if (! in_array($options['exiled'], ['madness', 'suspended', 'impulse', 'cascade', 'airbend'], true) && $object->exiledOn >= $this->turn) {
+            if (! in_array($options['exiled'], ['madness', 'suspended', 'cascade', 'airbend'], true) && $object->exiledOn >= $this->turn) {
                 return 'It can be cast from exile on a later turn.';
             }
         } elseif ($object === null || ! (in_array($id, $player->hand, true) || in_array($id, $this->commandCards($seat), true) || $this->playableFromTop($seat, $id))) {
@@ -1822,7 +1828,7 @@ final class Game
             return $card->choose === null ? "{$card->name} has no modes." : "Choose {$card->choose['min']}".($card->choose['max'] > $card->choose['min'] ? " to {$card->choose['max']}" : '')." of {$card->name}'s modes.";
         }
         // A card with no mana cost at all cannot be cast for mana (rule 202.1b).
-        if (! $options['faceDown'] && ! $options['flashback'] && ! $options['rebound'] && $options['alt'] === '' && ! in_array($options['exiled'], ['plot', 'madness', 'suspended', 'cascade'], true) && $card->cost->isEmpty() && array_key_exists('manaCost', $card->card)) {
+        if (! $options['faceDown'] && ! $options['flashback'] && ! $options['rebound'] && $options['alt'] === '' && ! in_array($options['exiled'], ['plot', 'madness', 'suspended', 'cascade', 'free'], true) && $card->cost->isEmpty() && array_key_exists('manaCost', $card->card)) {
             return "{$card->name} has no mana cost, so it cannot be cast.";
         }
         if ($madnessChoice === null && $this->priority !== $seat) {
@@ -1853,7 +1859,7 @@ final class Game
         // A plotted card is cast as a sorcery (rule 702.170d).
         // Madness casts it whenever its trigger waits (rule 702.35c).
         // Cascade casts it while its trigger waits (rule 702.85a).
-        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashGranted($seat, $card)) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
+        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashGranted($seat, $card)) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
             return "{$card->name} can be cast only in your own main phase, when the stack is empty.";
         }
 
@@ -2015,7 +2021,7 @@ final class Game
         $more = ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] ? str_repeat((string) $card->kicker, max(1, $options['kicks'])) : '').($options['entwined'] ? (string) $card->entwine : '').($options['buyback'] ? (string) ($card->altCosts['buyback'] ?? '') : '')
             .implode('', array_map(fn ($mode) => $card->modes[(int) $mode]['cost'] ?? '', $options['modes']))
             .str_repeat((string) ($card->altCosts['escalate'] ?? ''), max(0, count($options['modes']) - 1));
-        if ($options['rebound'] || in_array($options['exiled'], ['plot', 'suspended', 'cascade'], true)) {
+        if ($options['rebound'] || in_array($options['exiled'], ['plot', 'suspended', 'cascade', 'free'], true)) {
             // Without paying its mana cost (rule 118.9), but still its additional costs: X is 0.
             return $more;
         }
@@ -2035,10 +2041,14 @@ final class Game
         if ($options['bestowed']) {
             return $card->bestow['cost'];
         }
+        // `… by paying {3}{R} rather than paying its mana cost`
+        if (str_starts_with($options['exiled'], 'for ')) {
+            return substr($options['exiled'], 4).$more;
+        }
         // A split card's halves each bring their own cost, as Spree's modes do (rule 709.3).
         $cost = $options['faceDown'] ? '{3}' : ($options['flashback'] ? (string) $card->flashback : ($card->split ? '' : (string) $card->cost));
 
-        return $cost.$more;
+        return $options['exiled'] === 'any mana' ? self::anyMana($cost.$more) : $cost.$more;
     }
 
     /**
@@ -2110,6 +2120,8 @@ final class Game
     {
         $options = self::castOptions($options);
         $tax = $this->objects[$id]->zone === GameObject::COMMAND ? $this->commanderTax($id) : 0;
+        // `A spell cast this way costs {2} more to cast.`
+        $tax += self::isPermitted($options['exiled']) ? ($this->permission($seat, $id, $options['exiled'])['more'] ?? 0) : 0;
 
         $card = $this->objects[$id]->printed();
         if ($options['grave'] === 'harmonize' && ($helper = $this->harmonizer($seat, $id)) !== null) {
@@ -2558,6 +2570,7 @@ final class Game
         }
         $orPaid = ! $options['faceDown'] && $this->orPay($seat, $id, $card) !== '';
         $items = $this->castItems($seat, $object, $options);
+        $rule = self::isPermitted($options['exiled']) ? $this->usePermission($seat, $id, $options['exiled']) : null;
         $this->removeFromZone($object);
         $object->moveTo(GameObject::STACK);
         $object->controller = $seat;
@@ -2581,7 +2594,7 @@ final class Game
             'controller' => $seat,
             'x' => $x,
             'targets' => $targets,
-        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
+        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile', 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
             'spent' => $object->spent,
             'castAs' => implode(' ', array_filter([$castFrom, $options['alt'], $options['exiled'], $options['kicks'] > 1 ? "kicked{$options['kicks']}" : ''])),
@@ -2591,7 +2604,7 @@ final class Game
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
             'spliced' => $this->splicedEffects($options['splice']),
             // `If that mana is spent on a creature spell, it gains haste.`; `…, and that spell can't be countered.`
-            'riders' => array_values(array_unique($payment['riders'] ?? []))]);
+            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? [])]))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
         if ($options['alt'] === 'warp') {
@@ -2610,7 +2623,8 @@ final class Game
             $options['rebound'] ? 'from exile with rebound' : '',
             $options['bestowed'] ? 'bestowed' : '',
             $options['alt'] !== '' ? "for its {$options['alt']} cost" : '',
-            $options['exiled'] !== '' ? "from exile ({$options['exiled']})" : '',
+            $rule !== null ? 'from '.($castFrom === GameObject::LIBRARY ? 'the top of their library' : ($castFrom === GameObject::GRAVEYARD ? ($object->owner === $seat ? 'their graveyard' : "{$this->players[$object->owner]->name}'s graveyard") : 'exile')).(($rule['free'] ?? false) ? ' without paying its mana cost' : '')
+                : ($options['exiled'] !== '' ? "from exile ({$options['exiled']})" : ''),
             $options['kicked'] && $revealed !== null ? "revealing {$revealed->name()}" : ($options['kicked'] && ! in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true) ? 'kicked' : ''),
             $options['buyback'] ? 'with buyback' : '',
             $options['faceDown'] ? 'face down' : '',
@@ -3244,7 +3258,7 @@ final class Game
         $this->trigger($spell, 'cast_self', $seat);
         foreach ($this->permanents($seat) as $permanent) {
             foreach ($events as $event) {
-                $this->trigger($permanent, $event, $seat);
+                $this->trigger($permanent, $event, $seat, null, in_array($event, ['first_spell', 'second_spell'], true) ? $spell->id : 0);
             }
             $this->trigger($permanent, 'you_cast_kind', $seat, null, $spell->id);
         }
@@ -3924,6 +3938,12 @@ final class Game
             $sunburst = $card->isCreature() && ! ($item['bestowed'] ?? false) ? '+1/+1' : 'charge';
             $with[$sunburst] = ($with[$sunburst] ?? 0) + (int) ($item['sunburst'] ?? 0);
             $with['+1/+1'] += (int) in_array('counter', $item['riders'] ?? [], true);
+            foreach ($item['riders'] ?? [] as $rider) {
+                // `If you cast a spell this way, that creature enters with a finality counter on it.`
+                if (preg_match('/^with (\d+) (\S+)$/', $rider, $m)) {
+                    $with[$m[2]] = ($with[$m[2]] ?? 0) + (int) $m[1];
+                }
+            }
             $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? ''] + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id]));
             // It waits for what it enters as.
             if ($object->zone === GameObject::STACK) {
@@ -4066,6 +4086,7 @@ final class Game
             return;
         }
         $source = $this->objects[$item['object']];
+        $this->exiler = [$source->id, $item['incarnation']];
         $permanent = $self === null ? null : $this->objects[$self[0]];
         if ($permanent !== null && ($permanent->zone !== GameObject::BATTLEFIELD || $permanent->incarnation !== $self[1])) {
             $permanent = null;
@@ -5122,6 +5143,7 @@ final class Game
             'untapped' => ! $source->tapped,
             'tapped' => $source->tapped,
             'library_le' => count($this->players[$controller]->library) <= (int) $n,
+            'opp_library_le' => count($this->players[$this->opponent($controller)]->library) <= (int) $n,
             'no_hands' => array_filter($this->players, fn (GamePlayer $player) => $player->hand !== []) === [],
             'full_party' => $this->partySize($controller) >= 4,
             'attack_power' => array_sum(array_map(fn (int $id) => isset($this->objects[$id]) ? $this->power($this->objects[$id]) : 0, array_keys($this->attackers))) >= (int) $n,
@@ -10508,7 +10530,7 @@ final class Game
             'happenedBefore' => $this->happenedBefore,
             'later' => $this->later,
             'barriers' => $this->barriers,
-            'handled' => [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid],
+            'handled' => [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid, $this->exiler],
             'startingLife' => $this->startingLife,
             'spellsTurn' => $this->spellsTurn,
             'spellsBefore' => $this->spellsBefore,
@@ -10532,6 +10554,9 @@ final class Game
         if ($version < 22 && (($data['pendingChoice']['type'] ?? null) === 'optional_madness'
             || ($data['pendingDamage']['after']['kind'] ?? null) === 'madness_cast')) {
             throw new GameException('Madness continuations require saved game schema 22.');
+        }
+        foreach (['stack', 'pendingTriggers', 'later', 'pendingChoice'] as $key) {
+            $data[$key] = is_array($data[$key] ?? null) ? self::newerPlays($data[$key]) : $data[$key] ?? null;
         }
         $game = new self((string) $data['id'], (string) $data['seed']);
         $game->stage = (string) $data['stage'];
@@ -10630,6 +10655,7 @@ final class Game
         $game->nextChoiceId = (int) ($data['nextChoiceId'] ?? 1);
         self::validateSavedChoice($game, $data, $version);
         $game->exile = array_map('intval', (array) $data['exile']);
+        array_walk($game->objects, $game->assertSavedPermissions(...));
         $game->command = array_map('intval', (array) ($data['command'] ?? []));
         foreach ((array) ($data['commanders'] ?? []) as [$id, $casts]) {
             $game->commanders[(int) $id] = (int) $casts;
@@ -10676,7 +10702,7 @@ final class Game
         $game->happenedBefore = array_values((array) ($data['happenedBefore'] ?? []));
         $game->later = $game->savedLater($data['later'] ?? []);
         $game->barriers = $game->savedBarriers($data['barriers'] ?? []);
-        [$game->touched, $game->handled, $game->handledBefore, $game->exiledNow, $game->lastDid] = $game->savedHandled($data['handled'] ?? [[], [], [], [], null]);
+        [$game->touched, $game->handled, $game->handledBefore, $game->exiledNow, $game->lastDid, $game->exiler] = $game->savedHandled($data['handled'] ?? [[], [], [], [], null]);
         // A game saved before this was kept: only Commander starts elsewhere.
         $game->startingLife = (int) ($data['startingLife'] ?? (($data['commanders'] ?? []) !== [] ? 40 : GamePlayer::STARTING_LIFE));
         $game->spellsTurn = (int) ($data['spellsTurn'] ?? 0);
