@@ -166,6 +166,9 @@ final class Game
     /** The most counters put on a permanent at once, for the same reason. */
     public const int MOST_COUNTERS = 100000;
 
+    /** The made-up keyword of what has its power and toughness switched. */
+    public const string SWITCHED = 'power and toughness switched';
+
     /** @var array<int, array> Entries waiting for an as-enters life choice. */
     private array $pendingEntries = [];
 
@@ -808,8 +811,9 @@ final class Game
         $this->recordPosition();
         $this->turn++;
         [$this->happenedBefore, $this->happened] = [$this->happened, []];
-        $this->stopWaiting();
+        $this->stopWaiting('turn');
         $this->beginTurn();
+        $this->stopWaiting('next turn');
         foreach ($this->players as $player) {
             $player->landsPlayed = 0;
         }
@@ -7811,15 +7815,16 @@ final class Game
             }
         }
         foreach ($ids === [] ? [] : $this->watchers($seat) as $permanent) {
+            // `… create that many tokens`
+            $this->eventAmount = count($ids);
             $this->trigger($permanent, 'you_attack', $seat);
             $this->trigger($permanent, 'you_attack_strongest', $seat, null, $strongest);
             // `Whenever one or more Rabbits you control attack, …`: once, with the first such attacker.
             foreach (array_unique(array_column($permanent->definition()->triggersOn('you_attack_kind'), 'objectKind')) as $kind) {
-                foreach ($ids as $id) {
-                    if ($this->objectFits($this->objects[$id], $kind, null, $permanent)) {
-                        $this->trigger($permanent, 'you_attack_kind', $seat, null, $id);
-                        break;
-                    }
+                $fit = array_values(array_filter($ids, fn (int $id) => $this->objectFits($this->objects[$id], $kind, null, $permanent)));
+                if ($fit !== []) {
+                    $this->eventAmount = count($fit);
+                    $this->trigger($permanent, 'you_attack_kind', $seat, null, $fit[0]);
                 }
             }
         }
@@ -10930,6 +10935,28 @@ final class Game
 
     public function power(GameObject $object): int
     {
+        return $this->isSwitched($object) ? $this->ownToughness($object) : $this->ownPower($object);
+    }
+
+    public function toughness(GameObject $object): int
+    {
+        return $this->isSwitched($object) ? $this->ownPower($object) : $this->ownToughness($object);
+    }
+
+    /** Whether its power and toughness are switched, after everything else is counted (rule 613.4d): twice is not at all. */
+    private function isSwitched(GameObject $object): bool
+    {
+        $times = 0;
+        foreach ($object->untilEndOfTurn as $effect) {
+            $times += (int) in_array(self::SWITCHED, $effect['keywords'], true);
+        }
+
+        return $times % 2 === 1;
+    }
+
+    /** Its power, whether or not that is switched with its toughness. */
+    private function ownPower(GameObject $object): int
+    {
         $power = $object->base()[0] ?? $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
         $power = $this->baseFromAuras($object)[0] ?? $power;
         foreach ($object->untilEndOfTurn as $effect) {
@@ -10952,7 +10979,8 @@ final class Game
         return $power;
     }
 
-    public function toughness(GameObject $object): int
+    /** Its toughness, whether or not that is switched with its power. */
+    private function ownToughness(GameObject $object): int
     {
         $toughness = $object->base()[1] ?? $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
         $toughness = $this->baseFromAuras($object)[1] ?? $toughness;

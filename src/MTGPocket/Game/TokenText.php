@@ -186,7 +186,9 @@ trait TokenText
         }
         $creature = in_array('Creature', $types, true);
         $counted = $creature && $power === '' && array_filter($keywords, fn (string $keyword) => preg_match('/^'.self::QUOTED.'$/', $keyword) && preg_match("/power and toughness are each equal to/", self::$quotes[$keyword] ?: '')) !== [];
-        if ($creature !== ($power !== '' || $counted) || $creature && $subtypes === [] || ! $creature && $subtypes === [] && $name === null) {
+        // A Vehicle has a size too.
+        $sized = $creature || in_array('Vehicle', $subtypes, true);
+        if ($sized !== ($power !== '' || $counted) || $creature && $subtypes === [] || ! $creature && $subtypes === [] && $name === null) {
             return null;
         }
         $super = array_map('ucfirst', array_filter(['legendary', 'snow'], fn (string $word) => str_contains($is, $word) || $word === 'snow' && in_array('Snow', $types, true)));
@@ -196,7 +198,7 @@ trait TokenText
         return ['type' => 'token', 'amount' => $count, 'token' => [
             'name' => $name ?? implode(' ', $subtypes).' Token',
             'type' => $line, 'types' => $types, 'subtypes' => $subtypes, 'colors' => $color,
-        ] + ($super === [] ? [] : ['supertypes' => $super]) + ($creature ? ['power' => $counted ? '*' : $power, 'toughness' => $counted ? '*' : $toughness] : []) + ['text' => implode("\n", array_filter([self::tokenText($keywords), ...$lines])), 'manaCost' => null]] + $effect;
+        ] + ($super === [] ? [] : ['supertypes' => $super]) + ($sized ? ['power' => $counted ? '*' : $power, 'toughness' => $counted ? '*' : $toughness] : []) + ['text' => implode("\n", array_filter([self::tokenText($keywords), ...$lines])), 'manaCost' => null]] + $effect;
     }
 
     /**

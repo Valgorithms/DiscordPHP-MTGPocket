@@ -389,6 +389,8 @@ trait BecomeText
             return true;
         }
         $text = (string) preg_replace('/^(?:an?|the) /', '', $text);
+        // `a legendary 4/4 red Dragon creature`: its size is said after that.
+        $text = (string) preg_replace('/^(legendary) (\w+\/\w+) /', '$2 $1 ', $text);
         if (preg_match('/^(\w+)\/(\w+) (.+)$/', $text, $m)) {
             [$change['power'], $change['toughness'], $text] = [self::sizeOf($m[1], $where), self::sizeOf($m[2], $where), $m[3]];
             if ($change['power'] === null || $change['toughness'] === null) {

@@ -311,7 +311,7 @@ trait AmountText
             ' they control' => 'its:player', ' that player controls' => 'its:player',
         ][$read['rest']] ?? null;
         // `attacking creatures`: those are on the battlefield.
-        $who ??= $read['rest'] === '' && (preg_match('/^(?:tapped |untapped )?(?:attacking|blocking) /', $text) || str_contains($read['selector'], ',foes,')) ? 'all' : null;
+        $who ??= $read['rest'] === '' && (preg_match('/^(?:tapped |untapped )?(?:attacking|blocking) /', $text) || str_contains($read['selector'], ',foes,') || str_contains($read['selector'], '&attacks:')) ? 'all' : null;
 
         return $who === null ? null : ($named ? 'named' : 'board')." {$who} {".($other ? 'other&' : '')."{$read['selector']}}";
     }
@@ -634,7 +634,7 @@ trait AmountText
     private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
-    private const array ABOUT_AMOUNT = ['did:gained', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
+    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
         'dealt_damage', 'deals_damage', 'opponent_dealt_damage', 'opponent_dealt_noncombat_damage', 'your_source_noncombat_damages_opponent', 'you_dealt_damage', 'combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'];
 
     /**

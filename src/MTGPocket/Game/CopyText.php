@@ -120,6 +120,25 @@ trait CopyText
     }
 
     /**
+     * `Target artifact you control becomes a copy of another target creature`:
+     * the one that becomes it is chosen first.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function targetBecomesCopy(string $sentence): ?array
+    {
+        if (! preg_match('/^(?<who>target [^,]+?) becomes (?<copy>a copy of (?<other>(?:up to one )?(?:an)?other )?target .+)$/i', $sentence, $m)
+            || ($who = self::controlled(lcfirst($m['who']))) === null || ! isset($who['target'])
+            || ($copy = self::becomesCopy('CARDNAME becomes '.(string) preg_replace('/^a copy of (up to one )?(?:an)?other target /', 'a copy of $1target ', $m['copy']))) === null || ! isset($copy['target'])) {
+            return null;
+        }
+
+        return [['type' => 'chosen'] + $who + ($m['other'] === '' ? [] : ['distinctTargets' => 2]), ['with' => 'previous'] + $copy];
+    }
+
+    /**
      * `You may have CARDNAME enter tapped as a copy of any land card in a graveyard, except …`
      *
      * @param string $line

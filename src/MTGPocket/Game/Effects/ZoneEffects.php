@@ -270,10 +270,12 @@ trait ZoneEffects
     {
         // Games saved before others could be: `land_from_hand`, which puts the first land.
         $effect = $fx->effect + ['filter' => 'land', 'may' => false, 'count' => 1, 'taken' => []];
-        if ($fx->affected?->zone === GameObject::HAND) {
+        // `… from your hand or graveyard`
+        $grave = $effect['grave'] ?? false;
+        if ($fx->affected?->zone === GameObject::HAND || $grave && $fx->affected?->zone === GameObject::GRAVEYARD) {
             $effect['taken'][] = $fx->affected->id;
         }
-        $left = array_values(array_filter($this->players[$fx->controller]->hand, fn (int $id) => ! in_array($id, $effect['taken'], true)
+        $left = array_values(array_filter([...$this->players[$fx->controller]->hand, ...($grave ? $this->players[$fx->controller]->graveyard : [])], fn (int $id) => ! in_array($id, $effect['taken'], true)
             && (isset($effect['down']) || $this->objects[$id]->printed()->isPermanentCard()) && $this->matchesFilter($this->objects[$id]->printed(), $effect['filter'])));
         if ($left !== [] && ! ($effect['done'] ?? false) && ($effect['count'] === 'any' || count($effect['taken']) < $effect['count'])) {
             $this->askForOne($fx->controller, $fx->source, 'hand', $left, $effect['may'], $effect);
@@ -284,8 +286,9 @@ trait ZoneEffects
         foreach ($effect['taken'] as $id) {
             $card = $this->objects[$id];
             $before = "o:{$id}:{$card->incarnation}";
+            $from = $card->zone === GameObject::GRAVEYARD ? 'graveyard' : 'hand';
             $this->putOntoBattlefield($card, $fx->controller, tapped: $effect['tapped'] ?? false, entryState: $this->arrival($fx->effect, $fx));
-            $this->log("{$this->players[$fx->controller]->name} puts {$card->name()} onto the battlefield from their hand.");
+            $this->log("{$this->players[$fx->controller]->name} puts {$card->name()} onto the battlefield from their {$from}.");
             $this->followed[$before] = "o:{$id}:{$card->incarnation}";
         }
         $this->nextSteps = $this->stepsFor($effect[$effect['taken'] === [] ? 'else' : 'then'] ?? [], null);

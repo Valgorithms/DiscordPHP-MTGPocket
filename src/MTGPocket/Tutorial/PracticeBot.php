@@ -140,6 +140,15 @@ final class PracticeBot
 
                     return true;
                 }
+                // `Untap up to four lands.`: its own, while any is tapped.
+                if ($choice['why'] === 'several' && $choice['may'] && $choice['then']['type'] === 'untap') {
+                    $choice['cards'] = array_values(array_filter($choice['cards'], fn (int $id) => $game->objects[$id]->tapped && $game->objects[$id]->controller === $seat));
+                    if ($choice['cards'] === []) {
+                        $game->choosePick($seat, $choice['id'], null);
+
+                        return true;
+                    }
+                }
                 $worth = function (int $id) use ($game, $seat): array {
                     $object = $game->objects[$id];
                     $card = $object->definition();

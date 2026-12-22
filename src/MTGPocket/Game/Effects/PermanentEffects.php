@@ -215,7 +215,7 @@ trait PermanentEffects
     private function effectControl(EffectContext $fx): void
     {
         $to = match ($fx->effect['to'] ?? null) {
-            null => $fx->controller,
+            null, 'owner' => $fx->controller,
             'opponent' => array_values($fx->opponents)[0] ?? $fx->controller,
             // `Target opponent gains control of …`: that player, when they are still a legal target.
             default => str_starts_with($player = (string) ($fx->effect['to'] === 'target' ? $fx->target : ($fx->effect['with'] ?? null)), 'p:') ? (int) substr($player, 2) : null,
@@ -225,7 +225,7 @@ trait PermanentEffects
         }
         $gained = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
         foreach ($gained as $object) {
-            $this->giveControl($object, $to, $fx->effect['until'] ?? 'turn', $fx->source, $fx->sourceIncarnation);
+            $this->giveControl($object, ($fx->effect['to'] ?? null) === 'owner' ? $object->owner : $to, $fx->effect['until'] ?? 'turn', $fx->source, $fx->sourceIncarnation);
         }
     }
 

@@ -143,7 +143,7 @@ trait Later
         $entry = [
             'source' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation, 'controller' => $fx->controller,
             'when' => $fx->effect['when'], 'text' => $fx->effect['text'], 'turn' => $this->turn,
-        ];
+        ] + array_intersect_key($fx->effect, ['lasts' => true]);
         if (isset($fx->effect['ability'])) {
             $about = $fx->effect['those'] ?? false;
             if (! $about || $objects !== []) {
@@ -210,10 +210,19 @@ trait Later
         $this->later = array_values($this->later);
     }
 
-    /** What waited only for the turn that is over waits no more. */
-    private function stopWaiting(): void
+    /**
+     * What waited only until now waits no more.
+     *
+     * @param string $ends `turn` once a turn is over, `next turn` as one begins.
+     */
+    private function stopWaiting(string $ends): void
     {
-        $this->later = array_values(array_filter($this->later, fn (array $entry) => ! isset($entry['ability'])));
+        $this->later = array_values(array_filter($this->later, fn (array $entry) => ! isset($entry['ability']) || ! match ($entry['lasts'] ?? 'turn') {
+            'next turn' => $ends === 'next turn' && $this->active === $entry['controller'],
+            // The turn that is over is the one before this one.
+            'end of next turn' => $ends === 'turn' && $this->active === $entry['controller'] && $this->turn - 1 > $entry['turn'],
+            default => $ends === 'turn',
+        }));
     }
 
     /**
@@ -250,7 +259,7 @@ trait Later
         }
         foreach ($saved as $entry) {
             if (! is_array($entry) || ! isset($this->objects[$entry['source'] ?? -1]) || ! is_int($entry['incarnation'] ?? null) || ! isset($this->players[$entry['controller'] ?? -1])
-                || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
+                || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
                 throw new GameException('Invalid saved delayed ability.');
             }
         }

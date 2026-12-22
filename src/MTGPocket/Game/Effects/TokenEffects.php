@@ -249,7 +249,7 @@ trait TokenEffects
         }
         $card = self::exceptedCard($this->copiableCard($of), $fx->effect['except'] ?? [], $fx->source);
         $who = isset($fx->effect['who'])
-            ? array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $of->id && $this->selects($o, Selector::described($fx->effect['who']), $fx->controller, $of)) : array_filter([$fx->self]);
+            ? array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $of->id && $this->selects($o, Selector::described($fx->effect['who']), $fx->controller, $of)) : array_filter([isset($fx->effect['with']) ? $this->targetObject((string) $fx->effect['with']) : $fx->self]);
         foreach ($who as $object) {
             $this->log("{$object->name()} becomes a copy of {$of->name()}".(isset($fx->effect['until']) ? ' until end of turn' : '').'.');
             $object->becomeCopy($card, isset($fx->effect['until']));

@@ -1545,15 +1545,23 @@ final class TextParser
         $text = (string) preg_replace_callback('/^If CARDNAME was kicked, it (enters with [^.]+)\.$/m', fn (array $m) => preg_match('/^enters with \w+ (?:additional )?\+1\/\+1 counters? on it$/', $m[1]) ? $m[0]
             : 'CARDNAME '.preg_replace('/ additional (?=[a-z]+ counters?\b)/', ' ', $m[1]).' if CARDNAME was kicked at all.', $text);
         // `return all creatures to their owners' hands except for Merfolk, Krakens, and Serpents`: all that are none of them.
-        $text = (string) preg_replace_callback("/\b([Rr]eturn|[Dd]estroy|[Ee]xile|[Tt]ap) all (creatures|permanents)( to their owners' hands)? except for ((?:[\w]+, )*(?:and )?\w+)(?=\.)/", function (array $m): string {
-            $kinds = array_map(fn (string $kind) => $kind === 'lands' ? 'nonland' : (($one = self::subtypeOf($kind) ?? self::subtypeOf(rtrim($kind, 's'))) === null ? null : "non-{$one}"), preg_split('/,? and |, /', $m[4]));
+        $text = (string) preg_replace_callback("/\b([Rr]eturn|[Dd]estroy|[Ee]xile|[Tt]ap) all ((?:other )?)(creatures|permanents)( to their owners' hands)? except for ((?:[\w]+, )*(?:and )?\w+)(?=\.)/", function (array $m): string {
+            $kinds = array_map(fn (string $kind) => ['lands' => 'nonland', 'tokens' => 'nontoken'][$kind] ?? (($one = self::subtypeOf($kind) ?? self::subtypeOf(rtrim($kind, 's'))) === null ? null : "non-{$one}"), preg_split('/,? and |, /', $m[5]));
 
-            return in_array(null, $kinds, true) ? $m[0] : "{$m[1]} all ".implode(', ', $kinds)." {$m[2]}{$m[3]}";
+            return in_array(null, $kinds, true) ? $m[0] : "{$m[1]} all {$m[2]}".implode(', ', $kinds)." {$m[3]}{$m[4]}";
         }, $text);
         $text = (string) preg_replace('/^(Until end of turn, target [^.]+? gets [^ ]+ and gains [\w ]+?)(?:, and all creatures able to block it this turn| and has all creatures able to block it) do so\b/m', '$1 and all creatures able to block it do so', $text);
         $text = (string) preg_replace('/^All creatures able to block CARDNAME or enchanted creature do so\./m', "All creatures able to block CARDNAME do so.\nEnchanted creature has all creatures able to block it do so.", $text);
         // `Return all creatures blocking or blocked by target creature to their owners' hands.`: that one is chosen first.
         $text = (string) preg_replace('/^(\w+ (?:all|each) creatures? (?:blocking or blocked by|blocking|blocked by) )(target (?:[\w-]+ )*?creature)\b([^.]*\.)$/m', 'Choose $2. $1that creature$3', $text);
+        // `Creature spells you cast this turn can't be countered.`
+        $text = (string) preg_replace("/\b([Ss]pells|(?:[A-Z][a-z]+|[a-z]+) spells) you cast this turn can't be countered(?=\.)/", "$1 you control can't be countered this turn", $text);
+        // `Until your next turn, up to one target creature gets -3/-0.`: how long is said last.
+        $text = (string) preg_replace_callback(
+            '/(?<=^|\. |: |, |— |• )([Uu])ntil your next turn, ((?!whenever|when|if|prevent|you)[^.,":]*?\b(?:gets? [+-][^.":]*|creatures your opponents control attack each combat if able|each creature attacks each combat if able))(?=\.)/m',
+            fn (array $m) => str_contains($m[2], 'until ') ? $m[0] : ($m[1] === 'U' ? ucfirst($m[2]) : $m[2]).' until your next turn',
+            $text
+        );
         // Lure: `All creatures able to block target creature this turn do so.`: something that creature has; see Game::declareBlockers().
         $text = (string) preg_replace([
             '/\b[Aa]ll creatures able to block (target creature|that creature|it|CARDNAME) this turn do so\b/',
@@ -3998,7 +4006,7 @@ final class TextParser
             // Some of them can be left out; without `up to`, none can.
             $found = $m['what'] === 'targets' ? self::sentenceEffects("{$m['does']}any target") : self::sentenceEffects("{$m['does']}up to one ".preg_replace('/s$/', '', $m['what']));
             $found = $found === null || count($found) !== 1 || ! isset($found[0]['target']) ? null : self::repeatedTargets(['target' => '?'.ltrim($found[0]['target'], '?')] + $found[0], (int) self::amount($m['n']));
-        } elseif (preg_match('/^(?<n>two|three|four|five) (?<what>(?:other )?target .+)$/i', $sentence, $m)) {
+        } elseif (preg_match('/^(?<n>two|three|four|five|six|seven|eight) (?<what>(?:other )?target .+)$/i', $sentence, $m)) {
             $found = self::sentenceEffects("Up to {$m['n']} {$m['what']}");
         }
 
@@ -4240,7 +4248,7 @@ final class TextParser
         if (($effect = self::effect($sentence)) !== null || ($effect = self::typedEffect($sentence)) !== null) {
             return [$effect];
         }
-        if (($effects = self::countersOn($sentence) ?? self::countersChanged($sentence) ?? self::controlChanges($sentence)) !== null) {
+        if (($effects = self::countersOn($sentence) ?? self::countersChanged($sentence) ?? self::controlChanges($sentence) ?? self::targetBecomesCopy($sentence)) !== null) {
             return $effects;
         }
         // `When CARDNAME dies, you gain life equal to its toughness.`: its own power or toughness as it last was (a target's is read in modifies()).
@@ -4295,6 +4303,14 @@ final class TextParser
         }
         if (($picked = self::atRandom($sentence) ?? self::suspects($sentence)) !== null) {
             return $picked;
+        }
+        // `Switch target creature's power and toughness until end of turn.`: a bonus of nothing that switches them.
+        if (preg_match('/^switch (?:the power and toughness of (?:each of )?(?<of>.+)|(?<whose>.+)\'s power and toughness) until end of turn$/i', $sentence, $m)) {
+            $who = $m['of'] === '' ? $m['whose'] : $m['of'];
+            $found = self::plainSentence(ucfirst($who).(preg_match('/^(?:up to|any number|all) /', $who) ? ' each get' : ' gets').' +0/+0 until end of turn');
+
+            return $found === null || array_filter($found, fn (array $effect) => $effect['type'] !== 'pump') !== [] ? null
+                : array_map(fn (array $effect) => ['keywords' => [Game::SWITCHED]] + $effect, $found);
         }
         if (($several = self::severalOf($sentence) ?? self::sacrificesOwn($sentence)) !== null) {
             return $several;
@@ -4376,12 +4392,12 @@ final class TextParser
             return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of (other )?target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three '.($m[2] ?? '').'target ', $sentence));
         }
         // "Tap up to two target creatures": optional targets, `?kind` (see Game::isLegalTarget()).
-        if (preg_match('/^(tap|untap) up to (\w+) target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2])) && $n >= 1 && $n <= 5
+        if (preg_match('/^(tap|untap) up to (\w+) target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2])) && $n >= 1 && $n <= 10
             && isset(self::TARGETS[$phrase = 'target '.preg_replace('/s\b/', '', strtolower($m[3]))]) && self::isPermanentTarget($phrase)) {
             return self::repeatedTargets(['type' => strtolower($m[1]), 'target' => '?'.self::TARGETS[$phrase]], $n);
         }
         // `Up to two target creatures (each) get +2/+2 until end of turn.`: as `… target creatures gets …`.
-        if (preg_match('/^((?:up to )?(?:two|three|four|five) (?:other )?target \w+(?: [^.]*?)??) (?:each )?(get|gain) (.+)$/i', $sentence, $m)) {
+        if (preg_match('/^((?:up to )?(?:two|three|four|five|six|seven|eight) (?:other )?target \w+(?: [^.]*?)??) (?:each )?(get|gain) (.+)$/i', $sentence, $m)) {
             return self::sentenceEffects("{$m[1]} {$m[2]}s ".preg_replace('/^(\S+ and) gain /', '$1 gains ', $m[3]));
         }
         // `Return up to one target creature card and up to one target land card from your graveyard to your hand.`: one after the other.
@@ -4399,7 +4415,7 @@ final class TextParser
             return $m[1] === 'graveyards' ? $found : [$found[0] + ['oneOwner' => true], ...array_slice($found, 1)];
         }
         // `Return two target creature cards …`, `Exile one or two target cards …`: so many different targets.
-        if (preg_match('/^((?:return|exile|put|destroy|tap|untap) )(one or )?(two|three|four) (target .+)$/i', $sentence, $m)
+        if (preg_match('/^((?:return|exile|put|destroy|tap|untap) )(one or )?(two|three|four|five|six|seven|eight) (target .+)$/i', $sentence, $m)
             && ($found = self::sentenceEffects($m[1].str_replace(["to their owners' hands", "of their owners' libraries", "of their owner's library"], ["to its owner's hand", "of its owner's library", "of its owner's library"], (string) preg_replace('/^((?:[\w\/-]+ )*?)(\w+)s\b/', '$1$2', $m[4])))) !== null
             && count($found) === 1 && isset($found[0]['target']) && ! str_starts_with($found[0]['target'], '?')) {
             $found = self::repeatedTargets($found[0], (int) self::amount($m[3]));
@@ -4407,7 +4423,7 @@ final class TextParser
             return $m[2] === '' ? $found : array_map(fn (array $effect, int $i) => $i === 0 ? $effect : ['target' => "?{$effect['target']}"] + $effect, $found, array_keys($found));
         }
         // "Return up to two target creature cards from your graveyard to your hand": that many optional targets.
-        if (preg_match('/^(.*)\bup to (two|three|four|five) (other )?target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2]))
+        if (preg_match('/^(.*)\bup to (two|three|four|five|six|seven|eight) (other )?target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2]))
             && ($found = self::sentenceEffects($m[1].($m[3] === '' ? 'target ' : 'another target ').str_replace("to their owners' hands", "to its owner's hand", preg_replace('/^((?:\w+ )*?)(\w+)s\b/', '$1$2', $m[4])))) !== null
             && count($withTarget = array_keys(array_filter($found, fn (array $effect) => isset($effect['target'])))) === 1) {
             $effect = $found[$withTarget[0]];
@@ -4911,7 +4927,7 @@ final class TextParser
         }
         // `Untap target creature. Put a +1/+1 counter and a flying counter on it.`: on the target before.
         if ((isset($effects[$last]['target']) && self::isObjectTarget($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && ! isset($effects[$last]['distinctTargets'])
-            && preg_match('/^(?:Then )?([Pp]ut|[Rr]emove) (.+? counters?) (?:on|from) (?:it|that (?:creature|permanent|land|artifact|planeswalker|Vehicle))$/', $sentence, $m)
+            && preg_match('/^(?:Then )?([Pp]ut|[Rr]emove) (.+? counters?(?: from among [a-z ,]+)?) (?:on|from) (?:it|that (?:creature|permanent|land|artifact|planeswalker|Vehicle))$/', $sentence, $m)
             && ($put = self::countersOn(ucfirst($m[1])." {$m[2]} ".(strtolower($m[1]) === 'put' ? 'on' : 'from').' CARDNAME')) !== null) {
             array_push($effects, ...array_map(fn (array $effect) => ['sameTarget' => true] + array_diff_key($effect, ['self' => true]), $put));
 
@@ -5385,6 +5401,11 @@ final class TextParser
         // What is taken from the stack without being countered; see StackText.
         if (($gone = self::offTheStack($s)) !== null) {
             return $gone;
+        }
+        // `Exile up to one target creature you own, then return it …`: any description of one target.
+        if (preg_match("/^(exile (?:up to one )?(?:another |other )?target [^,]+), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && ! preg_match("/^exile {$targets}$/i", $m[1])
+            && count($exiled = self::plainSentence($m[1]) ?? []) === 1 && count($exiled[0]) === 2 && $exiled[0]['type'] === 'exile' && isset($exiled[0]['target']) && self::isObjectTarget($exiled[0]['target'])) {
+            return ['type' => 'flicker', 'target' => $exiled[0]['target']] + ($m[2] === 'your' ? ['yours' => true] : []);
         }
         // Flicker: `Exile target creature you control, then return that card to the battlefield under its owner's control.`
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
