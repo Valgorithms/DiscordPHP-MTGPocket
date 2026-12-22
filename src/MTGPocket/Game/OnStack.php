@@ -219,7 +219,7 @@ trait OnStack
             $printed = $this->copiableCard($spell, true);
             $new = GameObject::fromArray(['id' => $this->nextId++, 'owner' => $controller, 'controller' => $controller, 'zone' => GameObject::STACK,
                 'card' => ['token' => true] + (($how['except'] ?? []) === [] ? $printed : self::exceptedCard($printed, $how['except'], $source ?? $spell))]
-                + array_diff_key($spell->toArray(), array_flip(['spent', 'cast', 'castAs', 'mayPlay', 'exiledWith', 'playedWith', 'exiledBy', 'exiledOn', 'lastKnownDamage', 'lastKnownStatistics'])));
+                + array_diff_key($spell->toArray(), array_flip(['spent', 'cast', 'castAs', 'endowed', 'mayPlay', 'exiledWith', 'playedWith', 'exiledBy', 'exiledOn', 'lastKnownDamage', 'lastKnownStatistics'])));
             // How it was cast and what was paid for it is not copied, only what was chosen.
             [$copy['object'], $copy['incarnation']] = [$new->id, $new->incarnation];
             $copy = array_diff_key($copy, array_flip(['fromHand', 'castAs', 'spent', 'sunburst', 'riders', 'compleated', 'flashback', 'buyback', 'escaped', 'copy', 'uncounterable']))

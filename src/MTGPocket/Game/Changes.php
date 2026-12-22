@@ -36,6 +36,7 @@ trait Changes
      */
     private function giveAbilities(): void
     {
+        $this->endowCards();
         $permanents = array_map(fn (int $id) => $this->objects[$id], $this->battlefield);
         // Nearly always nothing does; Riftstone Portal does from a graveyard.
         $any = array_filter(array_merge(...array_column($this->players, 'graveyard')), fn (int $id) => $this->objects[$id]->printed()->helpsFromThere() && $this->objects[$id]->printed()->givesAbilities()) !== []
@@ -192,6 +193,9 @@ trait Changes
     private function endEffects(?string $ends = null): void
     {
         $this->endRules($ends);
+        if ($ends === 'turn') {
+            $this->endEndowing();
+        }
         foreach ($this->battlefield as $id) {
             $object = $this->objects[$id];
             if ($object->untilEndOfTurn === []) {

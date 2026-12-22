@@ -72,6 +72,7 @@ final class TextParser
     use OtherwiseText;
     use InsteadText;
     use UnlessText;
+    use EndowText;
     use ThisWayText;
     use RandomText;
     use InGraveyardText;
@@ -2244,7 +2245,7 @@ final class TextParser
             return true;
         }
         // `CARDNAME is the chosen type in addition to its other types.`: with nothing to wait for.
-        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.'|'.self::FORBIDS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
+        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.'|'.self::FORBIDS.'|'.self::ENDOWS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => [$m[1]], 'other' => false, 'self' => true, 'if' => 'always'];
 
             return true;
@@ -3321,7 +3322,7 @@ final class TextParser
     private static function remembered(string $as, string $text): ?array
     {
         if (! array_key_exists($text, self::$known[$as])) {
-            $said = $as === 'effect' ? $text : self::aboutItsCounters($text);
+            $said = $as === 'effect' ? $text : self::sayingItsCost(self::aboutItsCounters($text));
             $read = $said !== $text ? self::effects($said) : null;
             $read ??= $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text)
                 ?? self::otherwiseEffects($text);
@@ -3636,7 +3637,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence);
+        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence);
     }
 
     /** Whether an effect is something its controller may do for nothing. */
