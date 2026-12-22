@@ -230,6 +230,31 @@ final class CardDefinition
         return $definition;
     }
 
+    /** Whether it gives abilities to others or, while something is so, to itself. */
+    private ?bool $gives = null;
+
+    /**
+     * This card with more abilities than its own.
+     *
+     * @param string[] $abilities Their texts.
+     *
+     * @return self
+     */
+    public function with(array $abilities): self
+    {
+        $land = self::basicLandMana($this->subtypes);
+        // A basic land's mana ability is not in its text.
+        $own = $land !== null && $this->manaAbility === $land ? array_map(fn (string $color) => "{T}: Add {{$color}}.", $land['colors']) : [];
+
+        return self::of(['text' => implode("\n", array_filter([$this->text, ...$own, ...$abilities], fn (string $text) => $text !== ''))] + $this->card);
+    }
+
+    /** Whether something on the battlefield may have an ability because of it. */
+    public function givesAbilities(): bool
+    {
+        return $this->gives ??= str_contains((string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed]), '"'.TextParser::GIVEN);
+    }
+
     /**
      * @param array $card Pool card data (see {@see \MTGPocket\Cards\CardPool}) or a basic land's.
      */

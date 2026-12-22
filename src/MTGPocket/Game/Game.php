@@ -8258,6 +8258,7 @@ final class Game
             $this->attackers[$object->id] = true;
         }
         $this->battlefield[] = $object->id;
+        $this->giveAbilities();
         if ($triggers) {
             $this->trigger($object, 'enters', $controller);
             if ($x >= 5) {
@@ -9010,6 +9011,33 @@ final class Game
     }
 
     /**
+     * Writes on every permanent the abilities other cards give it now, or that
+     * it has until end of turn (`Creatures you control have "…"`); see
+     * QuotedText. From then on they are abilities like its own.
+     *
+     * @return void
+     */
+    private function giveAbilities(): void
+    {
+        $permanents = array_map(fn (int $id) => $this->objects[$id], $this->battlefield);
+        // Nearly always nothing does.
+        $any = false;
+        foreach ($permanents as $object) {
+            if ($object->given() !== [] || $object->definition()->givesAbilities() || TextParser::givenAbilities(array_merge(...array_column($object->untilEndOfTurn, 'keywords'))) !== []) {
+                $any = true;
+                break;
+            }
+        }
+        if (! $any) {
+            return;
+        }
+        $given = array_map(fn (GameObject $object) => TextParser::givenAbilities($this->keywords($object)), $permanents);
+        foreach ($permanents as $index => $object) {
+            $object->give($given[$index]);
+        }
+    }
+
+    /**
      * Rule 704: checks state-based actions until none apply, then ends the
      * game if a player has lost.
      *
@@ -9018,6 +9046,7 @@ final class Game
     private function checkStateBasedActions(): void
     {
         $this->updateSpeed();
+        $this->giveAbilities();
         // `Whenever CARDNAME (a creature you control) becomes tapped, …`: compared with the last check, wherever it was tapped.
         $tapped = [];
         foreach ($this->permanents() as $object) {

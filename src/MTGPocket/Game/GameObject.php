@@ -192,6 +192,12 @@ final class GameObject
 
     private ?CardDefinition $mutatedDefinition = null;
 
+    /** @var string[] Abilities other cards give it now, written there by Game::giveAbilities(). */
+    private array $given = [];
+
+    /** @var array{0: CardDefinition, 1: CardDefinition}|null Its own definition, and that with what it is given. */
+    private ?array $givenDefinition = null;
+
     private ?CardDefinition $definition = null;
     private ?CardDefinition $faceDownDefinition = null;
 
@@ -220,6 +226,40 @@ final class GameObject
      * @return CardDefinition
      */
     public function definition(): CardDefinition
+    {
+        $own = $this->ownDefinition();
+        if ($this->given === []) {
+            return $own;
+        }
+        if (($this->givenDefinition[0] ?? null) !== $own) {
+            $this->givenDefinition = [$own, $own->with($this->given)];
+        }
+
+        return $this->givenDefinition[1];
+    }
+
+    /** @return string[] The abilities other cards give it. */
+    public function given(): array
+    {
+        return $this->given;
+    }
+
+    /**
+     * Gives it these abilities, and no others.
+     *
+     * @param string[] $abilities
+     *
+     * @return void
+     */
+    public function give(array $abilities): void
+    {
+        if ($abilities !== $this->given) {
+            [$this->given, $this->givenDefinition] = [$abilities, null];
+        }
+    }
+
+    /** What it is by itself, on the face it shows. */
+    private function ownDefinition(): CardDefinition
     {
         if ($this->faceDown) {
             return $this->faceDownDefinition ??= CardDefinition::of($this->printed()->faceDownCard());
@@ -359,6 +399,7 @@ final class GameObject
         $this->bestowed = false;
         $this->chosen = null;
         $this->enchantedPlayer = null;
+        $this->give([]);
         $this->incarnation++;
     }
 
@@ -434,6 +475,7 @@ final class GameObject
             'mutations' => $this->mutations,
             'bestowed' => $this->bestowed,
             'chosen' => $this->chosen,
+            'given' => $this->given,
         ];
         // Seat 0 is a real value here.
         if ($this->borrowedFrom !== null) {
@@ -504,6 +546,11 @@ final class GameObject
         $object->attachedTo = isset($data['attachedTo']) ? (int) $data['attachedTo'] : null;
         $object->untilEndOfTurn = array_values((array) ($data['untilEndOfTurn'] ?? []));
         $object->incarnation = (int) ($data['incarnation'] ?? 0);
+        $given = $data['given'] ?? [];
+        if (! is_array($given) || ! array_is_list($given) || array_filter($given, fn (mixed $ability) => ! is_string($ability) || strlen($ability) > 1000) !== []) {
+            throw new GameException('Invalid saved abilities.');
+        }
+        $object->given = $given;
         $object->faceDown = (bool) ($data['faceDown'] ?? false);
         $object->transformed = (bool) ($data['transformed'] ?? false);
         $object->kicked = (bool) ($data['kicked'] ?? false);
