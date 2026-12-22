@@ -33,7 +33,7 @@ trait EventText
     ];
 
     /** Events that every ability can wait for, to see whether what it does is read; "it" and "that player" are someone in each. */
-    private const array PLAIN_EVENTS = ['Whenever CARDNAME attacks', 'Whenever another creature you control enters', 'Whenever an opponent draws a card'];
+    private const array PLAIN_EVENTS = ['Whenever CARDNAME attacks', 'Whenever another creature you control enters', 'Whenever an opponent draws a card', 'Whenever you cast a spell'];
 
     /**
      * A name for an ability that means nothing: `Vivid — When CARDNAME enters, …`.

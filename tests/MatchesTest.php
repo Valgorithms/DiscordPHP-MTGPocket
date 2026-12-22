@@ -220,6 +220,40 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame(GameObject::GRAVEYARD, $match->game->objects[$blocker]->zone);
     }
 
+    public function testNewTargetsForACopyThroughThePanel(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        $ids = [self::ALICE, self::BOB];
+        $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $active = $match->game->active;
+        $player = $ids[$active];
+        $opponent = $match->game->opponent($active);
+        foreach ([1, 2] as $keeps) {
+            $match = $this->modifyGame($match, function (Game $game) use ($active, $opponent, $keeps): void {
+                $bolt = $game->addCard($active, ['uuid' => "bolt{$keeps}", 'name' => 'Free Bolt', 'type' => 'Instant', 'manaCost' => '{0}', 'text' => 'Free Bolt deals 3 damage to any target.'], GameObject::HAND)->id;
+                $copy = $game->addCard($active, ['uuid' => "copy{$keeps}", 'name' => 'Free Copy', 'type' => 'Instant', 'manaCost' => '{0}', 'text' => 'Copy target instant or sorcery spell. You may choose new targets for the copy.'], GameObject::HAND)->id;
+                $game->cast($active, $bolt, 0, ["p:{$opponent}"]);
+                $game->cast($active, $copy, 0, ["s:{$game->stack[0]['id']}"]);
+            });
+            while ($match->game->decision($active) !== 'trigger') {
+                [$match] = $panel->run($match->id, $ids[$match->game->priority], 'pass');
+            }
+            $json = json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE);
+            $this->assertStringContainsString('You may choose new targets for **the copy of Free Bolt**', $json);
+            $this->assertStringContainsString('Keep the target', $json);
+            $this->assertStringContainsString('**Free Bolt (copy)**', json_encode(MatchMessageBuilder::board($match), JSON_UNESCAPED_UNICODE));
+            $this->assertException(fn () => $panel->run($match->id, $ids[$opponent], 'keeptargets'), '');
+            [$match, $changed] = $keeps === 1 ? $panel->run($match->id, $player, 'keeptargets') : $panel->run($match->id, $player, 'trig', [], ["p:{$active}"]);
+            $this->assertTrue($changed);
+            while ($match->game->stack !== []) {
+                [$match] = $panel->run($match->id, $ids[$match->game->priority], 'pass');
+            }
+        }
+        $this->assertSame([17, 11], [$match->game->players[$active]->life, $match->game->players[$opponent]->life]);
+    }
+
     public function testAbilitiesThroughThePanel(): void
     {
         $match = $this->startMatch();

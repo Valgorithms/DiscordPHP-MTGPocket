@@ -1011,8 +1011,10 @@ final class ModernCardTextTest extends GameTestCase
 
     private function resolve(): void
     {
+        $this->keepTargets();
         $this->game->pass($this->game->priority);
         $this->game->pass($this->game->priority);
+        $this->keepTargets();
     }
 
     public function testEveryCardHereIsReadWhole(): void

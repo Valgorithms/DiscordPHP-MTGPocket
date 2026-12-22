@@ -167,6 +167,10 @@ trait Quantities
             'happened' => (function () use ($rest, $source, $controller): int {
                 [$who, $what, $other, $kind] = explode(' ', $rest, 4);
 
+                if (str_starts_with($other, 'before:')) {
+                    return $this->timesHappened($what, $who, $kind, null, $controller, (int) substr($other, 7));
+                }
+
                 return $this->timesHappened($what, $who, $kind, $other === 'other' ? $source->id : null, $controller);
             })(),
             'devotion' => $this->devotion($controller, str_split($rest)),

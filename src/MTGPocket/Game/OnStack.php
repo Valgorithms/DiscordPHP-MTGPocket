@@ -1,0 +1,472 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+use MTGPocket\Game\Effects\EffectContext;
+
+/**
+ * Finds, copies and aims anew the spells and abilities on the stack that
+ * {@see StackText} reads.
+ *
+ * A copy of a spell is a spell of its own (rule 707.10): a token on the
+ * stack with everything that was chosen for the first one. It is not cast,
+ * and a permanent it becomes is a token. A copy of an ability has the same
+ * source.
+ *
+ * @since 0.15.0
+ */
+trait OnStack
+{
+    /** The spell or ability on the stack that abilities are told about now, for `that spell`. */
+    private ?array $causing = null;
+
+    /**
+     * Spells and abilities whose targets a player may, or must, change:
+     * the entry on the stack and who chooses. They are asked for before
+     * waiting triggered abilities.
+     *
+     * @var array<int, array{item: int, seat: int, must: bool, copy: bool}>
+     */
+    private array $retargets = [];
+
+    /**
+     * Does something while abilities can ask which spell or ability it is about.
+     *
+     * @param array|null $item
+     * @param callable   $does
+     *
+     * @return void
+     */
+    private function whileCaused(?array $item, callable $does): void
+    {
+        [$before, $this->causing] = [$this->causing, $item];
+        try {
+            $does();
+        } finally {
+            $this->causing = $before;
+        }
+    }
+
+    /** The entry on the stack with an id. */
+    private function stackItem(int $id): ?array
+    {
+        foreach ($this->stack as $item) {
+            if ($item['id'] === $id) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The kinds of the targets a spell or ability on the stack has, one per target.
+     *
+     * @param array $item
+     *
+     * @return string[]
+     */
+    private function kindsOnStack(array $item): array
+    {
+        $card = $this->objects[$item['object']]->definition();
+        $kinds = self::isAbility($item) ? $item['kinds'] : match (true) {
+            (bool) ($item['bestowed'] ?? false) => [$card->bestow['enchant']],
+            ($item['alt'] ?? '') === 'mutate' => ['mutate_host'],
+            $card->aura !== null => [$card->aura['enchant']],
+            default => self::targetKindsOf($this->effectsOnStack($item)),
+        };
+
+        return self::kindsForX($kinds, (int) ($item['x'] ?? 0));
+    }
+
+    /**
+     * What a spell or ability on the stack does as it resolves.
+     *
+     * @param array $item
+     *
+     * @return array[]
+     */
+    private function effectsOnStack(array $item): array
+    {
+        if (self::isAbility($item)) {
+            return $item['effects'];
+        }
+        $card = $this->objects[$item['object']]->definition();
+
+        return $card->isPermanentCard() ? [] : [...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []];
+    }
+
+    /**
+     * Whether a spell or ability on the stack is one that a target kind asks for.
+     *
+     * @param array           $item
+     * @param string          $kind       `spell{…}` or `onstack{…}`; see {@see StackText}.
+     * @param int             $controller Who asks.
+     * @param GameObject|null $source     What asks, which `CARDNAME` is.
+     *
+     * @return bool
+     */
+    private function fitsOnStack(array $item, string $kind, int $controller, ?GameObject $source): bool
+    {
+        [$sort, $selector] = explode('{', substr($kind, 0, -1), 2);
+        $ability = self::isAbility($item);
+        if ($sort === 'spell' && $ability) {
+            return false;
+        }
+        $card = $this->objects[$item['object']]->definition();
+        $how = $ability ? $item['how'] ?? [] : [];
+
+        return Selector::fits(Selector::parse($selector), function (string $term) use ($item, $ability, $card, $how, $controller, $source): bool {
+            [$name, $value] = explode(':', $term, 2) + [1 => ''];
+
+            return match (true) {
+                $name === 'you', $name === 'opp' => ($item['controller'] === $controller) === ($name === 'you'),
+                $name === 'spell' => ! $ability,
+                $name === 'activated' => in_array('activated', $how, true),
+                $name === 'triggered' => $ability && ! in_array('activated', $how, true),
+                in_array($name, ['loyalty', 'exhaust'], true) => in_array($name, $how, true),
+                $name === 'from' => Selector::cardTerm($card, $value),
+                $name === 'copied' => (bool) ($item['copy'] ?? false),
+                $name === 'single' => count($this->targetsOf($item)) === 1,
+                $name === 'aims' => array_filter($this->targetsOf($item), fn (string $target) => $this->isAim($target, $value, $controller, $source)) !== [],
+                $name === 'only' => count($all = array_unique($this->targetsOf($item))) === 1 && $this->isAim(reset($all), $value, $controller, $source),
+                $ability => false,
+                (Selector::number($term)[0] ?? null) === 'mv' => Selector::compare($term, $card->cost->manaValue((int) ($item['x'] ?? 0))),
+                default => Selector::cardTerm($card, $term),
+            };
+        });
+    }
+
+    /** @return string[] What a spell or ability targets. */
+    private function targetsOf(array $item): array
+    {
+        return array_values(array_filter($item['targets'], fn (string $target) => $target !== '-'));
+    }
+
+    /** Whether a target is what is asked for: see `aims:` in {@see StackText}. */
+    private function isAim(string $target, string $aims, int $controller, ?GameObject $source): bool
+    {
+        $seat = str_starts_with($target, 'p:') ? (int) substr($target, 2) : null;
+        $object = str_starts_with($target, 'o:') ? $this->targetObject($target) : null;
+        foreach (explode('/', $aims) as $aim) {
+            if (match (true) {
+                str_starts_with($aim, 'player.') => $seat !== null && ($aim === 'player.any' || ($seat === $controller) === ($aim === 'player.you')),
+                $object === null || $object->zone !== GameObject::BATTLEFIELD => false,
+                $aim === 'self' => $object->id === $source?->id,
+                default => $this->selects($object, Selector::parse(str_replace('+', '&', $aim)), $controller, $source),
+            }) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Puts a copy of a spell or ability on the stack, with the same modes, X
+     * and targets (rule 707.10).
+     *
+     * @param array           $item       The entry that is copied, as it is or last was.
+     * @param int             $controller
+     * @param string          $why        For the log.
+     * @param array           $how        `new`: its controller may choose new targets; `targets`: it has these; `except`: see {@see CopyText::copyExceptions()}.
+     * @param GameObject|null $source     What copies it.
+     *
+     * @return array|null The new entry.
+     */
+    private function copyOnStack(array $item, int $controller, string $why, array $how = [], ?GameObject $source = null): ?array
+    {
+        $targets = $how['targets'] ?? $item['targets'];
+        $observation = $this->prepareWardObservation($targets, $controller);
+        $execution = $this->prepareWardExecution($targets, $controller);
+        $copy = array_replace($item, ['id' => $this->nextStackId++, 'controller' => $controller, 'targets' => $targets]);
+        $spell = $this->objects[$item['object']];
+        if (! self::isAbility($item)) {
+            $printed = $this->copiableCard($spell, true);
+            $new = GameObject::fromArray(['id' => $this->nextId++, 'owner' => $controller, 'controller' => $controller, 'zone' => GameObject::STACK,
+                'card' => ['token' => true] + (($how['except'] ?? []) === [] ? $printed : self::exceptedCard($printed, $how['except'], $source ?? $spell))]
+                + array_diff_key($spell->toArray(), array_flip(['spent', 'cast', 'castAs', 'mayPlay', 'exiledWith', 'playedWith', 'exiledBy', 'exiledOn'])));
+            // How it was cast and what was paid for it is not copied, only what was chosen.
+            [$copy['object'], $copy['incarnation']] = [$new->id, $new->incarnation];
+            $copy = array_diff_key($copy, array_flip(['fromHand', 'castAs', 'spent', 'sunburst', 'riders', 'compleated', 'flashback', 'buyback', 'escaped', 'copy', 'uncounterable']))
+                + ['copy' => true] + ($this->hasKeyword($spell, "can't be countered") ? ['uncounterable' => true] : []);
+            $this->objects[$new->id] = $new;
+        }
+        $this->stack[] = $copy;
+        $this->passes = 0;
+        $named = array_map(fn (string $target) => $this->describeTarget($target), $targets);
+        $this->log('A copy of '.(self::isAbility($item) ? $item['label'] : $spell->name())." is put on the stack ({$why})".($named === [] ? '' : ' targeting '.implode(', ', $named)).'.', $controller);
+        $this->commitWardObservation($observation, $copy);
+        $this->commitWardExecution($execution, $copy);
+        if (! self::isAbility($item)) {
+            // `Whenever you cast or copy an instant or sorcery spell, …`
+            $this->announce('you_copy_kind', $this->permanents($controller), $copy['object']);
+        }
+        if ($targets === []) {
+            return $copy;
+        }
+        if (! ($how['new'] ?? false) || ! $this->askToAim($copy, $controller, false)) {
+            $this->aimed($copy);
+        }
+
+        return $copy;
+    }
+
+    /** What happens once the targets of a copy, or the new ones of a spell or ability, are known. */
+    private function aimed(array $item, array $before = []): void
+    {
+        $new = array_values(array_diff($this->targetsOf($item), $before));
+        $card = self::isAbility($item) ? null : $this->objects[$item['object']];
+        $this->whileCaused($item, fn () => $this->targetedTriggers($new, $item['controller'], $card !== null, $card, false));
+        // Ward (rule 702.21): paid when it can be, or else it is countered.
+        if ($this->wardExecutionEnabled) {
+            return;
+        }
+        [$mana, $life, $discard] = $this->wardCost($new, $item['controller'], false);
+        if ($mana === '' && $life <= 0 && $discard <= 0) {
+            return;
+        }
+        $payment = $this->payFor($item['controller'], $mana, $life);
+        if ($payment === null || $discard > count($this->players[$item['controller']]->hand)) {
+            $this->log("{$this->describeStackItem($item['id'])} is countered by ward.", $item['controller']);
+            $this->counterStackItem($item['id']);
+
+            return;
+        }
+        $this->pay($item['controller'], $payment, ['kind' => 'resolution']);
+        $this->discardCheapest($item['controller'], $discard);
+    }
+
+    /**
+     * Has a player choose new targets for a spell or ability, when there are any.
+     *
+     * @param array $item
+     * @param int   $seat Who chooses.
+     * @param bool  $must Whether they have to change the target.
+     *
+     * @return bool Whether there is anything to choose.
+     */
+    private function askToAim(array $item, int $seat, bool $must): bool
+    {
+        $ask = ['item' => $item['id'], 'seat' => $seat, 'must' => $must, 'copy' => (bool) ($item['copy'] ?? false)];
+        $options = $this->newTargets($ask);
+        if (array_filter($options, fn (array $some, int $slot) => array_diff($some, [self::unpinned($item['targets'][$slot])]) !== [], ARRAY_FILTER_USE_BOTH) === []) {
+            return false;
+        }
+        $this->retargets[] = $ask;
+
+        return true;
+    }
+
+    /** A target without which object it was, as players choose them. */
+    private static function unpinned(string $target): string
+    {
+        return implode(':', array_slice(explode(':', $target), 0, 2));
+    }
+
+    /**
+     * What each target of a spell or ability may be changed to, itself included unless it must change.
+     *
+     * @param array{item: int, seat: int, must: bool, copy: bool} $ask
+     *
+     * @return array<int, string[]>
+     */
+    private function newTargets(array $ask): array
+    {
+        $item = $this->stackItem($ask['item']);
+        $options = [];
+        foreach ($item === null ? [] : $this->kindsOnStack($item) as $slot => $kind) {
+            $now = self::unpinned($item['targets'][$slot] ?? '-');
+            $legal = array_values(array_diff($this->targetOptions($item['controller'], ltrim($kind, '?'), $item['id'], $item['object']), [$now]));
+            // How many targets there are does not change (rule 115.7d).
+            $options[] = $now === '-' ? ['-'] : ($ask['must'] && $legal !== [] ? $legal : [$now, ...$legal]);
+        }
+
+        return $options;
+    }
+
+    /** The next spell or ability to get new targets, as {@see triggerAwaitingTargets()} says what waits for them. */
+    private function retargetAwaiting(): ?array
+    {
+        while ($this->retargets !== []) {
+            $ask = $this->retargets[0];
+            if (($item = $this->stackItem($ask['item'])) !== null) {
+                return [
+                    'source' => $item['object'], 'incarnation' => $item['incarnation'], 'controller' => $ask['seat'], 'effects' => $this->effectsOnStack($item), 'kinds' => $this->kindsOnStack($item),
+                    'label' => ($ask['copy'] && ! self::isAbility($item) ? 'the copy of ' : '').$this->describeStackItem($item['id']), 'text' => '',
+                    'options' => $this->newTargets($ask), 'keep' => $ask['must'] ? null : array_map(self::unpinned(...), $item['targets']),
+                ];
+            }
+            array_shift($this->retargets);
+        }
+
+        return null;
+    }
+
+    /**
+     * What the player who is asked for targets may choose for each of them.
+     *
+     * @return array<int, string[]>
+     */
+    public function awaitedTargets(): array
+    {
+        $trigger = $this->triggerAwaitingTargets();
+
+        return $trigger === null ? [] : $trigger['options'] ?? array_map(fn (string $kind) => $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']), array_values($trigger['kinds']));
+    }
+
+    /** A player who may choose new targets for a spell or ability leaves them as they are. */
+    public function keepTargets(int $seat): ?array
+    {
+        $this->expect($seat, 'trigger');
+        if (! isset($this->retargetAwaiting()['keep'])) {
+            throw new GameException('You have to choose a target.');
+        }
+
+        return $this->chooseTriggerTargets($seat, $this->retargetAwaiting()['keep']);
+    }
+
+    /**
+     * Gives a spell or ability the new targets its player chose.
+     *
+     * @param array    $asked   See {@see retargetAwaiting()}.
+     * @param string[] $targets
+     *
+     * @return array|null
+     */
+    private function retarget(array $asked, array $targets): ?array
+    {
+        if (count($targets) !== count($asked['options'])) {
+            throw new GameException("Choose a target for each target of {$asked['label']}.");
+        }
+        $clauses = self::targetGroups($asked['effects']);
+        $chosen = [];
+        foreach ($targets as $slot => $target) {
+            if (! in_array($target, $asked['options'][$slot], true)) {
+                throw new GameException("That is not a legal target for {$asked['label']}.");
+            }
+            $clause = $clauses[$slot] ?? $slot;
+            if ($target !== '-' && in_array($target, $chosen[$clause] ?? [], true)) {
+                throw new GameException("Choose distinct targets within each target clause of {$asked['label']}.");
+            }
+            $chosen[$clause][] = $target;
+        }
+        if ($targets !== $asked['keep'] && ! $this->fromOneGraveyard($asked['effects'], $targets)) {
+            throw new GameException("Choose cards from a single graveyard for {$asked['label']}.");
+        }
+        $ask = array_shift($this->retargets);
+
+        return $this->aimAnew($ask['item'], $targets, $ask['copy']);
+    }
+
+    /**
+     * Writes new targets on a spell or ability on the stack; one that stays the same stays the object it was.
+     *
+     * @param int      $id
+     * @param string[] $targets
+     * @param bool     $copy    Whether it has had no targets yet, for what triggers on that.
+     *
+     * @return array|null
+     */
+    private function aimAnew(int $id, array $targets, bool $copy = false): ?array
+    {
+        foreach ($this->stack as $index => $item) {
+            if ($item['id'] !== $id) {
+                continue;
+            }
+            $before = $item['targets'];
+            foreach ($targets as $slot => $target) {
+                $this->stack[$index]['targets'][$slot] = $target === self::unpinned($before[$slot]) ? $before[$slot] : $this->pinTarget($target);
+            }
+            $now = $this->stack[$index];
+            if ($now['targets'] !== $before) {
+                $this->log("{$this->describeStackItem($id)} now targets ".implode(', ', array_map(fn (string $target) => $this->describeTarget($target), $now['targets'])).'.', $now['controller']);
+            }
+            $this->aimed($now, $copy ? [] : $before);
+
+            return $now;
+        }
+
+        return null;
+    }
+
+    /** `copy_spell` */
+    private function effectCopySpell(EffectContext $fx): void
+    {
+        $effect = $fx->effect;
+        $item = isset($effect['stack']) ? $this->stackItem($effect['stack']) ?? $effect['was'] ?? null : $this->stackItem((int) substr((string) $fx->target, 2));
+        if ($item === null) {
+            return;
+        }
+        $by = match ($effect['by'] ?? null) {
+            'caster' => $item['controller'],
+            'others' => $this->opponent($item['controller']),
+            default => $fx->controller,
+        };
+        $how = array_intersect_key($effect, ['new' => true, 'except' => true]);
+        $why = $fx->source->name();
+        if (isset($effect['aim']) || isset($effect['each'])) {
+            $now = array_unique($this->targetsOf($item));
+            foreach (match ($effect['aim'] ?? null) {
+                'self' => [$fx->source],
+                'made' => array_values(array_intersect_key($this->objects, array_flip(array_slice($this->handledLast(), 0, 1)))),
+                default => $this->permanents(),
+            } as $object) {
+                if (isset($effect['each']) && ("o:{$object->id}" === self::unpinned((string) reset($now)) || ! $this->selects($object, Selector::parse($effect['each']), $by, $fx->source))) {
+                    continue;
+                }
+                $targets = array_fill(0, count($item['targets']), "o:{$object->id}");
+                foreach ($this->kindsOnStack($item) as $slot => $kind) {
+                    if ($item['targets'][$slot] === '-') {
+                        $targets[$slot] = '-';
+                    } elseif (! $this->isLegalTarget(ltrim($kind, '?'), $targets[$slot], $by, null, $this->objects[$item['object']]) || $this->protectedFrom($object, $this->objects[$item['object']])) {
+                        continue 2;
+                    }
+                }
+                $this->copyOnStack($item, $by, $why, ['targets' => array_map($this->pinTarget(...), $targets)] + $how, $fx->source);
+            }
+
+            return;
+        }
+        for ($i = 0, $n = isset($effect['amount']) ? $fx->amount : 1; $i < $n; $i++) {
+            $this->copyOnStack($item, $by, $why, $how, $fx->source);
+        }
+    }
+
+    /** `retarget` */
+    private function effectRetarget(EffectContext $fx): void
+    {
+        $item = $this->stackItem($fx->effect['stack'] ?? (int) substr((string) $fx->target, 2));
+        if ($item === null || $this->targetsOf($item) === []) {
+            return;
+        }
+        if (($fx->effect['to'] ?? '') !== 'self') {
+            $this->askToAim($item, $fx->controller, $fx->effect['must'] ?? false);
+
+            return;
+        }
+        // `Change a target of target spell to CARDNAME.`: the first that can be.
+        if ($fx->source->zone !== GameObject::BATTLEFIELD || $fx->source->incarnation !== ($fx->sourceIncarnation ?? $fx->source->incarnation)) {
+            return;
+        }
+        $targets = array_map(self::unpinned(...), $item['targets']);
+        foreach ($this->newTargets(['item' => $item['id'], 'seat' => $fx->controller, 'must' => true, 'copy' => false]) as $slot => $options) {
+            if (in_array("o:{$fx->source->id}", $options, true) && ! in_array("o:{$fx->source->id}", $targets, true)) {
+                $this->aimAnew($item['id'], array_replace($targets, [$slot => "o:{$fx->source->id}"]));
+
+                return;
+            }
+        }
+    }
+}

@@ -24,27 +24,15 @@ use MTGPocket\Game\GameObject;
  */
 trait SpellEffects
 {
-    /** `copy_spell` */
-    private function effectCopySpell(EffectContext $fx): void
-    {
-        foreach ($this->stack as $copied) {
-            // `copy that spell`: the spell that triggered it, while it is still on the stack.
-            if (isset($fx->effect['spell']) ? ! self::isAbility($copied) && $copied['object'] === $fx->effect['spell'] : $copied['id'] === (int) substr((string) $fx->target, 2)) {
-                $this->copySpell($copied, $fx->controller, $fx->source->name());
-                break;
-            }
-        }
-    }
-
     /** `counter` */
     private function effectCounter(EffectContext $fx): void
     {
-        $stackId = (int) substr((string) $fx->target, 2);
+        $stackId = (int) ($fx->effect['stack'] ?? substr((string) $fx->target, 2));
         foreach ($this->stack as $item) {
             if ($item['id'] === $stackId) {
-                $countered = $this->objects[$item['object']];
+                $name = $this->describeStackItem($stackId);
                 if ($this->stackItemUncounterable($item)) {
-                    $this->log("{$countered->name()} can't be countered.");
+                    $this->log("{$name} can't be countered.");
                     break;
                 }
                 // "… unless its controller pays {N}": they pay when they can (rule 118.12).
@@ -52,7 +40,7 @@ trait SpellEffects
                 $unless = isset($fx->effect['unless']) ? str_replace('{X}', '{'.max(0, $fx->x).'}', $fx->effect['unless']) : null;
                 if ($unless !== null && ($payment = $this->payFor($item['controller'], $unless)) !== null) {
                     $this->pay($item['controller'], $payment, ['kind' => 'resolution']);
-                    $this->log("{$this->players[$item['controller']]->name} pays {$unless}, so {$countered->name()} is not countered.");
+                    $this->log("{$this->players[$item['controller']]->name} pays {$unless}, so {$name} is not countered.");
                     break;
                 }
                 if ($this->counterStackItem($stackId, $fx->effect['exileCountered'] ?? false) !== null) {

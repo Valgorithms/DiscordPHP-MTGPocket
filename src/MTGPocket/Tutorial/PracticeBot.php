@@ -337,10 +337,11 @@ final class PracticeBot
      * @param array[]  $effects
      * @param int|null $self    The source, which should not target itself.
      * @param bool     $forced  A triggered ability has to target something, even on the wrong side.
+     * @param array|null $offered What each target can be, when that is known already.
      *
      * @return string[]|null Null when some target only lands on the wrong side.
      */
-    private static function targets(Game $game, int $seat, array $kinds, array $effects, ?int $self = null, bool $forced = false): ?array
+    private static function targets(Game $game, int $seat, array $kinds, array $effects, ?int $self = null, bool $forced = false, ?array $offered = null): ?array
     {
         $harmful = array_intersect(array_column($effects, 'type'), self::HARMFUL) !== []
             // `gets -2/-2` and -1/-1 counters shrink what they hit.
@@ -351,7 +352,7 @@ final class PracticeBot
         foreach ($kinds as $slot => $kind) {
             $best = null;
             $bestScore = PHP_INT_MIN;
-            $options = array_values(array_filter($game->targetOptions($seat, $kind, null, $self), function (string $option) use ($game, $effects, $targets, $groups, $slot): bool {
+            $options = array_values(array_filter($offered[$slot] ?? $game->targetOptions($seat, $kind, null, $self), function (string $option) use ($game, $effects, $targets, $groups, $slot): bool {
                 if (! $game->fromOneGraveyard($effects, [...$targets, $option])) {
                     return false;
                 }
