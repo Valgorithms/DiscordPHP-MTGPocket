@@ -479,6 +479,15 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $tax = $game->commanderTax($id);
             $line .= "\n👑 Command zone: {$game->objects[$id]->name()}".($tax > 0 ? " (tax {{$tax}})" : '');
         }
+        // Emblems, the monarch, and what a spell says for a while.
+        foreach ($game->emblems($seat) as $emblem) {
+            $line .= "\n📜 {$emblem->name()}: ".Text::clip(str_replace("\n", ' ', (string) $emblem->card['text']), 160).match ($emblem->card['lasts'] ?? null) {
+                null => '',
+                'turn' => ' (this turn)',
+                'next turn' => ' (until their next turn)',
+                default => ' (until the end of their next turn)',
+            };
+        }
         foreach ($player->commanderDamage as $id => $damage) {
             $line .= "\n⚔️ {$damage}/".Game::COMMANDER_DAMAGE." commander damage from {$game->objects[$id]->name()}";
         }

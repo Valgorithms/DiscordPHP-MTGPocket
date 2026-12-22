@@ -38,7 +38,8 @@ trait Changes
     {
         $permanents = array_map(fn (int $id) => $this->objects[$id], $this->battlefield);
         // Nearly always nothing does; Riftstone Portal does from a graveyard.
-        $any = array_filter(array_merge(...array_column($this->players, 'graveyard')), fn (int $id) => $this->objects[$id]->printed()->helpsFromThere() && $this->objects[$id]->printed()->givesAbilities()) !== [];
+        $any = array_filter(array_merge(...array_column($this->players, 'graveyard')), fn (int $id) => $this->objects[$id]->printed()->helpsFromThere() && $this->objects[$id]->printed()->givesAbilities()) !== []
+            || array_filter($this->emblems(), fn (GameObject $emblem) => $emblem->printed()->givesAbilities()) !== [];
         foreach ($any ? [] : $permanents as $object) {
             if ($object->given() !== [] || $object->changes() !== [] || $object->definition()->givesAbilities()
                 || preg_grep('/^(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.')/', array_merge(...array_column($object->untilEndOfTurn, 'keywords'))) !== []) {
@@ -190,6 +191,7 @@ trait Changes
      */
     private function endEffects(?string $ends = null): void
     {
+        $this->endRules($ends);
         foreach ($this->battlefield as $id) {
             $object = $this->objects[$id];
             if ($object->untilEndOfTurn === []) {

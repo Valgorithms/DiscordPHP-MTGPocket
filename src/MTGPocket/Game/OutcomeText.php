@@ -17,17 +17,17 @@ namespace MTGPocket\Game;
  * Reads what makes a player win or lose the game, or gives them poison
  * counters: `each opponent gets a poison counter`, `you win the game`.
  *
- * Wherever a player can lose life they can get poison counters or lose the
- * game, so such a phrase in an unread line is swapped for losing an amount of
+ * Wherever a player can lose life they can get poison counters, become the
+ * monarch or lose the game, so such a phrase in an unread line is swapped for losing an amount of
  * life no card names, the card is read again (see {@see CombatText::ruledAgain()}),
- * and the effects that lose that much become `poison` and `lose_game`.
+ * and the effects that lose that much become `poison`, `monarch` and `lose_game`.
  *
  * @since 0.8.0
  */
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -36,6 +36,9 @@ trait OutcomeText
 
     /** The life lost that stands for no poison counters; each adds one. */
     private const int POISON = 96000;
+
+    /** The life lost that stands for becoming the monarch. */
+    private const int CROWNING = 95000;
 
     /**
      * A line with its outcomes swapped for losing life.
@@ -49,6 +52,8 @@ trait OutcomeText
         // Two players: the one opponent has them, or nothing happens.
         $line = (string) preg_replace(['/^((?:[A-Z][a-z]+ — )?)Each opponent who (has \w+ or more poison counters) /u', '/^(.+, )each opponent who (has \w+ or more poison counters) /'], ['$1If an opponent $2, each opponent ', '$1if an opponent $2, each opponent '], $line);
         $line = (string) preg_replace_callback('/\b(get(s?)) (\w+) poison counters?\b/', fn (array $m) => is_int($n = self::amount($m[3])) ? "lose{$m[2]} ".(self::POISON + $n).' life' : $m[0], $line);
+        // Not the event, `Whenever you become the monarch`.
+        $line = (string) preg_replace('/(?<!Whenever you |Whenever an opponent )\bbecome(s?) the monarch\b/', 'lose$1 '.self::CROWNING.' life', $line);
         $line = (string) preg_replace(['/\byou win the game\b/', '/\bYou win the game\b/', '/\b(loses?) the game\b/'], ['each opponent loses '.self::WINNING.' life', 'Each opponent loses '.self::WINNING.' life', '$1 '.self::LOSING.' life'], $line);
 
         // `When CARDNAME has twenty or more charge counters on it, …`: once it does (rule 603.8).
@@ -64,30 +69,35 @@ trait OutcomeText
      */
     private static function withOutcomes(array $read): ?array
     {
-        if (($read['type'] ?? null) === 'lose_life' && is_int($n = $read['amount'] ?? null) && $n > self::POISON) {
+        if (($read['type'] ?? null) === 'lose_life' && is_int($n = $read['amount'] ?? null) && ($n > self::POISON || $n === self::CROWNING)) {
             // `for each`, `where X is …`: not read about these.
             if (isset($read['per']) || isset($read['times'])) {
                 return null;
             }
 
-            $read = $n >= self::LOSING ? ['type' => 'lose_game'] + array_diff_key($read, ['amount' => true]) : ['type' => 'poison', 'amount' => $n - self::POISON] + $read;
+            $read = match (true) {
+                $n >= self::LOSING => ['type' => 'lose_game'] + array_diff_key($read, ['amount' => true]),
+                $n === self::CROWNING => ['type' => 'monarch'] + array_diff_key($read, ['amount' => true]),
+                default => ['type' => 'poison', 'amount' => $n - self::POISON] + $read,
+            };
         }
         foreach ($read as $key => $value) {
             if (is_array($value)) {
                 if (($read[$key] = self::withOutcomes($value)) === null) {
                     return null;
                 }
-            } elseif (is_string($value) && preg_match('/\b9[678]\d{3}\b/', $value)) {
+            } elseif (is_string($value) && preg_match('/\b9[5678]\d{3}\b/', $value)) {
                 $read[$key] = (string) preg_replace_callback(
-                    '/(each opponent )?\b(lose(s?)) (9[678]\d{3}) life\b/i',
+                    '/(each opponent )?\b(lose(s?)) (9[5678]\d{3}) life\b/i',
                     fn (array $m) => match (true) {
                         (int) $m[4] === self::WINNING => ($m[1][0] === 'E' ? 'You' : 'you').' win the game',
+                        (int) $m[4] === self::CROWNING => "{$m[1]}become{$m[3]} the monarch",
                         (int) $m[4] === self::LOSING => "{$m[1]}{$m[2]} the game",
                         default => "{$m[1]}get{$m[3]} ".((int) $m[4] === self::POISON + 1 ? 'a poison counter' : (int) $m[4] - self::POISON.' poison counters'),
                     },
                     $value
                 );
-            } elseif (is_int($value) && $value > self::POISON && $value <= self::WINNING) {
+            } elseif (is_int($value) && ($value > self::POISON || $value === self::CROWNING) && $value <= self::WINNING) {
                 return null;
             }
         }

@@ -74,12 +74,12 @@ trait Counters
     {
         $more = 0;
         $times = 1;
-        foreach (in_array($object->id, $this->battlefield, true) ? $this->permanents() : [...$this->permanents(), $object] as $permanent) {
+        foreach (in_array($object->id, $this->battlefield, true) ? $this->rulers() : [...$this->rulers(), $object] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
                 if (! preg_match('/^counters \{(.+?)\} (\S+(?: \S+)?) (plus|minus|times) (\d)( you)?( effect)?(?: players)?$/', $word, $m)
                     || $m[2] !== 'any' && $m[2] !== $kind || ($m[5] ?? '') !== '' && $permanent->controller !== $by || isset($m[6]) && $paid
                     // As it enters, only what a permanent says of itself is about itself (rule 614.12).
-                    || ($m[1] === 'self' ? $permanent->id !== $object->id : ! in_array($permanent->id, $this->battlefield, true) || ! $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent))) {
+                    || ($m[1] === 'self' ? $permanent->id !== $object->id : $permanent === $object && ! in_array($permanent->id, $this->battlefield, true) || ! $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent))) {
                     continue;
                 }
                 match ($m[3]) {
@@ -105,7 +105,7 @@ trait Counters
      */
     private function playerCountersBecome(int $n, string $kind, int $by): int
     {
-        foreach ($n > 0 ? $this->permanents($by) : [] as $permanent) {
+        foreach ($n > 0 ? $this->rulers($by) : [] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
                 if (preg_match('/^counters \{.+\} (\w+) times (\d) you(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true)) {
                     $n = min(self::MOST_COUNTERS, $n * (int) $m[2]);
@@ -126,7 +126,7 @@ trait Counters
      */
     private function tokensBecome(int $seat, int $n): int
     {
-        foreach ($n > 0 ? $this->permanents($seat) : [] as $permanent) {
+        foreach ($n > 0 ? $this->rulers($seat) : [] as $permanent) {
             foreach (preg_grep('/^tokens times \d$/', $this->keywords($permanent)) as $word) {
                 $n = min(self::MOST_TOKENS, $n * (int) substr($word, -1));
             }

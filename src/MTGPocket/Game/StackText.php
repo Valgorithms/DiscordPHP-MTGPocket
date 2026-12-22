@@ -140,6 +140,9 @@ trait StackText
         if (trim($words.$limit) === '') {
             return $terms === [] ? 'any' : implode('&', $terms);
         }
+        if ("{$words}{$limit}" === ' with flash') {
+            return 'kw:flash';
+        }
         $read = ObjectText::read(ltrim("{$words} spell{$limit}"), true);
         if ($read !== null && $read['rest'] === '' && $read['noun'] === 'spell') {
             return implode('&', [$read['selector'], ...$terms]);

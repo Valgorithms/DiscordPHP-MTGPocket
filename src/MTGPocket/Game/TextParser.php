@@ -81,6 +81,7 @@ final class TextParser
     use FaceDownText;
     use AbilityText;
     use CastText;
+    use CommandText;
     use StackText;
     use TopText;
     use TokenText;
@@ -620,8 +621,6 @@ final class TextParser
                 'Creatures your opponents control enter the battlefield tapped.' => 'opponent creatures enter tapped',
                 // Read by Game::whyNotCast().
                 "Your opponents can't cast spells during your turn." => 'opponents cast nothing on your turn',
-                'You may cast spells as though they had flash.' => 'spells have flash',
-                'You may cast creature spells as though they had flash.' => 'creature spells have flash',
                 // Chromatic Lantern; read by Game::manaSources().
                 'Lands you control have "{T}: Add one mana of any color."' => 'lands tap for any color',
                 'You may look at the top card of your library any time.' => 'look at top any time',
@@ -668,12 +667,24 @@ final class TextParser
                 "Players can't search libraries." => "players can't search libraries",
                 "Spells and abilities your opponents control can't cause their controller to search their library." => "opponents can't make themselves search",
                 'If an opponent would search a library, that player searches the top four cards of that library instead.' => 'opponents search only the top four',
+                // Read by Game::lifeLostTo().
+                'Damage that would reduce your life total to less than 1 reduces it to 1 instead.' => 'life stays at 1',
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
             ];
             if (! $spell && isset($statics[$line])) {
                 $result['keywords'][] = $statics[$line];
+
+                continue;
+            }
+            if (($certain = self::uncountered($line)) !== null && (! $spell || str_contains($certain, ' own '))) {
+                $result['keywords'][] = $certain;
+
+                continue;
+            }
+            if (! $spell && ($flash = self::flashes($line)) !== null) {
+                $result['keywords'][] = $flash;
 
                 continue;
             }
@@ -1298,7 +1309,10 @@ final class TextParser
         foreach (self::namesOf($card) as $name) {
             $text = str_replace($name, 'CARDNAME', $text);
         }
-        $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Rr]oom|[Tt]oken)\b/', 'CARDNAME', $text);
+        $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Rr]oom|[Tt]oken|emblem)\b/', 'CARDNAME', $text);
+        // `Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered.`: each on its own.
+        $text = preg_replace('/\b(spells) (with \w+) (you cast)(?= cost \{| can\'t)/i', '$1 $3 $2', $text);
+        $text = preg_replace('/^(.*\bspells\b.*?) (cost \{\d\} less to cast) and (can\'t be countered\.)$/mi', "$1 $2.\n$1 $3", $text);
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
@@ -3639,6 +3653,10 @@ final class TextParser
      */
     private static function plainSentence(string $sentence): ?array
     {
+        // `You get an emblem with "…" and "…"`: before anything splits it; see CommandText.
+        if (($given = self::commandEffects($sentence)) !== null) {
+            return $given;
+        }
         // `Create a 1/1 green Snake creature token, a 2/2 green Wolf creature token, and …`: before anything splits it; see TokenText.
         if (($tokens = self::createdTokens($sentence)) !== null) {
             return $tokens;
@@ -3803,6 +3821,10 @@ final class TextParser
         }
         if (($several = self::severalOf($sentence) ?? self::sacrificesOwn($sentence)) !== null) {
             return $several;
+        }
+        // `Players can't gain life this turn.`; see CommandText.
+        if (($now = self::rulesForNow($sentence)) !== null) {
+            return $now;
         }
         // `It becomes night.`
         if (preg_match('/^it becomes (day|night)$/i', $sentence, $m)) {
@@ -4608,8 +4630,8 @@ final class TextParser
             return ['type' => 'damage', 'amount' => $n, 'you' => true];
         }
         // Explore (the sorcery): `You may play an additional land this turn.`
-        if (preg_match('/^you may play an additional land this turn$/i', $s)) {
-            return ['type' => 'extra_land'];
+        if (preg_match('/^you may play (?:an|up to (\w+)) additional lands? this turn$/i', $s, $m) && is_int($n = self::amount($m[1] ?? 'one'))) {
+            return ['type' => 'extra_land'] + ($n === 1 ? [] : ['amount' => $n]);
         }
         // `When CARDNAME enters, it fights up to one target creature you don't control.` / `… you may have it fight target creature …`: choosing no target declines.
         if (preg_match("/^(?:(?:CARDNAME|it) fights (up to one )?|you may have (?:CARDNAME|it) fight (?:up to one )?)(target creature you don't control|target creature an opponent controls|another target creature|target creature)$/i", $s, $m)) {

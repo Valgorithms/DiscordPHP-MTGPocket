@@ -92,6 +92,9 @@ trait QuotedText
             if (preg_match('/\b[Cc]reates? ([A-Z][^".]*?), a legendary [^".]*$/', substr($text, 0, (int) strpos($text, $m[0])), $named)) {
                 $quote = str_replace($named[1], 'this creature', (string) preg_replace('/(^|[.:] )'.preg_quote($named[1], '/').'/', '$1This creature', $quote));
             }
+            // Koth's `You get an emblem with "Mountains you control have '{T}: …'"`.
+            $emblem = (bool) preg_match('/ emblem with (?:"[^"]*" and )?$/', substr($text, 0, (int) strpos($text, $m[0])));
+            $quote = $emblem ? (string) preg_replace("/(?<= have |^You have )'([^']+)'/", '"$1"', $quote) : $quote;
             $type = match (true) {
                 str_starts_with($quote, 'Equipped creature ') => 'artifact — Equipment',
                 (bool) preg_match('/\b[Tt]his land\b/', $quote) => 'land',
@@ -99,7 +102,7 @@ trait QuotedText
                 (bool) preg_match('/\b[Tt]his permanent\b/', $quote) => 'permanent',
                 default => 'creature',
             };
-            foreach ($names as $name) {
+            foreach ($emblem ? [] : $names as $name) {
                 if (str_contains($quote, $name)) {
                     // Its own name in an ability it gives itself is itself; in one it gives another, it is still the giver.
                     $before = substr($text, 0, (int) strpos($text, $m[0]));
@@ -110,8 +113,8 @@ trait QuotedText
                     $quote = str_replace($name, "this {$type}", $quote);
                 }
             }
-            $standIn = 'zq'.strtr(substr(md5($quote), 0, 12), '0123456789abcdef', 'abcdefghijklmnop');
-            self::$quotes[$standIn] ??= self::isRead($quote, $type) ? $quote : false;
+            $standIn = 'zq'.strtr(substr(md5(($emblem ? 'emblem ' : '').$quote), 0, 12), '0123456789abcdef', 'abcdefghijklmnop');
+            self::$quotes[$standIn] ??= ($emblem ? self::isEmblem($quote) : self::isRead($quote, $type)) ? $quote : false;
             if (self::$quotes[$standIn] === false) {
                 return $m[0];
             }
@@ -137,12 +140,18 @@ trait QuotedText
      */
     private static function isRead(string $ability, string $type): bool
     {
+        return self::alone($ability, $type)->unsupported === [];
+    }
+
+    /** What a text is on something of a type, also while another card is being read. */
+    private static function alone(string $ability, string $type): CardDefinition
+    {
         $reading = [self::$creature, self::$subtypes, self::$requoted, self::$ruled, self::$swapped];
         [self::$requoted, self::$ruled, self::$swapped] = [null, null, null];
         try {
-            return (new CardDefinition([
+            return new CardDefinition([
                 'name' => 'What has it', 'type' => ucfirst($type === 'permanent' ? 'artifact' : $type), 'text' => $ability, 'manaCost' => '{0}',
-            ] + (stripos($type, 'creature') !== false || str_contains($type, 'Vehicle') ? ['power' => '1', 'toughness' => '1'] : [])))->unsupported === [];
+            ] + (stripos($type, 'creature') !== false || str_contains($type, 'Vehicle') ? ['power' => '1', 'toughness' => '1'] : []));
         } finally {
             [self::$creature, self::$subtypes, self::$requoted, self::$ruled, self::$swapped] = $reading;
         }

@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads what puts an emblem (rule 114) in the command zone:
+ * `You get an emblem with "Creatures you control get +1/+1."`. Who becomes
+ * the monarch (rule 724) is read by {@see OutcomeText}.
+ *
+ * What an emblem says is read as the text of a card, and kept as that text in
+ * the effect `emblem`; {@see CommandZone} makes an object of it there. Who gets
+ * it is read as who loses life is.
+ *
+ * What a spell or ability says of players for a while, `Your opponents can't
+ * gain life this turn.`, is the same with `lasts`.
+ *
+ * @since 0.8.0
+ */
+trait CommandText
+{
+    /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
+    private const string RULES = '/^(?:no maximum hand size|additional land|you have hexproof|life stays at 1|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|opponents can\'t gain life)$'
+        .'|^(?:'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|counters \{|tokens times |entering \{)/';
+
+    /**
+     * A sentence that gives a player an emblem.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function commandEffects(string $sentence): ?array
+    {
+        if (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
+            return null;
+        }
+        $text = "={$m['first']}".(isset($m['second']) ? "\n={$m['second']}" : '');
+        $who = self::plainSentence($m['who'].(strtolower($m['who']) === 'you' ? ' lose' : ' loses').' 1 life');
+
+        return $who === null || count($who) !== 1 || $who[0]['type'] !== 'lose_life' ? null : [['type' => 'emblem', 'text' => $text] + array_diff_key($who[0], ['type' => true, 'amount' => true])];
+    }
+
+    /**
+     * What a player may or can't do for a while: `Until end of turn, players
+     * can't gain life.`, `You may cast spells this turn as though they had
+     * flash.` That is an emblem that goes away.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function rulesForNow(string $sentence): ?array
+    {
+        if (preg_match('/^(until end of turn|until your next turn|until the end of your next turn|this turn), (.+)$/i', $sentence, $m)) {
+            [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
+        } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn)$/', $sentence, $m)) {
+            [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
+        } else {
+            return null;
+        }
+        // `If you control a creature with power 4 or greater, creatures can't block this turn.`: asked once, as anything else is.
+        if (preg_match('/\btarget|CARDNAME|\bX\b|"| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || $says->triggersOn('prevent') !== $says->triggered) {
+            return null;
+        }
+        // What changes permanents changes those there are now (rule 611.2c); who can't attack or block is about any.
+        foreach ($says->anthem as $anthem) {
+            if (! ($anthem['self'] ?? false) && (($anthem['power'] ?? 0) !== 0 || ($anthem['toughness'] ?? 0) !== 0 || preg_grep('/^(?:can\'t (?:attack|block)|attack costs )/', $anthem['keywords'], PREG_GREP_INVERT) !== [])) {
+                return null;
+            }
+        }
+
+        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn'][$when], 'you' => true]];
+    }
+
+    /** Whether an emblem does all that a text says. */
+    private static function isEmblem(string $text): bool
+    {
+        return self::rulesIn($text) !== null;
+    }
+
+    /**
+     * What a text says, when that is only what triggers, what permanents get,
+     * what costs less, and what players may or can't do.
+     *
+     * @param string $text
+     *
+     * @return CardDefinition|null
+     */
+    private static function rulesIn(string $text): ?CardDefinition
+    {
+        $says = self::alone($text, 'Emblem');
+        [$found, $blank] = [get_object_vars($says), get_object_vars(self::alone('', 'Emblem'))];
+        foreach (array_diff(array_keys($found), ['card', 'text', 'keywords', 'triggered', 'anthem', 'costReductions']) as $else) {
+            if ($found[$else] != $blank[$else]) {
+                return null;
+            }
+        }
+        $own = array_column(array_filter($says->anthem, fn (array $anthem) => $anthem['self'] ?? false), 'keywords');
+
+        return preg_grep(self::RULES, array_merge($says->keywords, ...$own), PREG_GREP_INVERT) === [] ? $says : null;
+    }
+}

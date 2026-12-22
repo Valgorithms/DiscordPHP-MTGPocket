@@ -49,6 +49,10 @@ trait ConditionText
     private const array CONDITIONS = [
         "you have the city's blessing" => 'blessed',
         'you have max speed' => 'speed 4',
+        "you're the monarch" => 'monarch you',
+        "you're not the monarch" => 'NOT monarch you',
+        'an opponent is the monarch' => 'monarch opp',
+        'there is no monarch' => 'monarch none',
         'you have a card in hand' => 'hand_ge 1',
         'a player has no cards in hand' => 'any_hand_le 0',
         'you have more cards in hand than each opponent' => 'hand_lead',
@@ -61,6 +65,8 @@ trait ConditionText
         'you gained and lost life this turn' => 'gained 1 AND lost_life',
         'an opponent was dealt damage this turn' => 'opp_damaged',
         'an opponent has been dealt damage this turn' => 'opp_damaged',
+        'an opponent cast a spell this turn' => 'happened opp cast - 1 {any}',
+        'an opponent has cast a spell this turn' => 'happened opp cast - 1 {any}',
         "you didn't cast a spell this turn" => 'NOT spells_cast 1',
         "you didn't attack with a creature this turn" => 'NOT attacked',
         "you didn't lose life this turn" => 'NOT lost_life',
@@ -566,8 +572,8 @@ trait ConditionText
     private static function conditional(string $line, array &$result, CardDefinition $card): bool
     {
         $line = (string) preg_replace(
-            ['/^(?:'.self::ABILITY_WORDS.'|Adamant) — /u', '/\.$/', '/^During your turn, /', '/^During turns other than yours, /'],
-            ['', '', "As long as it's your turn, ", "As long as it's not your turn, "],
+            ['/^(?:'.self::ABILITY_WORDS.'|Adamant) — /u', '/\.$/', '/^During your turn, /', '/^During turns other than yours, /', '/^If (?=[^,]+, damage that would reduce your life total )/'],
+            ['', '', "As long as it's your turn, ", "As long as it's not your turn, ", 'As long as '],
             $line
         );
         if (str_contains($line, '. ')) {
@@ -625,6 +631,13 @@ trait ConditionText
         $probe = ['anthem' => []] + $result;
         if (self::anthem(ucfirst($does).'.', $probe) && count($probe['anthem']) === 1 && (! isset($asks) || self::onlyCombat(...array_values(array_intersect_key($probe['anthem'][0], ['power' => 0, 'toughness' => 0, 'keywords' => 0])))) && ! isset($probe['anthem'][0]['if']) && array_diff_key($probe, ['anthem' => true]) == array_diff_key($result, ['anthem' => true])) {
             $result['anthem'][] = $probe['anthem'][0] + ['if' => $if] + ($asks ?? []);
+
+            return true;
+        }
+        // `As long as an opponent has cast a spell this turn, you may cast spells as though they had flash.`; see CommandText.
+        $rules = str_contains($does, 'CARDNAME') || isset($asks) ? null : self::rulesIn(ucfirst($does).'.');
+        if ($rules !== null && $rules->keywords !== [] && [$rules->triggered, $rules->anthem, $rules->costReductions] === [[], [], []]) {
+            $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => $rules->keywords, 'other' => false, 'self' => true, 'if' => $if];
 
             return true;
         }
