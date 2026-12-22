@@ -9352,9 +9352,12 @@ final class ModernCardTextTest extends GameTestCase
         $hand = count($game->players[0]->hand);
         $game->activate(0, $master, 0);
         $this->resolve();
-        $this->assertFalse($game->objects[$master]->tapped, 'Never itself.');
+        $this->assertFalse($game->objects[$master]->tapped, 'Itself last.');
         $this->assertSame($hand + 1, count($game->players[0]->hand));
+        $this->assertTrue($game->canActivate(0, $master, 0), 'With itself there are two more: the cost has no tap symbol.');
+        $untapped = $game->objects[$master]->tapped = true;
         $this->assertFalse($game->canActivate(0, $master, 0), 'Two untapped creatures are needed.');
+        $game->objects[$master]->tapped = ! $untapped;
 
         $game->activate(0, $pyre, 0);
         $this->resolve();

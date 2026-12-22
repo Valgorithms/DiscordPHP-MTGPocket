@@ -30,6 +30,7 @@ trait PaidActionContinuation
 
                 return;
             case 'cycle':
+                $this->payWay($seat, $object, 'cycling');
                 $this->moveTo($object, GameObject::GRAVEYARD);
                 // `When you cycle CARDNAME, …` and `Whenever you cycle a card, …`, above the cycling draw.
                 $this->trigger($object, 'cycled', $seat);
@@ -131,6 +132,7 @@ trait PaidActionContinuation
 
                 return;
             case 'regrow':
+                $this->payWay($seat, $object, 'regrow');
                 $this->pushAbility([
                     'source' => $object->id,
                     'incarnation' => $object->incarnation,
@@ -144,6 +146,7 @@ trait PaidActionContinuation
                 return;
             case 'embalm':
                 $way = $after['way'];
+                $this->payWay($seat, $object, $way);
                 $this->moveTo($object, GameObject::EXILE);
                 $this->pushAbility([
                     'source' => $object->id,

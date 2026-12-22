@@ -27,6 +27,7 @@ Continue card functionality through coherent ability families. Small wording fix
 - A longer description of objects (`tapped creature or Vehicle with mana value 3 or less`) is read by [ObjectText](../src/MTGPocket/Game/ObjectText.php) wherever a wording can already name a type; [DescribedText](../src/MTGPocket/Game/DescribedText.php) puts the resulting selector in place as `{…}`. Teach a new qualifier there once, not in each wording.
 - A condition (`if …`, `as long as …`, `unless …`, `Activate only if …`) is read by [ConditionText](../src/MTGPocket/Game/ConditionText.php) for every wording that can hold one, and judged by `Game::conditionMet()`. Teach a new condition there once; something that happened this turn is a fact written down by `Game::happens()`.
 - An amount (`where X is …`, `equal to …`, `for each …`) is read by [AmountText](../src/MTGPocket/Game/AmountText.php) for every wording that can hold one, and worked out by [Quantities](../src/MTGPocket/Game/Quantities.php). Teach a new count there once, in both; never add an amount to a single effect.
+- A cost besides mana (`sacrifice another creature`, `exile a card from your hand`) and what makes something cost more or less are read by [CostText](../src/MTGPocket/Game/CostText.php) for every wording that can hold one, and planned and paid by [Costs](../src/MTGPocket/Game/Costs.php). Teach a new cost there once, in both.
 - A new trigger event is a row in [TriggerText](../src/MTGPocket/Game/TriggerText.php); the first row that fits wins. Another wording of an event that is read already goes in `REWORDINGS`. `TriggerTextTest` fails when a row waits for an event the engine never announces. Two events for one ability, and `during your turn` or `while …`, are taken apart by [EventText](../src/MTGPocket/Game/EventText.php): never write a row for a combination.
 - Effects are associative arrays with string discriminators. Validate new kinds at the parser/engine boundary and extract cohesive families gradually behind existing behavior tests.
 - For each family, use actual card wording plus engine tests for successful resolution and negative controls: targeting, controller restrictions, payment, timing, target changes before resolution, and save/resume where relevant.
@@ -39,6 +40,7 @@ These substitute engine policy for a player decision and are candidates for expl
 
 - `Game::choiceFor()` picks a creature type or color from owned cards when a permanent enters.
 - `Game::weakest()` picks what is sacrificed as a cost: the weakest, or the one with the most power, toughness or mana value when the effect counts it.
+- `Costs::costCandidates()` picks what any other cost takes in the same way: the least worth first, the card itself last. Of two ways to pay, the first that can be paid is used.
 - The devour entry path sacrifices the controller's other creature tokens automatically.
 
 ## Open milestones

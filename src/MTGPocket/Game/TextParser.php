@@ -52,6 +52,7 @@ final class TextParser
     use AmountText;
     use EventText;
     use ConditionText;
+    use CostText;
     use DescribedText;
     use TriggerText;
 
@@ -367,7 +368,7 @@ final class TextParser
      * Ability words (rule 207.2c), which have no rules meaning: the text after the dash says everything.
      * Not saga chapters, `Solved`, `Max speed` or keywords such as Exhaust, whose dash does mean something.
      */
-    private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Void|Will of the council';
+    private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strange new worlds|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Vivid|Void|Will of the council';
 
     /** Predefined artifact tokens (rule 111.10). */
     private const array ARTIFACT_TOKENS = [
@@ -429,7 +430,7 @@ final class TextParser
             'keywords' => [], 'mana' => null, 'entersTapped' => false, 'counters' => 0, 'effects' => [], 'modes' => [], 'choose' => null,
             'aura' => null, 'equipment' => null, 'triggered' => [], 'activated' => [], 'wardInstances' => [], 'wardLegacyClauses' => [], 'targetingTaxes' => [],
             'ward' => null, 'kicker' => null, 'kickerCounters' => 0, 'entwine' => null, 'flashback' => null, 'cycling' => null, 'cyclingFinds' => null, 'unearth' => null, 'bestow' => null, 'chooses' => null, 'stationBands' => [], 'maxSpeed' => null, 'countsAs' => null, 'yourTurnKeywords' => [], 'otherCounters' => [], 'costReductions' => [], 'altCosts' => [], 'morph' => null, 'levels' => [],
-            'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null,
+            'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null, 'costItems' => [], 'abilityCosts' => [],
             'unsupported' => [],
         ];
         $spell = ! $card->isPermanentCard();
@@ -581,9 +582,12 @@ final class TextParser
             }
             // `{2}{B}: Return CARDNAME from your graveyard to your hand.`: see Game::regrow().
             // Also `… to the battlefield tapped.` (Haunted Dead, Tunnel Rats).
-            if (preg_match('/^'.self::COST.': Return CARDNAME from your graveyard to (your hand|the battlefield(?: tapped)?)\.(?: Activate only ([^.]+)\.)?$/', $line, $match) && ! str_contains($match[1], 'X')
+            if (preg_match('/^([^:"]+): Return CARDNAME from your graveyard to (your hand|the battlefield(?: tapped)?)\.(?: Activate only ([^.]+)\.)?$/', $line, $match) && ($cost = preg_match('/^'.self::COST.'$/', $match[1]) ? ['mana' => $match[1], 'items' => []] : self::costOf($match[1])) !== null && ! str_contains($cost['mana'], 'X')
                 && (! isset($match[3]) || ($limits = self::activationLimits($match[3])) !== null && ! $limits['once'] && ! $limits['ever'])) {
-                $result['altCosts']['regrow'] = $match[1];
+                $result['altCosts']['regrow'] = $cost['mana'];
+                if ($cost['items'] !== []) {
+                    $result['costItems']['regrow'] = $cost['items'];
+                }
                 if ($match[2] !== 'your hand') {
                     $result['altCosts']['regrowTo'] = str_replace(['the ', ' '], ['', '_'], $match[2]);
                 }
@@ -877,6 +881,9 @@ final class TextParser
                 continue;
             }
 
+            if (self::costChange($line, $result, $spell) || ! $spell && self::abilitiesCost($line, $result) || self::castingCost($line, $result, $spell)) {
+                continue;
+            }
             if (! $spell) {
                 if (! self::conditional($line, $result, $card) && ! self::counting($line, $result)) {
                     $result['unsupported'][] = $line;
@@ -998,7 +1005,7 @@ final class TextParser
                     }
                 }
                 $pointed = self::pointed($result['effects']);
-                if ($pointed === null || self::asksFor($pointed, 'sacrificed') && ! preg_match('/^(?!exile_|discard)/', $result['additionalCost'] ?? 'exile_')) {
+                if ($pointed === null || self::asksFor($pointed, 'sacrificed') && ! ($result['additionalCost'] === 'items' ? self::sacrificesOne($result['costItems']['additional']) : preg_match('/^(?!exile_|discard)/', $result['additionalCost'] ?? 'exile_'))) {
                     [$pointed, $result['unsupported'][]] = [$before, "{$sentence}."];
                 }
                 $result['effects'] = $pointed;
@@ -1032,6 +1039,9 @@ final class TextParser
             if (count($plain['unsupported']) < count($result['unsupported'])) {
                 return $plain;
             }
+        }
+        if (isset($result['costItems']['additional'])) {
+            $result['costItems']['additional'] = self::itemsFor($result['costItems']['additional'], [...$result['effects'], ...$result['modes']]);
         }
         if ($result['unsupported'] !== [] && self::$swapped === null && ! self::$withoutAbilityWords) {
             return self::describedAgain($card, $result);
@@ -2351,7 +2361,7 @@ final class TextParser
             return true;
         }
         if (! preg_match('/^As an additional cost to cast CARDNAME, (sacrifice a creature|sacrifice an artifact or creature|sacrifice an artifact|sacrifice a land|discard a card|exile a creature card from your graveyard|exile a card from your graveyard)(?: or pay ((?:\{[^}]+\})+))?\.?$/', $line, $m)) {
-            return false;
+            return preg_match('/^As an additional cost to cast CARDNAME, ([^.]+)\.$/', $line, $m) && self::additionalItems($m[1], $result);
         }
         if (isset($m[2])) {
             $result['keywords'][] = "or pay {$m[2]}";
@@ -2673,6 +2683,24 @@ final class TextParser
 
             return true;
         }
+        // `Equip legendary creature {2}`: only onto one.
+        if (preg_match('/^Equip ([a-z].+?) ((?:\{[0-9WUBRGC\/P]+\})+)$/', $line, $match) && ($read = ObjectText::read($match[1])) !== null && $read['rest'] === '' && $read['noun'] === '') {
+            $result['activated'][] = ['text' => $line, 'cost' => ['mana' => $match[2]], 'effects' => [['type' => 'attach', 'target' => "{$read['selector']}&you"]], 'sorcery' => true, 'once' => false];
+
+            return true;
+        }
+        // `Equip—Pay 3 life.`, `Equip {3}. This ability costs {1} less to activate for each other Equipment you control.`
+        if (preg_match('/^Equip(?: |—)(.+?)\.(?: (This ability costs .+\.)| Activate only (once) each turn\.)?$/u', $line, $match) && ($cost = self::costOf($match[1])) !== null) {
+            if (($match[2] ?? '') !== '' && ($less = self::abilityChange($match[2])) === null) {
+                return false;
+            }
+            $result['activated'][] = [
+                'text' => $line, 'cost' => ['mana' => $cost['mana']] + ($cost['items'] !== [] ? ['items' => $cost['items']] : []),
+                'effects' => [['type' => 'attach', 'target' => 'creature_you_control']], 'sorcery' => true, 'once' => isset($match[3]),
+            ] + (isset($less) ? ['less' => $less] : []);
+
+            return true;
+        }
         if (preg_match('/^Equip ((?:\{[0-9WUBRGC\/P]+\})+)$/', $line, $match)) {
             $result['activated'][] = [
                 'text' => $line,
@@ -2785,6 +2813,13 @@ final class TextParser
         if (str_starts_with($line, 'Power-up — ')) {
             [$ever, $powerUp, $line] = [true, true, substr($line, strlen('Power-up — '))];
         }
+        // Boast (rule 702.142): once each turn, and only if it attacked this turn.
+        $boast = str_starts_with($line, 'Boast — ');
+        if ($boast) {
+            $line = substr($line, strlen('Boast — '));
+        }
+        // `Stunning Strike — {1}{W}, {T}: Tap target creature.`: the ability's name is flavor.
+        $line = (string) preg_replace('/^(?!Max speed|Solved|To solve|Forecast|Companion|Renew|Cycling|Equip|Ward)[A-Z][^\n.:—{]{2,40} — (?=\{[^:"]+: )/u', '', $line);
         // Channel: `Channel — {1}{G}, Discard CARDNAME: …`, activated from your hand; see Game::whyNotActivate().
         if (str_starts_with($line, 'Channel — ')) {
             $line = substr($line, strlen('Channel — '));
@@ -2797,6 +2832,8 @@ final class TextParser
             return false;
         }
         $cost = [];
+        // `Tap three untapped Advisors, Artificers, and/or Monks you control` is one part.
+        $match[1] = (string) preg_replace('/\b([A-Z]\w+), ([A-Z]\w+), (?:and\/or|or) (?=[A-Z])/', '$1 or $2 or ', $match[1]);
         foreach (array_map('trim', explode(',', $match[1])) as $part) {
             if ($part === '{T}') {
                 $cost['tap'] = true;
@@ -2832,9 +2869,6 @@ final class TextParser
                 $cost['fodder'] = ($sac[1] === 'another' ? 'other' : 'any').' '.$sac[2];
             } elseif (preg_match('/^Sacrifice (two|three|four|five) (other )?(creature|artifact|land|permanent|[A-Z][a-z]+)s$/', $part, $sac)) {
                 $cost += ['fodder' => ($sac[2] !== '' ? 'other' : 'any').' '.$sac[3], 'fodderCount' => self::amount($sac[1])];
-            } elseif (preg_match('/^Tap (an|two|three|four|five) untapped (creature|artifact|land|[A-Z][a-z]+)s? you control$/', $part, $tapCost)) {
-                // Tapped as a cost: never the source itself, which `{T}` taps; see Game::fodderMany().
-                $cost['tapOthers'] = [$tapCost[1] === 'an' ? 1 : self::amount($tapCost[1]), $tapCost[2]];
             } elseif (preg_match('/^Discard (two|three) cards$/', $part, $discards)) {
                 $cost['discard'] = self::amount($discards[1]);
             } elseif (preg_match('/^Mill (a|two|three|four|five) cards?$/', $part, $mills)) {
@@ -2865,9 +2899,23 @@ final class TextParser
                 $cost['energy'] = substr_count($energy[1], '{E}');
             } elseif (preg_match('/^Remove (\w+) ([+-]1\/[+-]1|\w+) counters? from CARDNAME$/', $part, $remove) && is_int($n = self::amount($remove[1])) && $remove[2] !== 'loyalty') {
                 $cost['remove'] = [$remove[2], $n];
+            } elseif (preg_match('/^(Sacrifice|Exile) (?:CARDNAME and (.+)|(.+) and CARDNAME)$/', $part, $both) && ($other = self::costOf("{$both[1]} ".($both[2] !== '' ? $both[2] : $both[3]))) !== null) {
+                // `Sacrifice CARDNAME and a creature you control`
+                $cost[$both[1] === 'Sacrifice' ? 'sacrifice' : 'exileBattlefield'] = true;
+                $cost['items'] = [...$cost['items'] ?? [], ...$other['items']];
+            } elseif (($other = self::costOf($part)) !== null && $other['mana'] === '') {
+                $cost['items'] = [...$cost['items'] ?? [], ...$other['items']];
             } else {
                 return false;
             }
+        }
+        if (isset($cost['items']) && array_intersect_key($cost, ['fodder' => 1, 'discard' => 1, 'exileGrave' => 1, 'bounce' => 1]) !== []) {
+            // Each would be picked without a look at the other.
+            return false;
+        }
+        if (($cost['tap'] ?? false) && isset($cost['items'])) {
+            // `{T}, Tap an untapped Ally you control`: another one.
+            $cost['items'] = array_map(fn (array $item) => $item['do'] === 'tap' ? $item + ['other' => true] : $item, $cost['items']);
         }
         // `{X}{R}: CARDNAME gets +X/+0 until end of turn.`: see Game::abilityPayment() for X.
         $xCost = str_contains($cost['mana'] ?? '', 'X');
@@ -2876,7 +2924,13 @@ final class TextParser
         $sorcery = $once = false;
         $perTurn = null;
         // `Activate only as a sorcery.`, `… once each turn.`, `… during your turn and only if you control an artifact.`: when and how often; see Game::conditionMet().
-        $only = null;
+        $only = $less = null;
+        if (preg_match('/^(.+?)\s*(This ability costs [^.]+ to activate[^.]*\.)(.*)$/', $text, $costs)) {
+            if (($less = self::abilityChange($costs[2])) === null) {
+                return false;
+            }
+            $text = $costs[1].$costs[3];
+        }
         if (preg_match('/^(.+?)\s*Activate only ([^.]+)\.$/', $text, $limit)) {
             if (($limits = self::activationLimits($limit[2])) === null) {
                 return false;
@@ -2886,6 +2940,9 @@ final class TextParser
         } elseif (preg_match('/^(.+?)\s*Activate no more than (twice|three times) each turn\.$/', $text, $limit)) {
             // See Game::whyNotActivate() and GameObject::$activations.
             [$text, $perTurn] = [$limit[1], $limit[2] === 'twice' ? 2 : 3];
+        }
+        if ($boast) {
+            [$once, $only] = [true, $only === null ? 'self_attacked' : "self_attacked AND {$only}"];
         }
         if (($cost['sacrifice'] ?? false) || (isset($cost['remove']) && array_diff(array_keys($cost), ['mana', 'tap', 'remove']) === [])) {
             // A self-sacrifice or an unambiguous self-counter cost followed by `It deals` refers to the source.
@@ -2897,10 +2954,13 @@ final class TextParser
         $effects = self::effects($text);
         if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', (string) json_encode($effects))
             // `the sacrificed creature's power`: of the one it costs.
-            || self::asksFor($effects, 'sacrificed') && (! isset($cost['fodder']) || ($cost['fodderCount'] ?? 1) !== 1)) {
+            || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        if (isset($cost['items'])) {
+            $cost['items'] = self::itemsFor($cost['items'], $effects);
+        }
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }
@@ -3019,7 +3079,7 @@ final class TextParser
     private static function remembered(string $as, string $text): ?array
     {
         if (! array_key_exists($text, self::$known[$as])) {
-            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text);
+            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
                 self::$known[$as] = [];
@@ -3562,7 +3622,7 @@ final class TextParser
             }
         }
 
-        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence);
+        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence);
     }
 
     /**

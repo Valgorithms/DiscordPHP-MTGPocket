@@ -134,6 +134,7 @@ trait ConditionText
             (bool) preg_match('/^(\w+) or more creatures died this turn$/', $text, $m) => $with('died', $m[1]),
             (bool) preg_match('/^(\w+) or more cards are in your graveyard$/', $text, $m) => $with('graveyard', $m[1]),
             (bool) preg_match('/^creatures you control have total power (\w+) or greater$/', $text, $m) => $with('total_power', $m[1]),
+            (bool) preg_match('/^creatures you control have total toughness (\w+) or greater$/', $text, $m) => $with('total_toughness', $m[1]),
             (bool) preg_match('/^you attacked with creatures with total power (\w+) or greater this combat$/', $text, $m) => $with('attack_power', $m[1]),
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
@@ -163,6 +164,8 @@ trait ConditionText
         $who = match (true) {
             (bool) preg_match('/^you control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'controls',
             (bool) preg_match('/^(?:an opponent|defending player) controls '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
+            // Two players: there is one opponent.
+            (bool) preg_match('/^your opponents control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
             (bool) preg_match('/^there (?:is|are) '.self::MANY.'(?<what>.+) on the battlefield$/', $text, $m) => 'all_controls',
             (bool) preg_match('/^(?<many>no) (?<what>.+) are on the battlefield$/', $text, $m) => 'all_controls',
             // `two or more creatures are attacking`

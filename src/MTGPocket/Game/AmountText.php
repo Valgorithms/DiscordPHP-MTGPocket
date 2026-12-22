@@ -104,6 +104,9 @@ trait AmountText
         if (preg_match('/^the (?:greatest|highest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'most '.self::STATS[$m[1]].substr($among, 5);
         }
+        if (preg_match('/^the total (power|toughness|mana value) of (.+)$/', $text, $m)) {
+            return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'total '.self::STATS[$m[1]].substr($among, 5);
+        }
         if (preg_match('/^the (power|toughness|mana value) of (the sacrificed \w+|CARDNAME)$/', $text, $m)) {
             $text = "{$m[2]}'s {$m[1]}";
         }
@@ -198,6 +201,9 @@ trait AmountText
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^(?<what>.+) that died$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
+            (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
+            (bool) preg_match('/^(?<what>.+) you attacked with$/', $text, $m) => ['you', 'attacked'],
+            (bool) preg_match('/^(?<what>.+) that attacked$/', $text, $m) => ['any', 'attacked'],
             (bool) preg_match("/^(?:(?<what>.+) )?cards? you(?:'ve)? discarded$/", $text, $m) => ['you', 'discarded'],
             (bool) preg_match("/^(?:(?<what>.+) )?spells? you(?:'ve)? cast$/", $text, $m) => ['you', 'cast'],
             (bool) preg_match('/^(?:(?<what>.+) )?spells? cast$/', $text, $m) => ['any', 'cast'],
