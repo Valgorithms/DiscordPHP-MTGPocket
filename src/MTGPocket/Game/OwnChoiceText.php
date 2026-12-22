@@ -34,7 +34,7 @@ trait OwnChoiceText
     private const string OWN_CHOICE = '/(?<=player |opponent |controller |owner |, then | and |, )(?:sacrifices|exiles|returns|untaps|taps|puts|chooses|blights) |(?<=\bthey )(?:sacrifice|exile|return|untap|tap|put|blight) /';
 
     /** What is said about them in other words, or of one object: `Each opponent who can't …`, `Its controller sacrifices it.` */
-    private const string OWN_WORDS = '/\bwho can\'t\b|\bplayer can\'t, | sacrifices it\b/';
+    private const string OWN_WORDS = '/\bwho can\'t\b|\bplayer can\'t, | sacrifices it\b|\bmay put .+ from their hand onto the battlefield\b/';
 
     /** The life lost that stands for the first of them. */
     private const int OWN_CHOICES = 80000;
@@ -93,6 +93,12 @@ trait OwnChoiceText
             ['If that player was unable to, ', 'that player $1s', 'If an opponent was unable to, each opponent ', 'If an opponent was unable to, ', 'If you were unable to, discard $1. If an opponent was unable to, each opponent discards $1'],
             $line
         );
+        // `Each other player may put a creature card from their hand onto the battlefield.`: up to one.
+        $line = (string) preg_replace_callback(
+            '/\b((?:player|opponent|controller|owner)) may put (?:an?|(any number of)) ([^."]+? cards?) from their hand onto the battlefield\b/',
+            fn (array $m) => "{$m[1]} puts ".($m[2] !== '' ? $m[2] : 'up to one')." {$m[3]} from their hand onto the battlefield",
+            $line
+        );
         $one = '(?:up to one )?(?:other )?[Tt]arget [^.,:]+?|[Ee]nchanted \w+|CARDNAME';
         if (! preg_match("/^(?<lead>(?:.*(?:[.:,—•] ))?)(?:(?<one>{$one})'s controller|[Tt]he controller of (?<of>{$one})) sacrifices it(?<then>\\b.*)$/su", $line, $m) || substr_count($m['lead'], '"') % 2 === 1) {
             return $line;
@@ -145,7 +151,7 @@ trait OwnChoiceText
             $verb === 'exile' && preg_match('/^(.+) from their (hand|graveyard)$/', $text, $m) === 1 => ['exile', $m[2], []],
             $verb === 'return' && preg_match('/^(.+) from their graveyard to (?:(their hand)|the battlefield( tapped)?)$/', $text, $m) === 1 => [($m[2] ?? '') !== '' ? 'hand' : 'battlefield', 'graveyard', isset($m[3]) ? ['tapped' => true] : []],
             $verb === 'return' && preg_match('/^(.+) to (?:its|their) owners?\'s? hands?$/', $text, $m) === 1 => ['hand', null, []],
-            $verb === 'put' && preg_match('/^(.+) from their graveyard onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', 'graveyard', isset($m[2]) ? ['tapped' => true] : []],
+            $verb === 'put' && preg_match('/^(.+) from their (graveyard|hand) onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', $m[2], isset($m[3]) ? ['tapped' => true] : []],
             $verb === 'put' && preg_match('/^(.+) from their (hand|graveyard) on (?:the )?(top|bottom) of their library$/', $text, $m) === 1 => [$m[3], $m[2], []],
             $verb === 'shuffle' && preg_match('/^(.+) from their (hand|graveyard) into their library$/', $text, $m) === 1 => ['library', $m[2], []],
             in_array($verb, ['exile', 'tap', 'untap'], true) => [$verb, null, []],

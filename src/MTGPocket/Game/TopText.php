@@ -521,7 +521,7 @@ trait TopText
                 continue;
             }
             $does = self::effects("{$first} {$said}.");
-            if ($does === null || ($does[0]['type'] ?? null) !== $before['type'] || ($does[0]['target'] ?? null) !== $before['target']) {
+            if ($does === null || ($does[0]['type'] ?? null) !== $before['type'] || ($does[0]['target'] ?? null) !== $before['target'] || isset($does[0]['ifCondition'])) {
                 continue;
             }
             $entry = array_diff_key($does[0], $before);

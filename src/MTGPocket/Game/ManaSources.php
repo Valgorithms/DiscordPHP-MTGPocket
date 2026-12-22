@@ -190,11 +190,28 @@ trait ManaSources
                 }
                 $ways = array_filter($chosen, fn (array $way, int $id) => isset($this->objects[$id]->definition()->manaAbility['ways']) && ! ($way['convoke'] ?? false), ARRAY_FILTER_USE_BOTH);
 
+                $from = implode('', array_map(fn (int $id) => ($chosen[$id]['convoke'] ?? false) ? '' : self::makesManaAs($this->objects[$id]), $plan['from']));
+                unset($plan['from']);
+                $plan['spent'] .= $from === '' ? '' : ":{$from}";
+
                 return $plan + ['life' => $total, 'ways' => $ways, 'riders' => $riders];
             }
         }
 
         return null;
+    }
+
+    /** What a permanent's mana is from, for `mana from a Treasure was spent to cast it`; see GameObject::MANA_FROM. */
+    private static function makesManaAs(GameObject $object): string
+    {
+        $is = $object->definition();
+
+        return implode('', array_keys(array_filter([
+            GameObject::MANA_FROM['treasure'] => in_array('Treasure', $is->subtypes, true),
+            GameObject::MANA_FROM['cave'] => in_array('Cave', $is->subtypes, true),
+            GameObject::MANA_FROM['creature'] => $is->isCreature(),
+            GameObject::MANA_FROM['snow'] => in_array('Snow', $is->supertypes, true),
+        ])));
     }
 
     /** A cost with the mana that a permanent lets 2 life be paid for as Phyrexian mana: `For each {B} in a cost, you may pay 2 life rather than pay that mana.` */

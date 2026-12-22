@@ -51,6 +51,17 @@ trait ThoseText
             return $found === null || $found['rest'] !== '' || $found['noun'] !== '' || $effects === [] || ($does = self::doneToOne("{$m['does']} that creature")) === null ? null
                 : [['type' => 'each_done', 'did' => "those {$found['selector']}", 'effects' => $does]];
         }
+        // `Put X +1/+1 counters on each of them, where X is …`, `… and you gain X life`: the rest of it on its own.
+        if (preg_match('/^(?<does>.+?)(?<also> and (?:you )?gain X life)?, where X is (?<much>[^,]+)$/', $sentence, $m)) {
+            $done = self::aboutThose((string) preg_replace('/\bX\b/', (string) self::STAND_IN, $m['does'], -1, $wanted), $effects);
+            [$count, $found] = [self::quantity($m['much']), 0];
+            foreach ($done[0]['effects'] ?? [] as $at => $effect) {
+                $done[0]['effects'][$at] = self::putBackX($effect, $found) + ['xIs' => $count];
+            }
+            $also = $m['also'] === '' ? [] : self::sentenceEffects("You gain X life, where X is {$m['much']}");
+
+            return $done === null || $count === null || $also === null || $found === 0 || $found !== $wanted ? null : [...$done, ...$also];
+        }
         $did = self::doneToThose($effects);
         if ($did === null || ! preg_match('/\b(?:[Tt]hose|[Tt]hey|them|[Ii]t|[Tt]hat (?:creature|token|permanent))\b/', $sentence) || str_contains($sentence, 'CARDNAME')) {
             return null;

@@ -125,6 +125,11 @@ trait OtherwiseText
      */
     private static function askingAbout(string $text, string $who): string
     {
+        // `If the amount of mana spent to cast that spell was less than its mana value, …`
+        if ($who === 'prior') {
+            $text = (string) preg_replace('/(?<=\b[Ii]f )([^,.]*? spent to cast )that spell\b/', '$1PRIOR', $text);
+        }
+
         return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the) [^.]+?|it\'s [^.]+?)(?=, |[.]|$)/', function (array $m) use ($who): string {
             $what = self::aboutIt($m['if']);
 
@@ -210,7 +215,13 @@ trait OtherwiseText
         }
         $does = (string) preg_replace('/^(CARDNAME |it |they |that \w+ |those \w+ )?also /', '$1', $does);
         // `If CARDNAME was kicked, it deals 3 damage to that player.`: the spell does.
+        // `If {W} was spent to cast CARDNAME, the creature gains haste until end of turn.`
+        $does = (string) preg_replace('/^the (creature|permanent) (?=gains |gets )/', 'that $1 ', $does);
         $does = preg_match('/^If CARDNAME(?:\'s)? /', $sentence) ? (string) preg_replace('/^it (?=deals )/', 'CARDNAME ', $does) : $does;
+        // `…, that creature doesn't untap during its controller's next untap step.`: an effect of its own then.
+        if (preg_match("/^(?:it|(?:that|the chosen) \\w+) doesn't untap during its controller's next untap step$/", $does) && array_column($effects, 'target') !== []) {
+            return [['type' => 'freeze', 'sameTarget' => true, 'ifCondition' => $if]];
+        }
         $all = self::effects(implode('. ', [...$before, ucfirst($does)]).'.');
         // `Then if …, put two +1/+1 counters on that token.`: once it is made, not as it is.
         $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : self::aboutThose($does, $effects) ?? [];

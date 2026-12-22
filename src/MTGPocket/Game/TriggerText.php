@@ -308,7 +308,7 @@ trait TriggerText
         // `creature_dies_any` fires for other players' creatures, so this listens to both; see triggerBody().
         ['/^Whenever another (nontoken )?creature dies, (.+)$/', 'creature_dies_other', ['extra' => ['anyController' => true, 'nontoken' => '?$1']]],
         ['/^Whenever (?:you put |one or more |an? )[^,]*?counters? (?:are put |is put )?on (.+)$/', 'readCountersPut'],
-        ['/^Whenever a player casts (?:a spell(?: of the chosen (?:color|type))?|an? (?:creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell), (CARDNAME deals \w+ damage to that player|that player loses \w+ life)\.$/', 'readAnyCaster'],
+        ['/^Whenever a player casts (?:a spell(?: of the chosen (?:color|type))?|an? (?:creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell), ((?:if [^,.]+ spent to cast [^,.]+, )?(?:CARDNAME deals? \w+ damage to that player|that player loses \w+ life))\.$/', 'readAnyCaster'],
         // Any player's spell, the caster's own included; see Game::castSpell().
         ['/^Whenever a player casts a spell, (.+)$/', 'any_cast', ['not' => 'that player|its controller|that spell|it']],
         ['/^Whenever a player casts (?|an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored|[A-Z][a-z]+) spell|a spell with (mana value \d+ or (?:greater|less))|a spell (of the chosen (?:color|type))), (.+)$/', 'any_cast_kind', ['not' => 'that player|its controller|that spell|it', 'extra' => ['objectKind' => '$1']]],
@@ -350,6 +350,7 @@ trait TriggerText
         // `When you cast this spell, draw a card.` (rule 603.2): it triggers from the stack and resolves even if the spell is countered.
         ['/^When you cast CARDNAME, ((?:if [^.]+?, )?(?:you may )?copy it\b.*)$/', 'cast_self'],
         ['/^When you cast CARDNAME, if it was kicked, (.+)$/', 'cast_self', ['not' => self::THE_SPELL, 'extra' => ['kicked' => true]]],
+        ['/^When you cast CARDNAME, (if [^.,]+ spent to cast it, (?:(?!\bcopy\b|\bit\b).)+)$/', 'cast_self'],
         ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => self::THE_SPELL]],
     ];
 
@@ -896,7 +897,7 @@ trait TriggerText
     /** Ruric Thar: `… CARDNAME deals 6 damage to that player.`: the caster, whoever it is; see Game::trigger(). */
     private static function readAnyCaster(string $line, array $m, array &$result): ?bool
     {
-        $effects = self::effects(str_replace('that player', 'target player', $m[1]));
+        $effects = self::effects(str_replace('that player', 'target player', preg_replace('/\bCARDNAME deal(?= )/', 'CARDNAME deals', self::aboutEvent('any_cast', $m[1]))));
         if ($effects === null || count($effects) !== 1 || ($effects[0]['target'] ?? null) !== 'player') {
             return null;
         }
@@ -1013,7 +1014,7 @@ trait TriggerText
         // `if there are three or more cards in your graveyard`: the same as `if you have …`.
         $text = (string) preg_replace('/^if there are (\w+) or more cards in your graveyard, /', 'if you have $1 or more cards in your graveyard, ', $text);
         // `When CARDNAME enters, if {R} was spent to cast it, …`: how CARDNAME itself was cast.
-        if ($event === 'enters') {
+        if ($event === 'enters' || $event === 'cast_self') {
             $text = (string) preg_replace(['/^if (.+?) spent to cast it, /', '/^if you cast it from your hand and /'], ['if $1 spent to cast CARDNAME, ', 'if you cast CARDNAME from your hand and '], $text);
         }
         // `Whenever CARDNAME attacks, if its toughness is 3 or less, …`

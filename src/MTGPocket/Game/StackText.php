@@ -204,6 +204,8 @@ trait StackText
         $aimed = str_contains($event, 'targeted');
         $copied = $aimed ? $that : "(?:it|{$that}|the spell)";
 
+        $text = (string) preg_replace('/\bthat (?:creature|permanent)(?= enters with (?:an?|\w+) additional )/', self::THAT, $text);
+
         return (string) preg_replace(
             ["/\\b(cop(?:y|ies)) {$copied}(?=\\b(?!'))/i", "/\\bcounter ".($aimed ? $that : "(?:it|{$that})")."(?=\\b(?!'))/i", "/\\bnew targets for (?:{$that}|the spell)\\b/i", "/\\bunless (?:(?:its|{$that}'s) controller|that player)(?= pays\\b)/"],
             ['$1 '.self::THAT, 'counter '.self::THAT, 'new targets for '.self::THAT, 'unless its controller'],
@@ -222,6 +224,10 @@ trait StackText
      */
     private static function doneOnStack(string $sentence): ?array
     {
+        // `Whenever you cast a creature spell, that creature enters with an additional +1/+1 counter on it.`
+        if (preg_match('/^'.self::THAT.' enters with (?<n>\w+) additional (?<kind>\S+) counters? on it$/i', $sentence, $m) && is_int($n = self::amount($m['n']))) {
+            return ['type' => 'enters_with', 'amount' => $n, 'kind' => $m['kind'], 'thatStack' => true];
+        }
         $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if )[^,.]+?)?)|(?<that>'.self::THAT.')';
         $aim = function (array $m): ?array {
             if (($m['target'] ?? '') === '') {

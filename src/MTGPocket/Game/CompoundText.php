@@ -134,6 +134,17 @@ trait CompoundText
 
             return count($found) !== 1 || $found[0]['type'] !== 'destroy' || ! isset($found[0]['all']) ? null : [['type' => 'sacrifice'] + $found[0]];
         }
+        // `Choose target creature you control and target creature you don't control`, `Choose two target creatures`: aimed at, for what follows.
+        if (preg_match('/^choose (?<one>target [^,.]+?) and (?<other>(?:another )?target [^,.]+)$/i', $sentence, $m)) {
+            $chosen = [...self::sentenceEffects("Choose {$m['one']}") ?? [], ...self::sentenceEffects('Choose '.str_replace('another ', '', $m['other'])) ?? []];
+
+            return array_column($chosen, 'type') !== ['chosen', 'chosen'] ? null : (str_starts_with($m['other'], 'another ') ? self::allDifferent($chosen) : $chosen);
+        }
+        if (preg_match('/^choose (?<n>two|three|four) (?<what>(?:other )?target [^,.]+)$/i', $sentence, $m)) {
+            $chosen = self::sentenceEffects("Choose up to {$m['n']} {$m['what']}");
+
+            return $chosen === null ? null : array_map(fn (array $effect) => ['target' => ltrim($effect['target'], '?')] + $effect, $chosen);
+        }
         // `Target creature you control deals damage equal to its power to another target creature`.
         if (preg_match('/^(?<who>(?:another )?target (?!player|opponent)[^,]+?) (?<does>deals damage equal to (?:twice )?its power to (?<whom>.+))$/i', $sentence, $m)) {
             $chosen = self::sentenceEffects("Destroy {$m['who']}");
@@ -172,6 +183,11 @@ trait CompoundText
         if (preg_match('/^(?:its|that \w+\'s) owner shuffles it into their library$/i', $sentence)) {
             return array_filter($effects, fn (array $effect) => isset($effect['target'])) === [] ? null : [['type' => 'shuffle_in', 'sameTarget' => true]];
         }
+        // `Its controller mills cards equal to that creature's power.`, `…, where X is the spell's mana value`: of the target, not of the player.
+        if (preg_match("/\\b(?:controller|owner)\\b/", $sentence)) {
+            $about = "(?:its|that \\w+'s|the (?:creature|spell|permanent)'s) (power|toughness|mana value)\\b(?! card)";
+            $sentence = (string) preg_replace_callback("/(?<=equal to |where X is )(?:twice |half )?{$about}(?: plus {$about})?/", fn (array $m) => preg_replace("/{$about}/", "PRIOR's $1", $m[0]), $sentence);
+        }
         // `CARDNAME deals 3 damage to that creature's controller`: said last, not first.
         $sentence = (string) preg_replace("/^(CARDNAME deals damage) to (that player|(?:its|that \\w+'s) (?:controller|owner))( equal to (?!.*\\b(?:its?|that|their|those)\\b).+)$/", '$1$3 to $2', $sentence);
         if (preg_match("/^(?<does>CARDNAME deals (?:\\w+ damage|damage equal to (?!.*\\b(?:its?|that|their|those)\\b.* to )[^.]+?) to )(?<who>that player(?: or that planeswalker's controller)?|(?:its|that \\w+'s) (?:controller|owner))$/i", $sentence, $m)) {
@@ -192,6 +208,8 @@ trait CompoundText
         $whose = match (true) {
             ($m['whose'] ?? '') !== '' => $isPlayer || in_array(ltrim($last['target'], '?'), ['any', 'any_other'], true) ? null : $m['whose'],
             $isPlayer => 'player',
+            // `Exile target permanent an opponent controls. That player …`
+            preg_match("/\\btarget [^.]*\\b(?:an opponent controls|you don't control)\\b/", $before) === 1 && strtolower($m['who']) === 'that player' && ! preg_match("/\\bowner's\\b/", $before) => 'controller',
             // `Return target permanent to its owner's hand. That player …`
             preg_match("/\\bits owner's\\b/", $before) === 1 && strtolower($m['who']) !== 'they' => 'owner',
             default => null,

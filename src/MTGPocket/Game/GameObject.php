@@ -167,7 +167,7 @@ final class GameObject
     /** Prepared: its controller may cast a copy of its prepare spell. */
     public bool $prepared = false;
 
-    /** The colors of mana spent to cast it, as letters (`WU`): `sacrifice it unless {W} was spent to cast it`. */
+    /** The colors of mana spent to cast it, as letters (`WU`): `sacrifice it unless {W} was spent to cast it`; after a colon what made it, see {@see manaSpent()}. */
     public string $spent = '';
 
     /** Where it was cast from as it entered, `hand` or `elsewhere`; empty when it entered without being cast: `When CARDNAME enters, if you cast it, …`. */
@@ -514,6 +514,36 @@ final class GameObject
     public function name(): string
     {
         return $this->definition()->name;
+    }
+
+    /** What makes mana that something asks about, by the letter it has in {@see $spent}: `WUR:tt` is three mana, two of them from Treasures. */
+    public const array MANA_FROM = ['treasure' => 't', 'cave' => 'v', 'creature' => 'c', 'snow' => 's'];
+
+    /**
+     * How much mana was spent, of what kind.
+     *
+     * @param string $spent As in {@see $spent}.
+     * @param string $what  `spent`, `spent_colors`, `spent_same`, `spent_per_GG` or `spent_from_treasure`; see {@see SpentText}.
+     *
+     * @return int
+     */
+    public static function manaSpent(string $spent, string $what = 'spent'): int
+    {
+        [$mana, $from] = explode(':', $spent, 2) + [1 => ''];
+        $colors = array_map(fn (string $color) => substr_count($mana, $color), ['W', 'U', 'B', 'R', 'G']);
+
+        return match (true) {
+            $what === 'spent' => strlen($mana),
+            $what === 'spent_colors' => count(array_filter($colors)),
+            $what === 'spent_same' => max($colors),
+            str_starts_with($what, 'spent_per_') => min(array_map(
+                fn (int $color, int $n) => intdiv(substr_count($mana, chr($color)), $n),
+                array_keys($each = count_chars(substr($what, 10), 1)),
+                $each
+            )),
+            str_starts_with($what, 'spent_from_') => substr_count($from, self::MANA_FROM[substr($what, 11)]),
+            default => 0,
+        };
     }
 
     /**

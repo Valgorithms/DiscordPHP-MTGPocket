@@ -236,6 +236,10 @@ trait Quantities
         if (in_array($word, ['self', 'host', 'target', 'prior', 'that', 'sacrificed'], true)) {
             return $this->statistic($rest, $which($word));
         }
+        // `if mana from a Treasure was spent to activate this ability`
+        if ($word === 'paid') {
+            return GameObject::manaSpent($this->spentOnThis, $rest);
+        }
         if ($count === 'chosen_number') {
             return (int) $source->chosen;
         }
@@ -511,9 +515,7 @@ trait Quantities
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
             'seat' => $object->lastKnownDamage[(int) $incarnation]['object']['controller'] ?? $object->controller,
-            'spent' => strlen($object->spent),
-            'spent_colors' => count(array_intersect(['W', 'U', 'B', 'R', 'G'], str_split($object->spent))),
-            default => 0,
+            default => str_starts_with($statistic, 'spent') ? GameObject::manaSpent($object->spent, $statistic) : 0,
         };
     }
 
@@ -563,13 +565,15 @@ trait Quantities
                 if (is_string($effect[$if] ?? null)) {
                     $effect[$if] = (string) preg_replace("/(?<!did )\\b{$word} \{/", "{$one} {", $effect[$if]);
                     // `if five or more mana was spent to cast that spell`: as it was cast, wherever it is by then.
-                    $effect[$if] = (string) preg_replace_callback("/(?<=^counts \d |^NOT counts \d |^ELSE counts \d ){$word} (spent_colors|spent)\b/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$if]);
+                    if (preg_match('/^(?:NOT |ELSE )?counts /', $effect[$if])) {
+                        $effect[$if] = (string) preg_replace_callback("/(?<!did )\\b{$word} (mv|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$if]);
+                    }
                 }
             }
             foreach (['xIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.
-                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|spent_colors|spent)\\b/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
+                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
                     $effect['one'] = $one;
                 }
             }

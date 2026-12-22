@@ -85,6 +85,7 @@ trait Copies
         if (isset($as['if']) && ! $this->conditionMet($as['if'], $object, $controller)) {
             return [];
         }
+        $as['of'] = $this->countedOut($as['of'], $object, $controller);
         $cards = $as['graveyard'] ? array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players))) : $this->battlefield;
 
         return array_values(array_filter($cards, fn (int $id) => $id !== $object->id && ($as['graveyard']
@@ -152,8 +153,8 @@ trait Copies
             $then = $choice['then'];
             array_unshift(
                 $resume['steps'],
-                [array_diff_key($then, ['among' => true, 'several' => true, 'had' => true, 'must' => true]), "o:{$card}:{$this->objects[$card]->incarnation}"],
-                [['several' => is_int($then['several']) ? $then['several'] - 1 : $then['several'], 'had' => [...$then['had'] ?? [], $card]] + $then, null]
+                [array_diff_key($then, ['among' => true, 'several' => true, 'had' => true, 'must' => true, 'again' => true]), "o:{$card}:{$this->objects[$card]->incarnation}"],
+                [['several' => is_int($then['several']) ? $then['several'] - 1 : $then['several'], 'had' => ($then['again'] ?? false) ? [] : [...$then['had'] ?? [], $card]] + $then, null]
             );
         } elseif ($card !== null && $resume !== null) {
             array_unshift($resume['steps'], [$choice['then'], "o:{$card}:{$this->objects[$card]->incarnation}"]);

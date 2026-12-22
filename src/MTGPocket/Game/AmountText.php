@@ -114,6 +114,9 @@ trait AmountText
         if (isset(self::QUANTITIES[$text])) {
             return self::QUANTITIES[$text];
         }
+        if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
+            return $spent;
+        }
         if (preg_match('/^(.+) minus (one|two)$/', $text, $m)) {
             return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - ".($m[2] === 'one' ? 1 : 2);
         }
@@ -176,10 +179,11 @@ trait AmountText
         if (preg_match('/^the (power|toughness|mana value) of (the sacrificed \w+|CARDNAME)$/', $text, $m)) {
             $text = "{$m[2]}'s {$m[1]}";
         }
-        if (preg_match("/^(CARDNAME's|its|THAT's|that (\w+)'s|the sacrificed \w+'s|(?:equipped|enchanted) creature's) (power|toughness|mana value)$/", $text, $m)) {
+        if (preg_match("/^(CARDNAME's|its|THAT's|PRIOR's|that (\w+)'s|the sacrificed \w+'s|(?:equipped|enchanted) creature's) (power|toughness|mana value)$/", $text, $m)) {
             return match (true) {
                 $m[1] === "CARDNAME's" => 'self',
                 $m[1] === "THAT's" => 'that',
+                $m[1] === "PRIOR's" => 'prior',
                 $m[1] === 'its', $m[2] !== '' => "its:{$m[2]}",
                 str_starts_with($m[1], 'the sacrificed') => 'sacrificed',
                 default => 'host',
@@ -192,6 +196,9 @@ trait AmountText
     /** What follows `the number of` or `for each`. */
     private static function numberOf(string $text): ?string
     {
+        if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
+            return $spent;
+        }
         foreach (self::COUNTS as $words => $count) {
             if (preg_match("/^{$words}$/", $text)) {
                 return $count;
@@ -365,7 +372,7 @@ trait AmountText
         if (($count = $read($text)) !== null) {
             return [$count, ''];
         }
-        preg_match_all('/, then | to | and /', $text, $found, PREG_OFFSET_CAPTURE);
+        preg_match_all('/, then | to | and | if /', $text, $found, PREG_OFFSET_CAPTURE);
         foreach (array_reverse($found[0]) as [, $at]) {
             if (($count = $read(substr($text, 0, $at))) !== null) {
                 return [$count, substr($text, $at)];
@@ -587,9 +594,11 @@ trait AmountText
             $text = (string) preg_replace('/\bthe (power|toughness|mana value) of the creature that died\b/', "THAT's $1", $text);
         }
         if (preg_match(self::ABOUT_SPELL, $event) && ! str_contains($text, 'target spell')) {
-            $text = (string) preg_replace('/\b((?:or more|no|no colored|colors of) mana (?:was|were) spent to cast )(?:that spell|it)\b/', '$1THAT', $text);
+            $text = (string) preg_replace(["/(?<!\w)((?:mana|\{[WUBRGCS]\})(?: (?:from|of) [a-z ]+?)?(?: (?:was|were|wasn't))? spent to cast )(?:that spell|it)\b/i", '/\b(the amount of mana spent to cast )(?:that spell|it)( (?:was|is) (?:less|greater) than )/'], ['$1THAT', '$1THAT$2'], $text);
+            // `If eight or more mana was spent to cast that spell, … it deals that much damage to each opponent.`
+            $text = (string) preg_replace('/(\bIf \w+ or more mana was spent to cast THAT, [^.]*\bdeals )that much damage( to [^.,]+)/', '$1damage$2 equal to the amount of mana spent to cast THAT', $text);
             // `…, if no mana was spent to cast it, counter that spell`: asked as it resolves, of what cannot change.
-            $text = str_starts_with($text, 'if ') && str_contains($text, ' spent to cast THAT, ') ? ucfirst($text) : $text;
+            $text = str_starts_with($text, 'if ') && preg_match('/^if [^.]*? spent to cast THAT(?: (?:was|is) (?:less|greater) than [^,]+)?, /', $text) ? ucfirst($text) : $text;
             $text = str_replace(["that spell's mana value", "where X is the spell's mana value", 'mana spent to cast that spell'], ["THAT's mana value", "where X is THAT's mana value", 'mana spent to cast THAT'], $text);
         }
         // `add that much {R}. Until end of turn, you don't lose this mana …`: the amount is in the first of them.
