@@ -62,6 +62,8 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        // The Ordeals: `… put a +1/+1 counter on it. Then if it has three or more +1/+1 counters on it, sacrifice CARDNAME.`
+        '/^(Whenever enchanted creature attacks, put [^.]+ on) it\. Then if it has /' => '$1 enchanted creature. Then if enchanted creature has ',
         // Creatures only attack players here (see Game::declareAttackers()), so "or planeswalker" adds nothing.
         '/deals combat damage to a player(?:, planeswalker,)? or (?:planeswalker|battle)\b/' => 'deals combat damage to a player',
         // Creatures attack only opponents, so their combat damage to a player is always to an opponent.
@@ -900,7 +902,7 @@ trait TriggerText
             $text = "CARDNAME deals {$match[1]} damage to each opponent";
         }
         // `Whenever CARDNAME attacks, defending player loses 1 life.`: with two players, the opponent.
-        if (in_array($event, ['attacks', 'attacks_alone', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'blocked', 'blocked_by_creature', 'creature_becomes_blocked'], true) && self::effects($text) === null && preg_match('/^defending player (discards|loses|mills|sacrifices) /', $text)) {
+        if (in_array($event, ['attacks', 'attacks_alone', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'blocked', 'blocked_by_creature', 'creature_becomes_blocked', 'one:unblocked'], true) && self::effects($text) === null && preg_match('/^defending player (discards|loses|mills|sacrifices) /', $text)) {
             $text = 'each opponent '.substr($text, strlen('defending player '));
         }
         // `Whenever CARDNAME attacks, it deals 1 damage to defending player.`

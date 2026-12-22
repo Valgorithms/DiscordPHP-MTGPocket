@@ -4274,7 +4274,12 @@ final class Game
 
                 continue;
             }
-            if (isset($effect['ifCondition']) && ! $this->conditionMet($effect['ifCondition'], $source, $item['controller'])) {
+            // `… if it has ten or more point counters on it, remove them all and draw a card`: asked once for all of it.
+            $asked = $effect['ifCondition'] ?? null;
+            if ($asked !== ($item['asked'][0] ?? null)) {
+                $item['asked'] = $asked === null ? null : [$asked, $this->conditionMet($asked, $source, $item['controller'])];
+            }
+            if ($asked !== null && ! $item['asked'][1]) {
                 continue;
             }
             // Excess damage (rule 120.4a): beyond lethal damage, which is 1 from a deathtouch source.
@@ -5297,6 +5302,7 @@ final class Game
             'hand_lead' => ! $anyone($opponents, fn (GamePlayer $player) => count($player->hand) >= count($you->hand)),
             'opp_hand_ge' => $anyone($opponents, fn (GamePlayer $player) => count($player->hand) >= (int) $n),
             'opp_hand_le' => $anyone($opponents, fn (GamePlayer $player) => count($player->hand) <= (int) $n),
+            'names' => preg_match('/^names (\d+) \{(.+)\}$/', $condition, $m) === 1 && count(array_unique(array_map(fn (GameObject $o) => $o->definition()->name, $this->selected(Selector::parse("{$m[2]}&you"), $controller, $source)))) >= (int) $m[1],
             'opp_poison' => $anyone($opponents, fn (GamePlayer $player) => $player->poison >= (int) $n),
             'opp_damaged' => $anyone($opponents, fn (GamePlayer $player) => $player->damagedOnTurn === $this->turn),
             'greatest' => $this->hasGreatest((string) $n, $controller),
@@ -9414,7 +9420,7 @@ final class Game
             if (($payment = $this->payFor($pact['seat'], $pact['cost'])) !== null) {
                 $this->pay($pact['seat'], $payment);
                 $this->log("{$player->name} pays {$pact['cost']} for {$pact['name']}.");
-            } elseif ($pact['lose']) {
+            } elseif ($pact['lose'] && ! $this->cantLose($pact['seat'])) {
                 $this->lose($player, "could not pay {$pact['cost']} for {$pact['name']}");
             }
         }
@@ -9507,7 +9513,10 @@ final class Game
                     $player->poison >= 10 => 'has ten poison counters',
                     default => null,
                 };
-                if ($reason !== null) {
+                if ($reason !== null && $this->cantLose($player->seat)) {
+                    // A draw from an empty library counts only until the next check (rule 704.5b).
+                    $player->drewFromEmpty = false;
+                } elseif ($reason !== null) {
                     $this->lose($player, $reason);
                     $changed = true;
                 }
@@ -9618,6 +9627,19 @@ final class Game
             $this->log($this->winner === null ? 'The game is a draw.' : "{$this->players[$this->winner]->name} wins the game!");
             $this->recordPosition();
         }
+    }
+
+    /** Whether something keeps a player from losing the game for any reason but conceding (rule 104.3). */
+    private function cantLose(int $seat): bool
+    {
+        foreach ($this->battlefield as $id) {
+            $permanent = $this->objects[$id];
+            if (in_array($permanent->controller === $seat ? "you can't lose the game" : "your opponents can't lose the game", $this->keywords($permanent), true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function lose(GamePlayer $player, string $reason): void
@@ -10459,7 +10481,7 @@ final class Game
 
     public function hasKeyword(GameObject $object, string $keyword): bool
     {
-        return in_array($keyword, $this->keywords($object), true);
+        return in_array($keyword, $keywords = $this->keywords($object), true) || $keyword === 'toxic' && preg_grep('/^toxic \d+$/', $keywords) !== [];
     }
 
     // ----------------------------------------------------------------------

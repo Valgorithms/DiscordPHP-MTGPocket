@@ -85,6 +85,20 @@ trait ConditionText
     ];
 
     /**
+     * `Put a point counter on CARDNAME. Then if it has ten or more point
+     * counters on it, remove them all and draw a card.`: with CARDNAME for
+     * every "it" of it, which nothing else can be.
+     */
+    private static function aboutItsCounters(string $text): string
+    {
+        if (! preg_match('/^((?:.+\. )?[^.]*\b(?:on|from) CARDNAME)\. Then if it has ([^,]* (\S+) counters) on it, (.+)$/s', $text, $m) || str_contains($m[4], 'target')) {
+            return $text;
+        }
+
+        return "{$m[1]}. Then if CARDNAME has {$m[2]} on it, ".(string) preg_replace(['/\bremove (?:them all|all of them|them)\b/', '/\bit\b/'], ["remove all {$m[3]} counters from CARDNAME", 'CARDNAME'], $m[4]);
+    }
+
+    /**
      * Reads a condition about the game, its controller, or a permanent it names.
      *
      * @param string $text Without `if` and the comma after it.
@@ -128,7 +142,9 @@ trait ConditionText
         $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
         $if = match (true) {
             (bool) preg_match('/^you have (\w+) or more cards in hand$/', $text, $m) => $with('hand_ge', $m[1]),
-            (bool) preg_match('/^you have exactly (\w+) cards? in hand$/', $text, $m) && is_int($n = self::amount($m[1])) => "hand_ge {$n} AND hand_le {$n}",
+            (bool) preg_match('/^you have exactly (\w+) cards? in (?:your )?hand$/', $text, $m) && is_int($n = self::amount($m[1])) => "hand_ge {$n} AND hand_le {$n}",
+            (bool) preg_match('/^you have (\w+) or more cards in your library$/', $text, $m) && is_int($n = self::amount($m[1])) => 'NOT library_le '.($n - 1),
+            (bool) preg_match('/^there are (\w+) or more ([+-]1\/[+-]1|[a-z]+) counters on CARDNAME$/', $text, $m) && is_int($n = self::amount($m[1])) => "counters {$m[2]} {$n}",
             (bool) preg_match('/^(?:defending player|an opponent) has (\w+) or (fewer|more) cards in hand$/', $text, $m) => $with($m[2] === 'fewer' ? 'opp_hand_le' : 'opp_hand_ge', $m[1]),
             in_array($text, ['defending player has no cards in hand', 'an opponent has no cards in hand'], true) => 'opp_hand_le 0',
             (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
@@ -145,6 +161,7 @@ trait ConditionText
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
             $text === 'CARDNAME is enchanted or equipped' => 'self {enchanted|equipped}',
             (bool) preg_match("/^CARDNAME isn't an? (creature|artifact|enchantment|land)$/", $text, $m) => "NOT self {{$m[1]}}",
+            (bool) preg_match('/^CARDNAME has no ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m) => "NOT counters {$m[1]} 1",
             (bool) preg_match('/^there are no ([+-]1\/[+-]1|[a-z]+) counters on CARDNAME$/', $text, $m) => "NOT counters {$m[1]} 1",
             // How it was cast; see GameObject::$castAs.
             (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|sneak|blitz|dash|overload) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
@@ -193,7 +210,7 @@ trait ConditionText
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? an? ([^,]+)$/", $text, $m) => [$m[2], $m[1] !== ''],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
-            (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! str_contains($m[2], ' or ') => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
+            (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more )/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1
                 => [["permanent with power greater than CARDNAME's power", "permanent with toughness greater than CARDNAME's toughness"], false],
             (bool) preg_match("/^(?:its|(?:that|the) \\w+'s) (power|toughness|mana value) (?:is|was) (.+)$/", $text, $m) => ['permanent with '.$m[1].' '.preg_replace(["/^(greater|less) than CARDNAME's$/", '/^less than 1$/'], ["\$1 than CARDNAME's {$m[1]}", '0 or less'], $m[2]), false],
@@ -226,6 +243,10 @@ trait ConditionText
         if (preg_match("/^(you|defending player) (?:don't|doesn't) control an? (.+)$/", $text, $m)) {
             $text = $m[1].($m[1] === 'you' ? ' control' : ' controls')." no {$m[2]}";
         }
+        // `you control four or more Demons with different names`
+        if (preg_match('/^you control (\w+) or more (.+) with different names$/', $text, $m)) {
+            return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "names {$n} {{$what}}" : null;
+        }
         $who = match (true) {
             (bool) preg_match('/^you control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'controls',
             (bool) preg_match('/^(?:an opponent|defending player) controls '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
@@ -249,6 +270,7 @@ trait ConditionText
     /** `there are three or more creature cards in your graveyard`, `there's a Lesson card in your graveyard`. */
     private static function graveyardCondition(string $text): ?string
     {
+        $text = (string) preg_replace('/^(\w+ or more .+ cards) are in your graveyard$/', 'there are $1 in your graveyard', $text);
         if (! preg_match("/^(?:there(?:'s| is| are)|you have) ".self::MANY.'(?<what>.+?) cards? in your graveyard$/', $text, $m)
             || ($many = self::many($m['many'])) === null || $many['other'] || ($what = self::whatFits(str_replace('and/or', 'or', $m['what']), false)) === null) {
             return null;

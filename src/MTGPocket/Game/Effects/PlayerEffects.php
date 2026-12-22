@@ -68,18 +68,50 @@ trait PlayerEffects
         $this->log("{$this->players[$fx->controller]->name} extorts.");
     }
 
+    /**
+     * Who loses life or the game, or gets poison counters.
+     *
+     * @param array       $effect
+     * @param string|null $target
+     * @param int         $controller
+     *
+     * @return int[]
+     */
+    private function whoLoses(array $effect, ?string $target, int $controller): array
+    {
+        return match (true) {
+            ($effect['each'] ?? null) === 'player' => array_keys($this->players),
+            isset($effect['each']) => array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller),
+            isset($effect['you']) => [$controller],
+            // "Its controller loses 2 life": whoever controlled the target; for a countered spell, see the counter effect.
+            isset($effect['toController']) => [str_starts_with((string) $target, 'p:') ? (int) substr((string) $target, 2) : $this->objects[(int) explode(':', (string) $target)[1]]->controller],
+            default => [(int) substr((string) $target, 2)],
+        };
+    }
+
+    /** `poison` */
+    private function effectPoison(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $this->players[$seat]->poison += $got = $this->playerCountersBecome($fx->amount, 'poison', $fx->controller);
+            $this->log("{$this->players[$seat]->name} gets ".($got === 1 ? 'a poison counter' : "{$got} poison counters").'.');
+        }
+    }
+
+    /** `lose_game` */
+    private function effectLoseGame(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            if (! $this->players[$seat]->lost && ! $this->cantLose($seat)) {
+                $this->lose($this->players[$seat], "is beaten by {$fx->source->name()}");
+            }
+        }
+    }
+
     /** `lose_life` */
     private function effectLoseLife(EffectContext $fx): void
     {
-        $seats = match (true) {
-            ($fx->effect['each'] ?? null) === 'player' => array_keys($this->players),
-            isset($fx->effect['each']) => $fx->opponents,
-            isset($fx->effect['you']) => [$fx->controller],
-            // "Its controller loses 2 life": whoever controlled the target; for a countered spell, see the counter effect.
-            isset($fx->effect['toController']) => [str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $this->objects[(int) explode(':', (string) $fx->target)[1]]->controller],
-            default => [(int) substr((string) $fx->target, 2)],
-        };
-        foreach ($seats as $seat) {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
             $this->players[$seat]->life -= $fx->amount;
             $this->lostLife($seat, $fx->amount);
         }

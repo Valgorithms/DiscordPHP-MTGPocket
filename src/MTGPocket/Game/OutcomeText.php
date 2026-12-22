@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads what makes a player win or lose the game, or gives them poison
+ * counters: `each opponent gets a poison counter`, `you win the game`.
+ *
+ * Wherever a player can lose life they can get poison counters or lose the
+ * game, so such a phrase in an unread line is swapped for losing an amount of
+ * life no card names, the card is read again (see {@see CombatText::ruledAgain()}),
+ * and the effects that lose that much become `poison` and `lose_game`.
+ *
+ * @since 0.8.0
+ */
+trait OutcomeText
+{
+    /** Phrases {@see withoutOutcomes()} may swap. */
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b/i';
+
+    /** The life lost that stands for winning, by an opponent, and for losing. */
+    private const int WINNING = 98000;
+
+    private const int LOSING = 97000;
+
+    /** The life lost that stands for no poison counters; each adds one. */
+    private const int POISON = 96000;
+
+    /**
+     * A line with its outcomes swapped for losing life.
+     */
+    private static function withoutOutcomes(string $line): string
+    {
+        // A quoted ability is read on its own.
+        if (! preg_match(self::OUTCOMES, $line) || str_contains($line, '"')) {
+            return $line;
+        }
+        // Two players: the one opponent has them, or nothing happens.
+        $line = (string) preg_replace(['/^((?:[A-Z][a-z]+ — )?)Each opponent who (has \w+ or more poison counters) /u', '/^(.+, )each opponent who (has \w+ or more poison counters) /'], ['$1If an opponent $2, each opponent ', '$1if an opponent $2, each opponent '], $line);
+        $line = (string) preg_replace_callback('/\b(get(s?)) (\w+) poison counters?\b/', fn (array $m) => is_int($n = self::amount($m[3])) ? "lose{$m[2]} ".(self::POISON + $n).' life' : $m[0], $line);
+        $line = (string) preg_replace(['/\byou win the game\b/', '/\bYou win the game\b/', '/\b(loses?) the game\b/'], ['each opponent loses '.self::WINNING.' life', 'Each opponent loses '.self::WINNING.' life', '$1 '.self::LOSING.' life'], $line);
+
+        // `When CARDNAME has twenty or more charge counters on it, …`: once it does (rule 603.8).
+        return (string) preg_replace('/^When CARDNAME has (\w+ or more) (\S+) counters on it, /', 'Whenever one or more $2 counters are put on CARDNAME, if CARDNAME has $1 $2 counters on it, ', $line);
+    }
+
+    /**
+     * What was read, with the outcomes where losing life stood for them.
+     *
+     * @param array $read What was read, or a part of it.
+     *
+     * @return array|null Null when one ended up where it would not be understood.
+     */
+    private static function withOutcomes(array $read): ?array
+    {
+        if (($read['type'] ?? null) === 'lose_life' && is_int($n = $read['amount'] ?? null) && $n > self::POISON) {
+            // `for each`, `where X is …`: not read about these.
+            if (isset($read['per']) || isset($read['times'])) {
+                return null;
+            }
+
+            $read = $n >= self::LOSING ? ['type' => 'lose_game'] + array_diff_key($read, ['amount' => true]) : ['type' => 'poison', 'amount' => $n - self::POISON] + $read;
+        }
+        foreach ($read as $key => $value) {
+            if (is_array($value)) {
+                if (($read[$key] = self::withOutcomes($value)) === null) {
+                    return null;
+                }
+            } elseif (is_string($value) && preg_match('/\b9[678]\d{3}\b/', $value)) {
+                $read[$key] = (string) preg_replace_callback(
+                    '/(each opponent )?\b(lose(s?)) (9[678]\d{3}) life\b/i',
+                    fn (array $m) => match (true) {
+                        (int) $m[4] === self::WINNING => ($m[1][0] === 'E' ? 'You' : 'you').' win the game',
+                        (int) $m[4] === self::LOSING => "{$m[1]}{$m[2]} the game",
+                        default => "{$m[1]}get{$m[3]} ".((int) $m[4] === self::POISON + 1 ? 'a poison counter' : (int) $m[4] - self::POISON.' poison counters'),
+                    },
+                    $value
+                );
+            } elseif (is_int($value) && $value > self::POISON && $value <= self::WINNING) {
+                return null;
+            }
+        }
+
+        return $read;
+    }
+
+    /**
+     * `Target player draws three cards, loses 3 life, and mills two cards.`: one after the other, by the same player.
+     *
+     * @return array[]|null
+     */
+    private static function severalDeeds(string $sentence): ?array
+    {
+        $deed = '(?:discards|loses|mills|draws|sacrifices|gains) [^,]+?';
+        if (! preg_match("/^(?<who>(?:target|each) (?:player|opponent)) (?<first>{$deed}), (?<second>{$deed}),? (?:and|then|and then) (?<third>{$deed})$/i", $sentence, $m)) {
+            return null;
+        }
+        $effects = [];
+        foreach (['first', 'second', 'third'] as $part) {
+            $found = self::sentenceEffects("{$m['who']} {$m[$part]}");
+            if ($found === null || count($found) !== 1) {
+                return null;
+            }
+            $effects[] = $effects !== [] && isset($found[0]['target']) ? ['sameTarget' => true] + array_diff_key($found[0], ['target' => true]) : $found[0];
+        }
+
+        return $effects;
+    }
+}

@@ -29,7 +29,7 @@ namespace MTGPocket\Game;
  * `monocolored`, `historic`, `color:W`, `sub:Elf`, `changeling`, `x_cost`, `any`, and
  * `mv_le_3`, `pow_ge_4`, `tou_lt_2`, `mv_is_1`, or a count such as `mv_le_#board,you,[land]`. Terms about the object: `you`, `opp`,
  * `owned`, `other`, `id:12`, `tapped`, `attacking`, `blocking`, `goaded`, `enchanted`, `equipped`,
- * `modified`, `countered`, `counter:charge` (or `counter:any`), `flier`, `kw:trample`, `graveyard`, and `card:` in
+ * `modified`, `countered`, `counter:charge` (or `counter:any`, `counter:charge*3`), `flier`, `kw:trample`, `graveyard`, and `card:` in
  * front of a card term for the printed card. {@see ObjectSelection} says what
  * each means for a permanent, a card and an event. An unknown term selects
  * nothing.
@@ -426,7 +426,7 @@ final class Selector
             'multicolored' => count($card->colors) > 1,
             'monocolored' => count($card->colors) === 1,
             // As printed: only for a card that is not on the battlefield.
-            'kw' => in_array($value, $card->keywords, true),
+            'kw' => in_array($value, $card->keywords, true) || $value === 'toxic' && preg_grep('/^toxic \d+$/', $card->keywords) !== [],
             // Rule 700.6.
             'historic' => $card->is('Artifact') || $card->isLegendary() || in_array('Saga', $card->subtypes, true),
             'x_cost' => $card->cost->xCount > 0,
@@ -473,6 +473,19 @@ final class Selector
             'ge' => $value >= $limit,
             'is' => $value === $limit,
         };
+    }
+
+    /**
+     * Whether something has the counters a term `counter:…` asks for: `charge`, `any`, or `charge*3` for three or more.
+     *
+     * @param array<string, int> $counters
+     * @param string             $value
+     */
+    public static function hasCounters(array $counters, string $value): bool
+    {
+        [$kind, $n] = explode('*', $value) + [1 => 1];
+
+        return ($kind === 'any' ? array_sum($counters) : $counters[$kind] ?? 0) >= (int) $n;
     }
 
     /**
