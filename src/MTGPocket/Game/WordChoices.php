@@ -45,6 +45,8 @@ trait WordChoices
         'dungeon' => [], 'room' => [],
         // Where in their library a player puts something.
         'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
+        // Which of the coins that were flipped counts; see Chance.
+        'coin' => ['heads' => 'Heads', 'tails' => 'Tails'],
         'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
     ];
 
@@ -409,7 +411,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room', 'coin'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);

@@ -55,6 +55,7 @@ final class EffectTable
         'turn_face' => 'effectTurnFace', 'look_under' => 'effectLookUnder',
         'energy' => 'effectEnergy',
         'extra_turn' => 'effectExtraTurn', 'phases' => 'effectPhases', 'skip' => 'effectSkip',
+        'flip' => 'effectFlip', 'roll' => 'effectRoll',
         'extra_land' => 'effectExtraLand',
         'end_turn' => 'effectEndTurn',
         'double_mana' => 'effectDoubleMana',

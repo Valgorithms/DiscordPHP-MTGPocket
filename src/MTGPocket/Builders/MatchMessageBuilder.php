@@ -101,6 +101,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'dungeon' => ['status' => 'choose a dungeon for', 'select' => 'Venture into…', 'prompt' => 'choose which dungeon to go into.'],
         'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
         'end' => ['status' => 'choose the top or bottom of their library for', 'select' => 'Top or bottom…', 'prompt' => 'choose whether it goes on the top or the bottom of your library.'],
+        'coin' => ['status' => 'choose which coin counts for', 'select' => 'Heads or tails…', 'prompt' => 'choose which of the coins you flipped counts. You win a flip with heads.'],
         'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],
     ];
 

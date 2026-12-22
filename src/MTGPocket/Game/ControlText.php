@@ -28,6 +28,7 @@ trait ControlText
     private const array CONTROL_LASTS = [
         '' => 'always',
         ' until end of turn' => null,
+        ' until the end of your next turn' => 'next turn',
         ' for as long as you control CARDNAME' => 'controls',
         ' for as long as CARDNAME remains on the battlefield' => 'stays',
         ' for as long as CARDNAME remains tapped' => 'tapped',
@@ -64,7 +65,7 @@ trait ControlText
 
             return $control === null ? null : [['type' => 'untap', 'target' => $control[0]['target']], ['sameTarget' => true] + array_diff_key($control[0], ['target' => 0])];
         }
-        if (! preg_match('/^(?:(?:you )?gain|(an opponent|target opponent|target player) gains) control of (.+?)( until end of turn| for as long as .+)?$/i', $sentence, $m)
+        if (! preg_match('/^(?:(?:you )?gain|(an opponent|target opponent|target player) gains) control of (.+?)( until end of turn| until the end of your next turn| for as long as .+)?$/i', $sentence, $m)
             || ! array_key_exists($m[3] ?? '', self::CONTROL_LASTS) || ($what = self::controlled($m[2])) === null) {
             return null;
         }

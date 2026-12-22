@@ -149,4 +149,29 @@ trait OutcomeText
 
         return $effects;
     }
+
+    /**
+     * What any number of players do, who are targets: `Any number of target
+     * players each draw two cards.` In a game of two that is up to two of
+     * them, and up to one opponent.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function severalPlayers(string $sentence): ?array
+    {
+        if (! preg_match('/^any number of target (?<who>player|opponent)s each (?<does>.+)$/i', $sentence, $m)) {
+            return null;
+        }
+        $verbs = 'discard|draw|lose|gain|mill|sacrifice|exile|create|scry|reveal|return|get';
+        $does = (string) preg_replace("/(?:^|(?<= and )|(?<=, then )|(?<=, ))(?:{$verbs})\\b/", '$0s', $m['does']);
+        $found = $does === $m['does'] ? null : self::sentenceEffects("Target {$m['who']} {$does}");
+        if (count($aimed = array_column($found ?? [], 'target')) !== 1 || $aimed[0] !== $m['who'] || ! isset($found[0]['target'])) {
+            return null;
+        }
+        $found[0]['target'] = "?{$aimed[0]}";
+
+        return $m['who'] === 'opponent' ? $found : [['distinctTargets' => 2] + $found[0], ...array_slice($found, 1), ...$found];
+    }
 }

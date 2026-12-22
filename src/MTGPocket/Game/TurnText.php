@@ -55,7 +55,7 @@ trait TurnText
         }
         // Who does it: `you skip`, `Take`, `target player takes`, `, then take`.
         $says = fn (string $you, string $verb, string $s, int $n): string => $s !== '' ? "loses {$n} life" : (ctype_upper($verb[0]) || $you === 'You ' ? "You lose {$n} life" : "you lose {$n} life");
-        $line = (string) preg_replace_callback('/\b([Yy]ou )?([Tt]ake)(s?) (?:an extra turn|(\w+) extra turns) after this one\b/', function (array $m) use ($says): string {
+        $line = (string) preg_replace_callback('/\b([Yy]ou )?([Tt]ake)(s?) (?:an extra turn|(\w+) extra turns) after this one\b(?! for each )/', function (array $m) use ($says): string {
             $n = ($m[4] ?? '') === '' ? 1 : self::amount($m[4]);
 
             return is_int($n) && $n < 10 ? $says($m[1], $m[2], $m[3], self::TAKING + $n) : $m[0];
@@ -83,6 +83,28 @@ trait TurnText
 
         // `At the beginning of that combat, untap …`: of the one that comes next.
         return str_replace('At the beginning of that combat, ', 'At the beginning of the next combat this turn, ', $line);
+    }
+
+    /**
+     * As many turns as something counts: `Take an extra turn after this one
+     * for each …`, `Target opponent skips their next X turns, where X is …`.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function turnsCounted(string $sentence): ?array
+    {
+        if (preg_match('/^take an extra turn after this one for each (.+)$/i', $sentence, $m) && ($n = self::numberOf($m[1])) !== null) {
+            return [['type' => 'extra_turn', 'turns' => '#X', 'xIs' => $n]];
+        }
+        if (! preg_match('/^(.+? )?skips? (?:your|their) next X ('.implode('|', self::SKIPPED).')s, where X is (.+)$/i', $sentence, $m) || ($n = self::quantity($m[3])) === null) {
+            return null;
+        }
+        $who = self::plainSentence(trim($m[1]) === '' ? 'You lose 1 life' : "{$m[1]}loses 1 life");
+
+        return $who === null || count($who) !== 1 || $who[0]['type'] !== 'lose_life' ? null
+            : [['type' => 'skip', 'what' => $m[2], 'turns' => '#X', 'xIs' => $n] + array_diff_key($who[0], ['type' => true, 'amount' => true])];
     }
 
     /**

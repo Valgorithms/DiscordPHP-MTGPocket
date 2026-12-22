@@ -71,7 +71,10 @@ trait Turns
     {
         foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
             $what = $fx->effect['what'];
-            $this->players[$seat]->skips[$what] = ($this->players[$seat]->skips[$what] ?? 0) + ($fx->effect['turns'] ?? 1);
+            if ((int) ($fx->effect['turns'] ?? 1) < 1) {
+                continue;
+            }
+            $this->players[$seat]->skips[$what] = ($this->players[$seat]->skips[$what] ?? 0) + max(0, (int) ($fx->effect['turns'] ?? 1));
             $this->log("{$this->players[$seat]->name} will skip their next {$what}.");
         }
     }

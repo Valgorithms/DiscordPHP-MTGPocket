@@ -105,6 +105,38 @@ trait ThoseText
     }
 
     /**
+     * What is done to the one target before it, by its owner or if its
+     * controller wants to: `Its owner puts it on …`, `You may put that card
+     * on top of your library`.
+     *
+     * @param string   $sentence
+     * @param string[] $before
+     * @param array[]  $effects  What those read as.
+     *
+     * @return array[]|null
+     */
+    private static function doneToThat(string $sentence, array $before, array $effects): ?array
+    {
+        $aimed = array_column($effects, 'target');
+        if (count($aimed) !== 1) {
+            return null;
+        }
+        if (preg_match('/^Its owner puts it (.+)$/', $sentence, $m) && self::isObjectTarget($aimed[0]) && ! str_contains($aimed[0], 'card')) {
+            $found = self::effect("The owner of target creature puts it {$m[1]}");
+
+            return ($found['type'] ?? null) !== 'tuck' ? null : [['sameTarget' => true] + array_diff_key($found, ['target' => true])];
+        }
+        if (! preg_match('/^You may (?<does>(?!have|pay|cast|play|search|choose|look)\w+ (?:it|that (?:card|creature|permanent|artifact|land))\b.*)$/', $sentence, $m)) {
+            return null;
+        }
+        $all = self::effects(implode('. ', [...$before, ucfirst($m['does'])]).'.');
+        $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : [];
+
+        return $then === [] || array_filter($then, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition']) || $effect['type'] === 'optional_cost') !== [] ? null
+            : [['type' => 'optional_cost', 'text' => "You may {$m['does']}", 'mana' => '', 'items' => [], 'then' => $then, 'sameTarget' => true]];
+    }
+
+    /**
      * `Those creatures gain trample` => `That creature gains trample`.
      *
      * @param string $sentence

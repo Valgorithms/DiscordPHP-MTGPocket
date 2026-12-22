@@ -154,10 +154,11 @@ trait OtherwiseText
     private static function withThatCard(string $sentence, array $effects): ?array
     {
         $aimed = array_values(array_filter($effects, fn (array $effect) => isset($effect['target'])));
-        if (count($aimed) !== 1 || $aimed[0]['type'] !== 'chosen' || ! str_contains($aimed[0]['target'], 'card') || ! preg_match('/^(?:return|put) (?:it|that card|the chosen card) (?:to|onto|into) (?<where>.+)$/i', $sentence, $m)) {
+        if (count($aimed) !== 1 || $aimed[0]['type'] !== 'chosen' || ! str_contains($aimed[0]['target'], 'card') || ! preg_match('/^(?:return|put) (?:it|that card|the chosen card) (?<where>(?:to|onto|into|on top of) .+)$/i', $sentence, $m)) {
             return null;
         }
-        $found = self::sentenceEffects("Return target creature card from your graveyard to {$m['where']}");
+        $top = str_starts_with($m['where'], 'on top');
+        $found = self::sentenceEffects($top ? "Put target creature card from your graveyard {$m['where']}" : 'Return target creature card from your graveyard '.preg_replace('/^(?:onto|into) /', 'to ', $m['where']));
 
         return count($found ?? []) !== 1 || ($found[0]['target'] ?? null) !== 'creature_card_yours' ? null : [['sameTarget' => true] + array_diff_key($found[0], ['target' => true])];
     }
