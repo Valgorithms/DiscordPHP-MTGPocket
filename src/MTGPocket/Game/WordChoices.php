@@ -47,6 +47,8 @@ trait WordChoices
         'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
         // Which of the coins that were flipped counts; see Chance.
         'coin' => ['heads' => 'Heads', 'tails' => 'Tails'],
+        // Whom a blocked creature deals its combat damage to; see Combat::dealsCombatDamage().
+        'strike' => ['attacked' => 'As though it weren\'t blocked', 'blockers' => 'What blocks it'],
         'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
     ];
 
@@ -406,6 +408,8 @@ trait WordChoices
         $this->pendingChoice = null;
         if ($choice['why'] === 'share') {
             $this->shareChosen($choice, (int) $word);
+        } elseif ($choice['why'] === 'strike') {
+            $this->strikeChosen($choice['object'], $word);
         } elseif ($choice['then'] === null) {
             $this->pendingEntries[0]['entryState']['chosen'] = $word;
             $this->advanceEntries();
@@ -443,7 +447,7 @@ trait WordChoices
             || ! is_array($options) || ! array_is_list($options) || $options === [] && ! $names || array_filter($options, fn (mixed $word) => ! is_string($word) || $known !== [] && ! isset($known[$word])) !== []
             || $names && ! is_string($choice['filter'] ?? null) || ! is_bool($choice['any'] ?? false) || ! is_string($choice['aim'] ?? '')
             || ($choice['why'] === 'ability') !== is_string($choice['oneOf'] ?? null)
-            || ($entering ? $choice['why'] === 'mana' || $choice['why'] !== 'share' && ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
+            || ($entering ? $choice['why'] === 'mana' || ! in_array($choice['why'], ['share', 'strike'], true) && ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
             throw new GameException('Invalid saved choice of a word.');
         }
         if ($choice['why'] === 'share') {

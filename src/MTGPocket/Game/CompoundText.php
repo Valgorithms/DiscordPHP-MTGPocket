@@ -145,15 +145,9 @@ trait CompoundText
 
             return $chosen === null ? null : array_map(fn (array $effect) => ['target' => ltrim($effect['target'], '?')] + $effect, $chosen);
         }
-        // `Target creature you control deals damage equal to its power to another target creature`.
-        if (preg_match('/^(?<who>(?:another )?target (?!player|opponent)[^,]+?) (?<does>deals damage equal to (?:twice )?its power to (?<whom>.+))$/i', $sentence, $m)) {
-            $chosen = self::sentenceEffects("Destroy {$m['who']}");
-            $chosen = array_column($chosen ?? [], 'type') !== ['destroy'] || ! isset($chosen[0]['target']) ? null : [['type' => 'chosen', 'target' => $chosen[0]['target']]];
-            $dealt = $chosen === null ? null : self::byThatOne("It {$m['does']}", $chosen);
-
-            if ($dealt !== null) {
-                return preg_match('/\b(?:an)?other target\b/', $m['whom']) ? self::allDifferent([...$chosen, ...$dealt]) : [...$chosen, ...$dealt];
-            }
+        // `Target creature you control deals damage equal to its power to another target creature`; see FightText.
+        if (($fought = self::fights($sentence)) !== null) {
+            return $fought;
         }
         foreach (self::takenApart($sentence) as $text) {
             if (($effects = self::effects("{$text}.")) !== null && ! self::losesTrack($text, $effects)) {
@@ -234,39 +228,6 @@ trait CompoundText
     }
 
     /**
-     * What an earlier target does to something else: `Then it deals damage
-     * equal to its power to target creature you don't control`, `That
-     * creature fights another target creature`. It has `with`, which
-     * {@see Game::resolve()} makes the target before it.
-     *
-     * @param string  $sentence
-     * @param array[] $effects What came before.
-     *
-     * @return array[]|null
-     */
-    private static function byThatOne(string $sentence, array $effects): ?array
-    {
-        if (! preg_match('/^(?:Then )?(?:it|that creature) (?<does>fights |deals damage equal to (?<twice>twice )?its power to )(?<whom>.+)$/i', $sentence, $m)
-            || count($aimed = array_filter($effects, fn (array $effect) => isset($effect['target']))) !== 1 || in_array(ltrim(end($aimed)['target'], '?'), ['any', 'player', 'opponent'], true)) {
-            return null;
-        }
-        if ($m['does'] === 'fights ') {
-            $found = self::sentenceEffects("Destroy {$m['whom']}");
-
-            return array_column($found ?? [], 'type') !== ['destroy'] || ! isset($found[0]['target']) ? null : [['type' => 'fight', 'with' => 'previous', 'mutual' => true, 'target' => $found[0]['target']]];
-        }
-        $found = self::sentenceEffects('CARDNAME deals '.self::STAND_IN." damage to {$m['whom']}");
-        foreach ($found ?? [] as $i => $effect) {
-            if ($effect['type'] !== 'damage' || ($effect['amount'] ?? null) !== self::STAND_IN) {
-                return null;
-            }
-            $found[$i] = ['with' => 'previous', 'amount' => ($m['twice'] ?? '') === '' ? 1 : 2] + $effect;
-        }
-
-        return $found;
-    }
-
-    /**
      * Damage that is dealt by each of several creatures: `Each creature you
      * control deals 1 damage to that creature`, `Each Dragon you control deals
      * power damage to target player`, as {@see lines()} says its own power. The damage effect it would
@@ -341,6 +302,20 @@ trait CompoundText
     }
 
     /**
+     * `Another target creature gets -2/-0 …`, after a target before it: not that one.
+     *
+     * @param string  $sentence
+     * @param array[] $before   What came before it.
+     * @param array[] $effects  With what it says.
+     *
+     * @return array[]
+     */
+    private static function notTheSame(string $sentence, array $before, array $effects): array
+    {
+        return preg_match('/^(.*?)\b(?:another|(?:any )?other) target\b/i', $sentence, $m) === 1 && (str_contains($m[1], 'target') || array_column($before, 'target') !== []) ? self::allDifferent($effects) : $effects;
+    }
+
+    /**
      * A line of a spell as an ability would be read, when its sentences say
      * something only together.
      *
@@ -352,7 +327,7 @@ trait CompoundText
     private static function wholeSpell(string $line, array $sentences): ?array
     {
         // In an ability `it` can be the card itself; in a spell it is what was just said.
-        if (count($sentences) < 2 || preg_match('/(?:^|\. |\band )(?:it|he|she) deals /i', $line)) {
+        if (count($sentences) < 2 || preg_match('/(?:^|\. |\band )(?:it|he|she) deals (?!damage equal to (?:twice )?its power to )/i', $line)) {
             return null;
         }
         $effects = self::effects($line);

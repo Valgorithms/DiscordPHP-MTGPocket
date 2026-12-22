@@ -45,6 +45,7 @@ final class Selector
     /** Kinds of target, by the names {@see TextParser::TARGETS} gives them. */
     public const array KINDS = [
         'any' => 'creature|planeswalker|battle',
+        'any_other' => 'other&creature|planeswalker|battle',
         'player_or_planeswalker' => 'planeswalker',
         'player_or_battle' => 'battle',
         'opponent_or_battle' => 'battle',

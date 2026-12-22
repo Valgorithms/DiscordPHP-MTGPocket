@@ -56,6 +56,7 @@ final class TextParser
     use BecomeText;
     use ChoiceText;
     use EventText;
+    use FightText;
     use ConditionText;
     use CostText;
     use DescribedText;
@@ -119,6 +120,7 @@ final class TextParser
     public const array TARGETS = [
         'any target' => 'any',
         'target creature or player' => 'any',
+        'any other target' => 'any_other',
         'target creature' => 'creature',
         // Not the source itself; see Game::trigger().
         'another target creature' => 'creature_other',
@@ -1127,7 +1129,7 @@ final class TextParser
                         array_push($result['effects'], ...$effects);
                     }
                 }
-                $pointed = self::pointed($result['effects']);
+                $pointed = self::pointed(self::notTheSame($sentence, $before, $result['effects']));
                 if ($pointed === null || self::asksFor($pointed, 'sacrificed') && ! ($result['additionalCost'] === 'items' ? self::sacrificesOne($result['costItems']['additional']) : preg_match('/^(?!exile_|discard)/', $result['additionalCost'] ?? 'exile_'))) {
                     [$pointed, $result['unsupported'][]] = [$before, "{$sentence}."];
                 }
@@ -1516,6 +1518,14 @@ final class TextParser
             ['Return $2 from your graveyard $1', 'return $2 from your graveyard $1'],
             $text
         );
+        // `You may have CARDNAME assign its combat damage as though it weren't blocked.`: its player is asked each time; see Combat::dealsCombatDamage().
+        $text = (string) preg_replace([
+            "/\bFor each (\w[^.,]*? )?creature you control( [^.,]+)?, you may have that creature assign its combat damage as though it weren't blocked/i",
+            "/\bEnchanted creature's controller may have it assign its combat damage as though it weren't blocked/",
+            "/\bYou may have (creatures you control[^.,]*?|[Ss]hapeshifters? you control) assign their combat damage( this turn)? as though they weren't blocked/",
+            "/\bYou may have (CARDNAME|this creature) assign (?:its|his|her|their) combat damage( this turn)? as though (?:it|he|she|they) weren't blocked/",
+        ], ['$1creatures you control$2 assign combat damage as though unblocked', 'Enchanted creature assigns combat damage as though unblocked', '$1 assign combat damage as though unblocked$2', '$1 assigns combat damage as though unblocked$2'], $text);
+        $text = (string) preg_replace_callback('/^\w[^.,]*(?= assign combat damage as though unblocked)/m', fn (array $m) => ucfirst($m[0]), $text);
         // `Each creature you control deals damage equal to its power to …`: its own power each time, no amount of the ability; see CompoundText::byEachOfThem().
         $text = (string) preg_replace(['/\b([Ee]ach (?:(?! deals )[^.,"])+ deals) damage equal to its power to /', '/\b([Ee]ach (?:(?! deals )[^.,"])+ deals) damage to itself equal to its power\b/'], ['$1 power damage to ', '$1 power damage to itself'], $text);
         // `gets +3/+3 until end of turn and must be blocked this turn if able`: with how long it lasts said last.
@@ -2971,6 +2981,9 @@ final class TextParser
                 default => "unblockable if defender controls {$match[1]}",
             }];
         }
+        if (preg_match('/^assigns? combat damage as though unblocked$/', $text)) {
+            return [...$found, 'assigns as unblocked'];
+        }
         // `can attack as though it didn't have defender`, `assigns combat damage equal to its toughness rather than its power`; see Combat.
         if (preg_match("/^(?:(can attack as though (?:it|they) didn't have defender)|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power)$/", $text, $match)) {
             return [...$found, isset($match[1]) ? 'attacks with defender' : 'assigns toughness'];
@@ -3789,7 +3802,9 @@ final class TextParser
                 return null;
             }
             // In an ability, "it" at the start means the card itself: "When CARDNAME enters, it deals 4 damage …".
-            $found = self::byThatOne($sentence, $effects) ?? self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $sentence));
+            // `CARDNAME deals 2 damage to any target. CARDNAME deals 1 damage to any other target.`: than the first.
+            $reads = array_column($effects, 'target') === [] ? $sentence : (string) preg_replace('/ any other target$/', ' any target', $sentence);
+            $found = self::fights($reads, $effects) ?? self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $reads));
             // `You may return target creature card … to the battlefield. It gains haste.`: with more about the target than the choice holds, choosing it is choosing to.
             if (($found === null || $following && self::isFreeChoice($found[0]) && isset($found[0]['target'])) && preg_match('/^you may ((?:return|exile|tap|untap|destroy) (?:up to one )?(?:another )?target .+)$/i', $sentence, $may)) {
                 $found = self::sentenceEffects(ucfirst($may[1]));
@@ -3807,8 +3822,6 @@ final class TextParser
             if ($effects !== []) {
                 $found ??= self::aboutTheirPlayer($sentence, $effects, $sentences[$index - 1] ?? '')
                     ?? (($many = self::thatManyDone($sentence, $sentences[$index - 1] ?? '')) === null ? null : self::sentenceEffects($many));
-                // `CARDNAME deals 2 damage to any target. CARDNAME deals 1 damage to any other target.`
-                $found ??= str_ends_with($sentence, ' any other target') ? self::sentenceEffects(substr($sentence, 0, -strlen(' any other target')).' any target') : null;
             }
             // `Then if CARDNAME has three or more counters on it, transform it.`
             if ($found === null && $effects !== [] && array_column($effects, 'target') === [] && preg_match('/^((?:Then )?if CARDNAME [^,]+, )(.+)$/i', $sentence, $if) && ($itself = (string) preg_replace('/\bit\b/', 'CARDNAME', $if[2])) !== $if[2]) {
@@ -3840,10 +3853,7 @@ final class TextParser
             if (str_starts_with($sentence, 'If you do, ') && isset($effects[array_key_last($effects) ?? -1]['ifCondition'])) {
                 $found = array_map(fn (array $effect) => $effect + ['ifCondition' => $effects[array_key_last($effects)]['ifCondition']], $found);
             }
-            // `Another target creature gets -2/-0 …`, after a target before it: not that one.
-            $another = preg_match('/^(.*?)\b(?:another|(?:any )?other) target\b/i', $sentence, $m) === 1 && (str_contains($m[1], 'target') || array_column($effects, 'target') !== []);
-            array_push($effects, ...$found);
-            $effects = $another ? self::allDifferent($effects) : $effects;
+            $effects = self::notTheSame($sentence, $effects, [...$effects, ...$found]);
         }
 
         foreach ($effects as $index => $effect) {
@@ -4074,7 +4084,9 @@ final class TextParser
             return null;
         }
         $then = null;
-        if (preg_match('/^have (.+?) (deal|gain|lose|draw|get|fight|discard|mill|become|explore|connive)\b(.*)$/', $m[1], $have)) {
+        if (preg_match("/^have (.+?)'s base (power and toughness|power|toughness) become (.+)$/", $m[1], $have)) {
+            $then = self::plainSentence(ucfirst($have[1])." has base {$have[2]} {$have[3]}");
+        } elseif (preg_match('/^have (.+?) (deal|gain|lose|draw|get|fight|discard|mill|become|explore|connive)\b(.*)$/', $m[1], $have)) {
             // `Target creature gets …`, or `Creatures you control get …`.
             $who = ucfirst($have[1]);
             $then = self::plainSentence("{$who} {$have[2]}s".str_replace(' and gain ', ' and gains ', $have[3])) ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
@@ -4674,7 +4686,7 @@ final class TextParser
             return true;
         }
         // "Destroy target creature. Its controller loses 2 life.", "… Its controller draws a card.", also after a permanent or a spell.
-        if (isset($effects[$last]['target']) && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true) && ! str_contains($effects[$last]['target'], 'card')
+        if (isset($effects[$last]['target']) && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true) && ! str_contains($effects[$last]['target'], 'card')
             && preg_match('/^Its controller (loses (\w+) life|mills (\w+) cards?|draws (\w+) cards?)$/', $sentence, $m) && is_int($n = self::amount($m[2] !== '' ? $m[2] : (($m[3] ?? '') !== '' ? $m[3] : $m[4])))) {
             $effects[] = ['type' => $m[2] !== '' ? 'lose_life' : (($m[3] ?? '') !== '' ? 'mill' : 'draw'), 'amount' => $n, 'sameTarget' => true, 'toController' => true];
 
@@ -4688,14 +4700,14 @@ final class TextParser
             return true;
         }
         // `Destroy target artifact or enchantment. Its controller gains 3 life.`
-        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature'], true)
+        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature'], true)
             && preg_match('/^Its controller gains (\w+) life$/', $sentence, $m) && is_int($n = self::amount($m[1]))) {
             $effects[] = ['type' => 'gain_life', 'amount' => $n, 'sameTarget' => true, 'toController' => true];
 
             return true;
         }
         // Beast Within: `Destroy target permanent. Its controller creates a 3/3 green Beast creature token.`
-        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true)
+        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true)
             && preg_match("/^(?:Its|That \w+'s) controller creates (.+)$/", $sentence, $m) && ($tokens = self::createdTokens('create '.$m[1])) !== null && array_column($tokens, 'target') === []) {
             array_push($effects, ...array_map(fn (array $token) => $token + ['sameTarget' => true, 'toController' => true], $tokens));
 
@@ -4800,10 +4812,9 @@ final class TextParser
 
             return true;
         }
-        // Ruthless Predation: `Target creature you control gets +1/+1 until end of turn. It fights target creature you don't control.`
-        if (in_array($effects[$last]['target'] ?? null, ['creature_you_control', 'creature'], true)
-            && preg_match("/^(?:Then )?(?:[Ii]t|[Tt]hat creature) fights (target creature you don't control|target creature an opponent controls|another target creature)$/", $sentence, $m)) {
-            $effects[] = ['type' => 'fight', 'target' => $m[1] === 'another target creature' ? 'creature' : 'creature_opponent', 'mutual' => true];
+        // `Then it fights target creature an opponent controls.`
+        if (($fought = self::fights($sentence, $effects)) !== null) {
+            array_push($effects, ...$fought);
 
             return true;
         }
@@ -5872,12 +5883,12 @@ final class TextParser
     /** Whether a kind of target is an object rather than a player, or a spell. */
     private static function isObjectTarget(string $kind): bool
     {
-        return ! in_array(ltrim($kind, '?'), ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true) && ! preg_match('/spell/', $kind);
+        return ! in_array(ltrim($kind, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true) && ! preg_match('/spell/', $kind);
     }
 
     private static function isPermanentTarget(string $phrase): bool
     {
-        return ! in_array(self::TARGETS[strtolower($phrase)], ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature', 'instant_sorcery_spell', 'instant_sorcery_spell_yours', 'creature_card_yours', 'legendary_creature_card_yours', 'card_yours', 'card_graveyard_nonbasic', 'instant_sorcery_card_yours', 'artifact_card_yours', 'land_card_yours', 'enchantment_card_yours', 'permanent_card_yours', 'creature_card_graveyard', 'card_graveyard', 'creature_card_yours_other', 'card_graveyard_opponent', 'creature_card_graveyard_opponent'], true)
+        return ! in_array(self::TARGETS[strtolower($phrase)], ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature', 'instant_sorcery_spell', 'instant_sorcery_spell_yours', 'creature_card_yours', 'legendary_creature_card_yours', 'card_yours', 'card_graveyard_nonbasic', 'instant_sorcery_card_yours', 'artifact_card_yours', 'land_card_yours', 'enchantment_card_yours', 'permanent_card_yours', 'creature_card_graveyard', 'card_graveyard', 'creature_card_yours_other', 'card_graveyard_opponent', 'creature_card_graveyard_opponent'], true)
             && ! str_starts_with(self::TARGETS[strtolower($phrase)], 'creature_card_yours_mv_le_') && ! str_starts_with(self::TARGETS[strtolower($phrase)], 'spell_mv_le_');
     }
 }

@@ -533,7 +533,7 @@ trait AmountText
                 $own = $m[1] === '' ? $own : null;
                 $fits = fn (?string $target) => $target !== null && match ($m[2]) {
                     '' => ! self::isAboutPlayer($target),
-                    'player' => ! str_contains($target, 'card') && ltrim($target, '?') !== 'any',
+                    'player' => ! str_contains($target, 'card') && ! in_array(ltrim($target, '?'), ['any', 'any_other'], true),
                     'card' => str_contains($target, 'card'),
                     'spell' => str_contains($target, 'spell'),
                     default => ! self::isAboutPlayer($target) && ! str_contains($target, 'spell'),
@@ -562,7 +562,7 @@ trait AmountText
 
     private static function isAboutPlayer(string $target): bool
     {
-        return in_array(ltrim($target, '?'), ['any', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true);
+        return in_array(ltrim($target, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true);
     }
 
     /**
