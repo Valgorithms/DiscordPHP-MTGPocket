@@ -25,7 +25,6 @@ use MTGPocket\Game\Effects\SpellEffects;
 use MTGPocket\Game\Effects\TokenEffects;
 use MTGPocket\Game\Effects\ZoneEffects;
 use MTGPocket\Game\Mana\ManaCost;
-use MTGPocket\Game\Mana\ManaPayer;
 use Random\Engine\Xoshiro256StarStar;
 use Random\Randomizer;
 
@@ -62,7 +61,9 @@ final class Game
     use Costs;
     use Quantities;
     use Changes;
+    use ManaSources;
     use Copies;
+    use WordChoices;
     use Control;
     use Combat;
     use Happenings;
@@ -336,9 +337,6 @@ final class Game
 
     /** The cards the last mill put into a graveyard, for `You may put a land card from among them into your hand.` */
     private array $lastMilled = [];
-
-    /** The spell a payment is for, while {@see paymentFor()} works it out. */
-    private ?GameObject $spending = null;
 
     /**
      * @param string $id
@@ -731,7 +729,7 @@ final class Game
     private function advance(): void
     {
         foreach ($this->players as $player) {
-            $player->manaPool->empty(); // Rule 500.4.
+            $player->manaPool->empty($this->step === Step::Cleanup); // Rule 500.4.
         }
 
         if ($this->step === Step::Cleanup) {
@@ -1618,6 +1616,7 @@ final class Game
         $object = $this->objects[$id];
         $this->putOntoBattlefield($object, $seat);
         $this->players[$seat]->landsPlayed++;
+        $this->happens('played', $seat, $this->objects[$id]);
         // `Whenever you play a land, …`: played, not put onto the battlefield.
         $this->tell('one:played', $seat, $this->objects[$id]);
         foreach ($this->permanents($seat) as $permanent) {
@@ -2074,9 +2073,8 @@ final class Game
      */
     private function paymentFor(int $seat, int $id, int $x, array $options = [], string $wardMana = '', int $wardLife = 0, ?array $targets = null): ?array
     {
-        // `Spend this mana only to cast a creature spell.`: such sources pay only for a spell of that type; see payFor().
-        $this->spending = $this->objects[$id];
-        try {
+        // `Spend this mana only to cast a creature spell.`: see maySpend().
+        return $this->spendingOn(['do' => 'cast', 'object' => $this->objects[$id], 'options' => self::castOptions($options), 'mana' => self::castCost($this->objects[$id]->printed(), self::castOptions($options))], function () use ($seat, $id, $x, $options, $wardMana, $wardLife, $targets): ?array {
             $payment = $this->spellPayment($seat, $id, $x, $options, $wardMana, $wardLife, $targets, $this->costReserved($seat, $this->objects[$id], $this->castItems($seat, $this->objects[$id], self::castOptions($options))));
             $card = $this->objects[$id]->printed();
             if ($payment === null || (self::castOptions($options)['faceDown']) || ($fits = $this->sacrificedToCast($seat, $card)) === null) {
@@ -2086,7 +2084,7 @@ final class Game
             if ($fodder === []) {
                 return $this->orPayKeyword($card) !== null ? $payment : null;
             }
-            $consumed = array_filter($payment['tap'], fn (int $source) => $this->objects[$source]->definition()->manaAbility['sacrifice'] ?? false);
+            $consumed = array_filter($payment['tap'], fn (int $source) => ($payment['ways'][$source] ?? $this->objects[$source]->definition()->manaAbility)['sacrifice'] ?? false);
             if (array_diff($fodder, $consumed) !== []) {
                 return $payment;
             }
@@ -2099,9 +2097,7 @@ final class Game
             }
 
             return null;
-        } finally {
-            $this->spending = null;
-        }
+        });
     }
 
     private function spellPayment(int $seat, int $id, int $x, array $options, string $wardMana, int $wardLife, ?array $targets, array $without = []): ?array
@@ -2213,83 +2209,6 @@ final class Game
     }
 
     /**
-     * How a player would pay a cost from their mana pool and mana sources,
-     * or null when they cannot.
-     *
-     * @param int    $seat
-     * @param string $mana    A mana cost such as `{2}{R}`; may be empty.
-     * @param int    $life    Life paid on top, e.g. for `Pay 2 life`.
-     * @param int[]  $without Sources that cannot be tapped for it.
-     * @param int    $x
-     * @param int    $tax     Generic mana added, for commander tax, or taken off for affinity.
-     * @param bool   $convoke   Untapped creatures can be tapped for {1} or one mana of their color (rule 702.51).
-     * @param bool   $improvise Untapped artifacts can be tapped for {1} (rule 702.126).
-     *
-     * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>}|null
-     */
-    private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false): ?array
-    {
-        $player = $this->players[$seat];
-        $sources = array_filter(
-            array_diff_key($this->manaSources($seat), array_flip($without)),
-            fn (array $source) => ! isset($source['only']) || ($this->spending !== null && $this->spending->definition()->is($source['only']))
-        );
-        if ($convoke) {
-            foreach ($this->permanents($seat) as $object) {
-                if ($this->isCreature($object) && ! $object->tapped && ! isset($sources[$object->id]) && ! in_array($object->id, $without, true)) {
-                    $sources[$object->id] = ['count' => 1, 'colors' => [...$object->definition()->colors, 'C'], 'convoke' => true];
-                }
-            }
-        }
-        if ($improvise) {
-            foreach ($this->permanents($seat) as $object) {
-                if ($object->definition()->is('Artifact') && ! $object->tapped && ! isset($sources[$object->id]) && ! in_array($object->id, $without, true)) {
-                    $sources[$object->id] = ['count' => 1, 'colors' => ['C'], 'convoke' => true];
-                }
-            }
-        }
-        foreach (ManaCost::parse($mana)->payments($x) as $payment) {
-            if ($tax !== 0) {
-                $payment['mana']['generic'] = max(0, ($payment['mana']['generic'] ?? 0) + $tax);
-            }
-            $total = $payment['life'] + $life;
-            if ($total > 0 && $total > $player->life) {
-                continue;
-            }
-            $plan = ManaPayer::plan($payment, $player->manaPool, $sources);
-            // `{1}, {T}: Add one mana of any color.`: each one used that way costs {1} more.
-            // A Signet's `{1}, {T}: Add {W}{U}.` works the same way, its {1} paid by other mana.
-            $filters = array_keys(array_filter($sources, fn (array $source) => $source['filter'] ?? false));
-            $others = array_sum(array_map(fn (array $source) => ($source['filter'] ?? false) ? 0 : $source['count'], $sources)) + $player->manaPool->total();
-            // A filter land's `{W/U}` is paid with either color: each way is tried.
-            for ($k = 1; $plan === null && $k <= count($filters) && $k <= $others; $k++) {
-                $filtered = $sources;
-                $ways = [$payment['mana']];
-                foreach (array_slice($filters, 0, $k) as $id) {
-                    $filtered[$id] = $sources[$id]['filterAs'] ?? ['count' => 1, 'colors' => ['W', 'U', 'B', 'R', 'G']];
-                    $next = [];
-                    foreach ($ways as $way) {
-                        foreach ($sources[$id]['filterPays'] ?? ['generic'] as $type) {
-                            $next[] = [$type => ($way[$type] ?? 0) + ($sources[$id]['filterCost'] ?? 1)] + $way;
-                        }
-                    }
-                    $ways = $next;
-                }
-                foreach ($ways as $way) {
-                    if (($plan = ManaPayer::plan(['mana' => $way] + $payment, $player->manaPool, $filtered)) !== null) {
-                        break;
-                    }
-                }
-            }
-            if ($plan !== null) {
-                return $plan + ['life' => $total];
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * Pays a cost found by {@see payFor()}: sources are tapped, mana leaves
      * the pool, unused mana floats and life is paid. A painful mana ability,
      * such as a painland's colors, deals 1 damage to its controller.
@@ -2302,10 +2221,14 @@ final class Game
     private function pay(int $seat, array $payment, ?array $after = null): bool
     {
         $pain = [];
+        // What each source was used as: one of the ways its card makes mana, or the only one.
+        $used = fn (int $source): array => $payment['ways'][$source] ?? $this->objects[$source]->definition()->manaAbility ?? [];
+        $hurts = fn (int $source, string $type): int => (int) in_array($type, ($payment['ways'][$source] ?? $this->manaOf($this->objects[$source]) ?? [])['pain'] ?? [], true)
+            + array_sum(array_map(fn (array $then) => $then[0] === 'damage' ? $then[1] : 0, $used($source)['then'] ?? []));
         foreach ($payment['made'] ?? [] as $source => $type) {
             $object = $this->objects[$source];
-            if (in_array($type, $this->manaOf($object)['pain'] ?? [], true)) {
-                $pain[] = [$object, "p:{$seat}", 1, false, $seat, $object->incarnation];
+            if (($damage = $hurts($source, $type)) > 0) {
+                $pain[] = [$object, "p:{$seat}", $damage, false, $seat, $object->incarnation];
             }
         }
         $painBatch = $this->prepareDamageBatch($pain);
@@ -2314,7 +2237,7 @@ final class Game
         }
         $player = $this->players[$seat];
         foreach ($payment['tap'] as $source) {
-            $ability = $this->objects[$source]->definition()->manaAbility ?? [];
+            $ability = $used($source);
             if (! ($ability['noTap'] ?? false)) {
                 $this->objects[$source]->tapped = true;
             } elseif ($ability['once'] ?? false) {
@@ -2323,19 +2246,31 @@ final class Game
         }
         // A Treasure is sacrificed for its mana.
         foreach ($payment['tap'] as $source) {
-            if ($this->objects[$source]->definition()->manaAbility['sacrifice'] ?? false) {
+            $ability = $used($source);
+            if ($ability['sacrifice'] ?? false) {
                 $this->sacrifice($this->objects[$source]);
             }
             // `{T}, Remove a charge counter from this artifact: Add …`.
-            if (($kind = $this->objects[$source]->definition()->manaAbility['counter'] ?? null) !== null) {
+            if (($kind = $ability['counter'] ?? null) !== null) {
                 $this->objects[$source]->addCounters($kind, -1);
+                if (($ability['last'] ?? false) && $this->objects[$source]->counter($kind) === 0) {
+                    $this->sacrifice($this->objects[$source]);
+                }
             }
-            [$kind, $base] = [$this->objects[$source]->definition()->manaAbility['withCounter'][0] ?? null, $this->objects[$source]->definition()->manaAbility['colors'] ?? []];
+            $player->energy -= $ability['energy'] ?? 0;
+            if ($ability['stays'] ?? false) {
+                $this->objects[$source]->frozen = true;
+            }
+            foreach ($ability['then'] ?? [] as [$what, $amount]) {
+                if ($what !== 'damage') {
+                    $this->gainLife($what === 'yours' ? $seat : $this->opponent($seat), $amount);
+                }
+            }
+            [$kind, $base] = [$ability['withCounter'][0] ?? null, $this->objects[$source]->definition()->manaAbility['colors'] ?? []];
             if ($kind !== null && ! in_array($payment['made'][$source] ?? $base[0], $base, true)) {
                 $this->objects[$source]->addCounters($kind, -1);
             }
             // `{T}, Tap an untapped creature you control: Add …`: the weakest creature without a mana ability.
-            $ability = $this->objects[$source]->definition()->manaAbility ?? [];
             if (($ability['tapCreature'] ?? false) || (isset($ability['withCreature']) && ($payment['made'][$source] ?? 'C') !== 'C')) {
                 $helpers = array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && $o->definition()->manaAbility === null);
                 usort($helpers, fn (GameObject $a, GameObject $b) => $this->power($a) <=> $this->power($b));
@@ -2346,6 +2281,12 @@ final class Game
         }
         foreach ($payment['pool'] as $type => $amount) {
             $player->manaPool->remove($type, $amount);
+        }
+        $player->manaPool->removeLimited($payment['limited'] ?? []);
+        foreach ($payment['left'] ?? [] as $source => $types) {
+            foreach ($types as $type => $amount) {
+                $player->manaPool->addLimited((string) $type, $amount, $source, $used($source)['only'] ?? null, $used($source)['riders'] ?? []);
+            }
         }
         foreach ($payment['float'] as $type => $amount) {
             $player->manaPool->add($type, $amount);
@@ -2366,9 +2307,9 @@ final class Game
         }
         foreach ($payment['made'] ?? [] as $source => $type) {
             $object = $this->objects[$source];
-            if (in_array($type, $this->manaOf($object)['pain'] ?? [], true)) {
+            if (($damage = $hurts($source, $type)) > 0) {
                 // Painful-mana damage is committed once, from its mana-ability source incarnation.
-                $this->note("{$object->name()} deals 1 damage to {$player->name} for {{$type}}.", $seat);
+                $this->note("{$object->name()} deals {$damage} damage to {$player->name} for {{$type}}.", $seat);
             }
         }
         $this->pendingDamage = $this->prepareDamageBatch($pain);
@@ -2442,118 +2383,6 @@ final class Game
         }
 
         return null;
-    }
-
-    /**
-     * A permanent's mana ability as it is now, with the mana it makes only
-     * under a condition: `{T}: Add {W}. Activate only if you control a Plains.`
-     *
-     * @param GameObject $object
-     *
-     * @return array|null
-     */
-    private function manaOf(GameObject $object): ?array
-    {
-        $ability = $object->definition()->manaAbility;
-        if (! isset($ability['onlyIf'])) {
-            return $ability;
-        }
-        $colors = [$ability, ...array_filter($ability['onlyIf'], fn (array $only) => $this->conditionMet($only['if'], $object, $object->controller))];
-        $all = array_values(array_unique(array_merge(...array_column($colors, 'colors'))));
-        // A color that one of them makes without pain is never painful, and those come first.
-        $painless = array_merge(...array_map(fn (array $one) => array_diff($one['colors'], $one['pain'] ?? []), $colors));
-        $pain = array_values(array_diff($all, $painless));
-
-        return $all === [] ? null : ['count' => 1, 'colors' => [...array_diff($all, $pain), ...$pain]] + ($pain === [] ? [] : ['pain' => $pain]);
-    }
-
-    /**
-     * A player's untapped permanents with a mana ability they can use.
-     *
-     * @param int $seat
-     *
-     * @return array<int, array{count: int, colors: string[], pain?: string[]}>
-     */
-    public function manaSources(int $seat): array
-    {
-        $sources = [];
-        // Chromatic Lantern: `Lands you control have "{T}: Add one mana of any color."`
-        $lantern = array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands tap for any color')) !== [];
-        foreach ($this->permanents($seat) as $object) {
-            $ability = $this->manaOf($object);
-            if ($lantern && $object->definition()->isLand() && ($ability === null || (($ability['count'] ?? 0) === 1 && ! isset($ability['fixed']) && ! ($ability['filter'] ?? false) && ! ($ability['noTap'] ?? false) && ! ($ability['sacrifice'] ?? false)))) {
-                $ability = ['count' => 1, 'colors' => array_values(array_unique([...($ability['colors'] ?? []), 'W', 'U', 'B', 'R', 'G']))] + ($ability ?? []);
-            }
-            // A filter that doesn't tap: `{2}: Add one mana of any color.`, or once each turn.
-            $noTap = $ability['noTap'] ?? false;
-            if ($noTap && ($ability['once'] ?? false) && ($object->used[-1] ?? 0) === $this->turn) {
-                continue;
-            }
-            if ($ability === null || ($object->tapped && ! $noTap) || $this->hasKeyword($object, "abilities can't be activated") || (isset($ability['counter']) && $object->counter($ability['counter']) <= 0)) {
-                continue;
-            }
-            // A creature's {T} abilities need it to have been under your control since your turn began (rule 302.6).
-            if ($this->isCreature($object) && $object->sick && ! $noTap && ! $this->hasKeyword($object, 'haste')) {
-                continue;
-            }
-            if (($ability['chosen'] ?? false) && $object->chosen !== null) {
-                $ability['colors'] = [$object->chosen];
-            }
-            if (isset($ability['countPer'])) {
-                $ability['count'] = count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->isOfType($o, $ability['countPer'], $object)));
-                if ($ability['count'] <= 0) {
-                    continue;
-                }
-            }
-            if (isset($ability['counts'])) {
-                $ability['count'] = $this->quantity($ability['counts'], $object, $seat);
-                if ($ability['count'] <= 0) {
-                    continue;
-                }
-            }
-            if ($ability['powerCount'] ?? false) {
-                $ability['count'] = $this->power($object);
-                if ($ability['count'] <= 0) {
-                    continue;
-                }
-            }
-            // `{T}, Remove a charge counter from this land: Add one mana of any color.` beside `{T}: Add {R}.`
-            if (isset($ability['withCounter']) && $object->counter($ability['withCounter'][0]) > 0) {
-                $ability['colors'] = array_values(array_unique([...$ability['colors'], ...$ability['withCounter'][1]]));
-            }
-            // `{T}, Tap an untapped creature you control: Add …`: one creature without a mana ability for each.
-            if (($ability['tapCreature'] ?? false) || isset($ability['withCreature'])) {
-                $helpers ??= count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && $o->definition()->manaAbility === null));
-                if ($helpers > 0) {
-                    $helpers--;
-                    $ability = isset($ability['withCreature']) ? $ability['withCreature'] + ['tapCreature' => true] : $ability;
-                } elseif ($ability['tapCreature'] ?? false) {
-                    continue;
-                }
-                unset($ability['withCreature']);
-            }
-            // `Whenever enchanted land is tapped for mana, its controller adds an additional {G}.`: one more unit for each.
-            $extra = [];
-            foreach ($object->definition()->isLand() && ! ($ability['same'] ?? false) && ! $noTap && ($ability['count'] ?? 0) > 0 ? $this->battlefield : [] as $auraId) {
-                if ($this->objects[$auraId]->attachedTo === $object->id) {
-                    foreach ($this->keywords($this->objects[$auraId]) as $keyword) {
-                        if (preg_match('/^enchanted land adds (\w+)$/', $keyword, $m)) {
-                            array_push($extra, ...($m[1] === 'any' ? [['W', 'U', 'B', 'R', 'G']] : array_map(fn (string $color) => [$color], str_split($m[1]))));
-                        }
-                    }
-                }
-            }
-            if ($extra !== []) {
-                $ability['fixed'] = [...($ability['fixed'] ?? array_fill(0, $ability['count'], $ability['colors'])), ...$extra];
-                $ability['count'] = count($ability['fixed']);
-                $ability['colors'] = array_values(array_unique(array_merge(...$ability['fixed'])));
-            }
-            $sources[$object->id] = $ability;
-        }
-        // Lands and creatures before Treasures, which are used up.
-        uasort($sources, fn (array $a, array $b) => ($a['sacrifice'] ?? false) <=> ($b['sacrifice'] ?? false));
-
-        return $sources;
     }
 
     /**
@@ -2754,7 +2583,9 @@ final class Game
             // Compleated (rule 702.150): life paid for Phyrexian mana.
             'compleated' => in_array('compleated', $card->keywords, true) ? $payment['life'] - $wardLife : 0,
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
-            'spliced' => $this->splicedEffects($options['splice'])]);
+            'spliced' => $this->splicedEffects($options['splice']),
+            // `If that mana is spent on a creature spell, it gains haste.`; `…, and that spell can't be countered.`
+            'riders' => array_values(array_unique($payment['riders'] ?? []))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
         if ($options['alt'] === 'warp') {
@@ -3622,7 +3453,7 @@ final class Game
         }
         $object = $this->objects[$id];
         $after = ['kind' => 'foretell', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation];
-        if (! $this->pay($seat, $this->payFor($seat, '{2}'), $after)) {
+        if (! $this->pay($seat, $this->spendingOn(['do' => 'foretell'], fn (): ?array => $this->payFor($seat, '{2}')), $after)) {
             $this->finishPaidUtility($after);
         }
     }
@@ -3639,7 +3470,7 @@ final class Game
         if ($this->active !== $seat || $this->priority !== $seat) {
             return 'Foretell only on your own turn, while you have priority.';
         }
-        if ($this->payFor($seat, '{2}') === null) {
+        if ($this->spendingOn(['do' => 'foretell'], fn (): ?array => $this->payFor($seat, '{2}')) === null) {
             return 'You cannot pay {2}.';
         }
 
@@ -4086,6 +3917,7 @@ final class Game
             $worn = ($card->aura !== null || ($item['bestowed'] ?? false)) && ! str_starts_with($item['targets'][0] ?? 'p:', 'p:') ? $this->targetObject($item['targets'][0]) : null;
             $sunburst = $card->isCreature() && ! ($item['bestowed'] ?? false) ? '+1/+1' : 'charge';
             $with[$sunburst] = ($with[$sunburst] ?? 0) + (int) ($item['sunburst'] ?? 0);
+            $with['+1/+1'] += (int) in_array('counter', $item['riders'] ?? [], true);
             $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? ''] + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id]));
             // It waits for what it enters as.
             if ($object->zone === GameObject::STACK) {
@@ -4105,6 +3937,9 @@ final class Game
                 $object->tapped = true;
                 $this->attackers[$object->id] = true;
                 $this->log("{$object->name()} enters tapped and attacking.");
+            }
+            foreach ($this->isCreature($object) ? array_intersect($item['riders'] ?? [], ['haste', 'haste until end of turn']) : [] as $rider) {
+                $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']] + ($rider === 'haste' ? ['lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]] : []);
             }
             $object->spent = (string) ($item['spent'] ?? '');
             // Compleated: two fewer loyalty counters for each Phyrexian symbol paid with 2 life.
@@ -5077,7 +4912,7 @@ final class Game
     /** Whether this stack entry itself, rather than an ability's source, is uncounterable. */
     private function stackItemUncounterable(array $item): bool
     {
-        return ($item['uncounterable'] ?? false) || (! self::isAbility($item)
+        return ($item['uncounterable'] ?? false) || in_array('uncounterable', $item['riders'] ?? [], true) || (! self::isAbility($item)
             && $this->hasKeyword($this->objects[$item['object']], "can't be countered"));
     }
 
@@ -6079,6 +5914,20 @@ final class Game
         return ($ability['effects'][0]['type'] ?? null) === 'face_up';
     }
 
+    /**
+     * Whether an ability is a mana ability (rule 605.1a): it could add mana,
+     * has no target and is no loyalty ability. It does not use the stack.
+     *
+     * @param array $ability
+     *
+     * @return bool
+     */
+    public static function isManaAbility(array $ability): bool
+    {
+        return array_intersect(['mana', 'add_mana'], array_column($ability['effects'], 'type')) !== []
+            && self::targetKindsOf($ability['effects']) === [] && ! isset($ability['cost']['loyalty']);
+    }
+
     private function whyNotActivate(int $seat, int $id, int $index): ?string
     {
         $object = $this->objects[$id] ?? null;
@@ -6102,7 +5951,7 @@ final class Game
             && count($this->damageEffects) + count(array_filter($this->stack, fn (array $item) => in_array('double_damage_turn', array_column($item['effects'] ?? [], 'type'), true))) >= 32) {
             return 'The supported limit of 32 damage-doubling effects has been reached.';
         }
-        if (($split = $this->splitSecond()) !== null) {
+        if (($split = $this->splitSecond()) !== null && ! self::isManaAbility($ability)) {
             return "{$split} has split second: no abilities can be activated while it is on the stack.";
         }
         if ($this->priority !== $seat || $this->pendingChoice !== null) {
@@ -6111,8 +5960,7 @@ final class Game
         if (! self::isSpecialAction($ability) && $this->hasKeyword($object, "abilities can't be activated")) {
             return "{$card->name}'s activated abilities can't be activated.";
         }
-        // Mana abilities are not activated here; see manaSources().
-        if (! self::isSpecialAction($ability) && $this->hasKeyword($object, "nonmana abilities can't be activated")) {
+        if (! self::isSpecialAction($ability) && ! self::isManaAbility($ability) && $this->hasKeyword($object, "nonmana abilities can't be activated")) {
             return "{$card->name}'s activated abilities can't be activated unless they're mana abilities.";
         }
         if (($ability['prepare'] ?? false) && ! $object->prepared) {
@@ -6521,6 +6369,15 @@ final class Game
      */
     private function abilityPayment(int $seat, GameObject $object, array $ability, string $wardMana = '', int $wardLife = 0, ?array $targets = null, int $most = 20): ?array
     {
+        return $this->spendingOn(
+            ['do' => 'activate', 'object' => $object, 'ability' => $ability, 'mana' => $ability['cost']['mana'] ?? ''],
+            fn (): ?array => $this->abilityPlan($seat, $object, $ability, $wardMana, $wardLife, $targets, $most)
+        );
+    }
+
+    /** Works out {@see abilityPayment()}. */
+    private function abilityPlan(int $seat, GameObject $object, array $ability, string $wardMana, int $wardLife, ?array $targets, int $most): ?array
+    {
         // Reserve the source for its tap or untap cost rather than using it to produce mana.
         $exclude = (($ability['cost']['tap'] ?? false) || ($ability['cost']['untap'] ?? false)) ? [$object->id] : [];
         if (isset($ability['cost']['items'])) {
@@ -6724,10 +6581,11 @@ final class Game
             'label' => $label,
             'x' => $x,
         ], $targets, 'is activated', $object->name().'*'.($crew === [] ? '' : ' (crew '.implode(', ', array_map(fn (int $c) => $this->objects[$c]->name(), $crew)).')'), frozenTargets: $targets);
+        $mana = self::isManaAbility($ability);
         $this->targetedTriggers($targets, $seat);
         $this->tell('one:activated', $seat, $object, ['how' => [...(isset($cost['loyalty']) ? ['loyalty'] : []), ...($ability['exhaust'] ?? false ? ['exhaust'] : []), ...($ability['boast'] ?? false ? ['boast'] : [])]]);
         // `Whenever you activate an ability that isn't a mana ability (an exhaust ability), …`
-        foreach ($this->permanents($seat) as $permanent) {
+        foreach ($mana ? [] : $this->permanents($seat) as $permanent) {
             $this->trigger($permanent, 'you_activate', $seat);
             if ($ability['exhaust'] ?? false) {
                 $this->trigger($permanent, 'you_activate_exhaust', $seat);
@@ -6747,6 +6605,10 @@ final class Game
         }
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
+        if ($mana) {
+            // Its controller keeps priority (rule 605.3b).
+            $this->resolveTop();
+        }
         $this->settle();
 
         return $committed;
@@ -10743,6 +10605,7 @@ final class Game
             'spent' => (string) ($item['spent'] ?? ''),
             'castAs' => (string) ($item['castAs'] ?? ''),
             'spliced' => array_values((array) ($item['spliced'] ?? [])),
+            'riders' => array_values(array_map('strval', (array) ($item['riders'] ?? []))),
             'compleated' => (int) ($item['compleated'] ?? 0),
             'sacrificed' => (string) ($item['sacrificed'] ?? ''),
             'escaped' => (bool) ($item['escaped'] ?? false),
@@ -11014,6 +10877,9 @@ final class Game
         }
         if (($game->pendingChoice['type'] ?? null) === 'pick') {
             $game->assertSavedPick($game->pendingChoice);
+        }
+        if (($game->pendingChoice['type'] ?? null) === 'word') {
+            $game->assertSavedWord($game->pendingChoice);
         }
         if (($game->pendingChoice['type'] ?? null) === 'entry_life') {
             $choice = $game->pendingChoice;

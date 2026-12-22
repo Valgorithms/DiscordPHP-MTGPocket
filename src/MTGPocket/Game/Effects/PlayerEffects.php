@@ -126,8 +126,56 @@ trait PlayerEffects
     /** `add_mana` */
     private function effectAddMana(EffectContext $fx): void
     {
-        $this->players[$fx->controller]->manaPool->add((string) $fx->effect['color'], $fx->amount);
-        $this->log("{$this->players[$fx->controller]->name} adds ".str_repeat('{'.$fx->effect['color'].'}', $fx->amount).'.');
+        $this->addsMana(array_fill(0, max(0, $fx->amount), (string) $fx->effect['color']), $fx);
+    }
+
+    /**
+     * `mana`: of one or more of `colors`, which its controller chooses: all of `one` color, a color for each
+     * (`any`, or `other` ones), or one of `each`.
+     */
+    private function effectMana(EffectContext $fx): void
+    {
+        $colors = isset($fx->effect['among']) ? $this->colorsAmong($fx->effect['among'], $fx->source, $fx->controller) : $fx->effect['colors'];
+        $how = $fx->effect['how'];
+        if ($colors === [] || $fx->amount <= 0) {
+            return;
+        }
+        if ($how === 'each') {
+            $this->addsMana(isset($fx->effect['fixed']) ? array_merge(...$fx->effect['fixed']) : $colors, $fx);
+
+            return;
+        }
+        $said = $fx->effect['said'] ?? null;
+        if ($said === null && count($colors) > 1) {
+            $this->askForWord($fx->controller, $fx->source, 'mana', $colors, ['amount' => $fx->amount] + $fx->effect);
+
+            return;
+        }
+        $this->addsMana(array_fill(0, $how === 'one' ? $fx->amount : 1, $said ?? $colors[0]), $fx);
+        $left = $how === 'one' ? 0 : $fx->amount - 1;
+        if ($left > 0) {
+            $then = ['amount' => $left, 'colors' => $how === 'other' ? array_values(array_diff($colors, [$said])) : $colors] + array_diff_key($fx->effect, ['said' => true, 'among' => true]);
+            $this->nextSteps[] = [$then, null];
+        }
+    }
+
+    /**
+     * Adds mana to the pool of the controller of what adds it, limited as the card says.
+     *
+     * @param string[]      $mana
+     * @param EffectContext $fx
+     *
+     * @return void
+     */
+    private function addsMana(array $mana, EffectContext $fx): void
+    {
+        $player = $this->players[$fx->controller];
+        ['only' => $only, 'riders' => $riders, 'stays' => $stays] = $fx->effect + ['only' => null, 'riders' => [], 'stays' => false];
+        foreach (array_count_values($mana) as $type => $amount) {
+            $only === null && $riders === [] && ! $stays ? $player->manaPool->add((string) $type, $amount)
+                : $player->manaPool->addLimited((string) $type, $amount, $fx->source->id, $only, $riders, $stays);
+        }
+        $this->log("{$player->name} adds ".implode('', array_map(fn (string $type) => "{{$type}}", $mana)).'.');
     }
 
     /** `end_turn` */

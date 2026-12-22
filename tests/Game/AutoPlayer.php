@@ -18,6 +18,7 @@ use MTGPocket\Game\GameException;
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\Mana\ManaCost;
 use MTGPocket\Game\Step;
+use MTGPocket\Tutorial\PracticeBot;
 
 /**
  * A simple automated player for simulating whole games through the same
@@ -52,6 +53,7 @@ final class AutoPlayer
             'entry_life' => self::entryLife($game, $seat),
             'pick' => self::pick($game, $seat),
             'mode' => self::mode($game, $seat),
+            'word' => self::word($game, $seat),
             'attack' => self::attack($game, $seat),
             'block' => self::block($game, $seat),
             'discard' => self::discard($game, $seat),
@@ -109,6 +111,14 @@ final class AutoPlayer
     private static function mode(Game $game, int $seat): bool
     {
         $game->chooseMode($seat, 0);
+
+        return true;
+    }
+
+    private static function word(Game $game, int $seat): bool
+    {
+        $choice = $game->choiceAwaiting();
+        $game->chooseWord($seat, $choice['id'], PracticeBot::neededColor($game, $seat, $choice['options']));
 
         return true;
     }

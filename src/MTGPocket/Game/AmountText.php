@@ -462,11 +462,13 @@ trait AmountText
         if (preg_match(self::ABOUT_SPELL, $event) && ! str_contains($text, 'target spell')) {
             $text = str_replace("that spell's mana value", "THAT's mana value", $text);
         }
+        // `add that much {R}. Until end of turn, you don't lose this mana …`: the amount is in the first of them.
+        [$text, $after] = preg_match('/^(.+\.)( Until end of turn, you don\'t lose this mana as steps and phases end\.)$/', $text, $m) ? [$m[1], $m[2]] : [$text, ''];
         if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && substr_count(rtrim($text, '.'), '.') === 0 && ! str_contains($text, 'where X')) {
-            $text = preg_replace('/\bthat (?:many|much)\b/', 'X', rtrim($text, '.')).', where X is THAT MANY';
+            $text = preg_replace('/\bthat (?:many|much)\b/', 'X', rtrim($text, '.')).', where X is THAT MANY'.($after === '' ? '' : '.');
         }
 
-        return $text;
+        return $text.$after;
     }
 
     /** Events whose context is another object; see Game::trigger(). */

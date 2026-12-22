@@ -132,14 +132,19 @@ final class ManaPayer
         }
 
         // A tapped source makes all its mana; what the cost does not use floats.
-        $float = [];
+        $float = $left = [];
         foreach ($units as $unit => $data) {
             if ($data['source'] !== null && isset($tap[$data['source']]) && ! isset($used[$unit])) {
+                if (isset($sources[$data['source']]['only']) || isset($sources[$data['source']]['riders'])) {
+                    $left[$data['source']][$data['colors'][0]] = ($left[$data['source']][$data['colors'][0]] ?? 0) + 1;
+
+                    continue;
+                }
                 $float[$data['colors'][0]] = ($float[$data['colors'][0]] ?? 0) + 1;
             }
         }
 
-        return ['pool' => $fromPool, 'tap' => array_keys($tap), 'float' => $float, 'made' => $made, 'spent' => $spent, 'count' => strlen($spent)];
+        return ['pool' => $fromPool, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'count' => strlen($spent)];
     }
 
     /**

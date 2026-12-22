@@ -259,7 +259,7 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:is|are) (?<doing>attacking|blocking)$/', $text, $m) => 'all_controls',
             default => null,
         };
-        if ($who === null || ($many = self::many($m['many'])) === null || ($what = self::whatFits($m['what'])) === null) {
+        if ($who === null || ($many = self::many($m['many'])) === null || ($what = preg_match("/^Urza's (Mine|Tower|Power-Plant)$/", $m['what'], $urza) ? "sub:Urza's&sub:{$urza[1]}" : self::whatFits($m['what'])) === null) {
             return null;
         }
         $what .= isset($m['doing']) ? "&{$m['doing']}" : '';
@@ -296,6 +296,7 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) died under your control this turn$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:died|was put into a graveyard from the battlefield|were put into graveyards from the battlefield) this turn$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
+            (bool) preg_match('/^you played '.self::MANY.'(?<what>lands?) this turn$/', $text, $m) => ['you', 'played'],
             (bool) preg_match('/^you sacrificed '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^you discarded '.self::MANY.'(?:(?<what>.+) )?cards? this turn$/', $text, $m) => ['you', 'discarded'],
             (bool) preg_match('/^you attacked with '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'attacked'],
