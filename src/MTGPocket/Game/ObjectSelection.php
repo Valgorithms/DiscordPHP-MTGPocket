@@ -177,17 +177,18 @@ trait ObjectSelection
         $known = $gone ? $object->lastKnownStatistics[array_key_last($object->lastKnownStatistics)] ?? [] : [];
         $left = $object->zone === GameObject::BATTLEFIELD ? [] : $object->lastKnownDamage[array_key_last($object->lastKnownDamage) ?? -1] ?? [];
         $counters = $gone ? $left['object']['counters'] ?? [] : $object->counters;
+        $controller = $gone ? $left['object']['controller'] ?? $object->controller : $object->controller;
 
-        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters, $left): bool {
+        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters, $left, $controller): bool {
             $term = $source === null ? $term : $this->countedOut($term, $source, $source->controller, asked: $object);
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
             $onField = $object->zone === GameObject::BATTLEFIELD;
 
             return match ($name) {
                 'creature' => $creature,
-                'you' => $object->controller === $source?->controller,
+                'you' => $controller === $source?->controller,
                 'owned' => $object->owner === $source?->controller,
-                'opp' => $source !== null && $object->controller !== $source->controller,
+                'opp' => $source !== null && $controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),

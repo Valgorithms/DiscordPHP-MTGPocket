@@ -171,6 +171,37 @@ trait OnStack
         });
     }
 
+    /**
+     * Takes a spell from the stack without countering it, so that also one
+     * that can't be countered goes, and never resolves.
+     *
+     * @param string $target `s:12`; anything else is nothing on the stack.
+     * @param string $to     A zone.
+     *
+     * @return GameObject|null What moved; null when it is gone.
+     */
+    private function fromTheStack(string $target, string $to): ?GameObject
+    {
+        $item = str_starts_with($target, 's:') ? $this->stackItem((int) substr($target, 2)) : null;
+        if ($item === null || self::isAbility($item)) {
+            return null;
+        }
+        $object = $this->objects[$item['object']];
+        if ($object->zone !== GameObject::STACK || $object->incarnation !== $item['incarnation']) {
+            return null;
+        }
+        $this->stack = array_values(array_filter($this->stack, fn (array $one) => $one['id'] !== $item['id']));
+        // `Its controller loses 2 life.` after it: that player.
+        $this->followed[$target] = "p:{$item['controller']}";
+        // One cast for its flashback cost is exiled instead of going anywhere else (rule 702.34a).
+        $to = ($item['flashback'] ?? false) ? GameObject::EXILE : $to;
+        $this->log("{$object->name()} is ".($to === GameObject::HAND ? "returned to {$this->players[$object->owner]->name}'s hand" : ($to === GameObject::EXILE ? 'exiled' : 'taken')).' from the stack.');
+        $this->moveTo($object, $to);
+        $this->touch($object);
+
+        return $object;
+    }
+
     /** @return string[] What a spell or ability targets. */
     private function targetsOf(array $item): array
     {

@@ -472,6 +472,15 @@ final class TextParser
         }
         $classLevel = 1;
         $said = [];
+        // `Choose target spell or permanent that's red or green. Its owner puts it on …`: one thing said twice.
+        $lines = preg_replace_callback('/\b([Cc])hoose ((?:up to one )?target [^.,]+)\. Its owner puts it /', fn (array $m) => ($m[1] === 'C' ? 'T' : 't')."he owner of {$m[2]} puts it ", $lines);
+        $lines = preg_replace([
+            // `CARDNAME deals damage to target spell's controller equal to that spell's mana value.`: the target, and then what is done to its controller.
+            "/^CARDNAME (deals (?:\d+ )?damage) to (target \w+)'s controller( equal to )that \w+'s (mana value|power|toughness)\./",
+            "/^CARDNAME (deals \d+ damage) to (target \w+)'s controller\./",
+            '/\b([Ii]f) you controlled (?:it|that \w+)(?=,)/',
+            '/\b([Ii]f) an opponent controlled (?:it|that \w+)(?=,)/',
+        ], ['Choose $2. CARDNAME $1 to its controller$3its $4.', 'Choose $2. CARDNAME $1 to its controller.', '$1 it was under your control', "$1 it was under an opponent's control"], $lines);
         // A flip card that comes back `flipped`, and `that graveyard` of the only opponent.
         $lines = preg_replace(['/\b(return it to the battlefield) flipped\b/', '/(?<=from an opponent\'s graveyard\. If )no cards are in that graveyard/'], ["$1 transformed under its owner's control", "there are no cards in your opponents' graveyards"], $lines);
         // `Kicker {G} and/or {1}{U}`: read as one kicker paying both, so either kicker's `if it was kicked with its {G} kicker` happens.
@@ -5332,6 +5341,13 @@ final class TextParser
         if (preg_match("/^put ({$targets}) on (top|the bottom) of its owner's library$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => strtolower($m[2]) !== 'top'];
         }
+        if (preg_match("/^put ({$targets}) into its owner's library (second|third) from the top$/i", $s, $m) && self::isPermanentTarget($m[1])) {
+            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'nth' => strtolower($m[2]) === 'second' ? 2 : 3];
+        }
+        // What is taken from the stack without being countered; see StackText.
+        if (($gone = self::offTheStack($s)) !== null) {
+            return $gone;
+        }
         // Flicker: `Exile target creature you control, then return that card to the battlefield under its owner's control.`
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]] + ($m[2] === 'your' ? ['yours' => true] : []);
@@ -5357,8 +5373,8 @@ final class TextParser
             return ['type' => 'self_damage', 'target' => self::TARGETS[strtolower($m[1])]];
         }
         // `The owner of target nonland permanent puts it on their choice of the top or bottom of their library.`
-        if (preg_match("/^(?:({$targets})'s owner|the owner of ({$targets})) puts it on (?:their choice of )?the top or bottom of their library$/i", $s, $m) && self::isPermanentTarget($m[1] !== '' ? $m[1] : $m[2])) {
-            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1] !== '' ? $m[1] : $m[2])], 'either' => true];
+        if (preg_match("/^(?:({$targets})'s owner|the owner of ({$targets})) puts it (.+)$/i", $s, $m) && self::isPermanentTarget($m[1] !== '' ? $m[1] : $m[2]) && ($where = self::ownersChoice($m[3])) !== null) {
+            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1] !== '' ? $m[1] : $m[2])]] + $where;
         }
         // Amass (rule 701.47): `Amass Orcs 2`, or the older `Amass 2` (Zombies).
         if (preg_match('/^amass (?:([A-Z][a-z]+) )?(\w+)$/i', $s, $m) && is_int($n = self::amount($m[2])) && $n > 0) {

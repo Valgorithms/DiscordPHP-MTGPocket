@@ -254,6 +254,9 @@ trait LaterText
     /** `Choose target creature.`: what comes after says what for. */
     private static function chooses(string $s): ?array
     {
+        if (preg_match('/^choose (.+)$/i', $s, $m) && ($kind = self::spellOrPermanent($m[1])) !== null) {
+            return ['type' => 'chosen', 'target' => $kind];
+        }
         // Any effect with that target says which one it is.
         $found = preg_match('/^choose ((?:up to one )?(?:another |other )?target [^.,]+)$/i', $s, $m) ? self::effects("Untap {$m[1]}.") : null;
 

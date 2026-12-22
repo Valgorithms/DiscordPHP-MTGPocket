@@ -44,7 +44,7 @@ trait WordChoices
         // Which dungeon to go into, and which room comes next; see Dungeons.
         'dungeon' => [], 'room' => [],
         // Where in their library a player puts something.
-        'end' => ['top' => 'On top', 'bottom' => 'On the bottom'],
+        'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
         'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
     ];
 
