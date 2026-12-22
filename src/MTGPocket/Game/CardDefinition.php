@@ -247,6 +247,8 @@ final class CardDefinition
 
     private ?bool $forbids = null;
 
+    private ?bool $endows = null;
+
     /** Asked for once; see {@see letsCastAtOnce()}. */
     private ?bool $atOnce = null;
 
@@ -408,6 +410,12 @@ final class CardDefinition
     public function givesAbilities(): bool
     {
         return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.'|'.TextParser::EXILED_ABILITIES.'|'.TextParser::LENT_ABILITIES.')/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
+    }
+
+    /** Whether it gives something to spells or cards that are no permanents; see {@see EndowText}. */
+    public function endows(): bool
+    {
+        return $this->endows ??= str_contains((string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->anthem]), '"'.TextParser::ENDOWS);
     }
 
     /** Whether it says what can't be cast, played or activated; see {@see CastText}. */

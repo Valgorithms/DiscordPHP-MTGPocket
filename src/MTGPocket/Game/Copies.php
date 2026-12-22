@@ -35,7 +35,7 @@ trait Copies
      */
     private function copiableCard(GameObject $object, bool $token = false): array
     {
-        $printed = $object->printed();
+        $printed = $object->copiable();
         if ($object->faceDown) {
             // Copy face-down characteristics, not our synthetic turn-up action.
             // The ward of disguise and cloak is copiable (702.168b, 708.2).

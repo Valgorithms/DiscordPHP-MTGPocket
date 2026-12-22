@@ -31,7 +31,7 @@ trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
     private const string RULES = '/^(?:no maximum hand size|additional land|you have hexproof|life stays at 1|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|opponents can\'t gain life)$'
-        .'|^(?:'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|counters \{|tokens times |entering \{)/';
+        .'|^(?:'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|counters \{|tokens times |entering \{)/';
 
     /**
      * A sentence that gives a player an emblem.

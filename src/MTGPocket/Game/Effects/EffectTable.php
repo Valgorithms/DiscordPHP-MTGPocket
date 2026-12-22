@@ -192,6 +192,10 @@ final class EffectTable
         'haunt' => 'effectHaunt',
         'exile_transformed' => 'effectExileTransformed',
 
+        // {@see \MTGPocket\Game\Endowing}
+        'endow' => 'effectEndow',
+        'endow_next' => 'effectEndowNext',
+
         // {@see PaymentEffects}
         'sac_unless' => 'effectSacUnless',
         'cumulative_upkeep' => 'effectCumulativeUpkeep',

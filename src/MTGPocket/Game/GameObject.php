@@ -233,6 +233,15 @@ final class GameObject
     /** @var array{0: CardDefinition, 1: CardDefinition}|null Its own definition, and that with what it is given. */
     private ?array $givenDefinition = null;
 
+    /** @var string[] Lines of text others give it while it is no permanent, written there by Game::endowCards(). */
+    private array $endowed = [];
+
+    /** @var array{0: CardDefinition, 1: CardDefinition}|null The card, and that with what it is given. */
+    private ?array $endowedDefinition = null;
+
+    /** @var array<int, array{line: string, turn: int}> Those a spell or ability gave it until end of turn. */
+    public array $endowedNow = [];
+
     private ?CardDefinition $definition = null;
     private ?CardDefinition $faceDownDefinition = null;
 
@@ -412,9 +421,46 @@ final class GameObject
      */
     public function printed(): CardDefinition
     {
+        $card = $this->copiable();
+        if ($this->endowed === []) {
+            return $card;
+        }
+        if (($this->endowedDefinition[0] ?? null) !== $card) {
+            // `The flashback cost is equal to its mana cost.`: a card without one can't be cast that way.
+            $cost = (string) ($card->card['manaCost'] ?? '');
+            $lines = $cost === '' ? preg_grep('/#COST/', $this->endowed, PREG_GREP_INVERT) : str_replace('#COST', $cost, $this->endowed);
+            $this->endowedDefinition = [$card, $lines === [] ? $card : $card->with(array_values($lines))];
+        }
+
+        return $this->endowedDefinition[1];
+    }
+
+    /** The card itself without what others give it, which no copy of it has (rule 707.2). */
+    public function copiable(): CardDefinition
+    {
         $card = $this->definition ??= CardDefinition::of($this->copying['card'] ?? $this->card);
 
         return $this->face === null ? $card : ($card->faces[$this->face] ?? $card);
+    }
+
+    /** @return string[] What others say it has while it is no permanent; see {@see Endowing}. */
+    public function endowed(): array
+    {
+        return $this->endowed;
+    }
+
+    /**
+     * Gives it these lines of text, and no others.
+     *
+     * @param string[] $lines
+     *
+     * @return void
+     */
+    public function endow(array $lines): void
+    {
+        if ($lines !== $this->endowed) {
+            [$this->endowed, $this->endowedDefinition, $this->faceDownDefinition] = [$lines, null, null];
+        }
     }
 
     /** Whether it is a copy of something else. */
@@ -523,6 +569,8 @@ final class GameObject
         $this->chosen = null;
         $this->enchantedPlayer = null;
         $this->give([]);
+        $this->endow([]);
+        $this->endowedNow = [];
         $this->incarnation++;
     }
 
@@ -587,6 +635,8 @@ final class GameObject
             'spent' => $this->spent,
             'cast' => $this->cast,
             'castAs' => $this->castAs,
+            'endowed' => $this->endowed,
+            'endowedNow' => $this->endowedNow,
             'miracle' => $this->miracle,
             'pairedWith' => $this->pairedWith,
             'hidden' => $this->hidden,
@@ -720,6 +770,8 @@ final class GameObject
         $object->spent = (string) ($data['spent'] ?? '');
         $object->cast = (string) ($data['cast'] ?? '');
         $object->castAs = (string) ($data['castAs'] ?? '');
+        $object->endowed = array_map(strval(...), array_values((array) ($data['endowed'] ?? [])));
+        $object->endowedNow = array_values((array) ($data['endowedNow'] ?? []));
         $object->miracle = (string) ($data['miracle'] ?? '');
         $object->pairedWith = isset($data['pairedWith']) ? (int) $data['pairedWith'] : null;
         $object->hidden = isset($data['hidden']) ? (int) $data['hidden'] : null;

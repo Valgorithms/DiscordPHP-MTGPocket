@@ -202,7 +202,7 @@ trait TokenEffects
     private function effectOffspring(EffectContext $fx): void
     {
         // A 1/1 token copy of the creature (rule 702.175).
-        $copy = $this->createToken(['power' => '1', 'toughness' => '1', 'name' => $fx->source->printed()->name] + $fx->source->printed()->card, $fx->controller);
+        $copy = $this->createToken(['power' => '1', 'toughness' => '1', 'name' => $fx->source->printed()->name] + $fx->source->copiable()->card, $fx->controller);
         $this->log("{$this->players[$fx->controller]->name} creates a 1/1 token copy of {$copy->name()}.");
     }
 

@@ -73,6 +73,7 @@ final class Game
     use FaceDown;
     use CastLimits;
     use CommandZone;
+    use Endowing;
     use Unless;
     use OnStack;
     use OtherAbilities;
@@ -1248,6 +1249,8 @@ final class Game
         if ($this->stage !== self::PLAYING || $this->priority !== $seat || $this->pendingChoice !== null) {
             return [];
         }
+
+        $this->endowCards();
 
         return $this->asItIs(fn (): array => $this->findPlays($seat));
     }
@@ -2496,6 +2499,7 @@ final class Game
     public function cast(int $seat, int $id, int $x = 0, array $targets = [], string|array $how = ''): ?array
     {
         $this->expect($seat, 'priority');
+        $this->endowCards();
 
         return $this->castInternal($seat, $id, $x, $targets, $how, null);
     }
@@ -2668,7 +2672,9 @@ final class Game
         $rule = self::isPermitted($options['exiled']) ? $this->usePermission($seat, $id, $options['exiled']) : null;
         $this->removeFromZone($object);
         $before = $object->incarnation;
+        $endowed = $object->endowed();
         $object->moveTo(GameObject::STACK);
+        $object->endow($endowed);
         $this->keepLinked($object, $before);
         $this->exiler = [$object->id, $object->incarnation];
         $object->controller = $seat;
@@ -2714,6 +2720,7 @@ final class Game
         if ($options['alt'] === 'warp') {
             $this->warpedTurn = $this->turn;
         }
+        $this->endowedNext($seat, $object);
         $this->passes = 0;
 
         $named = array_map(fn (string $target) => $this->describeTarget($target), $targets);
