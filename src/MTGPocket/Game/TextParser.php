@@ -98,6 +98,7 @@ final class TextParser
     use ExileText;
     use FaceDownText;
     use AbilityText;
+    use AgreeText;
     use CastText;
     use CommandText;
     use StackText;
@@ -1342,6 +1343,8 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
+        // `Radiance — Choose a color. Target creature …`: a choice that begins the whole of it.
+        $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
         $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
         $text = str_replace(' you do not control', " you don't control", $text);
@@ -4044,6 +4047,8 @@ final class TextParser
         $then = null;
         if (preg_match("/^have (.+?)'s base (power and toughness|power|toughness) become (.+)$/", $m[1], $have)) {
             $then = self::plainSentence(ucfirst($have[1])." has base {$have[2]} {$have[3]}");
+        } elseif (preg_match('/^have (two target players exchange life totals)$/', $m[1], $have)) {
+            $then = self::plainSentence(ucfirst($have[1]));
         } elseif (preg_match('/^have (.+?) (deal|gain|lose|draw|get|fight|discard|mill|become|explore|connive)\b(.*)$/', $m[1], $have)) {
             // `Target creature gets …`, or `Creatures you control get …`.
             $who = ucfirst($have[1]);
@@ -4051,8 +4056,8 @@ final class TextParser
         } elseif (! preg_match('/^(?:have|pay|cast|play|search|choose|look) /', $m[1])) {
             $then = self::attaches(ucfirst($m[1])) ?? self::plainSentence(ucfirst($m[1])) ?? self::plainSentence('You '.$m[1]);
         }
-        // `You may attach target Equipment you control to target creature you control.`: both are chosen first.
-        if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && $then[1]['type'] === 'attach') {
+        // `You may attach target Equipment you control to target creature you control.`, `You may exchange control of …`: both are chosen first.
+        if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && in_array($then[1]['type'], ['attach', 'exchange', 'swap_life'], true)) {
             return [$then[0], ['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'with' => 'previous', 'then' => [$then[1]], 'target' => $then[1]['target']]];
         }
         $aimed = array_column($then ?? [], 'target');
@@ -4346,6 +4351,10 @@ final class TextParser
         if (($divided = self::dividedEffects($sentence)) !== null) {
             return $divided;
         }
+        // `two target creatures that share a creature type`, `cards with total mana value 3 or less`; see AgreeText.
+        if (($together = self::agreeingTargets($sentence)) !== null) {
+            return $together;
+        }
         // Strive: `any number of target creatures`, read as up to three (a choice the game offers as optional targets).
         if (preg_match('/(?<!among )\bany number of (?:other )?target /i', $sentence)) {
             return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of (other )?target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three '.($m[2] ?? '').'target ', $sentence));
@@ -4371,7 +4380,7 @@ final class TextParser
                 return null;
             }
 
-            return $m[1] === 'graveyards' ? $found : [$found[0] + ['oneOwner' => true], ...array_slice($found, 1)];
+            return $m[1] === 'graveyards' ? $found : self::withRule($found, 0, 'graveyard');
         }
         // `Return two target creature cards …`, `Exile one or two target cards …`: so many different targets.
         if (preg_match('/^((?:return|exile|put|destroy|tap|untap) )(one or )?(two|three|four|five|six|seven|eight) (target .+)$/i', $sentence, $m)

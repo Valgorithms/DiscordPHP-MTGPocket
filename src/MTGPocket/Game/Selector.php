@@ -457,9 +457,12 @@ final class Selector
             // A creature card's printed power or toughness.
             default => match (self::number($term)[0] ?? null) {
                 'mv' => self::compare($term, $card->cost->manaValue()),
-                null => self::isCalled($card, $term) || self::isChosen($card, $term) || preg_match('/^typed_is_(\d+)$/', $term, $m) && ((int) $m[1] & self::typesNumber($card)) !== 0,
+                null => self::isCalled($card, $term) || self::isChosen($card, $term)
+                    || preg_match('/^alike_(\w+?)_is_([\d+]+)$/', $term, $m) && self::share($m[2], self::likeness($card, $m[1])),
                 'pow' => $card->isCreature() && is_numeric($card->power) && self::compare($term, (int) $card->power),
                 'tou' => $card->isCreature() && is_numeric($card->toughness) && self::compare($term, (int) $card->toughness),
+                // `total power and toughness 5 or less`
+                'size' => $card->isCreature() && self::compare($term, (int) $card->power + (int) $card->toughness),
                 default => false,
             },
         };
@@ -474,7 +477,7 @@ final class Selector
      */
     public static function number(string $term): ?array
     {
-        return preg_match('/^(mv|pow|tou|id|seat)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
+        return preg_match('/^(mv|pow|tou|size|id|seat)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
     }
 
     /**
@@ -564,20 +567,31 @@ final class Selector
     }
 
     /**
-     * The card types of a card as one number, each a bit of it: two cards share one when their numbers do (rule 205.2).
+     * The colors, or card, creature or land types of a card, each as a number: what {@see AlikeText} asks about.
      *
      * @param CardDefinition $card
+     * @param string         $what `hues`, `types`, `kins` or `lands`.
      *
-     * @return int
+     * @return string Joined by `+`; 0 for none, and 1 for every creature type there is (rule 702.73).
      */
-    public static function typesNumber(CardDefinition $card): int
+    public static function likeness(CardDefinition $card, string $what): string
     {
-        $number = 0;
-        foreach (['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Land', 'Planeswalker', 'Sorcery', 'Kindred'] as $bit => $type) {
-            $number |= $card->is($type) || $type === 'Kindred' && $card->is('Tribal') ? 1 << $bit : 0;
-        }
+        $has = match ($what) {
+            'hues' => $card->colors,
+            'types' => array_filter(['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Land', 'Planeswalker', 'Sorcery', 'Kindred'], fn (string $type) => $card->is($type) || $type === 'Kindred' && $card->is('Tribal')),
+            'kins' => array_filter($card->subtypes, Game::isCreatureType(...)),
+            'lands' => $card->isLand() ? array_filter($card->subtypes, fn (string $type) => ! Game::isCreatureType($type)) : [],
+        };
 
-        return $number;
+        return $what === 'kins' && in_array('changeling', $card->keywords, true) ? '1' : (implode('+', array_map(self::nameNumber(...), $has)) ?: '0');
+    }
+
+    /** Whether two answers of {@see likeness()} have something in common. */
+    public static function share(string $one, string $other): bool
+    {
+        [$one, $other] = [array_diff(explode('+', $one), ['0']), array_diff(explode('+', $other), ['0'])];
+
+        return array_intersect($one, $other) !== [] || $one !== [] && $other !== [] && in_array('1', [...$one, ...$other], true);
     }
 
     /**

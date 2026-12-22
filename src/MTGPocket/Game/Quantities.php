@@ -154,8 +154,17 @@ trait Quantities
 
                 return implode('+', $this->foes((int) $id, $m[2], $m[3])) ?: '0';
             }
-            if (str_starts_with($count, 'types ')) {
-                return (string) array_reduce($this->among('exile', 'with', '{any}', $controller, $source, fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target), fn (int $all, GameObject $card) => $all | Selector::typesNumber($card->printed()), 0);
+            // `that shares a color with it`, `… with a creature you control`; see AlikeText.
+            if (preg_match('/^(self|host|target|prior|that|sacrificed) (types|kins|hues|lands)$/', $count, $m)) {
+                $one = ['self' => "o:{$source->id}:".($incarnation ?? $source->incarnation), 'host' => $source->attachedTo === null ? null : "o:{$source->attachedTo}", 'target' => $target][$m[1]] ?? null;
+
+                return $this->alikeTo($m[2], $one);
+            }
+            if (preg_match('/^(types|kins|hues|lands) (another )?(\w+) (\w+) (.+)$/', $count, $m)) {
+                $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
+                $found = array_filter($this->among($m[3], $m[4], $m[5], $controller, $source, $which), fn (GameObject $o) => $m[2] === '' || $o !== $asked);
+
+                return implode('+', array_unique(array_map(fn (GameObject $o) => $this->alikeTo($m[1], "o:{$o->id}"), array_values($found)))) ?: '0';
             }
             if (str_starts_with($count, 'names ')) {
                 return $this->namesAmong(substr($count, 6), $source, $controller, $incarnation, $target, $asked);
@@ -536,8 +545,6 @@ trait Quantities
                 default => $object->definition()->cost->manaValue(),
             },
             'colors' => count($object->definition()->colors),
-            // For `that shares a card type with it`.
-            'types' => Selector::typesNumber($object->definition()),
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
@@ -546,6 +553,21 @@ trait Quantities
             'seat' => $object->lastKnownDamage[(int) $incarnation]['object']['controller'] ?? $object->controller,
             default => str_starts_with($statistic, 'spent') ? GameObject::manaSpent($object->spent, $statistic) : 0,
         };
+    }
+
+    /**
+     * What an object may share with others, as {@see Selector::likeness()} says it.
+     *
+     * @param string      $what
+     * @param string|null $one  `o:ID` or `o:ID:INCARNATION`; `s:ID` for a spell.
+     *
+     * @return string
+     */
+    private function alikeTo(string $what, ?string $one): string
+    {
+        [$kind, $id] = explode(':', $this->objectOf((string) $one)) + [1 => '-1'];
+
+        return $kind === 'o' && isset($this->objects[(int) $id]) ? Selector::likeness($this->objects[(int) $id]->definition(), $what) : '0';
     }
 
     /** A target as the object it is now: a spell's too, which is a target by its place on the stack. */
@@ -587,7 +609,11 @@ trait Quantities
             if (! is_array($effect)) {
                 continue;
             }
-            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], $m[1] === 'foes' ? explode(':', $one)[1].' foes' : (string) $this->statistic($m[1], $one), $count) : null);
+            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], match (true) {
+                $m[1] === 'foes' => explode(':', $one)[1].' foes',
+                in_array($m[1], AlikeText::SHARED, true) => $this->alikeTo($m[1], $one),
+                default => (string) $this->statistic($m[1], $one),
+            }, $count) : null);
             $effect = array_map(fn ($value) => is_string($value) ? $known($value) : $value, $effect);
             // `if its power is 3 or greater`: which one that is; but `did sacrificed {…}` counts what was done.
             foreach (['ifCondition', 'insteadIf'] as $if) {

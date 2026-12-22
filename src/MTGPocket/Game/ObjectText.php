@@ -97,7 +97,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -138,7 +138,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> you own\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:was |were )?blocked .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that shares? a card type with .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> you own\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:was |were )?blocked .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -179,12 +179,13 @@ final class ObjectText
                     $number = Selector::number($term);
                     [$kind, $words[]] = match (true) {
                         str_starts_with($term, 'called_') => ['with', 'that name'],
+                        str_starts_with($term, 'alike_') => ['who', 'that shares a '.array_flip(AlikeText::SHARED)[explode('_', $term)[1]].' with it'],
                         str_starts_with($term, 'hued_is_') => ['adjective', strtolower(Game::WORDS['color'][substr($term, 8)] ?? 'of the chosen color')],
                         str_starts_with($term, 'kind_is_') => ['noun', $term === 'kind_is_chosen' ? 'card of the chosen type' : substr($term, 8)],
                         str_starts_with($term, 'parity_is_') => ['with', strtolower(substr($term, 10)).' mana value'],
                         $name === 'named' => ['with', "the name {$value}"],
                         in_array($number[0] ?? strstr($term, '_', true), ['id', 'seat'], true) => ['adjective', 'other'],
-                        $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
+                        $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness', 'size' => 'total power and toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $term === 'even' => ['with', $not ? 'an odd mana value' : 'an even mana value'],
                         $term === 'x_cost' => ['with', '{X} in its mana cost'],
@@ -389,7 +390,7 @@ final class ObjectText
      */
     private static function limit(string $text, bool $counts): ?array
     {
-        if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text) ?? TextParser::chosenLimit($text)) !== null) {
+        if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text) ?? AlikeText::limit($text) ?? TextParser::chosenLimit($text)) !== null) {
             return $counted;
         }
         // `a creature that entered or was cast from a graveyard`: asked as it enters, or right after.
@@ -460,8 +461,8 @@ final class ObjectText
         if (preg_match('/^ with power (\d+) and toughness (\d+)(?![\w\'-])/', $text, $m)) {
             return [["pow_ge_{$m[1]}", "pow_le_{$m[1]}", "tou_ge_{$m[2]}", "tou_le_{$m[2]}"], strlen($m[0]), true];
         }
-        if (preg_match('/^ with (power or toughness|power|toughness|mana value) (\d+)(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
-            $names = ['power' => ['pow'], 'toughness' => ['tou'], 'power or toughness' => ['pow', 'tou'], 'mana value' => ['mv']][$m[1]];
+        if (preg_match('/^ with (power or toughness|total power and toughness|power|toughness|mana value) (\d+)(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
+            $names = ['power' => ['pow'], 'toughness' => ['tou'], 'power or toughness' => ['pow', 'tou'], 'total power and toughness' => ['size'], 'mana value' => ['mv']][$m[1]];
             if (! isset($m[3])) {
                 return count($names) > 1 ? null : [["{$names[0]}_ge_{$m[2]}", "{$names[0]}_le_{$m[2]}"], strlen($m[0]), $m[1] !== 'mana value'];
             }

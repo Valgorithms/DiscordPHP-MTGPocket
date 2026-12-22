@@ -50,13 +50,6 @@ final class NameText
         if (preg_match('/^ with (?:the chosen name|(?:a|the) name chosen for CARDNAME|(that name))(?![\w\'-])/', $text, $m)) {
             return [[Selector::counted('called_is', isset($m[1]) ? 'that named' : 'names chosen')], strlen($m[0]), false];
         }
-        // `that shares a card type with it`: with the same words for whose.
-        if (preg_match('/^ that shares? a card type with (.+)/', $text, $m)) {
-            $whose = $m[1] === 'THAT' || str_starts_with($m[1], 'THAT ') ? self::whose('that'.' card'.substr($m[1], 4)) : self::whose($m[1]);
-            $kin = $whose === null ? '' : str_replace(['called_is', ',named', 'names,'], ['typed_is', ',types', 'types,'], $whose[0][0]);
-
-            return $whose === null || count($whose[0]) > 1 || preg_match('/^typed_is_#(?:(?:target|event|self),types|types,exile,)/', $kin) !== 1 ? null : [[$kin], strlen($m[0]) - strlen($m[1]) + $whose[1] - (str_starts_with($m[1], 'THAT') ? 5 : 0), false];
-        }
         if (! preg_match("/^ (?:with|that (?:has|have)|(that (?:doesn't|don't) have)) the same name as (.+)/", $text, $m) || ($whose = self::whose($m[2])) === null) {
             return null;
         }
@@ -139,7 +132,7 @@ final class NameText
      *
      * @return array{0: string[], 1: int}|null Terms, and how much of the text says it.
      */
-    private static function whose(string $text): ?array
+    public static function whose(string $text): ?array
     {
         $called = fn (string $count): string => Selector::counted('called_is', $count);
         if (preg_match('/^(THE (?:OTHER )?TARGET(?: OF ITS CONTROLLER)?|CARDNAME|(?:that|this) (?:card|spell|creature|permanent|artifact|enchantment|land|token|planeswalker)|it)(?![\w\'-])/', $text, $m)) {
@@ -152,6 +145,10 @@ final class NameText
             }
 
             return [[$called($m[1] === 'CARDNAME' ? 'self named' : 'event named')], strlen($m[0])];
+        }
+        // `with the same name as equipped creature`, `… as the sacrificed creature`
+        if (preg_match('/^(?:(?:enchanted|equipped)|(the sacrificed)) (?:creature|permanent|artifact|land|enchantment)(?![\w\'-])/', $text, $m)) {
+            return [[$called(isset($m[1]) ? 'sacrificed named' : 'host named')], strlen($m[0])];
         }
         if (preg_match('/^(?:the exiled card|(?:a|one of the) cards? exiled with (?:CARDNAME|it))(?![\w\'-])/', $text, $m)) {
             return [[$called('names exile with {any}')], strlen($m[0])];
@@ -192,23 +189,37 @@ final class NameText
     public static function withoutTwins(string $line): string
     {
         $all = '(?<all>all|each)(?<other>(?: other)?) (?<twins>[^.,]+?)';
-        $that = ' with the same name as that (?:creature|permanent|card|artifact|enchantment|land)';
+        // `target creature and each other creature that shares a color with it`: radiance, and whatever else is alike.
+        $that = '(?: with the same name as that (?:creature|permanent|card|artifact|enchantment|land)|(?<alike> that shares? (?:an?|at least one) (?:'.AlikeText::WHAT.') with) it|(?<ruled> with the same controller))';
         // `all other creatures that player controls`, `its controller controls`: of the target's.
         $twins = function (array $m): string {
             $what = (string) preg_replace('/ (?:that player|its controller) controls$/', '', $m['twins'], -1, $theirs);
 
-            return ($m['all'] === 'each' ? 'each ' : 'all ')."{$what} with the same name as THE ".($m['other'] === '' ? '' : 'OTHER ').'TARGET'.($theirs > 0 ? ' OF ITS CONTROLLER' : '');
+            return ($m['all'] === 'each' ? 'each ' : 'all ').$what.match (true) {
+                ($m['alike'] ?? '') !== '' => $m['alike'],
+                ($m['ruled'] ?? '') !== '' => "{$m['ruled']} as",
+                default => ' with the same name as',
+            }.' THE '.($m['other'] === '' ? '' : 'OTHER ').'TARGET'.($theirs > 0 ? ' OF ITS CONTROLLER' : '');
         };
         // `Whenever an opponent casts a spell with the same name as a card in their graveyard, …`
         $line = (string) preg_replace('/\b(an opponent casts [^.,]*? as a card in) their graveyard/', '$1 an opponent\'s graveyard', $line);
         // `CARDNAME and each other creature with the same name as it get +3/+3 until end of turn.`
         $line = (string) preg_replace('/(?<=^|: |, |\. )CARDNAME and each other ([^.,]+?) with the same name as (?:it|CARDNAME) get (?=[+-])([^.]+)\./', 'CARDNAME gets $2. Each other $1 with the same name as CARDNAME gets $2.', $line);
 
+        // `Whenever a creature enters, destroy all other creatures that share a color with it.`: other than that one.
+        $line = (string) preg_replace('/(?<=^When|^Whenever)( (?!CARDNAME\b)[^.]*?, [^.]*?\b(?:all|each) )other ((?:[\w-]+ )+?that shares? [\w ]+? with )(?:it|that creature)\b/', '$1$2THE OTHER THAT', $line);
+        // `… that shares a creature type with the sacrificed creature and has mana value equal to 1 plus that creature's mana value`
+        $line = (string) preg_replace("/(?<=with the sacrificed creature) and has (mana value equal to 1 plus) that creature's (?=mana value)/", " with $1 the sacrificed creature's ", $line);
+        // `Until end of turn, target creature and each other creature that shares a color with it gain "…".`
+        $line = (string) preg_replace('/(?<=^|: |— )Until end of turn, (target \w+ and each other \w+ that shares [^.,"]+ with it) (get|gain) ([^"]+?|"[^"]+")\.?$/', '$1 $2 $3 until end of turn.', $line);
+        // `CARDNAME deals X damage to target creature and 1 damage to each other creature with the same controller.`
+        $line = (string) preg_replace("/(?<=^|: |\\. )CARDNAME deals (\\w+) damage to (target [\\w ]+?) and (\\w+) damage to each other ([\\w ]+?){$that}\\./", 'CARDNAME deals $1 damage to $2. CARDNAME deals $3 damage to each $4 with the same controller as THE OTHER TARGET.', $line);
+
         // `Target creature and all other creatures with the same name as that creature get -3/-3 until end of turn.`
         $line = (string) preg_replace_callback("/(?<=^|\\. |: |— |, )(?<first>(?:up to one )?target [^.,]+?) and {$all}{$that} (?<do>get|gain|have)(?= )(?<rest>[^.]*)\\./iu", fn (array $m): string => "{$m['first']} {$m['do']}s{$m['rest']}. ".ucfirst($twins($m)).' '.$m['do'].($m['all'] === 'each' ? 's' : '').$m['rest'].'.', $line);
 
         // `Destroy target …`, `deals 4 damage to target …`, `Return target …`
-        return (string) preg_replace_callback("/(?<=^|\\. |: |— |, |: )(?<do>(?:destroy|exile|return|tap|you may exile|CARDNAME deals \\d+ damage to) )(?<first>(?:up to one )?target [^.,]+?) and {$all}{$that}(?<rest>[^.]*)\\./iu", function (array $m) use ($twins): string {
+        return (string) preg_replace_callback("/(?<=^|\\. |: |— |, |: )(?<do>(?:destroy|exile|return|tap|untap|you may exile|CARDNAME deals (?:\\d+|X) damage to|prevent the next \\d+ damage that would be dealt to) )(?<first>(?:up to one )?target [^.,]+?) and {$all}{$that}(?<rest>[^.]*)\\./iu", function (array $m) use ($twins): string {
             $one = str_replace(["to their owners' hands", 'those cards'], ["to its owner's hand", 'it'], $m['rest']);
             $do = ucfirst((string) preg_replace('/^you may /i', '', $m['do']));
 

@@ -75,6 +75,7 @@ final class Game
     use CommandZone;
     use Dungeons;
     use Elsewhere;
+    use Agreeing;
     use Attaching;
     use Chance;
     use Turns;
@@ -1787,7 +1788,9 @@ final class Game
             }
         }
 
-        return true;
+        $effects = self::effectsCast($this->objects[$id]->printed(), $options, null);
+
+        return self::agreeingClauses($effects) === [] || $this->goTogether($effects, array_map(fn (string $kind) => $this->targetOptions($seat, $kind, null, $id), array_values($kinds)));
     }
 
     private function whyNotCast(int $seat, int $id, array $options, ?array $madnessChoice = null): ?string
@@ -5316,6 +5319,10 @@ final class Game
         $all = [];
         $divided = 0;
         foreach ($effects as $effect) {
+            // `with total mana value X or less`
+            if (isset($effect['agree'])) {
+                $effect['agree'] = preg_replace('/(?<= )X$/', (string) $x, $effect['agree']);
+            }
             // `X damage divided … among any number of targets`: no more of them than there is to divide.
             if ($effect['type'] === 'divided' && ($most = self::plainly($effect, $x)) !== null) {
                 if ($divided++ < $most) {
@@ -6151,7 +6158,7 @@ final class Game
             }
             // It needs a legal target for each (rule 603.3d), before its controller is asked for the first.
             $options = array_map(fn (string $kind) => $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']), array_values($trigger['kinds']));
-            if (! self::canChooseEach($options, self::targetGroups($trigger['effects']))) {
+            if (! self::canChooseEach($options, self::targetGroups($trigger['effects'])) || ! $this->goTogether($trigger['effects'], $options)) {
                 $this->shiftPendingTrigger();
                 $this->log("{$trigger['label']} has no legal targets and is removed.");
 
@@ -6470,32 +6477,9 @@ final class Game
                 $chosen[$group][$identity] = true;
             }
         }
-        if (! $this->fromOneGraveyard($effects, $targets)) {
-            throw new GameException("Choose cards from a single graveyard for {$name}.");
+        if (($wrong = $this->whyNotTogether($effects, $targets)) !== null) {
+            throw new GameException("Choose {$wrong} for {$name}.");
         }
-    }
-
-    /**
-     * Whether the cards chosen so far for `up to three target cards from a single graveyard` are in the same one.
-     *
-     * @param array[]  $effects
-     * @param string[] $targets
-     */
-    public function fromOneGraveyard(array $effects, array $targets): bool
-    {
-        $aimed = array_values(array_filter($effects, fn (array $effect) => isset($effect['target'])));
-        foreach ($aimed as $slot => $effect) {
-            // The first of them says how many there are.
-            if (! ($effect['oneOwner'] ?? false) || ! isset($effect['distinctTargets'])) {
-                continue;
-            }
-            $cards = array_filter(array_slice($targets, $slot, $effect['distinctTargets']), fn (string $target) => str_starts_with($target, 'o:'));
-            if (count(array_unique(array_map(fn (string $target) => $this->objects[(int) explode(':', $target)[1]]->owner, $cards))) > 1) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /**
@@ -6573,10 +6557,9 @@ final class Game
             // An X that can be paid, and with a target for it, was found.
             return true;
         }
-        foreach ($this->abilityKinds($seat, $id, $index) as $kind) {
-            if ($this->targetOptions($seat, $kind, null, $id) === []) {
-                return false;
-            }
+        $targets = array_map(fn (string $kind) => $this->targetOptions($seat, $kind, null, $id), $this->abilityKinds($seat, $id, $index));
+        if (in_array([], $targets, true) || ! $this->goTogether($ability['effects'], $targets)) {
+            return false;
         }
 
         return $this->abilityPayment($seat, $object, $ability) !== null;

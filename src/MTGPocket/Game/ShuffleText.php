@@ -119,7 +119,7 @@ trait ShuffleText
             return null;
         }
         $found = self::sentenceEffects('Exile '.lcfirst($what)) ?? [];
-        $keys = ['type' => true, 'target' => true, 'enchanted' => true, 'all' => true, 'distinctTargets' => true, 'oneOwner' => true];
+        $keys = ['type' => true, 'target' => true, 'enchanted' => true, 'all' => true, 'distinctTargets' => true, 'agree' => true];
         if ($found === [] || array_filter($found, fn (array $effect) => $effect['type'] !== 'exile' || array_diff_key($effect, $keys) !== []) !== []) {
             return null;
         }

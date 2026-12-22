@@ -389,13 +389,11 @@ final class PracticeBot
         $damage = array_values(array_filter($effects, fn (array $effect) => $effect['type'] === 'damage'))[0]['amount'] ?? null;
         $targets = [];
         $groups = Game::targetGroups($effects);
-        foreach ($kinds as $slot => $kind) {
+        $offered ??= array_map(fn (string $kind) => $game->targetOptions($seat, $kind, null, $self), array_values($kinds));
+        foreach (array_values($kinds) as $slot => $kind) {
             $best = null;
             $bestScore = PHP_INT_MIN;
-            $options = array_values(array_filter($offered[$slot] ?? $game->targetOptions($seat, $kind, null, $self), function (string $option) use ($game, $effects, $targets, $groups, $slot): bool {
-                if (! $game->fromOneGraveyard($effects, [...$targets, $option])) {
-                    return false;
-                }
+            $options = array_values(array_filter($game->agreeing($effects, $offered, $targets), function (string $option) use ($targets, $groups, $slot): bool {
                 foreach ($targets as $previous => $target) {
                     if (($groups[$previous] ?? $previous) === ($groups[$slot] ?? $slot) && $target === $option && $option !== '-') {
                         return false;

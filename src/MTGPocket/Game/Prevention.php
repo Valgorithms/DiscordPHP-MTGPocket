@@ -96,8 +96,9 @@ trait Prevention
             return;
         }
         if (isset($effect['spread'])) {
+            $spread = array_map(fn (string $kind) => $this->countedOut($kind, $fx->source, $fx->controller, null, $fx->sourceIncarnation, $fx->target), $effect['spread']);
             foreach ($this->permanents() as $object) {
-                if (array_filter($effect['spread'], fn (string $kind) => $kind[0] === '{' && $this->isOfType($object, $kind, $this->askingAs($fx->source, $fx->controller))) !== []) {
+                if (array_filter($spread, fn (string $kind) => $kind[0] === '{' && $this->isOfType($object, $kind, $this->askingAs($fx->source, $fx->controller))) !== []) {
                     $this->barriers[] = $entry + ['it' => "o:{$object->id}:{$object->incarnation}"];
                 }
             }

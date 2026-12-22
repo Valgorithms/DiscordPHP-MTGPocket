@@ -114,10 +114,10 @@ trait Later
         }
     }
 
-    /** Before something is done to a group: each of them is added to it. */
-    private function doneToGroup(): void
+    /** Before something is done to a group: each of them is added to it. What is done to each of them on its own leaves it as it is. */
+    private function doneToGroup(array $effect): void
     {
-        $this->group = [];
+        $this->group = isset($effect['sameTarget']) && ! isset($effect['all']) && ! isset($effect['each']) ? $this->group : [];
     }
 
     /** @return int[] What the last step made, moved or was done to. */

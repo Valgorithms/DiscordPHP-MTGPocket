@@ -314,9 +314,16 @@ trait AmountText
         // `attacking creatures you control`, `creatures you control with flying`: the controller stands before or after what else is said.
         $other = str_starts_with($text, 'other ');
         $text = $other ? substr($text, 6) : $text;
-        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, str_contains($text, ' of the chosen '));
+        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? /', $text) === 1);
         if ($read === null || $read['noun'] !== '') {
             return null;
+        }
+        // `… that shares a creature type with it`: only a trigger knows which one that is.
+        if (str_contains($read['selector'], '_#event,')) {
+            if (! str_contains($text, 'THAT')) {
+                return null;
+            }
+            $read['selector'] = str_replace('_#event,', '_#that,', $read['selector']);
         }
         $who = [
             ' you control' => 'you', ' your opponents control' => 'opp', ' an opponent controls' => 'opp', ' on the battlefield' => 'all',
@@ -612,7 +619,9 @@ trait AmountText
             }
         }
         if (preg_match(self::ABOUT_ONE, $event) || preg_match(self::ABOUT_SPELL, $event)) {
-            $text = (string) preg_replace('/\b(shares? a card type with) (?:it|that (?:spell|card|creature|permanent))\b/', '$1 THAT', $text);
+            $text = (string) preg_replace('/\b(shares? (?:an?|no|at least one) (?:'.AlikeText::WHAT.')s? with) (?:it|that (?:spell|card|creature|permanent))\b/', '$1 THAT', $text);
+            // `for each other attacking creature that shares a creature type with it`: other than that one.
+            $text = (string) preg_replace('/\b(all|each) other ((?:[\w-]+ )+?that shares? [\w ]+? with )THAT\b/', '$1 $2THE OTHER THAT', $text);
         }
         if (preg_match('/dies/', $event)) {
             $text = (string) preg_replace('/\bthe (power|toughness|mana value) of the creature that died\b/', "THAT's $1", $text);
@@ -623,6 +632,7 @@ trait AmountText
             $text = (string) preg_replace('/(\bIf \w+ or more mana was spent to cast THAT, [^.]*\bdeals )that much damage( to [^.,]+)/', '$1damage$2 equal to the amount of mana spent to cast THAT', $text);
             // `…, if no mana was spent to cast it, counter that spell`: asked as it resolves, of what cannot change.
             $text = str_starts_with($text, 'if ') && preg_match('/^if [^.]*? spent to cast THAT(?: (?:was|is) (?:less|greater) than [^,]+)?, /', $text) ? ucfirst($text) : $text;
+            $text = (string) preg_replace('/(\bthat spell\b[^.]*, where X is )its(?= mana value)/', "$1that spell's", $text);
             $text = str_replace(["that spell's mana value", "where X is the spell's mana value", 'mana spent to cast that spell'], ["THAT's mana value", "where X is THAT's mana value", 'mana spent to cast THAT'], $text);
         }
         // `add that much {R}. Until end of turn, you don't lose this mana …`: the amount is in the first of them.

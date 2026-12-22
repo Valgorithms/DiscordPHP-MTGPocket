@@ -89,6 +89,7 @@ trait ObjectSelection
                     'mv' => Selector::compare($term, $object->battlefieldManaValue()),
                     'pow' => Selector::compare($term, $this->power($object)),
                     'tou' => Selector::compare($term, $this->toughness($object)),
+                    'size' => Selector::compare($term, $this->power($object) + $this->toughness($object)),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
                     default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($object->definition(), $term),
@@ -209,6 +210,7 @@ trait ObjectSelection
                     // As printed, or as it is on the battlefield.
                     'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) ($characteristics?->power ?? $known['power'] ?? $card->power)),
                     'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) ($characteristics?->toughness ?? $known['toughness'] ?? $card->toughness)),
+                    'size' => Selector::compare($term, $onField ? $this->power($object) + $this->toughness($object) : (int) $card->power + (int) $card->toughness),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
                     default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($card, $term),

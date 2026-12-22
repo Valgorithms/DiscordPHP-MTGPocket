@@ -45,8 +45,8 @@ trait ControlText
     {
         // `Exchange control of target land you control and target land an opponent controls.`, `… of CARDNAME and target …`, `… of two target creatures.`
         if (preg_match('/^exchange control of (.+)$/i', $sentence, $m)) {
-            if (preg_match('/^two (?:other )?target (.+?)s$/', $m[1], $two)) {
-                $one = self::controlled("target {$two[1]}");
+            if (preg_match('/^two (other )?target (.+?)s$/', $m[1], $two)) {
+                $one = self::controlled(($two[1] === '' ? '' : 'another ')."target {$two[2]}");
 
                 return ! isset($one['target']) ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $one, ['type' => 'exchange', 'with' => 'previous'] + $one];
             }
