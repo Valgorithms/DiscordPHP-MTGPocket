@@ -53,6 +53,7 @@ trait ZoneEffects
             $this->log("{$fx->affected->name()} exploits {$fodder->name()}.");
             $this->moveTo($fodder, GameObject::GRAVEYARD);
             $this->trigger($fx->affected, 'exploits', $fx->controller);
+            $this->tell('one:exploits', $fx->controller, $fx->affected, ['to' => $fodder]);
         }
     }
 

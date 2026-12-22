@@ -419,6 +419,9 @@ final class ObjectText
         if (preg_match('/^ (?:with|that each have) toughness greater than (?:its|their) power(?![\w\'-])/', $text, $m)) {
             return [['bulky'], strlen($m[0]), false];
         }
+        if (preg_match('/^ with power equal to its toughness(?![\w\'-])/', $text, $m)) {
+            return [['square'], strlen($m[0]), false];
+        }
         // `creature card with mutate`, `cards with cycling`: said on the card.
         if (preg_match('/^ with (?:an? )?('.self::SAID.')(?: abilit(?:y|ies))?(?![\w\'-])/', $text, $m)) {
             return [["says:{$m[1]}"], strlen($m[0]), false];

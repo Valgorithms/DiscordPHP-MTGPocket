@@ -193,6 +193,8 @@ trait CounterText
                 return null;
             }
             $extra += ['objectKind' => '{'.$which.(str_contains($one[1], 'other') ? '&other' : '').'}'] + ($several ? ['batch' => true] : []);
+        } elseif (preg_match('/^\w+s you control$/', $where) && ($which = self::whichPermanents($where)) !== null) {
+            $extra += ['objectKind' => '{'.$which.'}'];
         } else {
             return null;
         }

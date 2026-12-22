@@ -69,7 +69,7 @@ trait Later
     private function handleNothing(bool $resolving): void
     {
         [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid, $this->exiler] = [[], [], [], [], $resolving ? '' : null, null];
-        [$this->happenedFirst, $this->happenedToPay] = [count($this->happened), []];
+        [$this->happenedFirst, $this->happenedToPay, $this->doer] = [count($this->happened), [], null];
     }
 
     /** Remembers what a step exiles or puts onto the battlefield. */

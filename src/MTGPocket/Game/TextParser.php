@@ -66,6 +66,7 @@ final class TextParser
     use CounterText;
     use GraveyardText;
     use HappeningText;
+    use MomentText;
     use PreventText;
     use LaterText;
     use ManaText;
@@ -1891,7 +1892,7 @@ final class TextParser
             } elseif ($word === 'evolve' && ! $spell) {
                 // Evolve (rule 702.100): see Game::putOntoBattlefield().
                 $found['keywords'][] = 'evolve';
-                $found['triggered'][] = ['text' => 'Evolve', 'event' => 'evolve', 'effects' => [['type' => 'counters', 'amount' => 1, 'self' => true]]];
+                $found['triggered'][] = ['text' => 'Evolve', 'event' => 'evolve', 'effects' => [['type' => 'counters', 'amount' => 1, 'self' => true, 'evolves' => true]]];
             } elseif ($word === 'for mirrodin!' && ! $spell) {
                 // For Mirrodin! (rule 702.163): a 2/2 red Rebel token to carry it.
                 $found['triggered'][] = ['text' => 'For Mirrodin!', 'event' => 'enters', 'effects' => [['type' => 'for_mirrodin', 'self' => true]]];

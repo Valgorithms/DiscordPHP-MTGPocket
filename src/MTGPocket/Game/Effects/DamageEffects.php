@@ -121,6 +121,9 @@ trait DamageEffects
             }
             $this->startDamageBatch($damage);
             $this->log("{$fighter->name()} ".($fx->effect['mutual'] ? 'fights' : 'deals damage equal to its power to')." {$fx->affected->name()}.");
+            foreach ($fx->effect['mutual'] && $this->isCreature($fx->affected) ? [$fighter, $fx->affected] : [] as $one) {
+                $this->tell('one:fought', $one->controller, $one);
+            }
         }
     }
 
