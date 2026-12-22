@@ -172,4 +172,52 @@ trait Combat
     {
         return $this->hasKeyword($creature, 'assigns toughness') ? $this->toughness($creature) : $this->power($creature);
     }
+
+    /** Whether a creature deals its combat damage in this step (rules 510.4 and 702.7). */
+    private function strikesNow(GameObject $object, bool $first): bool
+    {
+        if ($object->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($object)) {
+            return false;
+        }
+        $firstStrike = $this->hasKeyword($object, 'first strike');
+        $double = $this->hasKeyword($object, 'double strike');
+
+        return $first ? ($firstStrike || $double) : ($double || ! isset($this->struckFirst[$object->id]));
+    }
+
+    /**
+     * Deals combat damage, once the attacking player has said of each blocked
+     * creature that may assign it `as though it weren't blocked` whether it does.
+     *
+     * @param bool $first The first-strike damage step.
+     *
+     * @return bool Whether it was dealt; false while a player is asked.
+     */
+    private function dealsCombatDamage(bool $first): bool
+    {
+        foreach (array_keys($this->attackers) as $id) {
+            $attacker = $this->objects[$id];
+            if (! isset($this->blocked[$id]) || isset($this->strikes[$id]) || ! $this->strikesNow($attacker, $first) || $this->combatPower($attacker) <= 0
+                || $this->attackedBy($id) === false || ! $this->hasKeyword($attacker, 'assigns as unblocked')) {
+                continue;
+            }
+            $this->askForWord($attacker->controller, $attacker, 'strike', ['attacked', 'blockers'], null);
+
+            return false;
+        }
+        $this->combatDamage($first);
+        $this->strikes = [];
+
+        return true;
+    }
+
+    /** What a player said for {@see dealsCombatDamage()}. */
+    private function strikeChosen(int $attacker, string $word): void
+    {
+        $this->strikes[$attacker] = $word;
+        if ($this->dealsCombatDamage($this->step === Step::FirstStrikeDamage)) {
+            $this->priority = $this->active;
+            $this->sealDamageChoice();
+        }
+    }
 }

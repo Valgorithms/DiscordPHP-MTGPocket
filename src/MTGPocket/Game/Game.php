@@ -298,6 +298,9 @@ final class Game
     /** @var array<int, true> Creatures that dealt first-strike damage this combat. */
     public array $struckFirst = [];
 
+    /** @var array<int, string> What blocked creatures strike in this step, `attacked` or `blockers`, by their ids; see dealsCombatDamage(). */
+    public array $strikes = [];
+
     /** @var array<int, int> Creatures to destroy at end of combat, by id, with the incarnation that was marked. */
     public array $destroyAtEndOfCombat = [];
 
@@ -1063,11 +1066,15 @@ final class Game
 
                     return;
                 }
-                $this->combatDamage(true);
+                if (! $this->dealsCombatDamage(true)) {
+                    return; // Waits for what a blocked creature strikes.
+                }
                 break;
 
             case Step::CombatDamage:
-                $this->combatDamage(false);
+                if (! $this->dealsCombatDamage(false)) {
+                    return;
+                }
                 break;
 
             case Step::EndCombat:
@@ -4186,6 +4193,7 @@ final class Game
         $steps = [];
         $slot = 0;
         $previous = $dealer = null;
+        $aimed = [];
         $first = ($legal[0] ?? false) ? $item['targets'][0] : null;
         $dealing = false;
         if (($item['sacrificed'] ?? '') !== '') {
@@ -4216,7 +4224,7 @@ final class Game
             if (isset($effect['target'])) {
                 $target = $item['targets'][$slot];
                 // A fight needs both its creatures; it keeps the first one's target, legal or not.
-                if ($effect['type'] === 'fight' || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen' || ($effect['with'] ?? $effect['to'] ?? null) === 'previous') {
+                if ($effect['type'] === 'fight' && ! in_array($effect['with'] ?? 'previous', ['host', 'that'], true) || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen' || ($effect['with'] ?? $effect['to'] ?? null) === 'previous') {
                     // `… deals damage equal to its power to each of two target creatures`: the same one deals it to both.
                     $again = ($effect['with'] ?? null) === 'previous';
                     $dealer = $dealing && $again ? $dealer : $previous;
@@ -4228,6 +4236,12 @@ final class Game
                     $dealing = false;
                 }
                 $previous = $legal[$slot] ? $target : null;
+                if (($effect['with'] ?? null) === 'chosen') {
+                    // `They each deal damage equal to their power to target creature.`; see FightText.
+                    $effect['with'] = $aimed;
+                } elseif ($previous !== null && $previous !== '-') {
+                    $aimed[] = $previous;
+                }
                 $effect = $this->askingItsTarget($effect, $previous);
                 // Effects whose target has become illegal are skipped.
                 if (! $legal[$slot++]) {
@@ -4240,13 +4254,15 @@ final class Game
                 }
                 if (($effect['with'] ?? null) === 'first') {
                     $effect['with'] = $first;
+                } elseif (($effect['with'] ?? null) === 'previous') {
+                    $effect['with'] = $previous;
                 }
                 // What is about a group is not done to that player themselves.
                 $target = ($effect['theirs'] ?? null) === 'group' ? null : $one;
                 $effect = $this->toWhom($effect, $one);
-            } elseif (($effect['with'] ?? null) === 'previous') {
+            } elseif (in_array($effect['with'] ?? null, ['previous', 'chosen'], true)) {
                 // `Target creature you control deals damage equal to its power to each other creature.`
-                $effect['with'] = $previous;
+                $effect['with'] = $effect['with'] === 'chosen' ? $aimed : $previous;
             }
             $steps[] = [$effect, $target];
         }
@@ -4920,8 +4936,12 @@ final class Game
             }
         }
         // `Attach an Equipment you control to that creature.`: which one that is, before the Equipment is chosen; see AttachText.
-        foreach (in_array($effect['type'], ['attach', 'attach_to'], true) ? ['with', 'onto'] : [] as $key) {
-            if (($effect[$key] ?? null) === 'that') {
+        foreach (in_array($effect['type'], ['attach', 'attach_to', 'fight', 'damage'], true) ? ['with', 'onto'] : [] as $key) {
+            // `Enchanted creature fights …`; see FightText.
+            if (($effect[$key] ?? null) === 'host') {
+                $effect[$key] = ($host = $this->objects[$source->attachedTo ?? -1] ?? null) === null ? null : "o:{$host->id}:{$host->incarnation}";
+                $target = ($effect['toController'] ?? false) ? $effect[$key] : $target;
+            } elseif (($effect[$key] ?? null) === 'that') {
                 $effect[$key] = isset($effect['thatObject']) ? "o:{$effect['thatObject']}:".($effect['thatIncarnation'] ?? $this->objects[$effect['thatObject']]->incarnation) : $target;
                 $effect = array_diff_key($effect, ['thatObject' => true, 'thatIncarnation' => true, 'sameTarget' => true]);
             }
@@ -7297,7 +7317,7 @@ final class Game
                 }
 
                 return match ($kind) {
-                    'any', 'player', 'player_or_planeswalker', 'player_or_battle' => true,
+                    'any', 'any_other', 'player', 'player_or_planeswalker', 'player_or_battle' => true,
                     'opponent', 'opponent_or_battle' => $seat !== $controller,
                     default => false,
                 };
@@ -8399,16 +8419,7 @@ final class Game
      */
     private function combatDamage(bool $first): void
     {
-        $deals = function (GameObject $object) use ($first): bool {
-            if ($object->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($object)) {
-                return false;
-            }
-            $firstStrike = $this->hasKeyword($object, 'first strike');
-            $double = $this->hasKeyword($object, 'double strike');
-
-            return $first ? ($firstStrike || $double) : ($double || ! isset($this->struckFirst[$object->id]));
-        };
-
+        $deals = fn (GameObject $object): bool => $this->strikesNow($object, $first);
         $assignments = [];
         foreach (array_keys($this->attackers) as $id) {
             $attacker = $this->objects[$id];
@@ -8422,7 +8433,7 @@ final class Game
                 false => null,
                 default => "o:{$attacked->id}",
             };
-            if (! isset($this->blocked[$id])) {
+            if (! isset($this->blocked[$id]) || ($this->strikes[$id] ?? '') === 'attacked') {
                 if ($defender !== null) {
                     $assignments[] = [$attacker, $defender, $power];
                 }
@@ -11401,6 +11412,7 @@ final class Game
             'blockers' => array_map(fn ($blocker, $attacker) => [$blocker, $attacker, ...$this->extraBlocks[$blocker] ?? []], array_keys($this->blockers), $this->blockers),
             'blocked' => array_keys($this->blocked),
             'struckFirst' => array_keys($this->struckFirst),
+            ...$this->strikes === [] ? [] : ['strikes' => $this->strikes],
             'destroyAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->destroyAtEndOfCombat), $this->destroyAtEndOfCombat),
             'sacrificeAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->sacrificeAtEndOfCombat), $this->sacrificeAtEndOfCombat),
             'exileAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->exileAtEndOfCombat), $this->exileAtEndOfCombat),
@@ -11579,6 +11591,7 @@ final class Game
         }
         $game->blocked = array_fill_keys(array_map('intval', (array) ($data['blocked'] ?? [])), true);
         $game->struckFirst = array_fill_keys(array_map('intval', (array) ($data['struckFirst'] ?? [])), true);
+        $game->strikes = array_filter((array) ($data['strikes'] ?? []), fn (mixed $what) => in_array($what, ['attacked', 'blockers'], true));
         foreach ((array) ($data['destroyAtEndOfCombat'] ?? []) as [$id, $incarnation]) {
             $game->destroyAtEndOfCombat[(int) $id] = (int) $incarnation;
         }

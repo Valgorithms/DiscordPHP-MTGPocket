@@ -35,6 +35,13 @@ trait DamageEffects
         }
         // `Target creature you control deals damage equal to its power to …`: that creature, with `amount` times its power.
         $dealer = $this->objects[$fx->effect['dealer'] ?? -1] ?? $fx->source;
+        if (is_array($fx->effect['with'] ?? null)) {
+            // `They each deal damage equal to their power to target creature.`: all at once.
+            $dealers = array_filter(array_map($this->targetObject(...), $fx->effect['with']), fn (?GameObject $one) => $one?->zone === GameObject::BATTLEFIELD && $this->isCreature($one));
+            $this->startDamageBatch($fx->target === null ? [] : array_map(fn (GameObject $one) => [$one, $fx->target, $fx->effect['amount'] * max(0, $this->power($one)), false], array_values($dealers)));
+
+            return;
+        }
         if (array_key_exists('with', $fx->effect)) {
             $dealer = $fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']);
             if ($dealer?->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($dealer)) {
@@ -56,7 +63,7 @@ trait DamageEffects
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.
             'that' => ($that = $this->objects[(int) ($fx->effect['that'] ?? -1)] ?? null) !== null && $that->zone === GameObject::BATTLEFIELD ? ["o:{$that->id}"] : [],
             // `… deals 3 damage to that creature's controller.`, `Target creature deals damage equal to its power to itself.`
-            default => isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : (isset($fx->effect['thatObject']) || isset($fx->effect['self']) ? (isset($fx->effect['with']) ? ["o:{$dealer->id}"] : ($fx->affected === null ? [] : ["o:{$fx->affected->id}"])) : [$fx->target])),
+            default => isset($fx->effect['toSource']) ? ($fx->source->zone === GameObject::BATTLEFIELD ? ["o:{$fx->source->id}"] : []) : (isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : (isset($fx->effect['thatObject']) || isset($fx->effect['self']) ? (isset($fx->effect['with']) ? ["o:{$dealer->id}"] : ($fx->affected === null ? [] : ["o:{$fx->affected->id}"])) : [$fx->target]))),
         };
         $this->makeCertain($fx->effect['certain'] ?? false, $fx);
         $damage = [];

@@ -1176,6 +1176,10 @@ trait TriggerText
             // `… attach CARDNAME to that creature`, `… attach it to CARDNAME`
             $text = (string) preg_replace(['/\b(attach [^.]+? to )(?:it|that \w+)(?=[.,]|$)/', '/\b((?:un)?attach )(?:it|that \w+)(?= to |[.,]|$)/'], '$1THATONE', $text, 1);
         }
+        // `Whenever another creature you control enters, that creature fights …`; see FightText.
+        if ($entering) {
+            $text = (string) preg_replace(['/(^| and )that creature fights /', '/(^| and )that creature (deals (?:twice )?damage equal to )(?:its|THAT\'s) power to /'], ['$1THATONE fights ', '$1THATONE $2its power to '], $text);
+        }
         // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`
         if ($event === 'one:hurt' && ! str_contains($text, ' this way')) {
             $text = (string) preg_replace('/\bthat excess damage\b/', 'THAT EXCESS', $text);
