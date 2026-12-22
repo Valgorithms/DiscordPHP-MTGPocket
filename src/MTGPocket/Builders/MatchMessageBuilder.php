@@ -29,6 +29,7 @@ use MTGPocket\Game\GameObject;
 use MTGPocket\Game\ObjectText;
 use MTGPocket\Game\GameRecord;
 use MTGPocket\Game\OptionalChoices;
+use MTGPocket\Game\TextParser;
 use MTGPocket\Matches\Ladder;
 use MTGPocket\Matches\MatchRecord;
 use MTGPocket\Matches\PanelActions;
@@ -487,7 +488,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         if ($object->enchantedPlayer !== null) {
             $notes[] = 'enchanting '.$game->players[$object->enchantedPlayer]->name;
         }
-        $keywords = $game->keywords($object);
+        $keywords = self::keywordsOf($game, $object);
         if ($keywords !== []) {
             $notes[] = ObjectText::say(implode(', ', $keywords));
         }
@@ -1087,10 +1088,16 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $object = $game->objects[$id];
         $card = $object->definition();
         $stats = $game->isCreature($object) ? "{$game->power($object)}/{$game->toughness($object)}" : $card->typeLine;
-        $keywords = $game->keywords($object);
+        $keywords = self::keywordsOf($game, $object);
 
         return Option::new(Text::clip($object->name(), 100), (string) $id)
             ->setDescription(Text::clip($stats.($keywords === [] ? '' : ' · '.ObjectText::say(implode(', ', $keywords))), 100));
+    }
+
+    /** @return string[] A permanent's keywords, and the abilities it was given in quotes. */
+    private static function keywordsOf(Game $game, GameObject $object): array
+    {
+        return array_map(fn (string $keyword) => str_starts_with($keyword, TextParser::GIVEN) ? '"'.substr($keyword, strlen(TextParser::GIVEN)).'"' : $keyword, $game->keywords($object));
     }
 
     /**

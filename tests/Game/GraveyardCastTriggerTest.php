@@ -120,15 +120,17 @@ final class GraveyardCastTriggerTest extends GameTestCase
         $this->assertSame(GameObject::EXILE, $this->zone($think));
     }
 
-    public function testCombinedEntryAndGraveyardCastWordingRemainsUnsupported(): void
+    public function testCombinedEntryAndGraveyardCastWordingKeepsBothEventsAndTheTokensAbility(): void
     {
         $card = new CardDefinition([
             'uuid' => 'ominous-roost', 'name' => 'Ominous Roost', 'rarity' => 'uncommon', 'manaCost' => '{2}{U}', 'type' => 'Enchantment', 'colors' => ['U'],
             'text' => 'When this enchantment enters and whenever you cast a spell from your graveyard, create a 1/1 blue Bird creature token with flying and "This token can block only creatures with flying."',
         ]);
-        $this->assertCount(1, $card->unsupported);
-        $this->assertStringContainsString('enters and whenever you cast a spell from your graveyard', $card->unsupported[0]);
-        $this->assertSame([], $card->triggered, 'Do not silently drop the entry event or part of the token ability.');
+        $this->assertSame([], $card->unsupported);
+        $this->assertSame(['enters', 'cast_from_graveyard'], array_column($card->triggered, 'event'), 'Do not silently drop the entry event.');
+        foreach ($card->triggered as $ability) {
+            $this->assertSame("Flying\nThis token can block only creatures with flying.", $ability['effects'][0]['token']['text'], 'Nor part of the token ability.');
+        }
     }
 
     public function testDevotedGrafkeeperMillsThenTargetsOnlyAnOpponentsCreature(): void

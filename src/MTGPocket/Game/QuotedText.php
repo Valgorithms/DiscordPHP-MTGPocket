@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads abilities one card gives another, in quotes: `Equipped creature gets
+ * +1/+1 and has "Whenever this creature attacks, draw a card."`.
+ *
+ * Every wording that gives something can already give keywords, so a quoted
+ * ability that is read on its own is swapped for a made-up keyword and the
+ * card is read again. Where that keyword ends up, {@see GIVEN} and the
+ * ability's text are put; {@see Game::giveAbilities()} writes that text on
+ * whatever has the keyword. A token made with one simply has it as its text.
+ *
+ * @since 0.8.0
+ */
+trait QuotedText
+{
+    /** What the keyword that stands for a given ability starts with; its text follows. */
+    public const string GIVEN = 'ability: ';
+
+    /** What stands for a quoted ability while a line is read. */
+    private const string QUOTED = 'zq[a-p]{12}';
+
+    /** The card's text with the quoted abilities swapped, while that is read. */
+    private static ?string $requoted = null;
+
+    /** @var array<string, string|false> Quoted abilities by what stands for them; false for one that is not read. */
+    private static array $quotes = [];
+
+    /**
+     * Reads a card again with its quoted abilities swapped for keywords.
+     *
+     * @param CardDefinition $card
+     * @param array          $result What was read the first time.
+     *
+     * @return array|null What was read then, when that is more.
+     */
+    private static function quotedAgain(CardDefinition $card, array $result): ?array
+    {
+        if (self::$requoted !== null || ! str_contains(implode($result['unsupported']), '"')) {
+            return null;
+        }
+        $text = self::requoted($card);
+        if ($text === null) {
+            return null;
+        }
+        self::$requoted = $text;
+        try {
+            $again = self::parse($card);
+        } finally {
+            self::$requoted = null;
+        }
+        if (count($again['unsupported']) >= count($result['unsupported'])) {
+            return null;
+        }
+        array_walk_recursive($again, function (mixed &$value): void {
+            if (is_string($value) && preg_match('/'.self::QUOTED.'/i', $value)) {
+                $value = self::unquoted($value);
+            }
+        });
+
+        return $again;
+    }
+
+    /** The text of a card with every quoted ability that is read swapped, or null when there is none. */
+    private static function requoted(CardDefinition $card): ?string
+    {
+        $names = self::namesOf($card);
+        $swapped = false;
+        $text = (string) preg_replace('/\s*\([^)]*\)/', '', $card->text);
+        $text = (string) preg_replace_callback('/"([^"]+)"(?=(.?.?))/su', function (array $m) use ($text, $names, &$swapped): string {
+            [$quote, $after] = [$m[1], $m[2]];
+            $ends = (bool) preg_match('/[.!]$/', $quote);
+            $quote = rtrim($quote, ', ');
+            $quote .= preg_match('/[.!]$/', $quote) ? '' : '.';
+            if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote)) {
+                return $m[0];
+            }
+            $type = match (true) {
+                (bool) preg_match('/\b[Tt]his land\b/', $quote) => 'land',
+                (bool) preg_match('/\b[Tt]his (?:artifact|enchantment)\b/', $quote, $kind) => substr(strtolower($kind[0]), 5),
+                (bool) preg_match('/\b[Tt]his permanent\b/', $quote) => 'permanent',
+                default => 'creature',
+            };
+            foreach ($names as $name) {
+                if (str_contains($quote, $name)) {
+                    // Its own name in an ability it gives itself is itself; in one it gives another, it is still the giver.
+                    $before = substr($text, 0, (int) strpos($text, $m[0]));
+                    if (! preg_match('/(?:'.preg_quote($name, '/').'|\b[Tt]his \w+) (?:gets|gains|has|becomes)\b[^".]*$/', $before)) {
+                        return $m[0];
+                    }
+                    $quote = (string) preg_replace('/(^|[.:] )'.preg_quote($name, '/').'/', "\$1This {$type}", $quote);
+                    $quote = str_replace($name, "this {$type}", $quote);
+                }
+            }
+            $standIn = 'zq'.strtr(substr(md5($quote), 0, 12), '0123456789abcdef', 'abcdefghijklmnop');
+            self::$quotes[$standIn] ??= self::isRead($quote, $type) ? $quote : false;
+            if (self::$quotes[$standIn] === false) {
+                return $m[0];
+            }
+            $swapped = true;
+
+            // The quote's own period ends the sentence it is in as well.
+            return $standIn.(str_ends_with($m[1], ',') ? ',' : ($ends && ($after === '' || preg_match('/^(?:\n| [A-Z•])/u', $after)) ? '.' : ''));
+        }, $text);
+        // `Create a 0/1 colorless Eldrazi Spawn creature token. It has "…"`
+        $text = (string) preg_replace('/(\btokens?) with ([^.]+)\. (?:It has|They have) (?=[^.]*'.self::QUOTED.')/', '$1 with $2 and ', $text);
+        $text = (string) preg_replace('/(\btokens?)\. (?:It has|They have) (?=[^.]*'.self::QUOTED.')/', '$1 with ', $text);
+
+        return $swapped ? $text : null;
+    }
+
+    /** Whether an ability is read whole on something of a type. */
+    private static function isRead(string $ability, string $type): bool
+    {
+        [$creature, $subtypes] = [self::$creature, self::$subtypes];
+        try {
+            return (new CardDefinition([
+                'name' => 'What has it', 'type' => ucfirst($type === 'permanent' ? 'artifact' : $type), 'text' => $ability, 'manaCost' => '{0}',
+            ] + ($type === 'creature' ? ['power' => '1', 'toughness' => '1'] : [])))->unsupported === [];
+        } finally {
+            [self::$creature, self::$subtypes] = [$creature, $subtypes];
+        }
+    }
+
+    /** Puts quoted abilities back: a keyword of its own gives it, and one after `=` is a token's own text. */
+    private static function unquoted(string $value): string
+    {
+        if (preg_match('/^'.self::QUOTED.'$/i', $value)) {
+            return self::GIVEN.self::$quotes[strtolower($value)];
+        }
+
+        return (string) preg_replace_callback('/(=?)('.self::QUOTED.')/i', fn (array $m) => $m[1] !== '' ? self::$quotes[strtolower($m[2])] : '"'.self::$quotes[strtolower($m[2])].'"', $value);
+    }
+
+    /**
+     * The abilities among keywords.
+     *
+     * @param string[] $keywords
+     *
+     * @return string[] Their texts.
+     */
+    public static function givenAbilities(array $keywords): array
+    {
+        return array_values(array_map(fn (string $keyword) => substr($keyword, strlen(self::GIVEN)), array_filter($keywords, fn (string $keyword) => str_starts_with($keyword, self::GIVEN))));
+    }
+}

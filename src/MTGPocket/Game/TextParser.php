@@ -54,6 +54,7 @@ final class TextParser
     use ConditionText;
     use CostText;
     use DescribedText;
+    use QuotedText;
     use TriggerText;
 
     /** The count after `where X is the number of `; see per(). */
@@ -1040,6 +1041,9 @@ final class TextParser
                 return $plain;
             }
         }
+        if (! self::$withoutAbilityWords && self::$swapped === null && ($quoted = self::quotedAgain($card, $result)) !== null) {
+            return $quoted;
+        }
         if (isset($result['costItems']['additional'])) {
             $result['costItems']['additional'] = self::itemsFor($result['costItems']['additional'], [...$result['effects'], ...$result['modes']]);
         }
@@ -1224,15 +1228,12 @@ final class TextParser
      */
     private static function lines(CardDefinition $card): array
     {
-        $text = $card->text;
+        $text = self::$requoted ?? $card->text;
         if ($text === '') {
             return [];
         }
 
-        // A double-faced or split card's face is named before ` // `.
-        $face = explode(' // ', $card->name)[0];
-        $names = array_filter([$card->name, $face, explode(',', $face)[0]], fn ($name) => strlen(trim($name)) > 2);
-        foreach (array_unique($names) as $name) {
+        foreach (self::namesOf($card) as $name) {
             $text = str_replace($name, 'CARDNAME', $text);
         }
         $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Tt]oken)\b/', 'CARDNAME', $text);
@@ -1252,6 +1253,21 @@ final class TextParser
         $lines = array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''));
 
         return self::$swapped === null ? $lines : array_map(fn (string $line) => self::$swapped[$line] ?? $line, $lines);
+    }
+
+    /**
+     * What a card calls itself, the longest first.
+     *
+     * @param CardDefinition $card
+     *
+     * @return string[]
+     */
+    private static function namesOf(CardDefinition $card): array
+    {
+        // A double-faced or split card's face is named before ` // `.
+        $face = explode(' // ', $card->name)[0];
+
+        return array_unique(array_filter([$card->name, $face, explode(',', $face)[0]], fn ($name) => strlen(trim($name)) > 2));
     }
 
     /**
@@ -3377,6 +3393,10 @@ final class TextParser
      */
     private static function sentenceEffects(string $sentence): ?array
     {
+        // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
+        if (preg_match('/^until end of turn, (.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
+            return $found;
+        }
         // `CARDNAME deals X damage to each creature and each player, where X is …`: one X for both, before anything splits them.
         if (preg_match('/ X .*(?: and |, then ).*, where X is /', $sentence) && ($counted = self::countedEffects($sentence)) !== null) {
             return $counted;
@@ -4002,8 +4022,15 @@ final class TextParser
         $text = (string) preg_replace('/protection from (\w+) and from (\w+)/', 'protection from $1, protection from $2', $text);
         $words = array_map(fn ($word) => strtolower(trim($word)), preg_split('/,\s*(?:and\s+)?|\s+and\s+/', $text));
         foreach ($words as $word) {
+            // An ability in quotes; see QuotedText.
+            if (preg_match('/^'.self::QUOTED.'$/', $word)) {
+                continue;
+            }
             // See Game::protectedFrom().
             if (preg_match('/^protection from (white|blue|black|red|green|artifacts|creatures|enchantments|instants|sorceries|planeswalkers)$/', $word)) {
+                continue;
+            }
+            if (preg_match('/^(?:toxic|bushido) \d+$/', $word)) {
                 continue;
             }
             // A granted ward: see Game::wardCost().
@@ -4765,8 +4792,22 @@ final class TextParser
         return [
             'type' => 'token',
             'amount' => $count,
-            'token' => Tokens::creature($subtypes, $tokenColors, $m[2], $m[3], $kind, implode(', ', array_map('ucfirst', $keywords))),
+            'token' => Tokens::creature($subtypes, $tokenColors, $m[2], $m[3], $kind, self::tokenText($keywords)),
         ] + (($m[8] ?? '') !== '' ? ['attacking' => true] : []);
+    }
+
+    /**
+     * The text of a token with keywords, and with abilities in quotes on lines of their own.
+     *
+     * @param string[] $keywords
+     *
+     * @return string
+     */
+    private static function tokenText(array $keywords): string
+    {
+        $quoted = array_filter($keywords, fn (string $keyword) => preg_match('/^'.self::QUOTED.'$/', $keyword));
+
+        return implode("\n", array_filter([implode(', ', array_map('ucfirst', array_diff($keywords, $quoted))), ...array_map(fn (string $ability) => "={$ability}", $quoted)]));
     }
 
     /**
