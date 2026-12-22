@@ -51,7 +51,8 @@ final class EffectTableTest extends TestCase
     public function testTheEngineAppliesEveryEffectTypeTheParserWrites(): void
     {
         $source = (string) file_get_contents(__DIR__.'/../../src/MTGPocket/Game/TextParser.php')
-            .file_get_contents(__DIR__.'/../../src/MTGPocket/Game/TriggerText.php');
+            .file_get_contents(__DIR__.'/../../src/MTGPocket/Game/TriggerText.php')
+            .file_get_contents(__DIR__.'/../../src/MTGPocket/Game/CopyText.php');
         $this->assertGreaterThan(50, preg_match_all("/'type' => '([a-z_]+)'/", $source, $found));
         $known = [...array_keys(EffectTable::METHODS), ...array_keys(OptionalChoices::KINDS), ...self::ELSEWHERE];
         $this->assertSame([], array_values(array_diff(array_unique($found[1]), $known)));

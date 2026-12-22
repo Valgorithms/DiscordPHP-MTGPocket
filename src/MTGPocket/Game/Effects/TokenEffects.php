@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game\Effects;
 
+use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\Selector;
 use MTGPocket\Game\Step;
 use MTGPocket\Game\Tokens;
 
@@ -99,10 +101,27 @@ trait TokenEffects
         $this->createTokens($for, $fx);
     }
 
-    /** Creates an effect's tokens for a player. */
-    private function createTokens(int $for, EffectContext $fx): void
+    /**
+     * Creates an effect's tokens for a player.
+     *
+     * @param int           $for
+     * @param EffectContext $fx
+     * @param array|null    $copy        What they are copies of, when they are.
+     * @param bool          $transformed Whether they enter with their back face up.
+     * @param GameObject|null $of        The object they are copies of.
+     *
+     * @return void
+     */
+    private function createTokens(int $for, EffectContext $fx, ?array $copy = null, bool $transformed = false, ?GameObject $of = null): void
     {
-        $card = (array) $fx->effect['token'];
+        $card = $copy ?? (array) $fx->effect['token'];
+        $count = $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount;
+        // Copies that copy themselves double every turn, and all matches share one process.
+        $room = max(0, self::MOST_TOKENS - count(array_filter($this->permanents($for), fn (GameObject $permanent) => $permanent->definition()->isToken())));
+        if ($count > $room) {
+            $count = $room;
+            $this->log("{$this->players[$for]->name} can't have more than ".self::MOST_TOKENS.' tokens.');
+        }
         foreach (['power', 'toughness'] as $stat) {
             // `Create an X/X … token`: the X of the spell; one that is counted is a number by now.
             if (($card[$stat] ?? null) === 'X') {
@@ -113,50 +132,52 @@ trait TokenEffects
         if (($fx->effect['attach'] ?? false) && ($fx->affected === null || $fx->affected->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($fx->affected))) {
             return;
         }
+        // How each enters, which a copy of a land that asks for something on entry waits with.
+        $attacking = $fx->effect['attacking'] ?? false;
+        $entry = (($fx->effect['attach'] ?? false) ? ['attachedTo' => $fx->affected?->id] : [])
+            + ['haste' => $fx->effect['haste'] ?? false, 'tapped' => $attacking || ($fx->effect['tapped'] ?? false),
+                // `… creature token that's tapped and attacking.`: attacking only once attackers are declared.
+                'attacking' => $attacking && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]
+            + $this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation);
+        if (($counters = $fx->effect['except']['counters'] ?? 0) !== 0) {
+            $entry['counters'] = ['+1/+1' => $counters === 'X' ? $fx->x : $counters];
+        }
+        // A copy of an Aura enters attached too, or not at all: to what the other one enchants, or the first it can.
+        if ($copy !== null && ($aura = CardDefinition::of($card))->isAura()) {
+            $hosts = $this->mayEnchant($aura, $for);
+            if ($hosts === []) {
+                return;
+            }
+            $entry['attachedTo'] = in_array($of?->attachedTo, $hosts, true) ? $of->attachedTo : $hosts[0];
+        }
         $this->creatingTokens = true;
         $created = [];
-        for ($i = 0; $i < $fx->amount; $i++) {
-            $token = $this->createToken($card, $for, ($fx->effect['attach'] ?? false) ? ['attachedTo' => $fx->affected?->id] : []);
+        for ($i = 0; $i < $count; $i++) {
+            $token = $this->createToken($card, $for, $entry, $transformed);
             $created[] = $token;
             if (isset($fx->effect['counters'])) {
                 $counters = is_array($fx->effect['counters']) ? $this->settled(['type' => 'counter'] + $fx->effect['counters'], $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
                 $token->addCounters('+1/+1', $counters === 'X' ? $fx->x : (int) $counters);
-            }
-            if ($fx->effect['haste'] ?? false) {
-                $token->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']];
-            }
-            foreach ($this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation) as $key => $value) {
-                $token->$key = $value;
             }
             match ($fx->effect['endCombat'] ?? null) {
                 'sacrifice' => $this->sacrificeAtEndOfCombat[$token->id] = $token->incarnation,
                 'exile' => $this->exileAtEndOfCombat[$token->id] = $token->incarnation,
                 default => null,
             };
-            if ($fx->effect['tapped'] ?? false) {
-                $token->tapped = true;
-            }
-            // `… creature token that's tapped and attacking.`: attacking only once attackers are declared.
-            if ($fx->effect['attacking'] ?? false) {
-                $token->tapped = true;
-                if ($this->step === Step::DeclareAttackers || $this->step === Step::DeclareBlockers) {
-                    $this->attackers[$token->id] = true;
-                }
-            }
             // Dwarven Shortsword: `create a 2/2 red Dwarf creature token, then attach CARDNAME to it.`
             if (($fx->effect['attachSelf'] ?? false) && $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
                 $fx->self->attachedTo = $token->id;
             }
         }
         $this->creatingTokens = false;
-        foreach ($fx->amount > 0 ? $this->permanents($for) : [] as $permanent) {
-            $this->eventAmount = $fx->amount;
+        foreach ($count > 0 ? $this->permanents($for) : [] as $permanent) {
+            $this->eventAmount = $count;
             $this->trigger($permanent, 'you_create_tokens', $for);
             if (array_filter($created, fn (GameObject $token) => $token->id !== $permanent->id && $token->zone === GameObject::BATTLEFIELD && $this->isCreature($token)) !== []) {
                 $this->trigger($permanent, 'creatures_enter_other', $for);
             }
         }
-        $this->log("{$this->players[$for]->name} creates {$fx->amount} {$fx->effect['token']['name']}".($fx->amount === 1 ? '' : 's').'.');
+        $this->log("{$this->players[$for]->name} creates ".($copy !== null ? ($count === 1 ? 'a token copy' : "{$count} token copies").' of '.($created[0] ?? $fx->source)->name() : "{$count} {$card['name']}".($count === 1 ? '' : 's')).'.');
     }
 
     /** `embalm` */
@@ -194,25 +215,43 @@ trait TokenEffects
     /** `copy_token` */
     private function effectCopyToken(EffectContext $fx): void
     {
-        // An unmerged transforming copy keeps both faces and enters on the same face.
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $copyCard = $fx->affected->printed()->card;
-            if ($fx->affected->faceDown && in_array($fx->affected->printed()->morph['kind'] ?? null, ['morph', 'megamorph', 'disguise'], true)) {
-                // Copy face-down characteristics, not our synthetic turn-up action.
-                // Disguise's ward is copiable (702.168b, 708.2).
-                $copyCard = array_replace($fx->affected->printed()->faceDownCard(), [
-                    'name' => '',
-                    'text' => $fx->affected->printed()->morph['kind'] === 'disguise' ? 'Ward {2}' : '',
-                ]);
-            }
-            $copy = $this->createToken(
-                $copyCard,
-                $fx->controller,
-                ['haste' => $fx->effect['haste'] ?? false] + $this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation),
-                transformed: ! $fx->affected->faceDown && $fx->affected->mutations === [] && $fx->affected->transformed && ($fx->affected->card['layout'] ?? null) === 'transform'
-            );
-            $this->log("{$this->players[$fx->controller]->name} creates a token copy of {$copy->name()}.");
+        // `For each token you control, create a token that's a copy of it.`
+        $all = isset($fx->effect['of'])
+            ? array_filter($this->permanents(), fn (GameObject $o) => $this->selects($o, Selector::described($fx->effect['of']), $fx->controller, $fx->source)) : array_filter([$this->copied($fx->effect, $fx)]);
+        foreach ($all as $of) {
+            // An unmerged transforming copy keeps both faces and enters on the same face.
+            $transformed = ! $of->faceDown && $of->mutations === [] && $of->transformed && ($of->printed()->card['layout'] ?? null) === 'transform';
+            $this->createTokens($fx->controller, $fx, self::exceptedCard($this->copiableCard($of, true), $fx->effect['except'] ?? [], $fx->source), $transformed, $of);
         }
+    }
+
+    /** `populate` */
+    private function effectPopulate(EffectContext $fx): void
+    {
+        $tokens = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $o->definition()->isToken() && $this->isCreature($o)));
+        $copy = ['type' => 'copy_token', 'sameTarget' => true];
+        if (count($tokens) > 1) {
+            $this->askForOne($fx->controller, $fx->source, 'populate', array_map(fn (GameObject $o) => $o->id, $tokens), false, $copy);
+        } elseif ($tokens !== []) {
+            $this->applyEffect($copy, $fx->source, $fx->self, $fx->controller, 0, "o:{$tokens[0]->id}:{$tokens[0]->incarnation}", $fx->sourceIncarnation);
+        }
+    }
+
+    /** `become_copy` */
+    private function effectBecomeCopy(EffectContext $fx): void
+    {
+        $of = $this->copied($fx->effect, $fx);
+        if ($of === null) {
+            return;
+        }
+        $card = self::exceptedCard($this->copiableCard($of), $fx->effect['except'] ?? [], $fx->source);
+        $who = isset($fx->effect['who'])
+            ? array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $of->id && $this->selects($o, Selector::described($fx->effect['who']), $fx->controller, $of)) : array_filter([$fx->self]);
+        foreach ($who as $object) {
+            $this->log("{$object->name()} becomes a copy of {$of->name()}".(isset($fx->effect['until']) ? ' until end of turn' : '').'.');
+            $object->becomeCopy($card, isset($fx->effect['until']));
+        }
+        $this->giveAbilities();
     }
 
     /** `amass` */

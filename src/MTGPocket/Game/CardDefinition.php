@@ -155,6 +155,9 @@ final class CardDefinition
     /** @var string[] Keywords it has during its controller's turn (`During your turn, this creature has first strike.`). */
     public readonly array $yourTurnKeywords;
 
+    /** @var array{of: string, graveyard: bool, tapped: bool, except: array, if?: string}|null What it may enter as a copy of; see {@see CopyText}. */
+    public readonly ?array $entersAs;
+
     /** `type` or `color`: what is chosen as it enters (`As this enters, choose a creature type.`). */
     public readonly ?string $chooses;
 
@@ -329,6 +332,7 @@ final class CardDefinition
         $this->unearth = $parsed['unearth'];
         $this->bestow = $parsed['bestow'];
         $this->chooses = $parsed['chooses'];
+        $this->entersAs = $parsed['entersAs'];
         $this->stationBands = $parsed['stationBands'];
         $this->maxSpeed = $parsed['maxSpeed'];
         $this->countsAs = $parsed['countsAs'];

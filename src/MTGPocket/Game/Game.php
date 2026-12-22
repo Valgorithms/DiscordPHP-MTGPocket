@@ -61,6 +61,7 @@ final class Game
     use ObjectSelection;
     use Costs;
     use Quantities;
+    use Copies;
     use CounterEffects;
     use DamageEffects;
     use LibraryEffects;
@@ -122,6 +123,9 @@ final class Game
      * Version 18 adds explicit Recover choices. Version 17 adds bounded resumable damage; older versions migrate it empty.
      */
     public const int STATE_VERSION = 22;
+
+    /** The most tokens an effect leaves one player with. Not a rule of Magic: it keeps one match from holding up all others. */
+    public const int MOST_TOKENS = 100;
 
     /** @var array<int, array> Entries waiting for an as-enters life choice. */
     private array $pendingEntries = [];
@@ -302,6 +306,9 @@ final class Game
 
     /** Inside a `create N tokens` effect: `Whenever you create one or more tokens, …` waits for the whole batch. */
     private bool $creatingTokens = false;
+
+    /** @var int[]|null The permanents with a static bonus, while one look at the whole battlefield asks for them again and again. */
+    private ?array $bonusSources = null;
 
     /** Synchronous death notification scope; never crosses a saved decision. */
     private ?DeathObserverBatch $deathObserverBatch = null;
@@ -999,6 +1006,7 @@ final class Game
             $object->deathtouched = false;
             $object->damagedBy = [];
             $object->untilEndOfTurn = [];
+            $object->endCopy();
             $object->shields = 0;
             if ($object->borrowedFrom !== null) {
                 if ($object->controller !== $object->borrowedFrom) {
@@ -1526,7 +1534,7 @@ final class Game
 
         $creature = ! $land && $object->printed()->isCreature();
 
-        return array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'play from top') || ($land && $this->hasKeyword($o, 'lands from top')) || ($creature && $this->hasKeyword($o, 'creatures from top'))) !== [];
+        return $this->asItIs(fn (): array => array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'play from top') || ($land && $this->hasKeyword($o, 'lands from top')) || ($creature && $this->hasKeyword($o, 'creatures from top')))) !== [];
     }
 
     public function canPlayLand(int $seat, int $id): bool
@@ -4003,6 +4011,10 @@ final class Game
 
         if (! $ability && $card->isPermanentCard()) {
             $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere']);
+            // It waits for what it enters as.
+            if ($object->zone === GameObject::STACK) {
+                return;
+            }
             // Multikicker: a counter set for each time it was kicked.
             if (($item['kicks'] ?? 0) > 1 && $card->kickerCounters > 0) {
                 $object->addCounters('+1/+1', $card->kickerCounters * ((int) $item['kicks'] - 1));
@@ -5081,6 +5093,7 @@ final class Game
 
         return match ($kind) {
             'unprepared' => ! $source->prepared,
+            'nontoken' => ! $source->definition()->isToken(),
             'lands' => count(array_filter($this->permanents($controller), fn (GameObject $object) => $object->definition()->is('Land'))) >= (int) $n,
             'died' => $this->diedTurn === $this->turn && $this->died >= (int) $n,
             'gained' => $this->players[$controller]->gainedTurn === $this->turn && $this->players[$controller]->gained >= (int) $n,
@@ -5305,7 +5318,7 @@ final class Game
                     $effect['type'] === 'optional_cost' => ['then' => array_map(fn (array $then) => $about(($effect['thatPlayer'] ?? false ? ['thatPlayer' => true] : []) + $then), $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
                         + (isset($effect['target']) ? ['target' => $about(['type' => '', 'target' => $effect['target']])['target']] : []) + $effect,
                     // `Whenever another creature you control enters, put a +1/+1 counter on it.`: the creature that entered.
-                    ($effect['entering'] ?? false) => ['thatObject' => $context] + $effect,
+                    ($effect['entering'] ?? false) => ['thatObject' => $event === 'dies' ? $source->id : $context] + $effect,
                     // `… you may pay {3}. If you do, put a +1/+1 counter on that creature.`
                     $effect['type'] === 'pay' && in_array(true, array_column($effect['then'] ?? [], 'entering'), true) => ['then' => array_map(fn (array $then) => ($then['entering'] ?? false) ? ['thatObject' => $context] + $then : $then, $effect['then'])] + $effect,
                     // `Whenever a player casts a (noncreature) spell, … that player.`: the spell's controller.
@@ -5331,7 +5344,7 @@ final class Game
                     (bool) preg_match('/^\??(nonland_)?permanent_other$/', $effect['target'] ?? '') => ['target' => str_replace('_other', "_not_{$source->id}", $effect['target'])] + $effect,
                     // `When CARDNAME dies, return it to its owner's hand.`: the card it became in the graveyard (rule 400.7).
                     in_array($event, ['dies', 'to_graveyard'], true) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false)
-                        && (in_array($effect['type'], ['bounce', 'return_self', 'bottom_self'], true) || $effect['type'] === 'pay' && $effect['cost'] === 'exile self') => ['graveyardSelf' => $source->incarnation] + $effect,
+                        && (in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'exile'], true) || $effect['type'] === 'pay' && $effect['cost'] === 'exile self') => ['graveyardSelf' => $source->incarnation] + $effect,
                     default => $effect,
                 };
             };
@@ -7063,17 +7076,19 @@ final class Game
      */
     public function blockCandidates(): array
     {
-        $candidates = [];
-        foreach ($this->permanents($this->defender()) as $object) {
-            foreach (array_keys($this->attackers) as $attacker) {
-                if ($this->canBlock($object, $this->objects[$attacker])) {
-                    $candidates[] = $object->id;
-                    break;
+        return $this->asItIs(function (): array {
+            $candidates = [];
+            foreach ($this->permanents($this->defender()) as $object) {
+                foreach (array_keys($this->attackers) as $attacker) {
+                    if ($this->canBlock($object, $this->objects[$attacker])) {
+                        $candidates[] = $object->id;
+                        break;
+                    }
                 }
             }
-        }
 
-        return $candidates;
+            return $candidates;
+        });
     }
 
     /**
@@ -7176,10 +7191,11 @@ final class Game
         }
 
         // `CARDNAME can't be blocked as long as defending player controls an artifact.`
-        foreach ($this->permanents($blocker->controller) as $permanent) {
-            $card = $permanent->definition();
-            foreach (['artifact' => $card->is('Artifact'), 'enchantment' => $card->is('Enchantment')] + array_map(fn (string $color) => in_array($color, $card->colors, true), ['white permanent' => 'W', 'blue permanent' => 'U', 'black permanent' => 'B', 'red permanent' => 'R', 'green permanent' => 'G']) as $kind => $is) {
-                if ($is && $this->hasKeyword($attacker, "unblockable if defender controls {$kind}")) {
+        $kinds = ['artifact' => 'Artifact', 'enchantment' => 'Enchantment', 'white permanent' => 'W', 'blue permanent' => 'U', 'black permanent' => 'B', 'red permanent' => 'R', 'green permanent' => 'G'];
+        foreach (array_filter($kinds, fn (string $kind) => $this->hasKeyword($attacker, "unblockable if defender controls {$kind}"), ARRAY_FILTER_USE_KEY) as $is) {
+            foreach ($this->permanents($blocker->controller) as $permanent) {
+                $card = $permanent->definition();
+                if (strlen($is) === 1 ? in_array($is, $card->colors, true) : $card->is($is)) {
                     return false;
                 }
             }
@@ -8143,7 +8159,7 @@ final class Game
      * @param bool       $triggers   Whether its "enters" abilities trigger.
      * @param bool       $faceDown
      * @param bool       $kicked
-     * @param array{alt?: string, endExileContext?: array{source: int, incarnation: int, controller: int}, cast?: string, unearthed?: bool, haste?: bool, counters?: array<string, int>, attacking?: bool, attachedTo?: int} $entryState State applied after entering, including after a saved decision.
+     * @param array{alt?: string, endExileContext?: array{source: int, incarnation: int, controller: int}, cast?: string, unearthed?: bool, haste?: bool, counters?: array<string, int>, attacking?: bool, attachedTo?: int, tapped?: bool, copy?: array} $entryState State applied after entering, including after a saved decision.
      *
      * @return void
      */
@@ -8153,7 +8169,7 @@ final class Game
         // entries in this batch wait too; no entry triggers fire prematurely.
         $card = $object->printed();
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (($this->pendingChoice['type'] ?? null) === 'entry_life' || (! $faceDown && $card->isLand() && isset($card->entersTappedUnless['life'])))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || (! $faceDown && ($card->entersAs !== null || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -8165,6 +8181,10 @@ final class Game
 
             return;
         }
+        $copy = $entryState['copy'] ?? [];
+        if ($copy !== []) {
+            $card = CardDefinition::of($copy);
+        }
         // `… a +1/+1 counter on it for each creature you control`: counted before it enters, so it never counts itself.
         $perCounters = ! $faceDown && is_string($card->entersWithCounters) && str_starts_with($card->entersWithCounters, 'per:')
             ? max(0, $this->quantity(substr($card->entersWithCounters, 4), $object, $controller)) : null;
@@ -8172,6 +8192,9 @@ final class Game
         [$spent, $kicks] = $object->zone === GameObject::STACK ? [$object->spent, $object->kicks] : ['', 0];
         $this->removeFromZone($object);
         $object->moveTo(GameObject::BATTLEFIELD);
+        if ($copy !== []) {
+            $object->becomeCopy($copy);
+        }
         [$object->spent, $object->kicks, $object->castX] = [$spent, $kicks, $x];
         // Celebration: nonland permanents that entered under each player's control this turn.
         if ($faceDown || ! $card->isLand()) {
@@ -8192,7 +8215,7 @@ final class Game
         $this->happens('entered', $controller, $object);
         $object->prepared = ! $faceDown && in_array('enters prepared', $card->keywords, true) && $card->prepare !== null;
         $untapped = $card->entersTappedUnless === null || $this->entersUntapped($object, $controller, $payLife ?? false);
-        $object->tapped = $tapped || $card->entersTapped || ! $untapped
+        $object->tapped = $tapped || ($entryState['tapped'] ?? false) || $card->entersTapped || ! $untapped
             // `Creatures your opponents control enter tapped.`, and Blind Obedience's artifacts and creatures.
             || (! $faceDown && ($card->isCreature() || $card->is('Artifact')) && array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $controller && (($card->isCreature() && $this->hasKeyword($o, 'opponent creatures enter tapped')) || $this->hasKeyword($o, 'opponent artifacts and creatures enter tapped'))) !== []);
         // Entering tapped is not becoming tapped, nor is coming back untapped becoming untapped; see checkStateBasedActions().
@@ -8534,13 +8557,35 @@ final class Game
         while ($this->pendingEntries !== []) {
             $entry = $this->pendingEntries[0];
             $object = $this->objects[$entry['object']];
-            $life = $entry['faceDown'] ? null : ($object->printed()->entersTappedUnless['life'] ?? null);
-            if ($life !== null && $object->printed()->isLand()) {
+            $card = $object->printed();
+            // Clone: what it enters as a copy of, and what an Aura it becomes enchants; the rest is asked of what it is then.
+            if (! $entry['faceDown'] && $card->entersAs !== null) {
+                if (! isset($entry['entryState']['copy'])) {
+                    if (($cards = $this->mayEnterAs($card->entersAs, $entry['controller'], $object)) !== []) {
+                        $this->askForOne($entry['controller'], $object, 'copy', $cards, true);
+
+                        return;
+                    }
+                    $this->entersAs($object, 'copy', null);
+
+                    continue;
+                }
+                if ($entry['entryState']['copy'] !== []) {
+                    $card = CardDefinition::of($entry['entryState']['copy']);
+                    if ($card->isAura() && ! isset($entry['entryState']['attachedTo']) && ($cards = $this->mayEnchant($card, $entry['controller'])) !== []) {
+                        $this->askForOne($entry['controller'], $object, 'enchant', $cards, false);
+
+                        return;
+                    }
+                }
+            }
+            $life = $entry['faceDown'] ? null : ($card->entersTappedUnless['life'] ?? null);
+            if ($life !== null && $card->isLand()) {
                 $this->pendingChoice = [
                     'type' => 'entry_life', 'id' => $this->nextChoiceId++, 'seat' => $entry['controller'],
-                    'object' => $object->id, 'label' => $object->name(), 'life' => $life,
+                    'object' => $object->id, 'label' => $card->name, 'life' => $life,
                     'options' => $this->players[$entry['controller']]->life >= $life ? ['pay', 'decline'] : ['decline'],
-                    'min' => 1, 'max' => 1, 'tapped' => $entry['tapped'] || $object->printed()->entersTapped,
+                    'min' => 1, 'max' => 1, 'tapped' => $entry['tapped'] || $card->entersTapped,
                 ];
 
                 return;
@@ -8682,6 +8727,7 @@ final class Game
         if ($object === null) {
             return;
         }
+        $this->bonusSources = null;
         $controller = $object->controller;
         $incarnation = $object->incarnation;
         $from = $object->zone;
@@ -9140,6 +9186,8 @@ final class Game
             $toGraveyard = [];
             $legends = [];
             $roles = [];
+            // Nothing leaves the battlefield or changes its text during this look, except in moveTo().
+            $this->bonusSources = $this->bonusSources();
             foreach ($this->battlefield as $id) {
                 $object = $this->objects[$id];
                 $card = $object->definition();
@@ -9192,6 +9240,7 @@ final class Game
                     $roles[$object->controller.':'.$object->attachedTo][] = $id;
                 }
             }
+            $this->bonusSources = null;
             // The Role rule (704.5y): of one player's Roles on a permanent, the newest one stays.
             foreach ($roles as $ids) {
                 foreach (array_diff($ids, [max($ids)]) as $id) {
@@ -9916,6 +9965,33 @@ final class Game
         return $partner;
     }
 
+    /** @return int[] The permanents that give a static bonus. */
+    private function bonusSources(): array
+    {
+        return array_values(array_filter($this->battlefield, fn (int $id) => $this->objects[$id]->definition()->anthem !== []));
+    }
+
+    /**
+     * Asks many questions about the battlefield as it is, faster than one by one.
+     * The questions may not change the game.
+     *
+     * @template T
+     *
+     * @param callable(): T $questions
+     *
+     * @return T
+     */
+    public function asItIs(callable $questions): mixed
+    {
+        $before = $this->bonusSources;
+        $this->bonusSources ??= $this->bonusSources();
+        try {
+            return $questions();
+        } finally {
+            $this->bonusSources = $before;
+        }
+    }
+
     /**
      * The static bonuses its controller's permanents give it, as a creature
      * on the battlefield (`Creatures you control get +1/+1`).
@@ -9930,7 +10006,7 @@ final class Game
             return [];
         }
         $anthems = [];
-        foreach ($this->battlefield as $id) {
+        foreach ($this->bonusSources ?? $this->battlefield as $id) {
             $source = $this->objects[$id];
             $sourceAnthems = $source->definition()->anthem;
             // Nearly every permanent; keywords are asked for many times a move.
@@ -10599,6 +10675,9 @@ final class Game
             }
             self::assertSavedSteps($resume['steps'], 'Invalid saved optional '.$kind['name'].' continuation.');
             self::assertSavedFollowed($resume['followed'], 'Invalid saved optional '.$kind['name'].' continuation.');
+        }
+        if (($game->pendingChoice['type'] ?? null) === 'pick') {
+            $game->assertSavedPick($game->pendingChoice);
         }
         if (($game->pendingChoice['type'] ?? null) === 'entry_life') {
             $choice = $game->pendingChoice;

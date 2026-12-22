@@ -31,6 +31,15 @@ ini_set('memory_limit', '-1');
 
 const JOBS = 4;
 
+/** Everything the parser found, on every face; a property a card does not use says nothing, so a new one changes no card. */
+function found(CardDefinition $definition): array
+{
+    $found = array_filter(get_object_vars($definition), fn (mixed $value) => $value !== null);
+    unset($found['card']);
+
+    return array_map(fn (mixed $value) => $value instanceof CardDefinition ? found($value) : $value, $found);
+}
+
 // One of the workers: `--part 2 cards.jsonl out.json`.
 if (($argv[1] ?? '') === '--part') {
     $read = [];
@@ -41,9 +50,7 @@ if (($argv[1] ?? '') === '--part') {
         [$modern, $card] = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
         try {
             $definition = new CardDefinition($card);
-            // Everything the parser found, whatever order it was found in.
-            $found = get_object_vars($definition);
-            unset($found['card']);
+            $found = found($definition);
             $read[$card['name']] = [$modern, md5(serialize($found)), count($definition->unsupported)];
         } catch (Throwable $error) {
             $read[$card['name']] = [$modern, $error::class.': '.$error->getMessage(), 999];

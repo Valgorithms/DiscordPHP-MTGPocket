@@ -190,6 +190,9 @@ final class GameObject
      */
     public array $mutations = [];
 
+    /** @var array{card: array, end: bool, was: array|null}|null What it is a copy of: its card data, whether until end of turn, and what it was a copy of before that. */
+    private ?array $copying = null;
+
     private ?CardDefinition $mutatedDefinition = null;
 
     /** @var string[] Abilities other cards give it now, written there by Game::giveAbilities(). */
@@ -285,7 +288,7 @@ final class GameObject
     public function battlefieldManaValue(): int
     {
         if (! $this->faceDown && $this->mutations === [] && $this->transformed
-            && ($this->card['layout'] ?? null) === 'transform' && $this->printed()->back !== null) {
+            && ($this->printed()->card['layout'] ?? null) === 'transform' && $this->printed()->back !== null) {
             return $this->printed()->cost->manaValue();
         }
 
@@ -314,8 +317,8 @@ final class GameObject
      */
     private function mergedCard(): array
     {
-        $cards = [$this->card, ...array_column($this->mutations, 'card')];
-        $top = $this->card;
+        $top = $this->copying['card'] ?? $this->card;
+        $cards = [$top, ...array_column($this->mutations, 'card')];
         foreach ($this->mutations as $mutation) {
             if ($mutation['over']) {
                 $top = $mutation['card'];
@@ -333,7 +336,39 @@ final class GameObject
      */
     public function printed(): CardDefinition
     {
-        return $this->definition ??= CardDefinition::of($this->card);
+        return $this->definition ??= CardDefinition::of($this->copying['card'] ?? $this->card);
+    }
+
+    /** Whether it is a copy of something else. */
+    public function isCopying(): bool
+    {
+        return $this->copying !== null;
+    }
+
+    /**
+     * Makes it a copy (rule 707): what it is changes, nothing about it does.
+     *
+     * @param array $card       What it is now, its differences included.
+     * @param bool  $endOfTurn Whether only until end of turn.
+     *
+     * @return void
+     */
+    public function becomeCopy(array $card, bool $endOfTurn = false): void
+    {
+        $was = $this->copying === null || ! $this->copying['end'] ? $this->copying['card'] ?? null : $this->copying['was'];
+        // Being a token is not copied.
+        $card = ['token' => (bool) ($this->card['token'] ?? false)] + $card;
+        $this->copying = ['card' => $card, 'end' => $endOfTurn, 'was' => $endOfTurn ? $was : null];
+        $this->definition = $this->faceDownDefinition = $this->mutatedDefinition = null;
+    }
+
+    /** Ends what it is a copy of until end of turn. */
+    public function endCopy(): void
+    {
+        if ($this->copying !== null && $this->copying['end']) {
+            $this->copying = $this->copying['was'] === null ? null : ['card' => $this->copying['was'], 'end' => false, 'was' => null];
+            $this->definition = $this->faceDownDefinition = $this->mutatedDefinition = null;
+        }
     }
 
     public function name(): string
@@ -396,6 +431,9 @@ final class GameObject
         $this->rebound = false;
         $this->mutations = [];
         $this->mutatedDefinition = null;
+        if ($this->copying !== null) {
+            $this->copying = $this->definition = $this->faceDownDefinition = null;
+        }
         $this->bestowed = false;
         $this->chosen = null;
         $this->enchantedPlayer = null;
@@ -473,6 +511,7 @@ final class GameObject
             'exiledBy' => $this->exiledBy,
             'rebound' => $this->rebound,
             'mutations' => $this->mutations,
+            'copying' => $this->copying,
             'bestowed' => $this->bestowed,
             'chosen' => $this->chosen,
             'given' => $this->given,
@@ -591,6 +630,12 @@ final class GameObject
         $object->stolenBy = isset($data['stolenBy']) ? (int) $data['stolenBy'] : null;
         $object->rebound = (bool) ($data['rebound'] ?? false);
         $object->mutations = array_values((array) ($data['mutations'] ?? []));
+        $copying = $data['copying'] ?? null;
+        if ($copying !== null && (! is_array($copying) || array_keys($copying) !== ['card', 'end', 'was'] || ! is_array($copying['card']) || ! is_string($copying['card']['type'] ?? null)
+            || ! is_bool($copying['end']) || $copying['was'] !== null && (! $copying['end'] || ! is_array($copying['was']) || ! is_string($copying['was']['type'] ?? null)))) {
+            throw new GameException('Invalid saved copy.');
+        }
+        $object->copying = $copying;
         $object->bestowed = (bool) ($data['bestowed'] ?? false);
         $object->chosen = isset($data['chosen']) ? (string) $data['chosen'] : null;
         $object->enchantedPlayer = isset($data['enchantedPlayer']) ? (int) $data['enchantedPlayer'] : null;

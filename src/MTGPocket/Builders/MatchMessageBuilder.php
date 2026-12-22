@@ -60,6 +60,13 @@ class MatchMessageBuilder extends PocketMessageBuilder
      */
     public const int MAX_BLOCK_PICKERS = 8;
 
+    /** How a choice of one object is asked, by what it is for; see {@see Game::choosePick()}. */
+    private const array PICKS = [
+        'populate' => ['status' => 'choose which token to populate for', 'select' => 'Copy this token…', 'prompt' => 'choose a creature token you control. You create a token that is a copy of it.'],
+        'copy' => ['status' => 'choose what to copy with', 'select' => 'Enter as a copy of…', 'prompt' => 'it may enter as a copy of one of these. If you choose none, it enters as itself.'],
+        'enchant' => ['status' => 'choose what to enchant with', 'select' => 'Enchant…', 'prompt' => 'it enters as an Aura. Choose what it enchants.'],
+    ];
+
     /**
      * A custom id for a match action.
      *
@@ -369,6 +376,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 'fabricate' => 'choose counters or Servos for '.$game->choiceAwaiting()['label'],
                 'optional_recover' => 'choose whether to pay recover '.$game->choiceAwaiting()['cost'].' for '.$game->choiceAwaiting()['label'],
                 'optional_madness' => 'choose whether to cast '.$game->objects[$game->choiceAwaiting()['object']]->name().' with Madness',
+                'pick' => self::PICKS[$game->choiceAwaiting()['why']]['status'].' '.$game->choiceAwaiting()['label'],
                 'sacrifice' => 'choose creatures to sacrifice',
                 'mode' => 'choose modes for '.$game->choiceAwaiting()['label'],
                 'attack' => 'declare attackers',
@@ -713,6 +721,25 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $message->addComponent($row);
                 break;
 
+            case 'pick':
+                $pick = $game->choiceAwaiting();
+                $savedPage = $choice['pick'] ?? [];
+                $lastPage = intdiv(count($pick['cards']) - 1, 25);
+                $page = ($savedPage['id'] ?? null) === $pick['id'] ? max(0, min($lastPage, (int) ($savedPage['page'] ?? 0))) : 0;
+                $message->addComponent(self::cardSelect($id('pick', (string) $pick['id']), self::PICKS[$pick['why']]['select'], array_slice($pick['cards'], $page * 25, 25), $cardOption, 1, 1));
+                $row = ActionRow::new();
+                if ($lastPage > 0) {
+                    $row->addComponent(Button::new(Button::STYLE_SECONDARY, $id('pickpage', (string) $pick['id'], (string) ($page - 1)))->setLabel('Previous page')->setDisabled($page === 0))
+                        ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('pickpage', (string) $pick['id'], (string) ($page + 1)))->setLabel('Next page')->setDisabled($page === $lastPage));
+                }
+                if ($pick['may']) {
+                    $row->addComponent(Button::new(Button::STYLE_SECONDARY, $id('picknone', (string) $pick['id']))->setLabel('Choose none'));
+                }
+                if ($lastPage > 0 || $pick['may']) {
+                    $message->addComponent($row);
+                }
+                break;
+
             case 'optional_madness':
                 $optional = $game->choiceAwaiting();
                 if (isset($choice['cast'])) {
@@ -936,6 +963,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
 
         return match ($decision) {
+            'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
             'sacrifice' => self::sacrificePrompt($game, $choice),
             'ward_payment' => '**'.$game->choiceAwaiting()['label'].'**: you may pay this cost. Declining counters only the referenced spell or ability if it is still counterable. This ability does not target.',
             'trigger_order' => 'Choose the next ability to put on the stack from your simultaneous group. Earlier selections resolve later; other controllers keep their active-player order.',

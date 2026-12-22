@@ -81,6 +81,9 @@ final class PanelActions
             'trigpage' => $this->triggerOrderPage($matchId, $playerId, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0)),
             'damageorder' => $act(fn (Game $game, int $seat) => $game->chooseDamageOrder($seat, (int) ($args[0] ?? 0), $values[0] ?? '')),
             'entrylife' => $act(fn (Game $game, int $seat) => $game->chooseEntryLife($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
+            'pick' => $act(fn (Game $game, int $seat) => $game->choosePick($seat, (int) ($args[0] ?? 0), $ints[0] ?? 0)),
+            'picknone' => $act(fn (Game $game, int $seat) => $game->choosePick($seat, (int) ($args[0] ?? 0), null)),
+            'pickpage' => $this->pickPage($matchId, $playerId, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0)),
             'fabricate' => $act(fn (Game $game, int $seat) => $game->chooseFabricate($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
             'recover' => $act(fn (Game $game, int $seat) => $game->chooseRecover($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
             'madness' => ($args[1] ?? '') === 'decline'
@@ -129,6 +132,21 @@ final class PanelActions
                 throw new GameException('That trigger-order page is unavailable.');
             }
             $match->choices[$playerId]['triggerOrder'] = ['id' => $choiceId, 'page' => $page];
+        }), false];
+    }
+
+    /** Page navigation changes presentation only. */
+    private function pickPage(string $matchId, string $playerId, int $choiceId, int $page): array
+    {
+        return [$this->matches->act($matchId, $playerId, function (Game $game, int $seat, MatchRecord $match) use ($playerId, $choiceId, $page): void {
+            $choice = $game->choiceAwaiting();
+            if ($game->decision($seat) !== 'pick' || ($choice['id'] ?? null) !== $choiceId) {
+                throw new GameException('That choice is no longer available to you.');
+            }
+            if ($page < 0 || $page > intdiv(count($choice['cards']) - 1, 25)) {
+                throw new GameException('That page is unavailable.');
+            }
+            $match->choices[$playerId]['pick'] = ['id' => $choiceId, 'page' => $page];
         }), false];
     }
 

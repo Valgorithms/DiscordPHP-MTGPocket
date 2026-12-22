@@ -50,6 +50,7 @@ final class AutoPlayer
             'scry', 'surveil' => self::arrange($game, $seat),
             'look' => self::look($game, $seat),
             'entry_life' => self::entryLife($game, $seat),
+            'pick' => self::pick($game, $seat),
             'mode' => self::mode($game, $seat),
             'attack' => self::attack($game, $seat),
             'block' => self::block($game, $seat),
@@ -57,6 +58,13 @@ final class AutoPlayer
             'priority' => self::priority($game, $seat),
             default => false,
         };
+    }
+
+    private static function pick(Game $game, int $seat): bool
+    {
+        $game->choosePick($seat, $game->choiceAwaiting()['id'], $game->choiceAwaiting()['cards'][0]);
+
+        return true;
     }
 
     private static function mulligan(Game $game, int $seat): bool

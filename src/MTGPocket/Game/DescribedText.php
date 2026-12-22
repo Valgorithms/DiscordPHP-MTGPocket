@@ -89,9 +89,9 @@ trait DescribedText
      */
     private static function standIns(string $line, int $names, ?CardDefinition $card = null): array
     {
-        // `Create a 1/1 white Soldier creature token` and `becomes a 3/3 blue Dragon creature` say what something is, not which.
+        // `Create a 1/1 white Soldier creature token` and `becomes a 3/3 blue Dragon creature`, or how a copy differs, say what something is, not which.
         $skipped = [];
-        if (preg_match_all('/\b[Cc]reates? [^.]*?\btokens?\b(?: named [\w\' ]+)?(?: with [^.]*)?|\b[\dX]+\/[\dX]+ [^.]*?(?:creatures?|tokens?)\b/', $line, $m, PREG_OFFSET_CAPTURE)) {
+        if (preg_match_all('/\b[Cc]reates? [^.]*?\btokens?\b(?: named [\w\' ]+)?(?: with [^.]*)?|\b[\dX]+\/[\dX]+ [^.]*?(?:creatures?|tokens?)\b|, except [^.]*/', $line, $m, PREG_OFFSET_CAPTURE)) {
             foreach ($m[0] as [$text, $at]) {
                 $skipped[] = [$at, $at + strlen($text)];
             }

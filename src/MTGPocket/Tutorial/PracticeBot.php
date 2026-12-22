@@ -123,6 +123,20 @@ final class PracticeBot
                 $game->chooseSacrifice($seat, $choice['id'], array_slice($cards, 0, $choice['count']));
 
                 return true;
+            case 'pick':
+                // The best of them: the biggest creature, or what costs the most.
+                $choice = $game->choiceAwaiting();
+                $worth = function (int $id) use ($game, $seat): array {
+                    $object = $game->objects[$id];
+                    $card = $object->definition();
+
+                    return [$object->controller === $seat || ! $card->isLegendary(), $card->isCreature() ? $game->power($object) + $game->toughness($object) : 0, $card->cost->manaValue(), -$id];
+                };
+                $cards = $choice['cards'];
+                usort($cards, fn (int $a, int $b) => $worth($b) <=> $worth($a));
+                $game->choosePick($seat, $choice['id'], $cards[0]);
+
+                return true;
             case 'optional_madness':
                 $choice = $game->choiceAwaiting();
                 $card = $game->objects[$choice['object']]->printed();
@@ -358,6 +372,14 @@ final class PracticeBot
 
     private static function attack(Game $game, int $seat): bool
     {
+        $game->declareAttackers($seat, $game->asItIs(fn (): array => self::attackers($game, $seat)));
+
+        return true;
+    }
+
+    /** @return int[] */
+    private static function attackers(Game $game, int $seat): array
+    {
         $opponent = $game->opponent($seat);
         $blockers = array_filter($game->permanents($opponent), fn (GameObject $o) => $game->isCreature($o) && ! $o->tapped);
         $attackers = array_map(fn (int $id) => $game->objects[$id], $game->attackCandidates());
@@ -381,17 +403,25 @@ final class PracticeBot
                 $chosen[] = $attacker->id;
             }
         }
-        $game->declareAttackers($seat, $chosen);
+
+        return $chosen;
+    }
+
+    private static function block(Game $game, int $seat): bool
+    {
+        $game->declareBlockers($seat, $game->asItIs(fn (): array => self::blocks($game, $seat)));
 
         return true;
     }
 
-    private static function block(Game $game, int $seat): bool
+    /** @return array<int, int> Attackers by the id of what blocks them. */
+    private static function blocks(Game $game, int $seat): array
     {
         $incoming = array_sum(array_map(fn (int $id) => $game->power($game->objects[$id]), array_keys($game->attackers)));
         $lethal = $incoming >= $game->players[$seat]->life;
 
         $blocks = [];
+        $candidates = $game->blockCandidates();
         $attackers = array_map(fn (int $id) => $game->objects[$id], array_keys($game->attackers));
         usort($attackers, fn (GameObject $a, GameObject $b) => $game->power($b) <=> $game->power($a));
         foreach ($attackers as $attacker) {
@@ -400,7 +430,7 @@ final class PracticeBot
                 continue;
             }
             $choice = null;
-            foreach ($game->blockCandidates() as $blockerId) {
+            foreach ($candidates as $blockerId) {
                 $blocker = $game->objects[$blockerId];
                 if (isset($blocks[$blockerId]) || ! $game->canBlock($blocker, $attacker)) {
                     continue;
@@ -421,9 +451,8 @@ final class PracticeBot
                 $lethal = $incoming >= $game->players[$seat]->life;
             }
         }
-        $game->declareBlockers($seat, $blocks);
 
-        return true;
+        return $blocks;
     }
 
     /**

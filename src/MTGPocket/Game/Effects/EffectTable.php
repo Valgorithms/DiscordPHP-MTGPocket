@@ -90,6 +90,8 @@ final class EffectTable
         'embalm' => 'effectEmbalm',
         'offspring' => 'effectOffspring',
         'copy_token' => 'effectCopyToken',
+        'become_copy' => 'effectBecomeCopy',
+        'populate' => 'effectPopulate',
         'job_select' => 'effectJobSelect',
         'amass' => 'effectAmass',
         'incubate' => 'effectIncubate',
