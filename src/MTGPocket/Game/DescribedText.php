@@ -34,6 +34,9 @@ trait DescribedText
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
     private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
 
+    /** Those that a card never has, whatever is printed on it. */
+    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|counter:)/';
+
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
     private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_)/';
 
@@ -348,6 +351,9 @@ trait DescribedText
         if (! preg_match("/^(\\??(?:[^{}]*&)?)(card:)?sub:{$name}(?:\\|(?:card:)?changeling)?((?:&[^{}]*)?)$/", $value, $m)) {
             return null;
         }
+
+        // The power and keywords of a card in a graveyard are those printed on it.
+        $live = $live && ! (str_contains($m[1], 'graveyard&') && ! preg_match(self::MOVING, $selector));
 
         return $m[2] === '' ? $m[1].$selector.$m[3] : ($live || preg_match('/&(?:you|opp)$/', $selector) ? null : $m[1].Selector::ofCard($selector).$m[3]);
     }

@@ -170,6 +170,24 @@ trait PermanentEffects
     {
     }
 
+    /** `reflexive`: `When you do, …` triggers as the rest resolves, and gets its targets then (rule 603.12). */
+    private function effectReflexive(EffectContext $fx): void
+    {
+        // `Sacrifice CARDNAME. When you do, …`: not when it was gone already.
+        if (isset($fx->effect['once']) && array_filter($this->happened, fn (array $fact) => $fact[0] === $fx->effect['once'] && $fact[2] === $fx->source->id) === []) {
+            return;
+        }
+        $this->pendingTriggers[] = [
+            'source' => $fx->source->id,
+            'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation,
+            'controller' => $fx->controller,
+            'effects' => $fx->effect['effects'],
+            'kinds' => self::targetKindsOf($fx->effect['effects']),
+            'label' => "{$fx->source->name()}'s ability",
+            'text' => str_replace('CARDNAME', $fx->source->name(), $fx->effect['text']),
+        ] + ($fx->x > 0 ? ['x' => $fx->x] : []);
+    }
+
     /** `transform` */
     private function effectTransform(EffectContext $fx): void
     {

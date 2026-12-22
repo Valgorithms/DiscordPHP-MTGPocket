@@ -11324,9 +11324,8 @@ final class ModernCardTextTest extends GameTestCase
         $card = $this->hand(0, 'Lightning Bolt');
         $game->cast(0, $this->put(0, 'Discard Zap Lite', GameObject::HAND));
         $this->resolve();
-        $game->chooseTriggerTargets(0, ["o:{$bears}"]);
         $this->resolve();
-        $this->assertSame('discard', $game->decision(0));
+        $this->assertSame('discard', $game->decision(0), 'The target is chosen afterwards (rule 603.12).');
         $this->assertTrue($game->choiceAwaiting()['may']);
         $game->discard(0, []);
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($bears), 'No discard, no damage.');
@@ -11334,13 +11333,16 @@ final class ModernCardTextTest extends GameTestCase
 
         $game->cast(0, $this->put(0, 'Discard Zap Lite', GameObject::HAND));
         $this->resolve();
-        $game->chooseTriggerTargets(0, ["o:{$bears}"]);
         $this->resolve();
         $saved = Game::fromArray(json_decode(json_encode($game->toArray()), true));
-        $saved->discard(0, [$card]);
-        $this->assertSame(GameObject::GRAVEYARD, $saved->objects[$card]->zone);
+        foreach ([$saved, $game] as $played) {
+            $played->discard(0, [$card]);
+            $this->assertSame(GameObject::GRAVEYARD, $played->objects[$card]->zone);
+            $played->chooseTriggerTargets(0, ["o:{$bears}"]);
+            $played->pass(0);
+            $played->pass(1);
+        }
         $this->assertSame(GameObject::GRAVEYARD, $saved->objects[$bears]->zone, 'Discarded after a restart: 2 damage.');
-        $game->discard(0, [$card]);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($bears));
 
         // Pay 2 life to draw, while 10 or more is left; mill two to draw.
