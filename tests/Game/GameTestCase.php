@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Tests\Game;
 
 use MTGPocket\Cards\BasicLands;
+use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\Step;
@@ -202,6 +203,36 @@ Equip {1}", 'colors' => []],
     protected function life(int $seat): int
     {
         return $this->game->players[$seat]->life;
+    }
+
+    /**
+     * A card made for a test, whose whole text must be read. It is free, and a 2/2 when it is a creature.
+     *
+     * @param int                  $seat
+     * @param string               $type
+     * @param string               $text
+     * @param array<string, mixed> $more What else the card says, such as its `manaCost`.
+     * @param string               $zone
+     *
+     * @return int
+     */
+    protected function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
+    {
+        static $made = 0;
+        $card = $more + ['name' => 'Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
+        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
+
+        return $this->game->addCard($seat, $card, $zone)->id;
+    }
+
+    /** Resolves the stack, saving and loading before every step, until it is done or a player must choose. */
+    protected function settle(): void
+    {
+        for ($i = 0; $i < 12 && $this->game->stack !== [] && $this->game->choiceAwaiting() === null && $this->game->pendingTriggers === []; $i++) {
+            $this->restore();
+            $this->resolveOne();
+        }
+        $this->restore();
     }
 
     /** Both players pass priority once, resolving the top of the stack. */

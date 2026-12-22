@@ -1613,13 +1613,27 @@ final class Game
         if ($this->whyNotCast($seat, $id, $options) !== null) {
             return false;
         }
-        foreach ($this->castKinds($this->objects[$id]->printed(), $options) as $kind) {
-            if ($this->targetOptions($seat, $kind) === []) {
+        if (! $this->hasCastTargets($seat, $id, $options)) {
+            return false;
+        }
+
+        return $this->paymentFor($seat, $id, 0, $options) !== null;
+    }
+
+    /** Whether each target of a spell has something to choose; for `mana value X`, with an X its caster can pay. */
+    private function hasCastTargets(int $seat, int $id, array $options): bool
+    {
+        $kinds = $this->castKinds($this->objects[$id]->printed(), $options);
+        if (str_contains(implode(' ', $kinds), '_#')) {
+            $kinds = self::kindsForX($kinds, $this->maxX($seat, $id, 20, $options), true);
+        }
+        foreach ($kinds as $kind) {
+            if ($this->targetOptions($seat, $kind, null, str_contains($kind, '_#') ? $id : null) === []) {
                 return false;
             }
         }
 
-        return $this->paymentFor($seat, $id, 0, $options) !== null;
+        return true;
     }
 
     private function whyNotCast(int $seat, int $id, array $options, ?array $madnessChoice = null): ?string
@@ -1932,19 +1946,21 @@ final class Game
      * @param CardDefinition $card
      * @param string|array   $how
      * @param ?Game          $game For the targets of the cards spliced onto it.
+     * @param int|null       $x    The X it is cast with, once chosen.
      *
      * @return string[]
      */
-    public static function castTargetKinds(CardDefinition $card, string|array $how, ?Game $game = null): array
+    public static function castTargetKinds(CardDefinition $card, string|array $how, ?Game $game = null, ?int $x = null): array
     {
         $options = self::castOptions($how);
-
-        return match (true) {
+        $kinds = match (true) {
             $options['faceDown'], $options['alt'] === 'overload' => [],
             $options['bestowed'] => [$card->bestow['enchant']],
             $options['alt'] === 'mutate' => ['mutate_host'],
             default => [...$card->targetKinds($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)), ...($game === null ? [] : self::targetKindsOf($game->splicedEffects($options['splice'])))],
         };
+
+        return $x === null ? $kinds : self::kindsForX($kinds, $x);
     }
 
     /**
@@ -2553,7 +2569,7 @@ final class Game
             throw new GameException("{$card->name} has no X to choose.");
         }
 
-        $kinds = $this->castKinds($card, $options);
+        $kinds = self::kindsForX($this->castKinds($card, $options), $x);
         $targets = array_values($targets);
         $effects = $options['faceDown'] || $options['bestowed'] || $options['alt'] === 'mutate' || $card->aura !== null ? []
             : [...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])];
@@ -3969,6 +3985,7 @@ final class Game
             $card->aura !== null => [$card->aura['enchant']],
             default => self::targetKindsOf($effects),
         };
+        $kinds = self::kindsForX($kinds, (int) ($item['x'] ?? 0));
         $name = $ability ? $item['label'] : $object->name();
 
         // A spell or ability whose targets are all illegal does not resolve (rule 608.2b).
@@ -4754,6 +4771,12 @@ final class Game
             $target = $this->followed[$target];
         }
         $effect = $this->settled($effect, $source, $controller, $target, $sourceIncarnation);
+        // `Destroy each creature with mana value X or less.`: what a selector counts, as it is now.
+        foreach ($effect as $key => $value) {
+            if (is_string($value) && str_contains($value, '_#')) {
+                $effect[$key] = $this->countedOut($value, $source, $controller, $x, $sourceIncarnation);
+            }
+        }
         // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.
         if (isset($effect['among'])) {
             $cards = array_values(array_map(fn (GameObject $o) => $o->id, $this->selected(Selector::group($effect['among']), $controller, $source)));
@@ -5293,12 +5316,13 @@ final class Game
                 default => $this->eventAmount,
             };
             array_walk_recursive($effects, function (&$value, $key) use ($many): void {
-                if ($key === 'xIs' && is_string($value)) {
-                    $value = str_replace('that_many', (string) $many, $value);
+                if (is_string($value)) {
+                    $value = $key === 'xIs' ? str_replace('that_many', (string) $many, $value)
+                        : Selector::count($value, fn (string $count) => str_replace('that_many', (string) $many, $count));
                 }
             });
         }
-        if (preg_match('/\bthat (?:power|toughness|mv|spent|spent_colors)\b/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors)\b/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -5374,6 +5398,10 @@ final class Game
             };
             $ability['effects'] = array_map($about, $ability['effects']);
             $ability['effects'] = $this->tellingEvent($ability['effects'], $event, $source, $incarnation, $context);
+            // `When CARDNAME dies, return target creature card with mana value less than or equal to CARDNAME's power …`: as it was.
+            if ($incarnation !== null && $incarnation !== $source->incarnation) {
+                $ability['effects'] = $this->telling($ability['effects'], 'self', "o:{$source->id}:{$incarnation}");
+            }
             if (isset($ability['subtype']) && (($ability['other'] ?? false) && $context === $source->id
                 || (Selector::described($ability['subtype']) !== null
                     ? ! isset($this->objects[$context]) || ! $this->objectFits($this->objects[$context], $ability['subtype'], $contextCharacteristics, $source)
@@ -5459,7 +5487,7 @@ final class Game
                 'incarnation' => $incarnation ?? $source->incarnation,
                 'controller' => $controller,
                 'effects' => $ability['effects'],
-                'kinds' => self::targetKindsOf($ability['effects']),
+                'kinds' => self::kindsForX(self::targetKindsOf($ability['effects']), $x),
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
             ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
@@ -5635,7 +5663,7 @@ final class Game
     {
         $trigger = $this->pendingTriggers[0];
         $trigger['effects'] = $this->modeEffects($trigger, $modes);
-        $trigger['kinds'] = self::targetKindsOf($trigger['effects']);
+        $trigger['kinds'] = self::kindsForX(self::targetKindsOf($trigger['effects']), (int) ($trigger['x'] ?? 0));
         $trigger['text'] = implode(' and ', array_map(fn (int $mode) => rtrim(str_replace('CARDNAME', $this->objects[$trigger['source']]->name(), $trigger['modes'][$mode]['text']), '.'), $modes)).'.';
         unset($trigger['modes'], $trigger['choose']);
         $this->pendingTriggers[0] = $trigger;
@@ -5858,13 +5886,36 @@ final class Game
         }
         $object = $this->objects[$id];
         $ability = $object->definition()->activated[$index];
-        foreach (self::targetKindsOf($ability['effects']) as $kind) {
+        foreach ($this->abilityKinds($seat, $id, $index) as $kind) {
             if ($this->targetOptions($seat, $kind, null, $id) === []) {
                 return false;
             }
         }
 
         return $this->abilityPayment($seat, $object, $ability) !== null;
+    }
+
+    /**
+     * The targets an ability needs. For `mana value X`, whatever an X its
+     * controller can pay would allow: X follows from the targets.
+     *
+     * @param int $seat
+     * @param int $id
+     * @param int $index Among the card's {@see CardDefinition::$activated}.
+     *
+     * @return string[]
+     */
+    public function abilityKinds(int $seat, int $id, int $index): array
+    {
+        $object = $this->objects[$id];
+        $ability = $object->definition()->activated[$index];
+        $kinds = self::targetKindsOf($ability['effects']);
+        if (preg_match('/_#(?:\S*,)?x\b/', implode(' ', $kinds))) {
+            $this->abilityPayment($seat, $object, $ability);
+            $kinds = self::kindsForX($kinds, $this->abilityX, true);
+        }
+
+        return $kinds;
     }
 
     /**
@@ -6313,7 +6364,7 @@ final class Game
      *
      * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>}|null
      */
-    private function abilityPayment(int $seat, GameObject $object, array $ability, string $wardMana = '', int $wardLife = 0, ?array $targets = null): ?array
+    private function abilityPayment(int $seat, GameObject $object, array $ability, string $wardMana = '', int $wardLife = 0, ?array $targets = null, int $most = 20): ?array
     {
         // Reserve the source for its tap or untap cost rather than using it to produce mana.
         $exclude = (($ability['cost']['tap'] ?? false) || ($ability['cost']['untap'] ?? false)) ? [$object->id] : [];
@@ -6330,8 +6381,9 @@ final class Game
         if (! str_contains($mana, '{X}')) {
             return $this->payFor($seat, $mana.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor));
         }
-        // X is as much as can be paid, and at least 1.
-        for ($n = min(20, count($this->permanents($seat)) + $this->players[$seat]->manaPool->total()); $n >= 1; $n--) {
+        // X is as much as can be paid, and at least 1 unless a token's mana value could be meant.
+        $least = preg_match('/_#(?:[^"]*,)?x\b/', (string) json_encode($ability['effects'])) ? 0 : 1;
+        for ($n = min($most, count($this->permanents($seat)) + $this->players[$seat]->manaPool->total()); $n >= $least; $n--) {
             $cost = str_replace('{X}', "{{$n}}", $mana);
             if (($payment = $this->payFor($seat, $cost.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($cost, $tax, $floor))) !== null) {
                 $this->abilityX = $n;
@@ -6365,7 +6417,7 @@ final class Game
         }
         $object = $this->objects[$id];
         $ability = $object->definition()->activated[$index];
-        $kinds = self::targetKindsOf($ability['effects']);
+        $kinds = $this->abilityKinds($seat, $id, $index);
         $targets = array_values($targets);
         $label = "{$object->name()}'s ability";
         $this->checkTargets($kinds, $targets, $seat, $label, $object, $ability['effects']);
@@ -6380,6 +6432,17 @@ final class Game
         $x = $this->abilityX;
         if ($payment === null) {
             throw new GameException('You cannot pay '.(($ability['cost']['mana'] ?? '').$wardMana ?: 'that cost').'.');
+        }
+        // `Destroy target artifact with mana value X.`: the most X that fits the targets.
+        $needs = self::targetKindsOf($ability['effects']);
+        if ($needs !== self::kindsForX($needs, 0)) {
+            while ($payment !== null && array_filter(self::kindsForX($needs, $x), fn (string $kind, int $slot) => ! $this->isLegalTarget($kind, $targets[$slot], $seat, null, $object), ARRAY_FILTER_USE_BOTH) !== []) {
+                $payment = $this->abilityPayment($seat, $object, $ability, $wardMana, $wardLife, $frozenTargets, $x - 1);
+                $x = $this->abilityX;
+            }
+            if ($payment === null) {
+                throw new GameException("No X you can pay for ".lcfirst($label).' fits those targets.');
+            }
         }
 
         $player = $this->players[$seat];
@@ -6575,6 +6638,8 @@ final class Game
      */
     public function isLegalTarget(string $kind, string $target, int $controller, ?int $self = null, ?GameObject $source = null): bool
     {
+        // `with power less than or equal to the number of creatures you control`
+        $kind = $this->countedOut($kind, $source, $controller);
         // `up to one target …`: `?kind`, and `-` when none is chosen.
         if (str_starts_with($kind, '?')) {
             if ($target === '-') {
@@ -6667,6 +6732,7 @@ final class Game
     public function targetOptions(int $seat, string $kind, ?int $self = null, ?int $source = null): array
     {
         $from = $source === null ? null : ($this->objects[$source] ?? null);
+        $kind = $this->countedOut($kind, $from, $seat);
         $options = [];
         foreach (array_keys($this->players) as $player) {
             $options[] = "p:{$player}";

@@ -43,6 +43,7 @@ trait ObjectSelection
     private function selects(GameObject $object, array|string $selector, int $controller, ?GameObject $source = null): bool
     {
         return Selector::fits($selector, function (string $term) use ($object, $controller, $source): bool {
+            $term = $this->countedOut($term, $source, $controller);
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
 
             return match ($name) {
@@ -160,6 +161,7 @@ trait ObjectSelection
         $counters = $gone ? $object->lastKnownDamage[array_key_last($object->lastKnownDamage)]['object']['counters'] ?? [] : $object->counters;
 
         return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters): bool {
+            $term = $source === null ? $term : $this->countedOut($term, $source, $source->controller);
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
             $onField = $object->zone === GameObject::BATTLEFIELD;
 

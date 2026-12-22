@@ -32,16 +32,6 @@ final class DescribedTextTest extends GameTestCase
         $this->newGame();
     }
 
-    /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
-    {
-        static $made = 0;
-        $card = $more + ['name' => 'Described Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
-        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
-
-        return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
     /** Casts a spell with one target and resolves it. */
     private function castAt(string $text, int ...$targets): int
     {
@@ -62,7 +52,7 @@ final class DescribedTextTest extends GameTestCase
     }
 
     /** Whatever follows from what happened: state, triggers and their resolution. */
-    private function settle(): void
+    protected function settle(): void
     {
         for ($i = 0; $i < 10 && $this->game->stack !== []; $i++) {
             $this->restore();

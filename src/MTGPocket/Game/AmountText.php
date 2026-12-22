@@ -76,7 +76,7 @@ trait AmountText
      *
      * @return string|null
      */
-    private static function quantity(string $text): ?string
+    public static function quantity(string $text): ?string
     {
         $text = (string) preg_replace('/\bone plus\b/', '1 plus', $text);
         if (isset(self::QUANTITIES[$text])) {
@@ -434,7 +434,7 @@ trait AmountText
      */
     private static function asksFor(array $effects, string $which): bool
     {
-        return (bool) preg_match('/"(?:xIs|times)":"(?:[^"]* )?'.$which.' (?:power|toughness|mv)/', (string) json_encode($effects));
+        return (bool) preg_match('/"(?:xIs|times)":"(?:[^"]* )?'.$which.' (?:power|toughness|mv)|_#(?:[^"]*,)?'.$which.',(?:power|toughness|mv)/', (string) json_encode($effects));
     }
 
     /**

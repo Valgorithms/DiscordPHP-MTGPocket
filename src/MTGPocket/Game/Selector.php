@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
  * Terms about the card: a type (`creature`, `land`, `instant`, …), `basic`,
  * `basic_land`, `snow`, `legendary`, `token`, `colorless`, `multicolored`,
  * `monocolored`, `historic`, `color:W`, `sub:Elf`, `changeling`, `x_cost`, `any`, and
- * `mv_le_3`, `pow_ge_4`, `tou_lt_2`. Terms about the object: `you`, `opp`,
+ * `mv_le_3`, `pow_ge_4`, `tou_lt_2`, `mv_is_1`, or a count such as `mv_le_#board,you,[land]`. Terms about the object: `you`, `opp`,
  * `owned`, `other`, `id:12`, `tapped`, `attacking`, `blocking`, `enchanted`, `equipped`,
  * `modified`, `countered`, `counter:charge` (or `counter:any`), `flier`, `kw:trample`, `graveyard`, and `card:` in
  * front of a card term for the printed card. {@see ObjectSelection} says what
@@ -209,6 +209,9 @@ final class Selector
         'other creature' => 'creature&other',
         'countered creature' => 'creature&countered',
     ];
+
+    /** How the characters of a count are written inside a selector. */
+    private const array WITHIN = [' ' => ',', '&' => '^', '|' => '~', ':' => ';', '{' => '[', '}' => ']'];
 
     /** Kinds with an object id are new for each game, so the cache is emptied when it is full. */
     private const int CACHED = 2000;
@@ -449,7 +452,7 @@ final class Selector
      */
     public static function number(string $term): ?array
     {
-        return preg_match('/^(mv|pow|tou)_(lt|le|ge)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
+        return preg_match('/^(mv|pow|tou)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
     }
 
     /**
@@ -468,7 +471,42 @@ final class Selector
             'lt' => $value < $limit,
             'le' => $value <= $limit,
             'ge' => $value >= $limit,
+            'is' => $value === $limit,
         };
+    }
+
+    /**
+     * A number term whose number has yet to be counted: `mv_le_#board,you,[land]`.
+     *
+     * @param string $how   Such as `mv_le`.
+     * @param string $count See {@see AmountText}, and `x` for the X of a cost.
+     *
+     * @return string
+     */
+    public static function counted(string $how, string $count): string
+    {
+        return "{$how}_#".strtr($count, self::WITHIN);
+    }
+
+    /**
+     * A text with every count in its selectors replaced by what it comes to.
+     *
+     * @param string                    $text
+     * @param callable(string): ?string $count Gets a count and returns its number, another count, or null to leave it.
+     *
+     * @return string
+     */
+    public static function count(string $text, callable $count): string
+    {
+        return ! str_contains($text, '_#') ? $text : (string) preg_replace_callback('/(?<=_)#([\w,;^~\[\]*+-]+)/', function (array $m) use ($count): string {
+            $is = $count(strtr($m[1], array_flip(self::WITHIN)));
+
+            return match (true) {
+                $is === null => $m[0],
+                (bool) preg_match('/^-?\d+$/', $is) => $is,
+                default => '#'.strtr($is, self::WITHIN),
+            };
+        }, $text);
     }
 
     /** @param array<string, string> $patterns */

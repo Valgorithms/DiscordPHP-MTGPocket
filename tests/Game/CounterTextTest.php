@@ -32,26 +32,6 @@ final class CounterTextTest extends GameTestCase
         $this->newGame();
     }
 
-    /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
-    {
-        static $made = 0;
-        $card = $more + ['name' => 'Counter Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
-        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
-
-        return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
-    /** Resolves the stack, saving and loading before every step, until it is done or a player must choose. */
-    private function settle(): void
-    {
-        for ($i = 0; $i < 12 && $this->game->stack !== [] && $this->game->choiceAwaiting() === null && $this->game->pendingTriggers === []; $i++) {
-            $this->restore();
-            $this->resolveOne();
-        }
-        $this->restore();
-    }
-
     /** Casts a free spell with a text, and resolves it. */
     private function does(string $text, array $targets = [], string $type = 'Sorcery'): int
     {

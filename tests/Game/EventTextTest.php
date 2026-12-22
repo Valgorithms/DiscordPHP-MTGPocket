@@ -36,16 +36,6 @@ final class EventTextTest extends GameTestCase
         $this->newGame();
     }
 
-    /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
-    {
-        static $made = 0;
-        $card = $more + ['name' => 'Waiting Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
-        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
-
-        return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
     /** An enchantment of Alice's that gains her 1 life whenever something happens. */
     private function watch(string $event, int $seat = 0): int
     {
@@ -63,7 +53,7 @@ final class EventTextTest extends GameTestCase
     }
 
     /** Resolves the stack, saving and loading before every step. */
-    private function settle(): void
+    protected function settle(): void
     {
         for ($i = 0; $i < 12 && $this->game->stack !== []; $i++) {
             $this->restore();

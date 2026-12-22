@@ -2981,7 +2981,7 @@ final class TextParser
             return false;
         }
         $effects = self::effects($text);
-        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', (string) json_encode($effects))
+        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', (string) json_encode($effects)) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
             || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;

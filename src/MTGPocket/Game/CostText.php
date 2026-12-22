@@ -98,7 +98,7 @@ trait CostText
         } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from (CARDNAME|(?:an?|among|another) (.+))$/", $text, $m) && ($m[2] ?? '') !== 'loyalty'
             && ($m[3] === 'CARDNAME' || ($what = self::costKind($m[4], ' you control')) !== null)) {
             $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ($m[3] === 'CARDNAME' ? [] : ['what' => $what] + (str_starts_with($m[3], 'another') ? ['other' => true] : []));
-        } elseif (preg_match('/^put a (-1\/-1) counter on (CARDNAME|a creature you control)$/', $text, $m)) {
+        } elseif (preg_match('/^put an? ([+-]1\/[+-]1|[a-z]+) counter on (CARDNAME|a creature you control)$/', $text, $m)) {
             $item = ['do' => 'put', 'n' => 1, 'kind' => $m[1]] + ($m[2] === 'CARDNAME' ? [] : ['what' => '{creature}']);
         } elseif (preg_match('/^blight (\d+)$/', $text, $m)) {
             // Blight N (Lorwyn Eclipsed): N -1/-1 counters on a creature you control.
@@ -182,7 +182,7 @@ trait CostText
      */
     public static function sacrificeCounts(array $effects): ?string
     {
-        return preg_match('/\bsacrificed (power|toughness|mv)\b/', (string) json_encode($effects), $m) ? $m[1] : null;
+        return preg_match('/\bsacrificed[ ,](power|toughness|mv)\b/', (string) json_encode($effects), $m) ? $m[1] : null;
     }
 
     /**

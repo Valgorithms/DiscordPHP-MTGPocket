@@ -92,6 +92,7 @@ trait DescribedText
      */
     private static function standIns(string $line, int $names, ?CardDefinition $card = null): array
     {
+        $line = self::withoutX($line);
         // `Create a 1/1 white Soldier creature token` and `becomes a 3/3 blue Dragon creature`, or how a copy differs, say what something is, not which.
         $skipped = [];
         if (preg_match_all('/\b[Cc]reates? [^.]*?\btokens?\b(?: named [\w\' ]+)?(?: with [^.]*)?|\b[\dX]+\/[\dX]+ [^.]*?(?:creatures?|tokens?)\b|, except [^.]*/', $line, $m, PREG_OFFSET_CAPTURE)) {
@@ -103,7 +104,7 @@ trait DescribedText
         $end = 0;
         preg_match_all('/(?<![\w\'’\/{-])[A-Za-z][A-Za-z\'-]*/', $line, $words, PREG_OFFSET_CAPTURE);
         foreach ($words[0] as [, $at]) {
-            if ($at < $end || array_filter($skipped, fn (array $span) => $at >= $span[0] && $at < $span[1]) !== [] || ($read = ObjectText::read(substr($line, $at))) === null) {
+            if ($at < $end || array_filter($skipped, fn (array $span) => $at >= $span[0] && $at < $span[1]) !== [] || ($read = ObjectText::read(substr($line, $at), true)) === null) {
                 continue;
             }
             $end = $at + $read['length'];
@@ -224,9 +225,89 @@ trait DescribedText
                     $read['triggered'][] = ['event' => 'dies'] + array_diff_key($ability, ['subtype' => 0, 'other' => 0]);
                 }
             }
+
+            return self::countedFor($read, $card);
         }
 
         return $read;
+    }
+
+    /**
+     * `with mana value X or less, where X is …` as `with mana value less than or equal to …`,
+     * so that a description says all there is to know about what it describes.
+     *
+     * @param string $line
+     *
+     * @return string
+     */
+    private static function withoutX(string $line): string
+    {
+        // `return to your hand target card in your graveyard with …`, `Creatures with … can't block CARDNAME`: said the other way around.
+        $line = (string) preg_replace([
+            '/\b([Rr]eturn|[Pp]ut) (to the battlefield|onto the battlefield|to your hand) target ([^.]+? cards?) in your graveyard( with [^.]+)?(?=\.|$)/',
+            '/\b([Rr]eturn) to their owners\' hands (all [^.]+)(?=\.|$)/',
+            '/^Creatures (with [^.]+?) can\'t block (?:CARDNAME|it)\.$/',
+            '/^Each creature (with [^.]+?) can\'t /',
+        ], ['$1 target $3$4 from your graveyard $2', '$1 $2 to their owners\' hands', 'CARDNAME can\'t be blocked by creatures $1.', 'Creatures $1 can\'t '], $line);
+
+        return (string) preg_replace_callback('/([^.]*?)\b(power|toughness|mana value) X( or less| or greater)?(?![\w\'-])([^.]*?), where X is ([^.]+)/', function (array $m): string {
+            if (($found = self::amountUpTo($m[5], self::quantity(...))) === null) {
+                return $m[0];
+            }
+            $is = substr($m[5], 0, strlen($m[5]) - strlen($found[1]));
+            $how = ['' => 'equal to', ' or less' => 'less than or equal to', ' or greater' => 'greater than or equal to'][$m[3]];
+            $left = "{$m[1]}{$m[2]} {$how} {$is}{$m[4]}";
+
+            // `Reveal the top X cards … with mana value X or less …, where X is …`: the other X still asks for it.
+            return preg_match('/(?<![A-Za-z])X(?![A-Za-z])/', $m[1].$m[4]) ? "{$left}, where X is {$m[5]}" : $left.$found[1];
+        }, $line);
+    }
+
+    /**
+     * Says whose power the counts in descriptions ask for, by what holds
+     * them: `with lesser mana value` than what a trigger is about, or than
+     * the card itself.
+     *
+     * @param array          $read
+     * @param CardDefinition $card
+     *
+     * @return array|null Null when one asks for something its ability does not know.
+     */
+    private static function countedFor(array $read, CardDefinition $card): ?array
+    {
+        $clear = true;
+        $within = function (array $part, ?string $about, bool $x, bool $many, bool $itself) use (&$clear): array {
+            $gives = preg_match('/"fodder"|"do":"sacrifice"|"cost":"sacrifice |"additionalCost":"/', (string) json_encode($part)) === 1;
+            array_walk_recursive($part, function (&$value) use (&$clear, $about, $x, $many, $itself, $gives): void {
+                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $about, $x, $many, $itself, $gives): string {
+                    $count = str_replace('lesser ', $about === null ? 'self ' : 'event ', $count);
+                    $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))
+                        && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! str_contains($count, 'sacrificed '));
+
+                    return str_replace('event ', 'that ', $count);
+                });
+            });
+
+            return $part;
+        };
+        foreach ($read['triggered'] as $i => $ability) {
+            $event = $ability['event'];
+            $about = preg_match(self::ABOUT_ONE, $event) || preg_match(self::ABOUT_SPELL, $event) ? 'that' : null;
+            // X is known from the cast, or paid as it resolves.
+            $x = $event === 'enters' || str_contains($event, 'cast') || str_contains((string) json_encode($ability), '{X}');
+            $read['triggered'][$i] = $within($ability, $about, $x, in_array($event, self::ABOUT_AMOUNT, true), true);
+        }
+        foreach ($read['activated'] as $i => $ability) {
+            // A cost with an X that nothing asks for was not read right.
+            if (str_contains($ability['cost']['mana'] ?? '', '{X}') && ! preg_match('/"X"|xPump|_#(?:[^"]*,)?x\b/', (string) json_encode($ability['effects']))) {
+                return null;
+            }
+            $read['activated'][$i] = $within($ability, null, str_contains($ability['cost']['mana'] ?? '', '{X}'), false, true);
+        }
+        $rest = array_diff_key($read, ['triggered' => true, 'activated' => true]);
+        $read = $within($rest, null, str_contains((string) ($card->card['manaCost'] ?? ''), '{X}'), false, $card->isPermanentCard()) + $read;
+
+        return $clear ? $read : null;
     }
 
     /** Whether a card fits a description of it as printed. */

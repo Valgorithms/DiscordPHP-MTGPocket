@@ -31,16 +31,6 @@ final class ConditionTextTest extends GameTestCase
         $this->newGame();
     }
 
-    /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
-    {
-        static $made = 0;
-        $card = $more + ['name' => 'Conditional Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
-        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
-
-        return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
     /** A permanent whose ability may be activated only if something is so. */
     private function asking(string $if, string $type = 'Creature — Bear'): int
     {
@@ -63,7 +53,7 @@ final class ConditionTextTest extends GameTestCase
         return $id;
     }
 
-    private function settle(): void
+    protected function settle(): void
     {
         for ($i = 0; $i < 10 && $this->game->stack !== []; $i++) {
             $this->restore();
