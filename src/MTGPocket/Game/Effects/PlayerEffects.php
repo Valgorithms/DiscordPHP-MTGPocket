@@ -200,13 +200,6 @@ trait PlayerEffects
         }
     }
 
-    /** `extra_turn` */
-    private function effectExtraTurn(EffectContext $fx): void
-    {
-        array_unshift($this->extraTurns, $fx->controller);
-        $this->log("{$this->players[$fx->controller]->name} will take an extra turn after this one.");
-    }
-
     /** `extra_land` */
     private function effectExtraLand(EffectContext $fx): void
     {

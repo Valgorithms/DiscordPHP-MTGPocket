@@ -52,7 +52,7 @@ final class EffectTable
         'tap_or_untap' => 'effectTapOrUntap', 'turn_door' => 'effectTurnDoor',
         'turn_face' => 'effectTurnFace', 'look_under' => 'effectLookUnder',
         'energy' => 'effectEnergy',
-        'extra_turn' => 'effectExtraTurn',
+        'extra_turn' => 'effectExtraTurn', 'phases' => 'effectPhases', 'skip' => 'effectSkip',
         'extra_land' => 'effectExtraLand',
         'end_turn' => 'effectEndTurn',
         'ring' => 'effectRing',

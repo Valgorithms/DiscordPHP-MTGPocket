@@ -51,6 +51,9 @@ final class GamePlayer
 
     public int $venturedTurn = 0;
 
+    /** @var array<string, int> How many of their next turns, steps or phases of a kind they skip; see Turns. */
+    public array $skips = [];
+
     /** The city's blessing (rule 702.131): kept for the rest of the game. */
     public bool $blessed = false;
 
@@ -153,6 +156,7 @@ final class GamePlayer
             'crimeTurn' => $this->crimeTurn,
             'dungeons' => $this->dungeons,
             'venturedTurn' => $this->venturedTurn,
+            'skips' => $this->skips,
             'ringBearer' => $this->ringBearer,
             'blessed' => $this->blessed,
             'speedTurn' => $this->speedTurn,
@@ -197,6 +201,7 @@ final class GamePlayer
         $player->crimeTurn = (int) ($data['crimeTurn'] ?? 0);
         $player->dungeons = array_values(array_map(strval(...), (array) ($data['dungeons'] ?? [])));
         $player->venturedTurn = (int) ($data['venturedTurn'] ?? 0);
+        $player->skips = array_map(intval(...), (array) ($data['skips'] ?? []));
         $player->ringBearer = isset($data['ringBearer']) ? (string) $data['ringBearer'] : null;
         $player->blessed = (bool) ($data['blessed'] ?? false);
         $player->speedTurn = (int) ($data['speedTurn'] ?? 0);

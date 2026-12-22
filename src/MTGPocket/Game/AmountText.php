@@ -82,6 +82,8 @@ trait AmountText
         'times? CARDNAME has mutated' => 'mutated',
         'times? this ability has resolved this turn' => 'times resolved @',
         'of its colors' => 'its: colors',
+        '1 life your opponents have lost this turn' => 'lost opp',
+        '1 life you\'ve lost this turn' => 'lost you',
         'of that spell\'s colors' => 'its:spell colors',
         'attacking creatures?' => 'attacking',
         'differently named dungeons? you\'ve completed' => 'dungeons',

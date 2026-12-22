@@ -103,7 +103,6 @@ trait TriggerText
         '/^Whenever a creature attacks you or a planeswalker you control, /' => 'Whenever a creature attacks you, ',
         "/^(Whenever you cast) a spell that's ((?:(?:white|blue|black|red|green),? (?:or )?)+(?:white|blue|black|red|green)), /" => '$1 a $2 spell, ',
         '/^(Whenever you cast) a spell, if (?:that spell|it) was kicked, /' => '$1 a kicked spell, ',
-        '/^At the beginning of each of your postcombat main phases, /' => 'At the beginning of your second main phase, ',
         '/^When CARDNAME enters untapped, /' => 'When CARDNAME enters, if CARDNAME is untapped, ',
         '/^(Whenever (?:a|another) creature you control) dies, if it had a \\+1\\/\\+1 counter on it, /' => '$1 with a +1/+1 counter on it dies, ',
         // Battalion: an intervening if on how many attacked.
@@ -211,11 +210,12 @@ trait TriggerText
         ['/^Whenever an opponent casts a spell, (.+)$/', 'opponent_cast'],
         ['/^Whenever an opponent casts their (first|second) spell each turn, (.+)$/', [1, ['first' => 'opponent_first_spell', 'second' => 'opponent_second_spell']]],
         ['/^Whenever an opponent casts an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell, (.+)$/', 'opponent_cast_kind', ['extra' => ['objectKind' => '$1']]],
-        ['/^At the beginning of each of your main phases, (.+)$/', '', ['whole' => ['first_main', 'second_main']]],
+        ['/^At the beginning of each of your main phases, (.+)$/', '', ['whole' => ['first_main', 'postcombat_main']]],
+        ['/^At the beginning of each of your postcombat main phases, (.+)$/', 'postcombat_main'],
         ["/^At the beginning of combat on each opponent's turn, (.+)$/", 'opponent_combat', ['reword' => ['/\bthat player controls\b/', 'an opponent controls']]],
         ['/^At the beginning of your (?:first|precombat) main phase, (you may pay \{.+)$/', 'readPayToTransform'],
-        ['/^At the beginning of your (first|precombat|second|postcombat) main phase, (.+)$/', [1, ['first' => 'first_main', 'precombat' => 'first_main', 'second' => 'second_main', 'postcombat' => 'second_main']]],
-        ["/^At the beginning of enchanted player's upkeep, (.+)$/", 'readCurse'],
+        ['/^At the beginning of your (first|precombat|second|postcombat) main phase, (.+)$/', [1, ['first' => 'first_main', 'precombat' => 'first_main', 'second' => 'second_main', 'postcombat' => 'postcombat_main']]],
+        ["/^At the beginning of (?:enchanted player's (?:upkeep|first upkeep each turn|postcombat main phase)|each of enchanted player's postcombat main phases), (.+)$/", 'readCurse'],
         ['/^(?:Landfall — )?Whenever a land (?:you control enters|enters the battlefield under your control|enters under your control), (.+)$/', 'landfall'],
         ['/^Whenever CARDNAME or another Ally (?:you control enters|enters the battlefield under your control)(?: the battlefield)?, (.+)$/', '', ['whole' => ['enters', 'ally_enters_other']]],
         // "It" is that creature; see Game::attachedTrigger().
@@ -769,7 +769,12 @@ trait TriggerText
         if ($effects === null || array_filter($effects, fn (array $effect) => ($effect['target'] ?? 'player') !== 'player') !== []) {
             return false;
         }
-        self::addTriggers($result, $line, ['enchanted_upkeep'], array_map(fn (array $effect) => isset($effect['target']) ? ['toEnchanted' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects));
+        $event = match (true) {
+            str_contains($line, 'postcombat main phase') => 'enchanted_postcombat',
+            str_contains($line, 'first upkeep') => 'enchanted_first_upkeep',
+            default => 'enchanted_upkeep',
+        };
+        self::addTriggers($result, $line, [$event], array_map(fn (array $effect) => isset($effect['target']) ? ['toEnchanted' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects));
 
         return true;
     }

@@ -55,6 +55,7 @@ trait OutcomeText
      */
     private static function withoutOutcomes(string $line): string
     {
+        $line = self::withoutTurns($line);
         // A quoted ability is read on its own.
         if (! preg_match(self::OUTCOMES, $line) || str_contains($line, '"')) {
             return $line;
@@ -87,14 +88,14 @@ trait OutcomeText
      */
     private static function withOutcomes(array $read): ?array
     {
-        if (($read['type'] ?? null) === 'lose_life' && is_int($n = $read['amount'] ?? null) && ($n > self::POISON || $n === self::CROWNING || isset(self::DEEDS_OF_LIFE[$n]))) {
+        if (($read['type'] ?? null) === 'lose_life' && is_int($n = $read['amount'] ?? null) && ($n > self::POISON || $n === self::CROWNING || self::deedOfLife($n) !== null)) {
             // `for each`, `where X is …`: not read about these.
-            if (isset($read['per']) || isset($read['times'])) {
+            if (isset($read['per']) || isset($read['times']) && $n < self::TAKING) {
                 return null;
             }
 
             $read = match (true) {
-                isset(self::DEEDS_OF_LIFE[$n]) => self::DEEDS_OF_LIFE[$n][1] + array_diff_key($read, ['amount' => true]),
+                self::deedOfLife($n) !== null => self::deedOfLife($n)[1] + array_diff_key($read, ['amount' => true]),
                 $n >= self::LOSING => ['type' => 'lose_game'] + array_diff_key($read, ['amount' => true]),
                 $n === self::CROWNING => ['type' => 'monarch'] + array_diff_key($read, ['amount' => true]),
                 default => ['type' => 'poison', 'amount' => $n - self::POISON] + $read,
@@ -105,11 +106,12 @@ trait OutcomeText
                 if (($read[$key] = self::withOutcomes($value)) === null) {
                     return null;
                 }
-            } elseif (is_string($value) && preg_match('/\b9[345678]\d{3}\b/', $value)) {
+            } elseif (is_string($value) && preg_match('/\b9[0-8]\d{3}\b/', $value)) {
                 $read[$key] = (string) preg_replace_callback(
-                    '/(each opponent )?\b(lose(s?)) (9[345678]\d{3}) life\b/i',
+                    '/(each opponent |you (?=lose 90))?\b(lose(s?)) (9[0-8]\d{3}) life\b/i',
                     fn (array $m) => match (true) {
-                        isset(self::DEEDS_OF_LIFE[(int) $m[4]]) => $m[1].preg_replace('/ /', "{$m[3]} ", self::DEEDS_OF_LIFE[(int) $m[4]][0], 1),
+                        (int) $m[4] < self::SKIPPING && ($deed = self::deedOfLife((int) $m[4])) !== null => ($m[1] === 'You ' ? ucfirst($deed[0]) : $deed[0]),
+                        ($deed = self::deedOfLife((int) $m[4])) !== null => $m[1].preg_replace('/ /', "{$m[3]} ", $deed[0], 1),
                         (int) $m[4] === self::WINNING => ($m[1][0] === 'E' ? 'You' : 'you').' win the game',
                         (int) $m[4] === self::CROWNING => "{$m[1]}become{$m[3]} the monarch",
                         (int) $m[4] === self::LOSING => "{$m[1]}{$m[2]} the game",
@@ -117,7 +119,7 @@ trait OutcomeText
                     },
                     $value
                 );
-            } elseif (is_int($value) && ($value > self::POISON || $value === self::CROWNING || isset(self::DEEDS_OF_LIFE[$value])) && $value <= self::WINNING) {
+            } elseif (is_int($value) && ($value > self::POISON || $value === self::CROWNING || self::deedOfLife($value) !== null) && $value <= self::WINNING) {
                 return null;
             }
         }

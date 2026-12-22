@@ -78,6 +78,7 @@ final class TextParser
     use InGraveyardText;
     use SuspectText;
     use OutcomeText;
+    use TurnText;
     use SearchText;
     use PlayText;
     use ExileText;
@@ -1336,6 +1337,8 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
+        // `untap it and all Samurai you control`, `CARDNAME can't attack during extra turns.`
+        $text = (string) preg_replace(['/\b([Uu]ntap) (it|CARDNAME) and (all|each) /', '/^CARDNAME can\'t attack during extra turns\.$/m'], ['$1 $2 and untap $3 ', 'CARDNAME can\'t attack as long as it\'s an extra turn.'], $text);
         // `CARDNAME deals 2 damage to each opponent and each creature they control.`
         $text = (string) preg_replace('/\b(each opponent and each (?:other )?(?:\w+ )?(?:creature|planeswalker|permanent)(?: and planeswalker)?) they control\b/', '$1 your opponents control', $text);
         // `… if this is the first time this ability has resolved this turn. If it's the second time, …`
@@ -4920,9 +4923,6 @@ final class TextParser
         if (preg_match('/^incubate (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
             return ['type' => 'incubate', 'amount' => $n];
         }
-        if (preg_match('/^take an extra turn after this one$/i', $s)) {
-            return ['type' => 'extra_turn'];
-        }
         // Connive (rule 701.50): draw a card, then discard a card; a nonland discard puts a +1/+1 counter on it.
         if (preg_match('/^(?:CARDNAME|it) connives$/i', $s)) {
             return ['type' => 'connive', 'self' => true];
@@ -5215,6 +5215,10 @@ final class TextParser
         // Ahn-Crop Champion: `untap all other creatures you control`; all but the source.
         if (preg_match('/^(tap|untap) all (other )?creatures (you control|your opponents control)$/i', $s, $m) && ($m[2] === '' || strtolower($m[3]) === 'you control')) {
             return ['type' => strtolower($m[1]), 'each' => strtolower($m[3]) === 'you control' ? 'yours' : 'theirs'] + ($m[2] !== '' ? ['other' => true] : []);
+        }
+        // `Untap all attacking creatures.`, `Untap each creature you control.`
+        if (preg_match('/^(tap|untap) (all|each) ([^".]+)$/i', $s, $m) && ! str_contains($m[3], 'target') && ($what = self::whatFits($m[3])) !== null) {
+            return ['type' => strtolower($m[1]), 'all' => "{{$what}}"];
         }
         // `Whenever CARDNAME attacks, mobilize 1.` as an effect: see the Mobilize keyword (rule 702.181).
         if (preg_match('/^mobilize (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1])) && $n > 0) {

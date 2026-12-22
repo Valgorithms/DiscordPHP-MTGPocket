@@ -58,6 +58,11 @@ enum Step: string
         return $this === self::PrecombatMain || $this === self::PostcombatMain;
     }
 
+    public function isCombat(): bool
+    {
+        return in_array($this, [self::BeginCombat, self::DeclareAttackers, self::DeclareBlockers, self::FirstStrikeDamage, self::CombatDamage, self::EndCombat], true);
+    }
+
     public function next(): ?self
     {
         $cases = self::cases();
