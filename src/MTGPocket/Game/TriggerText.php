@@ -825,9 +825,38 @@ trait TriggerText
     {
         return array_map(fn (array $effect) => match (true) {
             $effect['type'] === 'optional_cost' => ['text' => str_replace('THATONE', 'it', str_contains($effect['text'], 'THATONE') ? $effect['text'] : str_replace('CARDNAME', 'it', $effect['text'])), 'then' => self::aboutThatOne($effect['then'])] + $effect,
+            // Another one is turned by an effect, not by the ability that turns CARDNAME up at any time.
+            $effect['type'] === 'face_up' => ['entering' => true, 'type' => 'turn_face', 'up' => true] + array_diff_key($effect, ['self' => true]),
             $effect['self'] ?? false => ['entering' => true] + array_diff_key($effect, ['self' => true]),
             default => $effect,
         }, $effects);
+    }
+
+    /**
+     * Sentences of which each is about CARDNAME or about the one an event is
+     * about, but none about both.
+     *
+     * @param string $text
+     *
+     * @return array[]|null
+     */
+    private static function eachAboutOne(string $text): ?array
+    {
+        if (! str_contains($text, 'CARDNAME') || ! preg_match('/\bthat creature\b/', $text) || str_contains($text, 'target') || str_contains($text, '"')) {
+            return null;
+        }
+        $effects = [];
+        foreach (self::sentences($text) as $sentence) {
+            // Which one `it` is would be a guess.
+            $that = str_contains($sentence, 'that creature');
+            if ($that && str_contains($sentence, 'CARDNAME') || preg_match('/\b(?:it|its|they|them)\b|^If you do/i', (string) preg_replace('/^(If|if) [^,]+, | if [^,]+$/', '', $sentence))
+                || ($found = self::effects(str_replace('that creature', 'CARDNAME', $sentence).'.')) === null) {
+                return null;
+            }
+            array_push($effects, ...($that ? self::aboutThatOne($found) : $found));
+        }
+
+        return $effects;
     }
 
     /**
@@ -950,6 +979,14 @@ trait TriggerText
         }
         // `Whenever equipped creature attacks, you may search your library for a basic land card, put it …`: what is found, not that creature.
         if ($entering) {
+            // `… draw a card if its power is 3 or greater. Otherwise, …`: asked of that one as it resolves.
+            if (! str_contains($text, 'target')) {
+                $text = self::aboutItsCounters($text);
+                // After `look at the top card of your library`, `it` is that card.
+                if (! preg_match('/\b(?:top (?:\w+ )?cards?|reveals?|mills?|discards?|search(?:es)?|at random)\b/i', $text)) {
+                    $text = self::askingAbout((str_contains($text, 'Otherwise, ') ? self::otherwise($text) : null) ?? $text, 'that');
+                }
+            }
             $text = self::foundCards($text);
         }
         // `Whenever a creature you control dies, return that card to its owner's hand.`
@@ -966,6 +1003,8 @@ trait TriggerText
         } elseif (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
             $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
+        } elseif ($entering && ($effects = self::eachAboutOne($text)) !== null) {
+            // `… put a +1/+1 counter on that creature. Otherwise, put a +1/+1 counter on CARDNAME.`
         } elseif ($entering && preg_match('/^you may attach CARDNAME to (?:it|that creature)\.?$/', $text)) {
             $effects = [['type' => 'attach', 'entering' => true]];
         } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
@@ -1071,6 +1110,10 @@ trait TriggerText
     {
         // The Thriving creatures: `you may pay {2}{G}. If you do, put a +1/+1 counter on it.`; paid when it can be (see Game::applyEffect()).
         $pay = null;
+        // What happens when it isn't paid; see CostText::costedEffects().
+        if (preg_match("/\. (?:If|When) you do, [^.]+\. (?:If you don't|Otherwise), /", $text)) {
+            return [null, $text];
+        }
         // Energy too (Scrapper Champion): `you may pay {E}{E}. If you do, …`.
         if (preg_match('/^you may pay ((?:\{E\})+|'.substr(self::COST, 1).'\. (?:If|When) you do, (.+)$/u', $text, $match) && ! str_contains($match[1], 'X')) {
             [$pay, $text] = [$match[1], $match[2]];

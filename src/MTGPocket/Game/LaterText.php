@@ -127,6 +127,10 @@ trait LaterText
             return $done;
         }
 
+        // `If it's a Spacecraft, put ten counters on it. If you do, …`: under the same condition.
+        if (isset($done[$last]['ifCondition'])) {
+            $later = array_map(fn (array $effect) => $effect + ['ifCondition' => $done[$last]['ifCondition']], $later);
+        }
         // `Exile up to one target creature. If you do, …`: with nothing exiled, nothing comes back.
         return ($later[0]['those'] ?? false) ? [...$done, ...$later] : null;
     }

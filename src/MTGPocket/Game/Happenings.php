@@ -35,10 +35,7 @@ trait Happenings
     private const array COPIES = ['copy_token', 'become_copy'];
 
     /** What a permanent can be that its card does not say. */
-    private const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'facedown'];
-
-    /** @var array<int, string[]> Which of them each object was as it last left the battlefield, for the abilities that trigger on that. */
-    private array $leftAs = [];
+    public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'facedown'];
 
     /** @var int[] What has dealt damage already in the damage being dealt at once. */
     private array $hitters = [];

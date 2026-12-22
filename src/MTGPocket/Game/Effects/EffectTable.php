@@ -146,6 +146,7 @@ final class EffectTable
         'control' => 'effectControl',
         'exchange' => 'effectExchange',
         'transform' => 'effectTransform',
+        'day_night' => 'effectDayNight',
         'prepare' => 'effectPrepare',
         'unattach' => 'effectUnattach',
         'saddled' => 'effectSaddled',
