@@ -641,13 +641,18 @@ final class TextParser
 
                 continue;
             }
+            // `You have protection from everything.`: can't be the target, and damage is prevented; see ChoiceText.
+            if (self::protectsYou($line, $result)) {
+                continue;
+            }
             // Static lines that work like keywords.
             $statics = [
                 'You have no maximum hand size.' => 'no maximum hand size', 'Skip your draw step.' => 'skip your draw step', 'You may play an additional land on each of your turns.' => 'additional land', 'You may play lands from your graveyard.' => 'lands from graveyard',
                 'If CARDNAME is in your opening hand, you may begin the game with it on the battlefield.' => 'leyline',
                 // Read by GameMode::problems().
                 'A deck can have any number of cards named CARDNAME.' => 'any number', 'A deck can have up to seven cards named CARDNAME.' => 'any number', 'A deck can have up to nine cards named CARDNAME.' => 'any number',
-                'You have hexproof.' => 'you have hexproof',
+                'You have hexproof.' => 'you have hexproof', 'You have shroud.' => 'you have shroud',
+                'CARDNAME stays attached.' => 'stays attached', 'CARDNAME keeps Auras attached.' => 'keeps auras attached',
                 // Read by Game::putOntoBattlefield().
                 'Creatures your opponents control enter tapped.' => 'opponent creatures enter tapped',
                 'Artifacts and creatures your opponents control enter tapped.' => 'opponent artifacts and creatures enter tapped',
@@ -1393,6 +1398,24 @@ final class TextParser
             ['$1 to $3. CARDNAME deals $2 damage to $4.', '$1 their owners\' hands'],
             $text,
         );
+        // `As long as a creature card with flying is in a graveyard, CARDNAME has flying. The same is true for first strike and haste.`: once more for each of them.
+        $text = (string) preg_replace_callback('/^(?<lead>(?:At|When|Whenever) [^\n,]+, |)(?<said>[^\n."]*?\b(?<first>flying|first strike)\b[^\n."]*)\. The same is true for (?<rest>[a-z ,]+)\.$/m', function (array $m): string {
+            $words = preg_split('/, and |, | and /', $m['rest']);
+            if (array_diff($words, CardDefinition::KEYWORDS) !== [] || $m['lead'] === '' && ! preg_match('/^As long as /', $m['said'])) {
+                return $m[0];
+            }
+            $said = array_map(fn (string $word) => preg_replace("/\b{$m['first']}\b/", $word, $m['said']).'.', [$m['first'], ...$words]);
+
+            return $m['lead'] === '' ? implode("\n", $said) : $m['lead'].implode(' ', [$said[0], ...array_map('ucfirst', array_slice($said, 1))]);
+        }, $text);
+        // `Creatures you control are Elves in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.`; see EndowText.
+        $text = (string) preg_replace("/^([^\n.]+? you control (are [^\n.]+)\.) The same is true for (?:[\w ]+ )?spells you control and ([\w ]+ cards you own that aren't on the battlefield)\.$/m", "$1\nOf $3: they $2.", $text);
+        // `each creature you control that's a Soldier or a Knight`
+        $text = (string) preg_replace("/\b(that's an? [A-Z][a-z]+) or an? (?=[A-Z][a-z]+\b)/", '$1 or ', $text);
+        // `Enchanted creature has protection from red. This effect doesn't remove CARDNAME.`; see Game::shedBy().
+        $text = (string) preg_replace(["/ This effect doesn't remove CARDNAME(?:\.|(?= and))/", "/ This effect doesn't remove Auras\./"], ["\nCARDNAME stays attached.", "\nCARDNAME keeps Auras attached."], $text);
+        // `You and creatures you control have protection from …`
+        $text = (string) preg_replace('/^You and ([^.]+?) (?:have|gain) ((?:protection|hexproof)[^.]*)\.$/m', "You have $2.\n$1 have $2.", $text);
         // `CARDNAME deals 2 damage to each opponent and each creature they control.`
         $text = (string) preg_replace('/\b(each opponent and each (?:other )?(?:\w+ )?(?:creature|planeswalker|permanent)(?: and planeswalker)?) they control\b/', '$1 your opponents control', $text);
         // `target creature card in your graveyard that was put there from the battlefield this turn`: said of the card first.
@@ -1628,7 +1651,7 @@ final class TextParser
         // `Hexproof from artifacts, creatures, and enchantments`: one keyword.
         $line = (string) preg_replace('/\b(hexproof from \w+), (\w+), and (\w+)\.?$/i', '$1 and $2 and $3', $line);
         // `Convoke.` and `Rebound.` are written with a period in some sets.
-        foreach (array_map('trim', preg_split('/[,;]\s*/', rtrim($line, '.'))) as $part) {
+        foreach (array_map('trim', preg_split('/[,;]\s*/', self::protections(rtrim($line, '.')))) as $part) {
             $word = strtolower($part);
             if (in_array($word, CardDefinition::KEYWORDS, true) && ! in_array($word, ['evolve', 'unleash'], true)) {
                 $found['keywords'][] = $word;
@@ -1757,9 +1780,9 @@ final class TextParser
             } elseif (preg_match('/^hexproof from (.+)$/', $word, $m) && ! $spell && ($from = self::fromWhat($m[1])) !== null) {
                 // Hexproof from a quality (rule 702.11d): see Game::hexproofFrom().
                 $found['keywords'][] = "hexproof from {{$from}}";
-            } elseif (preg_match('/^[Pp]rotection from ([A-Z][a-z]+s)$/', $part, $m) && ($type = self::subtypeOf($m[1])) !== null && ! $spell) {
-                // Haytham Kenway: `Protection from Assassins`; see Game::protectedFrom().
-                $found['keywords'][] = "protection from sub:{$type}";
+            } elseif (preg_match('/^[Pp]rotection from (.+)$/', $part, $m) && ! $spell && ($from = self::protection($m[1])) !== null) {
+                // `Protection from Assassins`, `from multicolored`; see ChoiceText.
+                $found['keywords'][] = $from;
             } elseif (preg_match('/^impending (\d+) ?— ?'.self::COST.'$/iu', $part, $m) && ! $spell) {
                 // Impending (rule 702.176): cast for less, a non-creature until its time counters are gone; see Game::isCreature().
                 $found['altCosts']['impending'] = $m[2];
@@ -4706,6 +4729,9 @@ final class TextParser
         return false;
     }
 
+    /** Keywords that are abilities of their own, not something the engine asks a permanent for. */
+    private const string ABILITY_KEYWORDS = '/^(annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+| (?:\{\w+\})+)?$/';
+
     /**
      * `flying and first strike` => keywords, or null when one is not a keyword.
      *
@@ -4718,21 +4744,29 @@ final class TextParser
         if (trim($text) === '') {
             return [];
         }
-        // The Swords: `protection from black and from green`.
-        $text = (string) preg_replace('/protection from (\w+) and from (\w+)/', 'protection from $1, protection from $2', $text);
+        $text = self::protections($text);
         // `haste and your choice of flying or trample`, `protection from the chosen color`; see ChoiceText.
         if (preg_match('/^(?:(.+?),? and )?(your choice of .+|protection from \w+ or from the color of your choice)$/', $text, $m)) {
             return ($others = self::keywordList($m[1])) === null || ($one = self::oneOfKeywords($m[2])) === null ? null : [...$others, $one];
         }
-        $words = array_map(fn ($word) => strtolower(trim($word)), preg_split('/,\s*(?:and\s+)?|\s+and\s+/', $text));
-        $words = preg_replace_callback('/^(protection|hexproof) from (?!\{)(.+)$/', fn (array $m) => ($from = self::fromWhat($m[2])) === null || $m[1] === 'protection' && ! str_contains($from, 'chosen') ? $m[0] : "{$m[1]} from {{$from}}", $words);
+        $words = array_map(function (string $word): string {
+            $word = trim($word);
+            if (preg_match('/^protection from (?!\{)(.+)$/i', $word, $m)) {
+                return self::protection($m[1]) ?? strtolower($word);
+            }
+            if (preg_match('/^hexproof from (?!\{)(.+)$/i', $word, $m) && ($from = self::fromWhat($m[1])) !== null) {
+                return "hexproof from {{$from}}";
+            }
+
+            return str_contains($word, '{') ? $word : strtolower($word);
+        }, preg_split('/,\s*(?:and\s+)?|\s+and\s+/', $text));
         foreach ($words as $word) {
             // An ability in quotes or a phrase about combat; see QuotedText and CombatText.
             if (preg_match('/^(?:'.self::QUOTED.'|'.self::RULED.')$/', $word)) {
                 continue;
             }
             // See Game::protectedFrom().
-            if (preg_match('/^protection from (?:white|blue|black|red|green|colorless|artifacts|creatures|enchantments|instants|sorceries|planeswalkers|\{[^{}]*_is_chosen\})$|^hexproof from \{/', $word)) {
+            if (preg_match('/^protection from (?:white|blue|black|red|green|colorless|artifacts|creatures|enchantments|instants|sorceries|planeswalkers|sub:\w+|(?:spell )?\{[^{}]*\})$|^hexproof from \{/', $word)) {
                 continue;
             }
             if (preg_match('/^(?:toxic|bushido) \d+$/', $word)) {
@@ -4740,6 +4774,12 @@ final class TextParser
             }
             // A granted ward: see Game::wardCost().
             if (preg_match('/^ward \{\d+\}$/', $word)) {
+                continue;
+            }
+            // `afflict 1`, `extort`, `outlast {2}`: an ability written as one word, given as any other; see QuotedText.
+            if (preg_match(self::ABILITY_KEYWORDS, $word, $kind) && self::isRead(ucfirst($word), $kind[1] === 'equip' ? 'artifact — Equipment' : ($kind[1] === 'crew' ? 'artifact — Vehicle' : 'creature'))) {
+                $words[array_search($word, $words, true)] = self::GIVEN.ucfirst($word);
+
                 continue;
             }
             // `It must be blocked this turn if able.`: read as a keyword until end of turn (see TextParser::sentenceEffects() and Game::blockersAllowed()).
@@ -5037,11 +5077,11 @@ final class TextParser
             return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => strtolower($m[2]) !== 'top'];
         }
         // Flicker: `Exile target creature you control, then return that card to the battlefield under its owner's control.`
-        if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (?:its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
-            return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]];
+        if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
+            return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]] + ($m[2] === 'your' ? ['yours' => true] : []);
         }
-        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under its owner's control$/i", $s)) {
-            return ['type' => 'flicker', 'self' => true];
+        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under (its owner's|your) control$/i", $s, $m)) {
+            return ['type' => 'flicker', 'self' => true] + ($m[1] === 'your' ? ['yours' => true] : []);
         }
         // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`; see GraveyardText.
         if (($put = self::fromHand($s)) !== null) {

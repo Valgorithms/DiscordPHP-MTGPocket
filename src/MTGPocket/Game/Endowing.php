@@ -38,9 +38,11 @@ trait Endowing
             return;
         }
         $now = [];
+        // What cards are can be asked of a whole library, by who searches it.
+        $deep = array_filter($rules, fn (array $rule) => str_starts_with($rule[0]['lines'][0] ?? '', TextParser::BECOMES)) !== [];
         foreach ($this->players as $seat => $player) {
             $first = null;
-            foreach ([...$player->hand, ...$player->graveyard, ...$this->commandCards($seat), ...array_slice($player->library, -1), ...array_filter($this->exile, fn (int $id) => $this->objects[$id]->owner === $seat)] as $id) {
+            foreach ([...$player->hand, ...$player->graveyard, ...$this->commandCards($seat), ...($deep ? $player->library : array_slice($player->library, -1)), ...array_filter($this->exile, fn (int $id) => $this->objects[$id]->owner === $seat)] as $id) {
                 $object = $this->objects[$id];
                 $lines = array_column($object->endowedNow, 'line');
                 foreach ($rules as [$rule, $source]) {
@@ -50,7 +52,7 @@ trait Endowing
                     if (! $this->objectFits($object, $rule['what'], null, $source) && $rule['what'] !== '{any}' || ($rule['first'] ?? false) && $this->castThisTurn($seat, $rule['what']) > 0) {
                         continue;
                     }
-                    array_push($lines, ...$rule['lines']);
+                    array_push($lines, ...$this->settledChanges($rule['lines'], $source, $seat));
                 }
                 if ($lines !== []) {
                     $now[$id] = $lines;

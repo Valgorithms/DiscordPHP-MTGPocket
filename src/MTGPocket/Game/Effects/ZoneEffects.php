@@ -333,11 +333,11 @@ trait ZoneEffects
     /** `flicker` */
     private function effectFlicker(EffectContext $fx): void
     {
-        // It comes back as a new object, untapped and without counters, under its owner's control.
+        // It comes back as a new object, untapped and without counters, under its owner's control or `your control`.
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             $this->moveTo($fx->affected, GameObject::EXILE);
             if ($fx->affected->zone === GameObject::EXILE) {
-                $this->putOntoBattlefield($fx->affected, $fx->affected->owner);
+                $this->putOntoBattlefield($fx->affected, ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner);
                 $this->log("{$fx->affected->name()} is exiled and returns to the battlefield.");
             }
         }

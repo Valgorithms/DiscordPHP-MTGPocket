@@ -176,13 +176,65 @@ trait ChoiceText
         return [['type' => 'choose_word', 'what' => $m[1] !== '' ? (string) self::chosenAsItEnters($m[1]) : self::CHOOSABLE[$m[2]]] + (isset($m[3]) ? ['fear' => true] : [])];
     }
 
+    /** `protection from black and from red`: one after the other, each a keyword of its own. */
+    private static function protections(string $text): string
+    {
+        while (preg_match('/\b(protection from [^,."]+?)(?:, and|,| and) from /i', $text, $m, PREG_OFFSET_CAPTURE)) {
+            $text = substr($text, 0, $m[0][1]).$m[1][0].', protection from '.substr($text, $m[0][1] + strlen($m[0][0]));
+        }
+
+        return $text;
+    }
+
+    /** What a card has protection from as {@see fromWhat()} reads it, for `Game::protectedFrom()`: `protection from {…}`. */
+    private static function protection(string $from): ?string
+    {
+        $plain = ['white', 'blue', 'black', 'red', 'green', 'colorless', 'artifacts', 'creatures', 'enchantments', 'instants', 'sorceries', 'planeswalkers'];
+        if (in_array($from, $plain, true)) {
+            return "protection from {$from}";
+        }
+        $what = self::fromWhat($from);
+
+        return $what === null ? null : 'protection from '.(str_starts_with($what, 'spell ') ? 'spell {'.substr($what, 6).'}' : "{{$what}}");
+    }
+
+    /**
+     * `You have protection from everything.`: nothing of that can target its
+     * controller, and all damage it would deal to them is prevented.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function protectsYou(string $line, array &$result): bool
+    {
+        if (! preg_match('/^You have (protection from [^.]+)\.$/', $line, $m)) {
+            return false;
+        }
+        $rules = [];
+        foreach (explode(', ', self::protections($m[1])) as $one) {
+            if (! str_starts_with($one, 'protection from ') || ($what = self::fromWhat(substr($one, 16))) === null) {
+                return false;
+            }
+            $rules[] = str_starts_with($what, 'spell ') ? 'spell {'.substr($what, 6).'}' : "{{$what}}";
+        }
+        $result['keywords'] = [...$result['keywords'], ...array_map(fn (string $from) => "you protected {$from}", $rules)];
+        $result['triggered'][] = ['text' => $line, 'event' => 'prevent', 'effects' => [], 'rule' => ['to' => ['you'], 'by' => $rules]];
+
+        return true;
+    }
+
     /**
      * What something has protection or hexproof from, as a selector:
      * `black`, `monocolored`, `artifacts and enchantments`, `the chosen color`.
      */
     private static function fromWhat(string $text): ?string
     {
-        $known = ['each color' => 'not:colorless', 'colorless' => 'colorless', 'monocolored' => 'monocolored', 'multicolored' => 'multicolored', 'sorceries' => 'sorcery'];
+        if ($text === 'spells that are one or more colors') {
+            return 'spell not:colorless';
+        }
+        $known = ['everything' => 'any', 'each of your opponents' => 'opp', 'snow' => 'snow', 'Arcane' => 'sub:Arcane', 'each color' => 'not:colorless', 'colorless' => 'colorless', 'monocolored' => 'monocolored', 'multicolored' => 'multicolored', 'sorceries' => 'sorcery'];
         $terms = [];
         foreach (preg_split('/, and |, | and (?:from )?/', $text) as $one) {
             $term = $known[$one] ?? match (true) {
@@ -192,6 +244,12 @@ trait ChoiceText
                 in_array($one, ['the chosen type', 'the chosen card type'], true) => 'kind_is_chosen',
                 $one === 'creatures of the chosen type' => 'creature&kind_is_chosen',
                 $one === 'each mana value of the chosen quality' => 'parity_is_chosen',
+                (bool) preg_match('/^mana value (\d+) or (greater|less)$/', $one, $m) => 'mv_'.($m[2] === 'greater' ? 'ge' : 'le')."_{$m[1]}",
+                // `Demons`, `Zombies`: also what is no creature.
+                (bool) preg_match('/^[A-Z][a-z]+s$/', $one) && ($type = self::subtypeOf($one)) !== null => self::typeSelector($type),
+                // `non-Human creatures`, `creatures your opponents control`
+                ($read = ObjectText::read($one)) !== null && $read['noun'] === '' && in_array($read['rest'], ['', ' your opponents control'], true) && ! preg_match(self::LIVE, $read['selector'])
+                    => $read['selector'].($read['rest'] === '' ? '' : '&opp'),
                 default => null,
             };
             if ($term === null) {
