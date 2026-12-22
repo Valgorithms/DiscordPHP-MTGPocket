@@ -61,6 +61,46 @@ trait Quantities
     }
 
     /**
+     * A text with the counts of its selectors worked out, as the game is now.
+     *
+     * @param string          $text        A selector, a kind of target or a filter.
+     * @param GameObject|null $source
+     * @param int             $controller
+     * @param int|null        $x           The X of a cost, or null to leave it.
+     * @param int|null        $incarnation The source's.
+     *
+     * @return string
+     */
+    private function countedOut(string $text, ?GameObject $source, int $controller, ?int $x = 0, ?int $incarnation = null): string
+    {
+        return Selector::count($text, function (string $count) use ($source, $controller, $x, $incarnation): ?string {
+            if ($source === null || $x === null && preg_match('/\bx\b/', $count)) {
+                return null;
+            }
+
+            return (string) $this->quantity((string) preg_replace('/\bx\b/', (string) $x, $count), $source, $controller, $incarnation);
+        });
+    }
+
+    /**
+     * Kinds of target with the X of the cost in place.
+     *
+     * @param string[] $kinds
+     * @param int      $x
+     * @param bool     $most  Whether X can still be anything up to that.
+     *
+     * @return string[]
+     */
+    public static function kindsForX(array $kinds, int $x, bool $most = false): array
+    {
+        return array_map(function (string $kind) use ($x, $most): string {
+            $kind = $most ? (string) preg_replace('/_is(?=_#(?:\d+,\+,)?x\b)/', '_le', $kind) : $kind;
+
+            return Selector::count($kind, fn (string $count) => preg_match('/^(?:(\d+) \+ )?x$/', $count, $m) ? (string) ($x + (int) ($m[1] ?? 0)) : (preg_match('/\bx\b/', $count) ? preg_replace('/\bx\b/', (string) $x, $count) : null));
+        }, $kinds);
+    }
+
+    /**
      * What a count comes to; see {@see AmountText} for how one is written.
      *
      * @param string      $count
@@ -289,6 +329,8 @@ trait Quantities
             if (! is_array($effect)) {
                 continue;
             }
+            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], (string) $this->statistic($m[1], $one), $count) : null);
+            $effect = array_map(fn ($value) => is_string($value) ? $known($value) : $value, $effect);
             foreach (['xIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.

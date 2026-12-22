@@ -54,12 +54,13 @@ final class ObjectText
      * Reads the description at the start of a text.
      *
      * @param string $text
+     * @param bool   $counts Whether `with mana value X or less` and the like may be part of it; see DescribedText::counted().
      *
      * @return array{selector: string, length: int, noun: string, plain: bool, rest: string, creatures: bool, plural: bool}|null
      *     What it selects, how much of the text it takes, `card` or `spell` when it names those, whether it is
      *     one word, what follows it, whether each is a creature, and whether it is a plural.
      */
-    public static function read(string $text): ?array
+    public static function read(string $text, bool $counts = false): ?array
     {
         $items = [[]];
         $joins = [];
@@ -69,6 +70,12 @@ final class ObjectText
         $end = '';
         [$named, $plural] = [false, false];
         $rest = $text;
+        // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
+        if ($counts && preg_match('/^(card|spell)(s?)(?= with (?:mana value|equal|lesser))/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+            $length = strlen($m[0]) + $taken;
+
+            return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
+        }
         // The words up to the first that is not one of a description.
         while (preg_match('/^(?<join>,? and\/or |, or |, and | or | and |, | |)(?<word>[A-Za-z][A-Za-z\'-]*)/', $rest, $m) && ($length === 0) === ($m['join'] === '')) {
             // `creatures blocking enchanted creature`: what follows a noun says something else about it.
@@ -105,7 +112,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+)/', $rest, $m) && ($limit = self::limit($m['limit'])) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -145,7 +152,8 @@ final class ObjectText
                     [$name, $value] = explode(':', $term, 2) + [1 => ''];
                     $number = Selector::number($term);
                     [$kind, $words[]] = match (true) {
-                        $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]} or ".($number[1] === 'ge' ? 'greater' : 'less')],
+                        $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
+                        str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $name === 'kw' => ['with', $value],
                         $name === 'counter' => ['with', $value === 'any' ? 'a counter' : "a {$value} counter"],
                         $name === 'you' => ['who', 'you control'],
@@ -318,8 +326,11 @@ final class ObjectText
      *
      * @return array{0: string[], 1: int, 2: bool}|null The terms, how much of the text they take, and whether only creatures have it.
      */
-    private static function limit(string $text): ?array
+    private static function limit(string $text, bool $counts): ?array
     {
+        if ($counts && ($counted = self::countedLimit($text)) !== null) {
+            return $counted;
+        }
         if (preg_match('/^ (with|without) ('.self::KEYWORDS.')(?: or ('.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {
             $any = 'kw:'.$m[2].(isset($m[3]) ? "|kw:{$m[3]}" : '');
 
@@ -336,6 +347,48 @@ final class ObjectText
         if (preg_match('/^ with (?:an?|one or more) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
             || preg_match('/^ with (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
+        }
+
+        return null;
+    }
+
+    /**
+     * ` with mana value X or less`, ` with power less than or equal to …`, ` with lesser mana value`.
+     *
+     * @return array{0: string[], 1: int, 2: bool}|null As for {@see limit()}.
+     */
+    private static function countedLimit(string $text): ?array
+    {
+        $stats = ['power' => 'pow', 'toughness' => 'tou', 'mana value' => 'mv'];
+        if (preg_match('/^ with (equal or )?(lesser|greater) (power|toughness|mana value)(?![\w\'-])(?! than)/', $text, $m)) {
+            $count = 'lesser '.($m[3] === 'mana value' ? 'mv' : $m[3]);
+
+            return [[match (true) {
+                $m[1] !== '' => Selector::counted($stats[$m[3]].($m[2] === 'lesser' ? '_le' : '_ge'), $count),
+                $m[2] === 'lesser' => Selector::counted($stats[$m[3]].'_lt', $count),
+                default => Selector::counted($stats[$m[3]].'_ge', "1 + {$count}"),
+            }], strlen($m[0]), $m[3] !== 'mana value'];
+        }
+        if (preg_match('/^ with (power|toughness|mana value) X(?: (plus) (\d+))?(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
+            $how = ['' => 'is', 'less' => 'le', 'greater' => 'ge'][$m[4] ?? ''];
+
+            return [[Selector::counted("{$stats[$m[1]]}_{$how}", ($m[2] ?? '') === '' ? 'x' : "{$m[3]} + x")], strlen($m[0]), $m[1] !== 'mana value'];
+        }
+        if (! preg_match('/^ with (power|toughness|mana value) (equal to|less than or equal to|greater than or equal to|less than|greater than) ([^.]+)/', $text, $m)) {
+            return null;
+        }
+        // The longest text that is an amount.
+        for ($words = rtrim($m[3]); $words !== ''; $words = (string) preg_replace('/,?(?: |^)[^ ]*$/', '', $words)) {
+            $count = $words === 'X' ? 'x' : TextParser::quantity(preg_match('/^that (?:damage|number|much|many)$/', $words) ? 'THAT MANY' : $words);
+            // `its power`: nothing here says whose.
+            if ($count === null || preg_match('/\bits: /', $count) || $m[2] === 'greater than' && str_contains($count, ' - ')) {
+                continue;
+            }
+            $how = ['equal to' => 'is', 'less than or equal to' => 'le', 'greater than or equal to' => 'ge', 'less than' => 'lt', 'greater than' => 'ge'][$m[2]];
+            $count = (string) preg_replace('/\bits:(?!player\b)\w+/', 'event', $count);
+
+            return preg_match('/\bits:/', $count) ? null
+                : [[Selector::counted($stats[$m[1]]."_{$how}", ($m[2] === 'greater than' ? '1 + ' : '').$count)], strlen($m[0]) - strlen($m[3]) + strlen($words), $m[1] !== 'mana value'];
         }
 
         return null;

@@ -844,7 +844,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $activate = $choice['activate'] ?? null;
                 if ($activate !== null && $game->canActivate($seat, (int) $activate['id'], (int) $activate['index'])) {
                     $object = $game->objects[(int) $activate['id']];
-                    $kinds = array_values(array_filter(array_map(fn (array $effect) => $effect['target'] ?? null, $object->definition()->activated[(int) $activate['index']]['effects'])));
+                    $kinds = $game->abilityKinds($seat, $object->id, (int) $activate['index']);
                     $slot = count((array) ($activate['targets'] ?? []));
                     if (isset($kinds[$slot])) {
                         $message->addComponent(self::targetSelect($id('atgt'), $game, $seat, $game->targetOptions($seat, $kinds[$slot], null, $object->id), "Choose a target for {$object->name()}'s ability", $slot, count($kinds)));
@@ -911,10 +911,10 @@ class MatchMessageBuilder extends PocketMessageBuilder
             }
             $message->addComponent(ActionRow::new()->addComponent($select));
         } else {
-            $kinds = Game::castTargetKinds($card, $options, $game);
+            $kinds = Game::castTargetKinds($card, $options, $game, (int) $cast['x']);
             $slot = count((array) ($cast['targets'] ?? []));
             if (isset($kinds[$slot])) {
-                $message->addComponent(self::targetSelect(self::id($match->id, 'tgt'), $game, $seat, $game->targetOptions($seat, $kinds[$slot]), 'Choose a target for '.$card->name, $slot, count($kinds)));
+                $message->addComponent(self::targetSelect(self::id($match->id, 'tgt'), $game, $seat, $game->targetOptions($seat, $kinds[$slot], null, $object->id), 'Choose a target for '.$card->name, $slot, count($kinds)));
             }
         }
 

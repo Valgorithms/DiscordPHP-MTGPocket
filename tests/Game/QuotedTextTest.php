@@ -38,23 +38,13 @@ final class QuotedTextTest extends GameTestCase
         return new CardDefinition(['name' => $name, 'type' => $type, 'text' => $text, 'manaCost' => '{2}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []));
     }
 
-    /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
-    {
-        static $made = 0;
-        $card = $more + ['name' => 'Quoting Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
-        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
-
-        return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
     private function inHand(string $type, string $text = '', array $more = []): int
     {
         return $this->made(0, $type, $text, $more, GameObject::HAND);
     }
 
     /** Resolves the stack, saving and loading before every step, until it is done or a player must choose. */
-    private function settle(): void
+    protected function settle(): void
     {
         for ($i = 0; $i < 12 && $this->game->stack !== [] && $this->game->choiceAwaiting() === null; $i++) {
             $this->restore();

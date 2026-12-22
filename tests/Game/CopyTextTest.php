@@ -42,23 +42,13 @@ final class CopyTextTest extends GameTestCase
         return new CardDefinition(['name' => $name, 'type' => $type, 'text' => $text, 'manaCost' => '{2}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []));
     }
 
-    /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::BATTLEFIELD): int
-    {
-        static $made = 0;
-        $card = $more + ['name' => 'Copy Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
-        $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
-
-        return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
     private function bear(int $seat, string $name = 'Bear', string $text = '', array $more = [], string $type = 'Creature — Bear', string $zone = GameObject::BATTLEFIELD): int
     {
         return $this->made($seat, $type, $text, $more + ['name' => $name, 'colors' => ['G'], 'manaCost' => '{1}{G}'], $zone);
     }
 
     /** Resolves the stack, saving and loading before every step, until it is done or a player must choose. */
-    private function settle(): void
+    protected function settle(): void
     {
         for ($i = 0; $i < 12 && $this->game->stack !== [] && $this->game->choiceAwaiting() === null; $i++) {
             $this->restore();

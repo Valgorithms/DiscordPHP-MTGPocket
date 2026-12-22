@@ -223,7 +223,7 @@ trait PaidActionContinuation
     private function validateFrozenChosenTargets(array $kinds, array $targets, array $effects = []): void
     {
         if (! array_is_list($kinds) || ! array_is_list($targets) || count($targets) > 256 || count($targets) !== count($kinds)
-            || array_filter($kinds, fn ($kind) => ! is_string($kind) || strlen($kind) > 128) !== []) {
+            || array_filter($kinds, fn ($kind) => ! is_string($kind) || strlen($kind) > 512) !== []) {
             throw new GameException('Invalid saved frozen target slots.');
         }
         $groups = self::targetGroups($effects);

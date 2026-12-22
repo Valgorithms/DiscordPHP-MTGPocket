@@ -34,23 +34,13 @@ final class GraveyardTextTest extends GameTestCase
     }
 
     /** A card made for a test, whose whole text must be read. */
-    private function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::GRAVEYARD): int
+    protected function made(int $seat, string $type, string $text = '', array $more = [], string $zone = GameObject::GRAVEYARD): int
     {
         static $made = 0;
         $card = $more + ['name' => 'Graveyard Fixture '.++$made, 'type' => $type, 'text' => $text, 'manaCost' => '{0}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []);
         $this->assertSame([], (new CardDefinition($card))->unsupported, $text);
 
         return $this->game->addCard($seat, $card, $zone)->id;
-    }
-
-    /** Resolves the stack, saving and loading before every step, until it is done or a player must choose. */
-    private function settle(): void
-    {
-        for ($i = 0; $i < 12 && $this->game->stack !== [] && $this->game->choiceAwaiting() === null && $this->game->pendingTriggers === []; $i++) {
-            $this->restore();
-            $this->resolveOne();
-        }
-        $this->restore();
     }
 
     /** Casts a free spell with a text, and resolves it. */

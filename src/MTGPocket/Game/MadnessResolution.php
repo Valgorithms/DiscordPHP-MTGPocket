@@ -33,10 +33,8 @@ trait MadnessResolution
             if ($this->whyNotCast($seat, $source->id, $options, $choice) !== null) {
                 return false;
             }
-            foreach ($this->castKinds($source->printed(), $options) as $kind) {
-                if ($this->targetOptions($seat, $kind) === []) {
-                    return false;
-                }
+            if (! $this->hasCastTargets($seat, $source->id, $options)) {
+                return false;
             }
 
             return $this->paymentFor($seat, $source->id, 0, $options) !== null;

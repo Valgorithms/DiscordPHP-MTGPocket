@@ -253,13 +253,20 @@ final class PracticeBot
                 if (! $card->isPermanentCard() && in_array('pump', array_column($effects, 'type'), true) && array_intersect(array_column($effects, 'type'), self::HARMFUL) === []) {
                     continue;
                 }
-                $kinds = Game::castTargetKinds($card, '');
-                $targets = self::targets($game, $seat, $kinds, $effects);
+                // X is as much as it can pay, or as much as gives it a target.
+                $x = $card->cost->xCount > 0 ? $game->maxX($seat, $play['id']) : 0;
+                if ($x === 0 && $card->cost->xCount > 0) {
+                    continue;
+                }
+                do {
+                    $kinds = Game::castTargetKinds($card, '', $game, $x);
+                    $targets = self::targets($game, $seat, $kinds, $effects, $play['id']);
+                } while ($targets === null && $x-- > 0);
                 if ($targets === null) {
                     continue;
                 }
                 try {
-                    $game->cast($seat, $play['id'], 0, $targets);
+                    $game->cast($seat, $play['id'], $x, $targets);
                 } catch (GameException) {
                     // Strive: extra optional targets cost more; try with just the first.
                     $fewer = array_map(fn ($target, $slot) => $slot > 0 && str_starts_with($kinds[$slot] ?? '', '?') ? '-' : $target, $targets, array_keys($targets));
@@ -267,7 +274,7 @@ final class PracticeBot
                         continue;
                     }
                     try {
-                        $game->cast($seat, $play['id'], 0, $fewer);
+                        $game->cast($seat, $play['id'], $x, $fewer);
                     } catch (GameException) {
                         continue;
                     }
