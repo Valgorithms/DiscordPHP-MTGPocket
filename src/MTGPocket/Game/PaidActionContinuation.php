@@ -71,6 +71,7 @@ trait PaidActionContinuation
                 $object->exiledBy = 'plot';
                 $object->exiledOn = $this->turn;
                 $this->log("{$this->players[$seat]->name} plots {$object->name()}.", $seat, "plot {$object->name()}");
+                $this->ownTrigger($object, 'one:plotted', $seat, null);
                 $this->settle();
 
                 return;
@@ -121,6 +122,7 @@ trait PaidActionContinuation
                     'kinds' => [],
                     'label' => "{$card->name}'s ninjutsu",
                 ], [], 'is activated', "ninjutsu {$card->name}");
+                $this->tell('did:infiltrated', $seat);
                 $this->settle();
 
                 return;

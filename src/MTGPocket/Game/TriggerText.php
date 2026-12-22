@@ -62,7 +62,17 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        '/^(When(?:ever)?) an? ((?:\w+ )?(?:permanent|source|creature)(?: you control)?) other than CARDNAME /' => '$1 another $2 ',
+        '/^(Whenever a permanent) owned by another player is put into a graveyard from the battlefield, /' => "$1 is put into an opponent's graveyard from the battlefield, ",
+        '/^(Whenever you [^,]+ for the first time) during each of your turns, /' => '$1 each turn during your turn, ',
+        '/^(Whenever you cast [^,]+?) during your turn (other than your first spell) that turn, /' => '$1 $2 each turn during your turn, ',
+        // With two players, whoever attacks attacks you, or what you control.
+        '/^Whenever an opponent attacks with creatures, if (\w+) or more of those creatures are attacking you(?: and\/or planeswalkers you control)?, /' => 'Whenever $1 or more creatures an opponent controls attack, ',
         // With two players, one is all of them.
+        '/^(Whenever) one or more of your opponents are attacked, /' => '$1 you attack, ',
+        '/^(Whenever) one or more players discard one or more cards, /' => '$1 a player discards one or more cards, ',
+        '/^(When(?:ever)?) one or more of your opponents are dealt /' => '$1 an opponent is dealt ',
+        "/^(When(?:ever)?) combat damage is dealt to you(?: or a planeswalker you control)?, /" => "$1 you're dealt combat damage, ",
         '/^Whenever one or more (?:of your )?opponents lose life, /' => 'Whenever an opponent loses life, ',
         '/^(Whenever [^,]+, you may cast target .+\.) If you cast a spell this way, (?=put |draw |create )/' => '$1 If you do, ',
         '/^(Whenever CARDNAME [^,]+, you may cast target [^.]+? card with mana value less than or equal to )its (?=power from your graveyard\b)/' => '$1CARDNAME\'s ',
@@ -105,7 +115,7 @@ trait TriggerText
         '/^(Whenever an opponent casts (?:a|an) [a-z ]*spell) during your turn, /' => "\$1, if it's your turn, ",
         // `Whenever CARDNAME attacks while you control a Dragon, …`: an intervening if.
         '/^Whenever CARDNAME attacks while you control (an? [A-Z][a-z]+), /' => 'Whenever CARDNAME attacks, if you control $1, ',
-        '/^Whenever a creature attacks you or a planeswalker you control, /' => 'Whenever a creature attacks you, ',
+        '/^(When(?:ever)? a creature(?: with(?:out)? \w+)? attacks you) or a planeswalker you control, /' => '$1, ',
         "/^(Whenever you cast) a spell that's ((?:(?:white|blue|black|red|green),? (?:or )?)+(?:white|blue|black|red|green)), /" => '$1 a $2 spell, ',
         '/^(Whenever you cast) a spell, if (?:that spell|it) was kicked, /' => '$1 a kicked spell, ',
         '/^When CARDNAME enters untapped, /' => 'When CARDNAME enters, if CARDNAME is untapped, ',
@@ -245,7 +255,7 @@ trait TriggerText
         // More than at the last check; see Game::checkStateBasedActions().
         ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
         ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
-        ['/^When (you control .+?), (.+)$/', 'readState'],
+        ['/^When ((?:you control|you have|there are|CARDNAME has) .+?), (.+)$/', 'readState'],
         ['/^Whenever day becomes night or night becomes day, (.+)$/', 'day_night'],
         // Cards moving to and from a graveyard; see Game::moveTo() and Game::removeFromZone().
         ['/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? leaves? your graveyard, (.+)$/', 'left_graveyard_yours', ['not' => self::THEM.'|that card|those cards', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
@@ -442,7 +452,7 @@ trait TriggerText
             }
         }
         // `Whenever CARDNAME deals combat damage to a player or planeswalker, …`: read as about a player, and `orTo` says what else.
-        $orTo = preg_match('/^When[^.]*? (?:(?:to|attack|attacks) (?:a player|an opponent)|attacks you)((?:,? (?:or )?(?:a )?(?:planeswalker|battle)(?: you control| that player controls)?\b)+)/', $line, $m)
+        $orTo = preg_match('/^When[^.]*? (?:(?:to|attack|attacks) (?:a player|an opponent)|attacks you|dealt to you)((?:,? (?:or )?(?:a )?(?:planeswalker|battle)(?: you control| that player controls)?\b)+)/', $line, $m)
             ? array_values(array_filter(['planeswalker', 'battle'], fn (string $kind) => str_contains($m[1], $kind))) : [];
         foreach (self::REWORDINGS as $from => $to) {
             $line = (string) preg_replace($from, $to, $line);

@@ -28,12 +28,14 @@ trait EventText
     /** When an event must happen, as a condition. */
     private const array WHEN = [
         'during your turn' => 'your_turn',
+        'during your main phase' => 'main_phase',
+        'during combat' => 'combat',
         "during an opponent's turn" => 'not_your_turn',
         "during each opponent's turn" => 'not_your_turn',
     ];
 
     /** Events that every ability can wait for, to see whether what it does is read; "it" and "that player" are someone in each. */
-    private const array PLAIN_EVENTS = ['Whenever CARDNAME attacks', 'Whenever another creature you control enters', 'Whenever an opponent draws a card', 'Whenever you cast a spell'];
+    private const array PLAIN_EVENTS = ['Whenever CARDNAME attacks', 'Whenever another creature you control enters', 'Whenever an opponent draws a card', 'Whenever you cast a spell', 'Whenever CARDNAME crews a Vehicle'];
 
     /**
      * A name for an ability that means nothing: `Vivid — When CARDNAME enters, …`.
@@ -58,7 +60,7 @@ trait EventText
         for ($at = strpos($plain, ', '); $at !== false; $at = strpos($plain, ', ', $at + 1)) {
             [$event, $does] = [substr($plain, 0, $at), substr($plain, $at)];
             // Most lines are unread for what they do, whatever the event.
-            if (! preg_match('/ or | and when| while | during /', $event) || array_filter(self::PLAIN_EVENTS, fn (string $plain) => self::readsAlone($plain.$does, $result) !== []) === []) {
+            if (! preg_match('/ or | and when| and at the | while | during /', $event) || array_filter(self::PLAIN_EVENTS, fn (string $plain) => self::readsAlone($plain.$does, $result) !== []) === []) {
                 continue;
             }
             foreach (self::WHEN as $words => $if) {
@@ -66,7 +68,7 @@ trait EventText
                     return true;
                 }
             }
-            if (preg_match('/^(.+) while (.+)$/', $event, $m) && ($if = self::condition((string) preg_replace("/\\bit's\\b/", 'CARDNAME is', $m[2]))) !== null && self::readsAll([$m[1].$does], $line, $if, $result)) {
+            if (preg_match('/^(.+) while (.+)$/', $event, $m) && ($if = self::condition((string) preg_replace(["/\\bit's\\b/", '/\bit has\b/'], ['CARDNAME is', 'CARDNAME has'], $m[2]))) !== null && self::readsAll([$m[1].$does], $line, $if, $result)) {
                 return true;
             }
             if (($events = self::eventsIn($event, $does, $result)) !== null && self::readsAll(array_map(fn (string $one) => $one.$does, $events), $line, null, $result, false)) {
@@ -88,7 +90,7 @@ trait EventText
      */
     private static function eventsIn(string $event, string $does, array $result): ?array
     {
-        if (preg_match('/^(.+?) and (when(?:ever)?) (.+)$/', $event, $m)) {
+        if (preg_match('/^(.+?) and (when(?:ever)?|at(?= the beginning)) (.+)$/', $event, $m)) {
             return [$m[1], ucfirst($m[2]).' '.preg_replace(['/^it /', '/ it$/'], ['CARDNAME ', ' CARDNAME'], $m[3])];
         }
         // `Whenever another creature dies, or a creature card is put into a graveyard from anywhere …, or a creature card leaves your graveyard`

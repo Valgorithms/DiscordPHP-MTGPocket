@@ -786,7 +786,7 @@ trait ConditionText
         [$does, $if] = self::underCondition($line, $read(self::lastingCondition(...))) ?? [null, ''];
         // Who can attack or block may depend on a power or a keyword: neither waits for that.
         if ($does === null && ([$does, $if] = self::underCondition($line, $read(fn (string $text) => self::staticCondition($text) ?? self::aboutOne($text))) ?? [null, '']) && $does !== null) {
-            $asks = ['asks' => preg_match('/^(?:self|worn) \{(?!.*(?:pow_|tou_|bulky))/', $if) ? 1 : 2];
+            $asks = ['asks' => preg_match('/^(?:self|worn) \{(?!.*(?:pow_|tou_|bulky|square))/', $if) ? 1 : 2];
         }
         $settled = preg_match('/^(?:self|worn) /', (string) $if) === 1;
         if ($does === null || ! $itself && array_intersect(preg_split('/ (?:AND|OR) /', $if), [...self::ABOUT_IT, ...array_map(fn (string $about) => "NOT {$about}", self::ABOUT_IT)]) !== []) {

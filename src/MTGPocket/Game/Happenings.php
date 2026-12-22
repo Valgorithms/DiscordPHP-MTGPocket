@@ -24,10 +24,10 @@ trait Happenings
 {
     /**
      * What is being told, besides the object: `seat` (whose it is, or who did it), `to` (whom it was done to: an object, or a
-     * player's seat), `how` (what else can be said of it), `amount`, `nth` (how manieth this turn), `ids` (all of them, for an attack)
+     * player's seat), `how` (what else can be said of it), `amount`, `nth` (how manieth this turn), `before` (how many counters there were), `whose` (who caused it), `ids` (all of them, for an attack)
      * and `wearers` (what was attached to an object that left).
      *
-     * @var array{seat: int, to?: GameObject|int, how?: string[], amount?: int, nth?: int, ids?: int[], wearers?: int[]}|null
+     * @var array{seat: int, to?: GameObject|int, how?: string[], amount?: int, nth?: int, before?: int, whose?: int|null, ids?: int[], wearers?: int[]}|null
      */
     private ?array $told = null;
 
@@ -37,7 +37,13 @@ trait Happenings
     /** What a permanent can be that its card does not say. */
     public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed'];
 
-    /** @var int[] What has dealt damage already in the damage being dealt at once. */
+    /** Whose spell or ability is resolving, if any. */
+    private ?int $doer = null;
+
+    /** @var array<int, int|null> Who tapped what is tapped since the last check, when a spell or ability did. */
+    private array $tappers = [];
+
+    /** @var array<int|string> What has dealt damage already in the damage being dealt at once, and `p:SEAT` or `o:ID` for what has been dealt some. */
     private array $hitters = [];
 
     /**
@@ -73,6 +79,85 @@ trait Happenings
     {
         if (($host = $this->objects[$object->attachedTo ?? -1] ?? null) !== null) {
             $this->tell('one:attached', $object->controller, $object, ['to' => $host]);
+        }
+    }
+
+    /** `At the beginning of each player's draw step, …`: a step or phase of the active player's, by all it is called. */
+    private function begins(string ...$moments): void
+    {
+        $this->tell('did:begun', $this->active, null, ['how' => $moments]);
+        // `At the beginning of your next main phase, …`: the other steps say so themselves.
+        array_map($this->nowIs(...), preg_grep('/main phase$/', $moments));
+    }
+
+    /**
+     * How damage is dealt to someone, with `again` when others have dealt them some at the same time: that is once for them.
+     *
+     * @param string[] $how
+     * @param string   $whom
+     *
+     * @return string[]
+     */
+    private function hurtAgain(array $how, string $whom): array
+    {
+        $again = in_array($whom, $this->hitters, true);
+        $this->hitters[] = $whom;
+
+        return [...array_diff($how, ['again']), ...($again ? ['again'] : [])];
+    }
+
+    /** Tells that something is no longer attached to a permanent, also as it leaves the battlefield itself. */
+    private function nowUnattached(GameObject $object, ?GameObject $host, ?int $controller = null, ?int $incarnation = null, ?CardDefinition $was = null): void
+    {
+        if ($host === null) {
+            return;
+        }
+        $controller ??= $object->controller;
+        if ($incarnation === null) {
+            $this->tell('one:unattached', $controller, $object, ['to' => $host]);
+
+            return;
+        }
+        $this->whileTold(['seat' => $controller, 'to' => $host], fn () => $this->trigger($object, 'one:unattached', $controller, $incarnation, $object->id, null, $was));
+    }
+
+    /** Tells who crews a Vehicle or saddles a Mount, as its cost is paid (rule 702.122). */
+    private function crewedBy(array $crew, GameObject $vehicle, string $how): void
+    {
+        foreach ($crew as $id) {
+            $this->tell('one:crews', $this->objects[$id]->controller, $this->objects[$id], ['to' => $vehicle, 'how' => [$how]]);
+        }
+    }
+
+    /** Tells that a Vehicle has become crewed or a Mount saddled, and how often this turn. */
+    private function nowManned(GameObject $object, string $how): void
+    {
+        $this->happens($how, $object->controller, $object);
+        $times = count(array_filter($this->happened, fn (array $fact) => $fact[0] === $how && $fact[2] === $object->id));
+        $this->tell('one:manned', $object->controller, $object, ['how' => [$how], 'nth' => $times]);
+    }
+
+    /** `Whenever a time counter is removed from CARDNAME while it's exiled, …` */
+    private function countsDown(GameObject $object): void
+    {
+        $this->ownTrigger($object, 'one:uncounted', $object->owner, null, ['how' => ['counter:time', 'exiled', ...($object->counter('time') === 0 ? ['last'] : [])]]);
+    }
+
+    /**
+     * What a card that is on no battlefield says of itself, wherever it has
+     * gone: `When you discard CARDNAME, …`, `When CARDNAME becomes plotted, …`.
+     *
+     * @param GameObject $object
+     * @param string     $event
+     * @param int        $seat        Whose ability it is.
+     * @param int|null   $incarnation Which one it was, when it has moved since.
+     * @param array      $more        What else is told; see {@see $told}.
+     */
+    private function ownTrigger(GameObject $object, string $event, int $seat, ?int $incarnation, array $more = []): void
+    {
+        $own = array_values(array_filter($object->printed()->triggersOn($event), fn (array $ability) => ($ability['is'] ?? null) === 'self'));
+        if ($own !== []) {
+            $this->whileTold(['seat' => $seat] + $more, fn () => $this->trigger($object, $event, $seat, $incarnation, $object->id, null, $object->printed(), $own));
         }
     }
 
@@ -151,6 +236,10 @@ trait Happenings
         if (($ability['once'] ?? false) && in_array('again', $told['how'] ?? [], true)) {
             return false;
         }
+        // `When the fourth plan counter is put on CARDNAME, …`: as they reach that many.
+        if (isset($ability['reaches']) && (($told['before'] ?? 0) >= $ability['reaches'] || ($told['before'] ?? 0) + ($told['amount'] ?? 0) < $ability['reaches'])) {
+            return false;
+        }
         if (isset($ability['least']) && ($told['amount'] ?? 0) < $ability['least']) {
             return false;
         }
@@ -160,6 +249,9 @@ trait Happenings
             if ($nth !== ($ability['nth'] ?? $nth) || $nth <= ($ability['after'] ?? 0)) {
                 return false;
             }
+        }
+        if (($ability['along'] ?? false) && ! in_array($source->id, $told['ids'] ?? [], true)) {
+            return false;
         }
         if (isset($ability['crowd'])) {
             [$least, $kind] = $ability['crowd'];

@@ -211,7 +211,11 @@ trait PermanentEffects
         // `… put it onto the battlefield, attach it to a creature you control`: what a search found, not what searched.
         $attached = isset($fx->effect['with']) ? $this->objects[$fx->effect['with']] : $fx->self;
         if ($attached?->zone === GameObject::BATTLEFIELD && $fx->affected !== null && $fx->affected->id !== $attached->id) {
+            $before = $attached->attachedTo === $fx->affected->id ? null : $this->objects[$attached->attachedTo ?? -1] ?? null;
             $attached->attachedTo = $fx->affected->id;
+            if ($before !== null) {
+                $this->nowUnattached($attached, $before);
+            }
             $this->nowAttached($attached);
             $this->log("{$attached->name()} is attached to {$fx->affected->name()}.");
         }
@@ -357,8 +361,10 @@ trait PermanentEffects
     private function effectUnattach(EffectContext $fx): void
     {
         if ($fx->self !== null && $fx->self->attachedTo !== null) {
+            $host = $this->objects[$fx->self->attachedTo];
             $fx->self->attachedTo = null;
             $this->log("{$fx->self->name()} becomes unattached.");
+            $this->nowUnattached($fx->self, $host);
         }
     }
 
@@ -368,6 +374,7 @@ trait PermanentEffects
         if ($fx->self !== null) {
             $fx->self->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['saddled']];
             $this->log("{$fx->self->name()} becomes saddled until end of turn.");
+            $this->nowManned($fx->self, 'saddled');
         }
     }
 
@@ -377,6 +384,7 @@ trait PermanentEffects
         if ($fx->self !== null) {
             $fx->self->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => [], 'creature' => true];
             $this->log("{$fx->self->name()} becomes an artifact creature until end of turn.");
+            $this->nowManned($fx->self, 'crewed');
         }
     }
 }

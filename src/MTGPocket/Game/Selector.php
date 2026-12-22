@@ -433,6 +433,7 @@ final class Selector
             'adventure' => ($card->card['layout'] ?? null) === 'adventure',
             'hues' => count($card->colors) === (int) $value,
             'bulky' => $card->isCreature() && (int) $card->toughness > (int) $card->power,
+            'square' => $card->isCreature() && (int) $card->toughness === (int) $card->power,
             // `Cycling {2}`, `Flashback—…`, `Swampcycling {2}`: at the start of a line or in a list of keywords.
             'says' => $value === 'flashback' && $card->flashback !== null || preg_match('/(?:^|, )(?:[a-z]+(?=cycling\b))?'.$value.'\b/mi', $card->text) === 1,
             // As printed: only for a card that is not on the battlefield.

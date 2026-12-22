@@ -67,6 +67,7 @@ trait ObjectSelection
                 'suspected' => $object->suspected,
                 'facedown' => $object->faceDown,
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
+                'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
                 'commander' => $this->isCommander($object),
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
@@ -185,6 +186,7 @@ trait ObjectSelection
             return match ($name) {
                 'creature' => $creature,
                 'you' => $object->controller === $source?->controller,
+                'owned' => $object->owner === $source?->controller,
                 'opp' => $source !== null && $object->controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),
@@ -193,6 +195,7 @@ trait ObjectSelection
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
                 'kw' => $this->hasKeyword($object, $value),
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
+                'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),

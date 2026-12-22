@@ -79,6 +79,7 @@ trait CounterEffects
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && array_filter(array_keys($this->attackers), fn (int $id) => $id !== $fx->affected->id && $this->power($this->objects[$id]) > $this->power($fx->affected)) !== []) {
             $this->putCounters($fx->affected, '+1/+1', 1, $fx->controller);
             $this->log("Training: {$fx->affected->name()} gets a +1/+1 counter.");
+            $this->tell('one:trained', $fx->affected->controller, $fx->affected);
         }
     }
 
@@ -108,6 +109,13 @@ trait CounterEffects
     private function effectCounters(EffectContext $fx): void
     {
         $this->doneToGroup();
+        // Evolve (rule 702.100): `Whenever CARDNAME evolves, …` waits for this.
+        if (($fx->effect['evolves'] ?? false) && $fx->affected?->zone === GameObject::BATTLEFIELD) {
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
+            $this->tell('one:evolved', $fx->affected->controller, $fx->affected);
+
+            return;
+        }
         // `Put a -1/-1 counter on each attacking creature.`
         if (isset($fx->effect['all'])) {
             foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
