@@ -237,16 +237,76 @@ trait ManaText
     }
 
     /**
-     * What tapping some permanents for mana adds, as a keyword of who says it: `Whenever you tap a Swamp for mana, add an
-     * additional {B}.` Such an ability is a mana ability too (rule 605.1b); see {@see ManaSources::extraMana()}.
+     * What tapping some permanents for mana adds, or makes of that mana, as keywords of who says it: `Whenever you tap a
+     * Swamp for mana, add an additional {B}.`, `If you tap a permanent for mana, it produces twice as much of that mana
+     * instead.` Such an ability is a mana ability too (rule 605.1b); see {@see ManaSources::tappedFor()}.
+     *
+     * They are `tapping [each ]{selector} [if {condition} ]` and then `[for C|chosen ]adds …`, `times N` or `makes …`, with
+     * `each` for whoever taps it.
+     *
+     * @return string[]|null
      */
-    private static function tappingAdds(string $line): ?string
+    private static function tappingMakes(string $line): ?array
     {
-        if (! preg_match('/^Whenever you tap an? (.+?) for (mana|\{C\}), add (?:an additional )?((?:\{[WUBRGC]\})+|one mana of any type that [\w ]+ produced)\.$/', $line, $m) || ($kind = self::manaKind($m[1])) === null) {
+        $kinds = fn (string $words): ?string => self::manaKind($words) ?? ($words === 'permanent' ? '{permanent}' : self::toWhom("a {$words}")['to'] ?? null);
+        if (preg_match('/^If you tap an? (?<what>.+?) for mana, it produces (?<n>twice|three times) as much of that mana instead\.$/', $line, $m)) {
+            return ($kind = $kinds($m['what'])) === null ? null : ["tapping {$kind} times ".($m['n'] === 'twice' ? 2 : 3)];
+        }
+        $instead = 'instead of any other (?:type|color)(?<amount> and amount)?';
+        if (preg_match("/^If (?<you>you tap )?an? (?<what>.+?)(?(you) for| is tapped for) mana, it produces (?<made>\\{[WUBRGC]\\}|colorless mana|(?:one )?mana of (?:a color of your choice|the chosen color)) {$instead}\.$/", $line, $m)) {
+            $made = match (true) {
+                $m['made'][0] === '{' => $m['made'][1],
+                $m['made'] === 'colorless mana' => 'C',
+                default => str_ends_with($m['made'], 'the chosen color') ? 'chosen' : 'any',
+            };
+
+            return ($kind = $kinds($m['what'])) === null ? null : ['tapping '.($m['you'] === '' ? 'each ' : '')."{$kind} makes {$made}".(($m['amount'] ?? '') === '' ? '' : ' one')];
+        }
+        // `If tapped for mana, Plains produce {R}, Islands produce {G}, … and Forests produce {B} instead of any other type.`
+        if (preg_match("/^If tapped for mana, (?<list>(?:(?:, |, and )?\\w+ produce \\{[WUBRG]\\})+) {$instead}\.$/", $line, $m)) {
+            preg_match_all('/(\w+?)s? produce \{(\w)\}/', $m['list'], $each, PREG_SET_ORDER);
+
+            return array_map(fn (array $one) => 'tapping each {sub:'.($one[1] === 'Plain' ? 'Plains' : $one[1])."} makes {$one[2]}", $each);
+        }
+        if (! preg_match('/^Whenever (?<event>.+?) for (?<for>mana|\{C\}|mana of the chosen color)(?: while (?<while>[^,]+))?, (?:if (?<if>[^,]+), )?(?<who>add|that player adds|its controller adds) (?<more>.+)\.$/', $line, $m)) {
+            return null;
+        }
+        $event = ['add' => 'you tap an? (.+)', 'that player adds' => 'a player taps an? (.+)', 'its controller adds' => 'an? (.+) is tapped'][$m['who']];
+        if (! preg_match("/^{$event}$/", $m['event'], $what) || ($kind = $kinds($what[1])) === null) {
+            return null;
+        }
+        $if = [];
+        foreach (array_filter([$m['while'], $m['if']]) as $condition) {
+            if (($if[] = self::condition($condition)) === null) {
+                return null;
+            }
+        }
+        $adds = self::moreMana($m['more']);
+        if ($adds === null || str_contains($adds, 'chosen') && $m['for'] !== 'mana of the chosen color') {
             return null;
         }
 
-        return "tapping {$kind} ".($m[2] === 'mana' ? '' : 'for C ').'adds '.(str_starts_with($m[3], '{') ? str_replace(['{', '}'], '', $m[3]) : 'same');
+        return ['tapping '.($m['who'] === 'add' ? '' : 'each ')."{$kind} ".($if === [] ? '' : 'if {'.implode(' AND ', $if).'} ').(['mana' => '', '{C}' => 'for C '][$m['for']] ?? 'for chosen ')."adds {$adds}"];
+    }
+
+    /**
+     * Mana that is added to what a permanent makes, one word for each: colors, `same` for one of a type it made, `any` and
+     * `chosen`.
+     */
+    private static function moreMana(string $text): ?string
+    {
+        $text = (string) preg_replace('/^an additional /', '', $text);
+        if (preg_match('/^(?:\{[WUBRGC]\})+$/', $text)) {
+            return implode(' ', str_split(str_replace(['{', '}'], '', $text)));
+        }
+
+        return match (true) {
+            (bool) preg_match('/^one mana of any type that [\w ]+ produced$/', $text) => 'same',
+            $text === 'one mana of any color' => 'any',
+            $text === 'two mana in any combination of colors' => 'any any',
+            in_array($text, ['one mana of the chosen color', 'one mana of that color'], true) => 'chosen',
+            default => null,
+        };
     }
 
     /** An effect that adds mana: `add one mana of any color`. */

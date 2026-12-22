@@ -257,6 +257,10 @@ trait LaterText
         if (preg_match('/^choose (.+)$/i', $s, $m) && ($kind = self::spellOrPermanent($m[1])) !== null) {
             return ['type' => 'chosen', 'target' => $kind];
         }
+        // Whom it is about, whatever comes of it.
+        if (preg_match('/^choose target (player|opponent)$/i', $s, $m)) {
+            return ['type' => 'chosen', 'target' => strtolower($m[1])];
+        }
         // Any effect with that target says which one it is.
         $found = preg_match('/^choose ((?:up to one )?(?:another |other )?target [^.,]+)$/i', $s, $m) ? self::effects("Untap {$m[1]}.") : null;
 

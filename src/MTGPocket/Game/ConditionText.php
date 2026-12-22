@@ -197,6 +197,9 @@ trait ConditionText
         if (str_starts_with($text, "you've ") && isset(self::CONDITIONS[$plain = 'you '.substr($text, 7)])) {
             return self::CONDITIONS[$plain];
         }
+        if (($differs = self::differs($text)) !== null) {
+            return $differs;
+        }
         $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
         $if = match (true) {
             // A Case, see TextParser::parse().
