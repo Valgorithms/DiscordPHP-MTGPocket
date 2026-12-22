@@ -113,7 +113,13 @@ trait Costs
         $player = $this->players[$seat];
         $fits = fn (GameObject $o) => ! isset($item['what']) || $this->objectFits($o, $item['what'], null, $source);
         $cards = fn (array $ids) => array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => $o->id !== $source->id && $fits($o)));
-        $cheapest = function (array $found, bool $lands): array {
+        $cheapest = function (array $found, bool $lands) use ($item): array {
+            if (isset($item['most'])) {
+                // The most of what is counted.
+                usort($found, fn (GameObject $a, GameObject $b) => $this->statistic($item['most'], "o:{$b->id}") <=> $this->statistic($item['most'], "o:{$a->id}"));
+
+                return $found;
+            }
             usort($found, fn (GameObject $a, GameObject $b) => [$lands && ! $a->definition()->isLand(), $a->definition()->cost->manaValue()] <=> [$lands && ! $b->definition()->isLand(), $b->definition()->cost->manaValue()]);
 
             return $found;
@@ -251,6 +257,9 @@ trait Costs
                     break;
                 case 'reveal':
                     $say("reveals {$names}");
+                    foreach ($picks as $object) {
+                        $this->happens('revealed', $seat, $object);
+                    }
                     break;
                 case 'process':
                     $say("puts {$names} into its owner's graveyard");

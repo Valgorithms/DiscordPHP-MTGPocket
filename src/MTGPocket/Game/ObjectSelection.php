@@ -56,7 +56,8 @@ trait ObjectSelection
                 'you' => $object->controller === $controller,
                 'opp' => $object->controller !== $controller,
                 'owned' => $object->owner === $controller,
-                'other' => $object->id !== $source?->id,
+                // `Create X … tokens. … destroy all other creatures.`: a spell is no creature, so other than those.
+                'other' => $object->id !== $source?->id && ! ($source?->zone === GameObject::STACK && in_array($object->id, $this->handledLast(), true)),
                 'id' => $object->id === (int) $value,
                 'tapped' => $object->tapped,
                 'attacking' => isset($this->attackers[$object->id]),

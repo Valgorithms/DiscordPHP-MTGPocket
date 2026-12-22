@@ -438,8 +438,8 @@ trait DamageResolution
             }
             $card = $object->printed();
             $effects = $options['faceDown'] || $options['bestowed'] || $options['alt'] === 'mutate' || $card->aura !== null ? []
-                : [...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])];
-            $this->validateFrozenChosenTargets($this->castKinds($card, $options), $after['targets'], $effects);
+                : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $after['x']);
+            $this->validateFrozenChosenTargets(self::castTargetKinds($card, $options, $this, $after['x']), $after['targets'], $effects);
         } else {
             $ability = is_int($after['index'] ?? null) ? ($object->definition()->activated[$after['index']] ?? null) : null;
             if (array_keys($after) !== [...['kind', 'seat', 'object', 'incarnation', 'index', 'targets', 'x', 'wardDiscard', 'crew'], ...($this->wardExecutionEnabled ? ['wardExecution'] : [])]

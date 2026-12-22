@@ -276,7 +276,7 @@ final class PracticeBot
                 }
                 do {
                     $kinds = Game::castTargetKinds($card, '', $game, $x);
-                    $targets = self::targets($game, $seat, $kinds, $effects, $play['id']);
+                    $targets = self::targets($game, $seat, $kinds, Game::forX($effects, $x), $play['id']);
                 } while ($targets === null && $x-- > 0);
                 if ($targets === null) {
                     continue;

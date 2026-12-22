@@ -41,7 +41,7 @@ trait CounterEffects
             $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             $fx->affected->monstrous = true;
             $this->log("{$fx->affected->name()} becomes monstrous.");
-            $this->trigger($fx->affected, 'monstrous', $fx->affected->controller);
+            $this->trigger($fx->affected, 'monstrous', $fx->affected->controller, null, $fx->amount);
         }
     }
 

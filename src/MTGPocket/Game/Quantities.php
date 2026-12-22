@@ -21,6 +21,21 @@ namespace MTGPocket\Game;
  */
 trait Quantities
 {
+    /** An effect, or a condition, with a number for the X that was paid; see {@see XText}. */
+    private static function knowingX(array|string $of, int $x): array|string
+    {
+        if (is_string($of)) {
+            return (string) preg_replace('/(?<![\w#,:{])x(?![\w}])/', (string) $x, $of);
+        }
+        foreach (['xIs', 'times'] as $key) {
+            if (is_string($of[$key] ?? null)) {
+                $of[$key] = self::knowingX($of[$key], $x);
+            }
+        }
+
+        return $of;
+    }
+
     /**
      * An effect with its counts worked out, as the game is now.
      *
@@ -152,6 +167,10 @@ trait Quantities
         if (str_contains($count, ' + ')) {
             return array_sum(array_map($of, explode(' + ', $count)));
         }
+        // `X minus one`, `the number of cards you've drawn this turn minus one`
+        if (preg_match('/^(.+) - (\d+)$/', $count, $m)) {
+            return $of($m[1]) - (int) $m[2];
+        }
         if (preg_match('/^(\d+) \* (.+)$/', $count, $m)) {
             return (int) $m[1] * $of($m[2]);
         }
@@ -181,6 +200,12 @@ trait Quantities
         $player = $this->players[$controller];
 
         return match ($word) {
+            'did' => count($this->done($first, $second)),
+            'library' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->library), $this->seatsOf($first, $controller, $which))),
+            'drawn' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->drawnTurn === $this->turn ? $this->players[$seat]->drawn : 0, $this->seatsOf($first, $controller, $which))),
+            'lost' => array_sum(array_map(fn (array $fact) => $fact[0] === 'lost_life' && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
+            'countered' => array_sum(array_map(fn (GameObject $o) => $this->countersOn("o:{$o->id}", $first), $this->among('board', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which))),
+            'alike' => $this->mostAlike($this->among('board', $first, $second, $controller, $source, $which)),
             'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
             'named' => count(array_filter(
                 $second === 'grave' ? $this->among('grave', $first, '{any}', $controller, $source, $which) : $this->among('board', $first, $second, $controller, $source, $which),
@@ -288,14 +313,83 @@ trait Quantities
     private function statistics(string $statistic, string $among, int $controller, GameObject $source, \Closure $which): array
     {
         $words = explode(' ', $among, 3);
-        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile'], true) ? $words : ['board', ...explode(' ', $among, 2)];
+        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile', 'did'], true) ? $words : ['board', ...explode(' ', $among, 2)];
+        if ($where === 'did') {
+            // As it was when it left the battlefield, if it did.
+            return array_map(fn (GameObject $o) => $this->statistic($statistic, in_array($who, ['left', 'sacrificed', 'back'], true) && $o->lastKnownStatistics !== [] ? "o:{$o->id}:".array_key_last($o->lastKnownStatistics) : "o:{$o->id}"), $this->done($who, $kind));
+        }
         $objects = array_values($this->among($where, $who, $kind, $controller, $source, $which));
 
         return match ($statistic) {
             'name' => array_map(fn (GameObject $o) => $o->name(), $objects),
             'colors' => array_merge([], ...array_map(fn (GameObject $o) => $o->definition()->colors, $objects)),
+            'subtypes' => array_merge([], ...array_map(fn (GameObject $o) => $this->isCreature($o) ? self::creatureTypesOf($o) : $o->definition()->subtypes, $objects)),
+            'size' => array_merge([], ...array_map(fn (GameObject $o) => [$this->power($o), $this->toughness($o)], $objects)),
             default => array_map(fn (GameObject $o) => $this->statistic($statistic, "o:{$o->id}"), $objects),
         };
+    }
+
+    /** @return string[] The creature types that are written on it. */
+    private static function creatureTypesOf(GameObject $object): array
+    {
+        return array_values(array_unique(array_filter($object->definition()->subtypes, self::isCreatureType(...))));
+    }
+
+    /**
+     * How many of some creatures have a type in common, at most: one with every type goes with any other.
+     *
+     * @param GameObject[] $creatures
+     *
+     * @return int
+     */
+    private function mostAlike(array $creatures): int
+    {
+        $every = array_filter($creatures, fn (GameObject $o) => $this->hasKeyword($o, 'changeling'));
+        $types = array_merge([], ...array_map(self::creatureTypesOf(...), array_values(array_diff_key($creatures, $every))));
+
+        return count($every) + max([0, ...array_count_values($types)]);
+    }
+
+    /**
+     * What the spell or ability that resolves has discarded, milled, sacrificed, … itself so far, or to pay for it.
+     *
+     * @param string $deed See {@see Game::happens()}.
+     * @param string $kind A selector in braces.
+     *
+     * @return GameObject[]
+     */
+    private function done(string $deed, string $kind): array
+    {
+        $done = [];
+        [$from, $to] = $this->happenedToPay === [] ? [0, 0] : $this->happenedToPay;
+        foreach ([...array_slice($this->happened, $from, $to - $from), ...array_slice($this->happened, $this->happenedFirst)] as $fact) {
+            if ($fact[0] === $deed && $this->isAFact($fact, $kind)) {
+                $done[$fact[2]] = $this->objects[$fact[2]];
+            }
+        }
+
+        return array_values($done);
+    }
+
+    /**
+     * Effects with what was done said as a number, for an ability that resolves later.
+     *
+     * @param array[]    $effects
+     * @param GameObject $source
+     * @param int        $controller
+     *
+     * @return array[]
+     */
+    private function sayingWhatWasDone(array $effects, GameObject $source, int $controller): array
+    {
+        $say = fn (string $count): string => (string) preg_replace_callback('/(?:\b(?:most|total) \w+ )?\bdid \w+ \{[^{}]*\}/', fn (array $m) => (string) $this->quantity($m[0], $source, $controller), $count);
+        array_walk_recursive($effects, function (&$value) use ($say): void {
+            if (is_string($value) && preg_match('/\bdid[ ,]/', $value)) {
+                $value = Selector::count($say($value), fn (string $count) => str_contains($count, 'did ') ? $say($count) : null);
+            }
+        });
+
+        return $effects;
     }
 
     /**

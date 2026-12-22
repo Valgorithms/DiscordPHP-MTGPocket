@@ -158,7 +158,7 @@ trait TokenEffects
             $token = $this->createToken($card, $for, $entry, $transformed);
             $created[] = $token;
             if (isset($fx->effect['counters'])) {
-                $counters = is_array($fx->effect['counters']) ? $this->settled(['type' => 'counter'] + $fx->effect['counters'], $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
+                $counters = is_array($fx->effect['counters']) ? $this->settled(self::knowingX(['type' => 'counter'] + $fx->effect['counters'], $fx->x), $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
                 $this->putCounters($token, $fx->effect['kind'] ?? '+1/+1', $counters === 'X' ? $fx->x : (int) $counters, $fx->controller);
             }
             match ($fx->effect['endCombat'] ?? null) {
@@ -271,6 +271,7 @@ trait TokenEffects
         $kind = $fx->effect['subtype'] ?? 'Zombie';
         $army ??= $this->createToken(['name' => "{$kind} Army Token", 'type' => "Token Creature — {$kind} Army", 'types' => ['Creature'], 'subtypes' => [$kind, 'Army'], 'colors' => ['B'], 'power' => '0', 'toughness' => '0', 'text' => '', 'manaCost' => null], $fx->controller);
         $this->putCounters($army, '+1/+1', $fx->amount, $fx->controller);
+        $this->happens('amassed', $fx->controller, $army);
         $this->log("{$this->players[$fx->controller]->name} amasses {$kind} {$fx->amount}.");
     }
 

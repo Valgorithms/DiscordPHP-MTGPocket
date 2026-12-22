@@ -157,6 +157,8 @@ trait ConditionText
             (bool) preg_match('/^creatures you control have total power (\w+) or greater$/', $text, $m) => $with('total_power', $m[1]),
             (bool) preg_match('/^creatures you control have total toughness (\w+) or greater$/', $text, $m) => $with('total_toughness', $m[1]),
             (bool) preg_match('/^you attacked with creatures with total power (\w+) or greater this combat$/', $text, $m) => $with('attack_power', $m[1]),
+            // The X that was paid; see XText.
+            (bool) preg_match('/^X is (\w+) or (more|greater|less)$/', $text, $m) && is_int($n = self::amount($m[1])) => $m[2] === 'less' ? 'NOT counts '.($n + 1).' x' : "counts {$n} x",
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
