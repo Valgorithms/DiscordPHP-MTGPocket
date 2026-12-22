@@ -36,7 +36,7 @@ trait CompoundText
     private const string OBJECT_DOES = '(?:attacks|becomes|blocks|can|can\'t|connives|deals|doesn\'t|explores|fights|gains|gets|has|is|loses|must|phases)';
 
     /** What says when or whether the whole sentence happens: only a reader that keeps it may look further. */
-    private const string HOLDS_FOR_ALL = '/^(?:if|when|whenever|at|as|for|unless|during|after|the next|choose|you may|each time|the first|while)\b|\binstead\b|\bwhere X is\b/i';
+    private const string HOLDS_FOR_ALL = '/^(?:if|otherwise|when|whenever|at|as|for|unless|during|after|the next|choose|you may|each time|the first|while)\b|\binstead\b|\bwhere X is\b/i';
 
     /**
      * The sentence as several, in each way it can be taken apart.

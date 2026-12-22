@@ -4081,7 +4081,7 @@ final class Game
         foreach ($effects as $effect) {
             $target = null;
             // `You gain life equal to that creature's toughness.`: the target before, as it is now or as this leaves it.
-            if ($previous !== null && (isset($effect['xIs']) || isset($effect['times']))) {
+            if ($previous !== null && (isset($effect['xIs']) || isset($effect['times']) || isset($effect['ifCondition']))) {
                 [$effect] = $this->telling([$effect], 'prior', $this->objectOf($previous));
             }
             // Overload (rule 702.96): "target" becomes "each".
@@ -4144,7 +4144,7 @@ final class Game
         $steps = [];
         $previous = null;
         foreach ($effects as $effect) {
-            if ($previous !== null && (isset($effect['xIs']) || isset($effect['times']))) {
+            if ($previous !== null && (isset($effect['xIs']) || isset($effect['times']) || isset($effect['ifCondition']))) {
                 [$effect] = $this->telling([$effect], 'prior', $this->objectOf($previous));
             }
             if (isset($effect['target'])) {
@@ -4281,11 +4281,25 @@ final class Game
             }
             // `… if it has ten or more point counters on it, remove them all and draw a card`: asked once for all of it.
             $asked = isset($effect['ifCondition']) ? self::knowingX($effect['ifCondition'], (int) $item['x']) : null;
-            if ($asked !== ($item['asked'][0] ?? null)) {
-                $item['asked'] = $asked === null ? null : [$asked, $this->conditionMet($asked, $source, $item['controller'])];
-            }
-            if ($asked !== null && ! $item['asked'][1]) {
+            // There was no target to ask it of.
+            if ($asked !== null && str_contains($asked, 'prior {')) {
                 continue;
+            }
+            // `Otherwise, …`: the answer was given, whatever changed since.
+            if ($asked !== null && $asked === 'ELSE '.($item['asked'][0] ?? '')) {
+                if ($item['asked'][1]) {
+                    continue;
+                }
+            } elseif ($asked !== null) {
+                if ($asked !== ($item['asked'][0] ?? null) || ($item['asked'][2] ?? false)) {
+                    $item['asked'] = [$asked, $this->conditionMet($asked, $source, $item['controller'])];
+                }
+                if (! $item['asked'][1]) {
+                    continue;
+                }
+            } elseif (isset($item['asked'])) {
+                // Something else was done: the same condition is asked again.
+                $item['asked'][2] = true;
             }
             // Excess damage (rule 120.4a): beyond lethal damage, which is 1 from a deathtouch source.
             if (isset($effect['excess']) && is_int($effect['amount']) && ($hurt = $this->targetObject((string) $target)) !== null && $this->isCreature($hurt)) {
@@ -5199,6 +5213,10 @@ final class Game
      */
     private function conditionMet(string $condition, GameObject $source, int $controller): bool
     {
+        // What `Otherwise` waits for; see OtherwiseText.
+        if (str_starts_with($condition, 'ELSE ')) {
+            return ! $this->conditionMet(substr($condition, 5), $source, $controller);
+        }
         // Joined conditions, of one join only; see ConditionText.
         foreach ([' OR ' => true, ' AND ' => false] as $join => $enough) {
             if (str_contains($condition, $join)) {
@@ -5249,6 +5267,10 @@ final class Game
         // `that:12 {creature&pow_ge_4}`: what an event was about, once more as its ability resolves; as it was, when it has left.
         if (preg_match('/^that:(\d+) (\{.+\})$/', $condition, $m)) {
             return $this->objects[(int) $m[1]]->zone !== GameObject::BATTLEFIELD || $this->objectFits($this->objects[(int) $m[1]], $m[2], null, $source);
+        }
+        // `o:12:3 {creature&pow_ge_3}`: one it was told about, as it is or as it was when it left.
+        if (preg_match('/^(o:\d+(?::\d+)?) (\{.+\})$/', $condition, $m)) {
+            return $this->wasOrIs($m[1], $m[2], $source);
         }
         // What this Aura or Equipment is attached to.
         if (preg_match('/^worn (\{.+\})$/', $condition, $m)) {
@@ -5375,7 +5397,7 @@ final class Game
      * Writes down that something happened this turn, for {@see timesHappened()}.
      *
      * @param string     $what   `entered`, `left`, `buried` (put into a graveyard from the battlefield), `sacrificed`, `discarded`,
-     *                           `milled`, `revealed`, `returned` (to a hand from the battlefield), `back` (from a graveyard too), `amassed`, `descended`, `left_graveyard`, `attacked`, `cast`, `cast_hand`, `countered` or `countered:KIND`.
+     *                           `milled`, `revealed`, `returned` (to a hand from the battlefield), `back` (from a graveyard too), `amassed`, `descended`, `uncountered` (lost counters), `left_graveyard`, `attacked`, `cast`, `cast_hand`, `countered` or `countered:KIND`.
      * @param int        $seat   Whose doing or whose permanent it was.
      * @param GameObject $object As it was then: before it moves, when it leaves.
      *
@@ -5474,7 +5496,7 @@ final class Game
                 }
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors|named|id|seat)\b|\bcounters that\b/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors|named|id|seat)\b|\bcounters that\b|\bthat \{/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -7160,18 +7182,36 @@ final class Game
             $this->dayNight === 'night' && $spells >= 2 => 'day',
             default => $this->dayNight,
         };
+        if ($next !== null) {
+            $this->becomesDay($next);
+        }
+    }
+
+    /**
+     * Makes it day or night: daybound and nightbound permanents turn with it.
+     *
+     * @param string $next `day` or `night`.
+     *
+     * @return void
+     */
+    private function becomesDay(string $next): void
+    {
         if ($next === $this->dayNight) {
             return;
         }
+        $was = $this->dayNight;
         $this->dayNight = $next;
         $this->log("It becomes {$next}.");
         foreach ($this->permanents() as $object) {
-            if (! $object->faceDown && $object->printed()->back !== null && in_array('daybound', $object->printed()->keywords, true)) {
+            if (! $object->faceDown && $object->printed()->back !== null && in_array('daybound', $object->printed()->keywords, true) && $object->transformed !== ($next === 'night')) {
                 $object->transformed = $next === 'night';
                 $this->tell('one:turned', $object->controller, $object);
             }
         }
-        $this->announce('day_night', $this->permanents());
+        // `Whenever day becomes night or night becomes day`: not when it was neither.
+        if ($was !== null) {
+            $this->announce('day_night', $this->permanents());
+        }
     }
 
     /**
@@ -8455,8 +8495,7 @@ final class Game
     private function umbraArmor(GameObject $object): bool
     {
         foreach ($this->permanents() as $aura) {
-            $words = $aura->definition()->keywords;
-            if ($aura->attachedTo === $object->id && (in_array('umbra armor', $words, true) || in_array('totem armor', $words, true))) {
+            if ($aura->attachedTo === $object->id && ($this->hasKeyword($aura, 'umbra armor') || $this->hasKeyword($aura, 'totem armor'))) {
                 $object->damage = 0;
                 $object->deathtouched = false;
                 $this->log("{$aura->name()} is destroyed instead of {$object->name()}.");
@@ -9245,8 +9284,8 @@ final class Game
             $damageSource = clone $object;
             $damageSource->lastKnownDamage = $damageSource->lastKnownStatistics = [];
             $object->lastKnownDamage[$incarnation] = ['object' => $damageSource->toArray(),
-                'keywords' => array_values(array_intersect(['infect', 'wither', 'deathtouch', 'lifelink'], $this->keywords($object)))];
-            $this->leftAs[$object->id] = array_values(array_filter(self::STATES, fn (string $state) => $this->selects($object, $state, $controller)));
+                'keywords' => array_values(array_intersect(['infect', 'wither', 'deathtouch', 'lifelink'], $this->keywords($object))),
+                'was' => array_values(array_filter(self::STATES, fn (string $state) => $this->selects($object, $state, $controller)))];
             // Retain the departing incarnation even if this card returns before its ability resolves.
             $object->lastKnownStatistics[$incarnation] = [
                 'power' => $selectedCharacteristics?->power ?? $this->power($object),

@@ -69,6 +69,7 @@ final class TextParser
     use PreventText;
     use LaterText;
     use ManaText;
+    use OtherwiseText;
     use OutcomeText;
     use SearchText;
     use PlayText;
@@ -1315,6 +1316,7 @@ final class TextParser
         }
 
         $lines = array_merge([], ...array_map(self::sameForEach(...), array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''))));
+        $lines = array_merge([], ...array_map(self::otherwiseLines(...), $lines));
 
         $lines = self::withoutModeNames(array_map(self::sayingKeywordX(...), array_map(self::sayingChosen(...), $lines)));
         if (self::$ruled !== null) {
@@ -2280,6 +2282,14 @@ final class TextParser
      */
     private static function staticCondition(string $text): ?string
     {
+        // What `Otherwise` waits for; see OtherwiseText.
+        if (str_starts_with($text, 'untrue: ')) {
+            return ($if = self::staticCondition(substr($text, 8))) === null || array_intersect(preg_split('/ (?:AND|OR) /', $if), self::ABOUT_IT) !== [] ? null : "ELSE {$if}";
+        }
+        if (preg_match('/^(that|prior) one is (\{.+\})$/', $text, $m)) {
+            return "{$m[1]} {$m[2]}";
+        }
+
         return match (true) {
             (bool) preg_match('/^you control (\w+) or more (artifacts|lands|enchantments)$/', $text, $m) && is_int($n = self::amount($m[1])) => rtrim($m[2], 's')."s {$n}",
             (bool) preg_match('/^you control an? (artifact|enchantment)$/', $text, $m) => "{$m[1]}s 1",
@@ -3248,7 +3258,8 @@ final class TextParser
         if (! array_key_exists($text, self::$known[$as])) {
             $said = $as === 'effect' ? $text : self::aboutItsCounters($text);
             $read = $said !== $text ? self::effects($said) : null;
-            $read ??= $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text);
+            $read ??= $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text)
+                ?? self::otherwiseEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
                 self::$known[$as] = [];
@@ -3333,6 +3344,10 @@ final class TextParser
                 continue;
             }
             $following = isset($sentences[$index + 1]);
+            // `If you discard a creature card this way, … equal to that card's power`: the card that was discarded.
+            if (preg_match('/^If .+? (discard|sacrifice|exile|mill|return)(?:s|e?d)?\b[^,]* this way, .*\bthat card\'s /', $sentence, $it)) {
+                $sentence = str_replace("that card's ", 'the '.['discard' => 'discarded', 'sacrifice' => 'sacrificed', 'exile' => 'exiled', 'mill' => 'milled', 'return' => 'returned'][$it[1]]." card's ", $sentence);
+            }
             // `Whenever CARDNAME attacks, prevent all damage that would be dealt to it this turn.`: with nothing else it could be.
             if (preg_match('/^(prevent .+ (?:to|by) )it\b(.*)$/i', $sentence, $it) && array_filter($effects, fn (array $effect) => isset($effect['target'])) === []) {
                 $sentence = "{$it[1]}CARDNAME{$it[2]}";
@@ -3362,6 +3377,13 @@ final class TextParser
                 // `CARDNAME deals 2 damage to any target. CARDNAME deals 1 damage to any other target.`
                 $found ??= str_ends_with($sentence, ' any other target') ? self::sentenceEffects(substr($sentence, 0, -strlen(' any other target')).' any target') : null;
             }
+            // `Then if CARDNAME has three or more counters on it, transform it.`
+            if ($found === null && $effects !== [] && array_column($effects, 'target') === [] && preg_match('/^((?:Then )?if CARDNAME [^,]+, )(.+)$/i', $sentence, $if) && ($itself = (string) preg_replace('/\bit\b/', 'CARDNAME', $if[2])) !== $if[2]) {
+                $found = self::sentenceEffects(ucfirst((string) preg_replace('/^Then /', '', $if[1])).$itself);
+            }
+            $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects);
+            // `Choose target creature card in your graveyard. … Return it to the battlefield.`
+            $found ??= self::withThatCard($sentence, $effects);
             if ($found === null) {
                 // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
                 foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
@@ -3372,6 +3394,10 @@ final class TextParser
                 }
 
                 return null;
+            }
+            // `If it's a Spacecraft, put ten counters on it. If you do, …`: under the same condition.
+            if (str_starts_with($sentence, 'If you do, ') && isset($effects[array_key_last($effects) ?? -1]['ifCondition'])) {
+                $found = array_map(fn (array $effect) => $effect + ['ifCondition' => $effects[array_key_last($effects)]['ifCondition']], $found);
             }
             // `Another target creature gets -2/-0 …`, after a target before it: not that one.
             $another = preg_match('/^(.*?)\b(?:another|(?:any )?other) target\b/i', $sentence, $m) === 1 && (str_contains($m[1], 'target') || array_column($effects, 'target') !== []);
@@ -3744,10 +3770,20 @@ final class TextParser
             && ($found = self::effect("{$m[1]} {$m[2]}X/{$m[4]}X until end of turn")) !== null && isset($found['xPump']) && ! isset($found['amount']) && ($per = self::per([2 => $m[6]])) !== null) {
             return [['amount' => 1, 'per' => $per, 'xPump' => [(int) ($m[2].$m[3]), (int) ($m[4].$m[5])]] + $found];
         }
+        // `Choose target creature card in your graveyard.`: what is done with it follows.
+        if (preg_match('/^choose ((?:up to one )?(?:another )?target [^,]*?\bcard) in (your|an opponent\'s|a) graveyard$/i', $sentence, $m)) {
+            $found = self::sentenceEffects("Exile {$m[1]} from {$m[2]} graveyard");
+
+            return count($found ?? []) !== 1 || array_keys($found[0]) !== ['type', 'target'] ? null : [['type' => 'chosen', 'target' => $found[0]['target']]];
+        }
+        // `It becomes night.`
+        if (preg_match('/^it becomes (day|night)$/i', $sentence, $m)) {
+            return [['type' => 'day_night', 'to' => $m[1]]];
+        }
         // Peppersmoke: `If you control a Faerie, draw a card.`; checked as it resolves (see Game::runSteps()).
         if (preg_match('/^If you control an? ([A-Z][a-z]+|artifact|enchantment|creature|planeswalker), (.+)$/', $sentence, $m) && ($then = self::sentenceEffects($m[2])) !== null
             && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
-            return array_map(fn (array $effect) => $effect + ['ifCondition' => 'controls '.ucfirst($m[1])], $then);
+            return array_map(fn (array $effect) => $effect + ['ifCondition' => self::condition("you control a {$m[1]}") ?? 'controls '.ucfirst($m[1])], $then);
         }
         // `If it's your turn, scry 1.`, `If you control two or more artifacts, draw a card.`: a game condition checked as it resolves.
         if (preg_match('/^If (.+?), (.+)$/', $sentence, $m) && ($if = self::staticCondition($m[1])) !== null && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)
@@ -3976,6 +4012,10 @@ final class TextParser
      */
     private static function modifies(string $sentence, array &$effects): bool
     {
+        // `Untap target creature. Until end of turn, it gains flying.`: that creature, as in `It gains flying until end of turn.`
+        if (preg_match('/^Until end of turn, (it|that \w+) (?!becomes a copy)([^"]+|gains ".+")$/', $sentence, $it) && array_column($effects, 'target') !== []) {
+            $sentence = ucfirst($it[1])." {$it[2]} until end of turn";
+        }
         $last = array_key_last($effects);
         if ($last === null) {
             return false;

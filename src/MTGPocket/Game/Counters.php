@@ -219,6 +219,7 @@ trait Counters
             if ($take > 0) {
                 $object->addCounters($one, -$take);
                 $taken[$one] = $take;
+                $this->happens('uncountered', $seat, $object);
             }
         }
 

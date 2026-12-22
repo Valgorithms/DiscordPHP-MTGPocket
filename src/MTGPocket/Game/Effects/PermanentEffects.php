@@ -207,6 +207,12 @@ trait PermanentEffects
         ] + ($fx->x > 0 ? ['x' => $fx->x] : []) + ($this->exiledNow === [] ? [] : ['exiled' => array_values(array_unique($this->exiledNow))]);
     }
 
+    /** `day_night`: `It becomes night.` (rule 731.1) */
+    private function effectDayNight(EffectContext $fx): void
+    {
+        $this->becomesDay($fx->effect['to']);
+    }
+
     /** `transform` */
     private function effectTransform(EffectContext $fx): void
     {

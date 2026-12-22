@@ -58,7 +58,7 @@ final class GameObject
     /** @var array<int, array{power: int, toughness: int}> Battlefield departure statistics keyed by the source incarnation; not permanent state. */
     public array $lastKnownStatistics = [];
 
-    /** @var array<int, array{object: array, keywords: string[]}> Departed damage-source incarnations. */
+    /** @var array<int, array{object: array, keywords: string[], was?: string[]}> Departed damage-source incarnations. */
     public array $lastKnownDamage = [];
 
     public ?int $attachedTo = null;
@@ -654,7 +654,8 @@ final class GameObject
         }
         foreach ($damage as $incarnation => $snapshot) {
             if (! is_int($incarnation) || $incarnation < 0 || $incarnation >= (int) ($data['incarnation'] ?? 0)
-                || ! is_array($snapshot) || array_keys($snapshot) !== ['object', 'keywords']
+                || ! is_array($snapshot) || array_keys(array_diff_key($snapshot, ['was' => true])) !== ['object', 'keywords']
+                || ! is_array($was = $snapshot['was'] ?? []) || ! array_is_list($was) || array_diff($was, Game::STATES) !== [] || array_unique($was) !== $was
                 || ! is_array($snapshot['object']) || strlen(json_encode($snapshot, JSON_THROW_ON_ERROR)) > 65536
                 || ($snapshot['object']['id'] ?? null) !== $object->id || ($snapshot['object']['owner'] ?? null) !== $object->owner
                 || ($snapshot['object']['incarnation'] ?? 0) !== $incarnation

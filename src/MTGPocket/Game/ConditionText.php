@@ -68,6 +68,8 @@ trait ConditionText
         "you haven't cast a spell from your hand this turn" => 'NOT happened you cast_hand - 1 {any}',
         'you descended this turn' => 'happened you descended - 1 {any}',
         'you control the creature with the greatest power or tied for the greatest power' => 'greatest power',
+        'you control a creature with the greatest power among creatures on the battlefield' => 'greatest power',
+        'you control a creature with the greatest toughness among creatures on the battlefield' => 'greatest toughness',
         'you control the creature with the greatest toughness or tied for the greatest toughness' => 'greatest toughness',
         'you control a creature with a +1/+1 counter on it' => 'controls {creature&counter:+1/+1}',
         'CARDNAME entered this turn' => 'entered_self',
@@ -174,6 +176,7 @@ trait ConditionText
             in_array($text, ['CARDNAME was cast from your graveyard', 'you cast CARDNAME from your graveyard'], true) => 'cast_as graveyard',
             // `enchanted creature is untapped`, `equipped creature's power is 4 or greater`
             (bool) preg_match("/^(?:enchanted|equipped) (creature|permanent|artifact|land)(?= is |'s | has )(.+)$/", $text, $m) && ($worn = self::aboutIt("that {$m[1]}{$m[2]}")) !== null => "worn {$worn}",
+            (bool) preg_match('/^(you|another player|an opponent) controls? enchanted (?:creature|permanent|land|artifact)$/', $text, $m) => 'worn {permanent&'.($m[1] === 'you' ? 'you' : 'opp').'}',
             (bool) preg_match('/^you have exactly (\w+) life$/', $text, $m) && is_int($n = self::amount($m[1])) => "life {$n} AND life_le {$n}",
             (bool) preg_match('/^(you|an opponent) lost (\w+) or more life this turn$/', $text, $m) => $with($m[1] === 'you' ? 'lost_life you' : 'lost_life opp', $m[2]),
             (bool) preg_match('/^a player lost (\w+) or more life this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "lost_life you {$n} OR lost_life opp {$n}",
@@ -187,6 +190,9 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME (has|doesn\'t have) an? ([+-]1\/[+-]1|[a-z]+) counter on it$/', $text, $m) => ($m[1] === 'has' ? '' : 'NOT ')."counters {$m[2]} 1",
             (bool) preg_match('/^CARDNAME has (?:(\w+) or more|(fewer than) (\w+)) ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m)
                 && is_int($n = self::amount($m[1] !== '' ? $m[1] : $m[3])) => ($m[1] !== '' ? '' : 'NOT ')."counters {$m[4]} {$n}",
+            (bool) preg_match('/^CARDNAME has (\w+) or fewer ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m) && is_int($n = self::amount($m[1])) => "NOT counters {$m[2]} ".($n + 1),
+            $text === 'your life total is greater than your starting life total' => 'life_over 1',
+            (bool) preg_match('/^a graveyard has (\w+) or more cards in it$/', $text, $m) && is_int($n = self::amount($m[1])) => "graveyard {$n} OR opp_graveyard {$n}",
             // `{R} was spent to cast CARDNAME`, `at least three red mana was spent to cast CARDNAME` (adamant).
             (bool) preg_match('/^((?:\{[WUBRG]\})+) was spent to cast CARDNAME$/', $text, $m) => 'spent '.str_replace(['{', '}'], '', $m[1]),
             (bool) preg_match('/^at least (\w+) (white|blue|black|red|green) mana was spent to cast CARDNAME$/', $text, $m) && is_int($n = self::amount($m[1]))
@@ -194,7 +200,32 @@ trait ConditionText
             default => null,
         };
 
-        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::joinedCondition($text) ?? self::amountCondition($text);
+        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::doneCondition($text) ?? self::joinedCondition($text) ?? self::amountCondition($text);
+    }
+
+    /**
+     * `a land card was milled this way`, `you discarded an instant or sorcery
+     * card this way`, `no counters were removed this way`: what this spell or
+     * ability did itself so far. As a stand-in for `If you do`, `done: sacrificed`.
+     */
+    private static function doneCondition(string $text): ?string
+    {
+        if (preg_match('/^done: (\w+)$/', $text, $m)) {
+            // An exiled token is no longer in exile, but has left.
+            return $m[1] === 'exiled' ? 'counts 1 exile now {any} OR counts 1 did left {any}' : 'counts 1 did '.self::DEEDS_DONE[$m[1]].' {any}';
+        }
+        $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        $text = (string) preg_replace_callback('/^you (discard|mill|reveal|sacrifice|destroy|return|remove)(?:e?d)? (.+) this way$/', fn (array $m) => "{$m[2]} was ".(str_ends_with($m[1], 'e') || $m[1] === 'reveal' ? $m[1] : $m[1]).(str_ends_with($m[1], 'e') ? 'd' : 'ed').' this way', $text);
+        if (! preg_match('/^'.self::MANY."(?<what>.+?) (?:is|are|was|were) (?<deed>{$deeds}) this way$/", $text, $m) || ($many = self::many($m['many'])) === null || $many['other']) {
+            return null;
+        }
+        // `one or more counters`, of any kind.
+        if ($m['deed'] === 'removed') {
+            return preg_match('/^counters?$/', $m['what']) === 1 ? self::counted(fn (int $n) => "counts {$n} did uncountered {any}", $many) : null;
+        }
+        $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, $what) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
+
+        return $count === null ? null : self::counted(fn (int $n) => "counts {$n} {$count}", $many);
     }
 
     /** `there are two or more unlocked doors among Rooms you control`: at least that much of any amount that is read. */
@@ -226,9 +257,11 @@ trait ConditionText
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more )/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
+            // `If you controlled it, …`
+            (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1
                 => [["permanent with power greater than CARDNAME's power", "permanent with toughness greater than CARDNAME's toughness"], false],
-            (bool) preg_match("/^(?:its|(?:that|the) \\w+'s) (power|toughness|mana value) (?:is|was) (.+)$/", $text, $m) => ['permanent with '.$m[1].' '.preg_replace(["/^(greater|less) than CARDNAME's$/", '/^less than 1$/'], ["\$1 than CARDNAME's {$m[1]}", '0 or less'], $m[2]), false],
+            (bool) preg_match("/^(?:its|(?:that|the) \\w+'s) (power|toughness|mana value) (?:is|was) (.+)$/", $text, $m) => ['permanent with '.$m[1].' '.preg_replace(["/^(greater|less) than CARDNAME's(?: \w+)?$/", '/^less than 1$/'], ["\$1 than CARDNAME's {$m[1]}", '0 or less'], $m[2]), false],
             default => [null, false],
         };
         if ($what === null) {
@@ -237,10 +270,11 @@ trait ConditionText
         $terms = [];
         foreach ((array) $what as $one) {
             $read = ObjectText::read($one, true);
-            if ($read === null || $read['rest'] !== '' || $read['noun'] !== '') {
+            $whose = ['' => '', ' you control' => '&you', ' an opponent controls' => '&opp'][$read['rest'] ?? '-'] ?? null;
+            if ($whose === null || ! in_array($read['noun'], ['', 'card'], true)) {
                 return null;
             }
-            $terms[] = $read['selector'];
+            $terms[] = $read['selector'].$whose;
         }
         $selector = implode('|', $terms).(preg_match('/ \d+\/(\d+)$/', $text, $m) ? "&tou_is_{$m[1]}" : '');
         // Neither the opposite of several things at once, nor one of two that is several.

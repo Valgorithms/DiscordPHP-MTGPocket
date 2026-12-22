@@ -246,6 +246,16 @@ trait CostText
                 return null;
             }
             $then = $m[3];
+            // `… If you don't, …`, or `Otherwise, …`; see OtherwiseText.
+            $else = null;
+            if (preg_match("/^(.+)\\. If you don't, ([^.]+\\.?)$/s", $then, $both)) {
+                [, $then, $else] = $both;
+                $else = self::effects(ucfirst($else));
+                if ($else === null || array_filter($else, fn (array $effect) => isset($effect['target']) || ($effect['sameTarget'] ?? false)) !== []) {
+                    return null;
+                }
+                $then .= '.';
+            }
             if (self::sacrificesOne($cost['items'])) {
                 $then = (string) preg_replace("/\\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\\b/", "the sacrificed creature's \$1", $then);
             }
@@ -263,7 +273,15 @@ trait CostText
             $aimed = array_column($then, 'target');
             $cost['items'] = self::itemsFor($cost['items'], $then);
 
-            return count($aimed) > 1 ? null : [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. If you do, {$m[3]}", '.')] + $cost + ['then' => $then] + ($aimed === [] ? [] : ['target' => reset($aimed)])];
+            return count($aimed) > 1 ? null : [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. If you do, {$m[3]}", '.')] + $cost + ['then' => $then] + ($else === null ? [] : ['else' => $else]) + ($aimed === [] ? [] : ['target' => reset($aimed)])];
+        }
+        // `You may sacrifice an artifact. If you don't, …`
+        if (preg_match("/^[Yy]ou may ([^.]+)\\. If you don't, (.+)$/s", $text, $m)) {
+            if (($cost = self::costOf($m[1])) === null || ($else = self::effects(ucfirst($m[2]))) === null || array_filter($else, fn (array $effect) => isset($effect['target'])) !== []) {
+                return null;
+            }
+
+            return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + $cost + ['then' => [], 'else' => $else]];
         }
         // `Put a counter on CARDNAME, then sacrifice it unless you pay …`: only the sacrifice is spared; see joinedEffects().
         if (preg_match('/^(.+) unless you ([^.]+)\.?$/', $text, $m) && ! preg_match('/\. |, then /', $m[1])) {

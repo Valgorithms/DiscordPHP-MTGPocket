@@ -144,9 +144,7 @@ trait PaymentEffects
             if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
                 $fx->self->frozen = true;
                 $this->log("{$this->players[$fx->controller]->name} exerts {$fx->self->name()}.");
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -159,9 +157,7 @@ trait PaymentEffects
             );
             if ($beheld !== []) {
                 $this->log("{$this->players[$fx->controller]->name} beholds ".reset($beheld)->name()." for {$fx->source->name()}.");
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -199,9 +195,7 @@ trait PaymentEffects
                 $this->lostLife($fx->controller, (int) $m[3]);
                 $this->log("{$this->players[$fx->controller]->name} pays {$m[3]} life for {$fx->source->name()}.");
             }
-            foreach ($fx->effect['then'] as $then) {
-                $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-            }
+            $this->afterPaying($fx->effect['then'], $fx->target);
 
             return;
         }
@@ -210,9 +204,7 @@ trait PaymentEffects
             if ($fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD) {
                 $this->log("{$this->players[$fx->controller]->name} exiles {$fx->affected->name()} from their graveyard.");
                 $this->moveTo($fx->affected, GameObject::EXILE);
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -236,9 +228,7 @@ trait PaymentEffects
                 $this->log("{$this->players[$fx->controller]->name} returns {$lands[0]->name()} to their hand for {$fx->source->name()}.");
                 $this->moveTo($lands[0], GameObject::HAND);
             }
-            foreach ($fx->effect['then'] as $then) {
-                $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-            }
+            $this->afterPaying($fx->effect['then'], $fx->target);
 
             return;
         }
@@ -255,9 +245,7 @@ trait PaymentEffects
                 }
                 $this->log("{$this->players[$fx->controller]->name} forages for {$fx->source->name()}.");
                 $this->foraged($fx->controller);
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -269,9 +257,7 @@ trait PaymentEffects
             if ($tapped !== null) {
                 $tapped->tapped = true;
                 $this->log("{$this->players[$fx->controller]->name} taps {$tapped->name()} for {$fx->source->name()}.");
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -283,9 +269,7 @@ trait PaymentEffects
                     $this->moveTo($this->objects[$exiled], GameObject::EXILE);
                 }
                 $this->log("{$this->players[$fx->controller]->name} collects evidence {$m[1]} for {$fx->source->name()}.");
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -298,9 +282,7 @@ trait PaymentEffects
                 $this->log("{$this->players[$fx->controller]->name} sacrifices {$fodder->name()} for {$fx->source->name()}.");
                 $fx->effect['then'] = $this->telling($fx->effect['then'], 'sacrificed', $this->pinTarget("o:{$fodder->id}"));
                 $this->sacrifice($fodder);
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);
-                }
+                $this->afterPaying($fx->effect['then'], $fx->target);
             }
 
             return;
@@ -318,19 +300,21 @@ trait PaymentEffects
                 }
             }
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->effect['cost']} for {$fx->source->name()}.");
-            $remaining = $fx->effect['then'];
-            while ($remaining !== []) {
-                $then = array_shift($remaining);
-                if ($this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation)) {
-                    $this->pendingChoice['nestedSteps'] = array_merge(
-                        $this->pendingChoice['nestedSteps'] ?? [],
-                        array_map(fn (array $next) => [$next, $fx->target], $remaining)
-                    );
-
-                    return;
-                }
-            }
+            $this->afterPaying($fx->effect['then'], $fx->target);
         }
+    }
+
+    /**
+     * What follows once it is paid, as steps of their own: each may have a condition, or ask its player something.
+     *
+     * @param array[]     $then
+     * @param string|null $target
+     *
+     * @return void
+     */
+    private function afterPaying(array $then, ?string $target): void
+    {
+        array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, $target], $then));
     }
 
     /** `pay_transform` */

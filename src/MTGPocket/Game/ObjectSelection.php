@@ -169,9 +169,10 @@ trait ObjectSelection
         // What has just left the battlefield, as it was there.
         $gone = $characteristics !== null && $object->zone !== GameObject::BATTLEFIELD;
         $known = $gone ? $object->lastKnownStatistics[array_key_last($object->lastKnownStatistics)] ?? [] : [];
-        $counters = $gone ? $object->lastKnownDamage[array_key_last($object->lastKnownDamage)]['object']['counters'] ?? [] : $object->counters;
+        $left = $object->zone === GameObject::BATTLEFIELD ? [] : $object->lastKnownDamage[array_key_last($object->lastKnownDamage) ?? -1] ?? [];
+        $counters = $gone ? $left['object']['counters'] ?? [] : $object->counters;
 
-        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters): bool {
+        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters, $left): bool {
             $term = $source === null ? $term : $this->countedOut($term, $source, $source->controller, asked: $object);
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
             $onField = $object->zone === GameObject::BATTLEFIELD;
@@ -182,14 +183,15 @@ trait ObjectSelection
                 'opp' => $source !== null && $object->controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),
+                'card' => Selector::cardTerm($object->printed(), $value),
                 'kw' => $this->hasKeyword($object, $value),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'facedown' => $onField
-                    ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $this->leftAs[$object->id] ?? [], true),
+                    ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
                 default => match (Selector::number($term)[0] ?? null) {
                     // X counts on the stack (rule 202.3e).
-                    'mv' => Selector::compare($term, $card->cost->manaValue($this->xOnStack($object))),
+                    'mv' => Selector::compare($term, $characteristics?->manaValue ?? $card->cost->manaValue($this->xOnStack($object))),
                     // As printed, or as it is on the battlefield.
                     'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) ($characteristics?->power ?? $known['power'] ?? $card->power)),
                     'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) ($characteristics?->toughness ?? $known['toughness'] ?? $card->toughness)),
@@ -199,6 +201,29 @@ trait ObjectSelection
                 },
             };
         });
+    }
+
+    /**
+     * Whether one an effect was told about is what a condition says, as it is
+     * now, or as it was when that one left the battlefield.
+     *
+     * @param string     $one    `o:ID` or `o:ID:INCARNATION`.
+     * @param string     $kind   A selector in braces.
+     * @param GameObject $source
+     *
+     * @return bool
+     */
+    private function wasOrIs(string $one, string $kind, GameObject $source): bool
+    {
+        [, $id, $incarnation] = explode(':', $one) + [2 => null];
+        $object = $this->objects[(int) $id] ?? null;
+        $known = $incarnation === null ? null : ($object?->lastKnownStatistics[(int) $incarnation] ?? null);
+        if ($object === null || $known === null || $object->zone === GameObject::BATTLEFIELD) {
+            return $object !== null && $this->objectFits($object, $kind, null, $source);
+        }
+        $was = GameObject::fromArray($object->lastKnownDamage[(int) $incarnation]['object']);
+
+        return $this->objectFits($object, $kind, new DepartureCharacteristics($was->definition(), $was->definition()->isCreature(), $known['power'], $known['toughness'], $was->battlefieldManaValue()), $source);
     }
 
     /** The X a spell on the stack was cast with. */
