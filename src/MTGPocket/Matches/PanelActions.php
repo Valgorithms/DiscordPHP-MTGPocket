@@ -168,11 +168,11 @@ final class PanelActions
             if ($action === 'sacpick') {
                 $visible = array_slice($choice['cards'], $page * 25, 25);
                 if (count(array_unique($ids)) !== count($ids) || array_diff($ids, $visible) !== []) {
-                    throw new GameException('Choose only creatures on this sacrifice page.');
+                    throw new GameException('Choose only those on this page.');
                 }
                 $selected = array_values(array_merge(array_diff($selected, $visible), $ids));
                 if (count($selected) > $choice['count']) {
-                    throw new GameException("Choose exactly {$choice['count']} creatures in total.");
+                    throw new GameException("Choose at most {$choice['count']} in total.");
                 }
             } elseif ($action === 'sacreset') {
                 $selected = [];

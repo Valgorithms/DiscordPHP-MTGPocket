@@ -173,6 +173,7 @@ trait TriggerText
         // "That player" is that opponent (or, each player's upkeep, the active player); see Game::trigger().
         ["/^At the beginning of each opponent's upkeep, (.+)$/", 'opponent_upkeep', ['player' => true]],
         ["/^At the beginning of each (?:player's )?upkeep, (?!if (?:no spells were|a player) cast )(.+)$/", 'each_upkeep', ['player' => true]],
+        ["/^At the beginning of each player's end step, (.+)$/", 'each_end_step', ['player' => true]],
         ["/^At the beginning of each opponent's end step, (.+)$/", 'opponent_end_step', ['player' => true]],
         ['/^Whenever a player draws a card, (.+)$/', 'any_draw', ['player' => true]],
         ['/^Whenever an opponent draws a card, (.+)$/', 'opponent_draw', ['player' => true]],

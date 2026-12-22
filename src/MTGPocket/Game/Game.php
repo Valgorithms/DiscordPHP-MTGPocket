@@ -75,6 +75,7 @@ final class Game
     use CommandZone;
     use Dungeons;
     use Turns;
+    use OwnChoices;
     use Endowing;
     use Unless;
     use OnStack;
@@ -926,7 +927,7 @@ final class Game
                 }
                 // "At the beginning of the end step, …": every turn's.
                 foreach ($step === Step::End ? $this->watchers() : [] as $object) {
-                    $this->trigger($object, 'each_end_step', $object->controller);
+                    $this->trigger($object, 'each_end_step', $object->controller, null, $this->active);
                 }
                 // `At the beginning of each opponent's end step, …`
                 foreach ($step === Step::End ? $this->watchers() : [] as $object) {
@@ -4612,105 +4613,6 @@ final class Game
     public function choiceAwaiting(): ?array
     {
         return $this->pendingChoice;
-    }
-
-    /**
-     * Chooses the exact creatures for the current simultaneous sacrifice.
-     * All players' selections wait until the last answer; invalid answers change nothing.
-     *
-     * @param int   $seat
-     * @param int   $choiceId Identity from choiceAwaiting().
-     * @param int[] $ids      Exactly the current choice's count of distinct objects.
-     *
-     * @return void
-     */
-    public function chooseSacrifice(int $seat, int $choiceId, array $ids): void
-    {
-        $choice = $this->pendingChoice;
-        if ($this->stage !== self::PLAYING || $choice === null || $choice['type'] !== 'sacrifice' || $choice['seat'] !== $seat || $choice['id'] !== $choiceId) {
-            throw new GameException('That sacrifice choice is no longer available to you.');
-        }
-        if (count($ids) !== $choice['count'] || count(array_unique($ids, SORT_REGULAR)) !== count($ids)) {
-            throw new GameException("Choose exactly {$choice['count']} distinct creatures.");
-        }
-        foreach ($ids as $id) {
-            if (! is_int($id) || ! in_array($id, $choice['cards'], true)) {
-                throw new GameException('Choose only creatures available for this sacrifice.');
-            }
-        }
-        $groups = $choice['groups'];
-        $groups[$choice['group']]['selected'] = array_values($ids);
-        $this->validateEdictGroups($groups);
-        $this->followed = $choice['resume']['followed'] ?? [];
-        $this->pendingChoice = null;
-        if ($this->advanceEdictChoices($groups, $choice['resume'])) {
-            return;
-        }
-        $resume = $choice['resume'];
-        $this->runSteps($resume['item'], $resume['steps'], $resume['self']);
-        $this->settle();
-    }
-
-    /** Validates the whole pre-event selection plan before any state changes. */
-    private function validateEdictGroups(array $groups): void
-    {
-        if (! array_is_list($groups) || count($groups) !== count($this->players)) {
-            throw new GameException('Invalid sacrifice selection plan.');
-        }
-        $seen = [];
-        $seats = [];
-        foreach ($groups as $group) {
-            if (! is_array($group) || ! is_int($group['seat'] ?? null) || ! isset($this->players[$group['seat']]) ||
-                isset($seats[$group['seat']]) || ! is_array($group['cards'] ?? null) || ! array_is_list($group['cards']) || ! is_array($group['incarnations'] ?? null) ||
-                ! is_int($group['count'] ?? null) || $group['count'] < 0 || $group['count'] > count($group['cards']) ||
-                ! array_key_exists('selected', $group)) {
-                throw new GameException('Invalid sacrifice selection plan.');
-            }
-            $seats[$group['seat']] = true;
-            if ($group['selected'] === null && ($group['count'] === 0 || $group['count'] === count($group['cards']))) {
-                throw new GameException('Invalid sacrifice selection plan.');
-            }
-            foreach ($group['cards'] as $id) {
-                $object = is_int($id) ? ($this->objects[$id] ?? null) : null;
-                if ($object === null || isset($seen[$id]) || $object->zone !== GameObject::BATTLEFIELD ||
-                    $object->controller !== $group['seat'] || $object->incarnation !== ($group['incarnations'][$id] ?? null) || ! $this->isCreature($object)) {
-                    throw new GameException('That sacrifice selection is no longer legal.');
-                }
-                $seen[$id] = true;
-            }
-            if ($group['selected'] !== null) {
-                if (! is_array($group['selected']) || ! array_is_list($group['selected']) || count($group['selected']) !== $group['count'] || count(array_unique($group['selected'], SORT_REGULAR)) !== $group['count']) {
-                    throw new GameException('Invalid sacrifice selection plan.');
-                }
-                foreach ($group['selected'] as $id) {
-                    if (! is_int($id) || ! in_array($id, $group['cards'], true)) {
-                        throw new GameException('Invalid sacrifice selection plan.');
-                    }
-                }
-            }
-        }
-    }
-
-    /** Requests the next player's choice, or moves the fully selected group once. */
-    private function advanceEdictChoices(array $groups, ?array $resume = null): bool
-    {
-        $this->validateEdictGroups($groups);
-        foreach ($groups as $index => $group) {
-            if ($group['selected'] === null) {
-                $this->pendingChoice = ['type' => 'sacrifice', 'id' => $this->nextChoiceId++, 'seat' => $group['seat'],
-                    'cards' => $group['cards'], 'count' => $group['count'], 'min' => $group['count'], 'max' => $group['count'],
-                    'group' => $index, 'groups' => $groups] + ($resume === null ? [] : ['resume' => $resume]);
-
-                return true;
-            }
-        }
-        $victims = array_merge(...array_column($groups, 'selected'));
-        $this->withDeathObservers(array_map(fn (int $id) => $this->objects[$id], $victims), function (GameObject $victim): void {
-            $this->log("{$this->players[$victim->controller]->name} sacrifices {$victim->name()}.");
-            $this->sacrifice($victim);
-        });
-
-        return false;
     }
 
     /**
@@ -11404,33 +11306,7 @@ final class Game
             self::assertSavedSteps($resume['steps'], 'Invalid saved split land search continuation.');
         }
         if (($game->pendingChoice['type'] ?? null) === 'sacrifice') {
-            $choice = $game->pendingChoice;
-            $groups = $choice['groups'] ?? null;
-            $index = $choice['group'] ?? null;
-            $group = is_array($groups) && is_int($index) ? ($groups[$index] ?? null) : null;
-            $resume = $choice['resume'] ?? null;
-            if ($version < 5 || $game->stage !== self::PLAYING || ! is_array($group) || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $game->nextChoiceId <= $choice['id'] ||
-                ! is_int($choice['count'] ?? null) || $choice['count'] < 1 ||
-                ! array_key_exists('selected', $group) || $group['selected'] !== null || ($choice['seat'] ?? null) !== ($group['seat'] ?? null) ||
-                ($choice['cards'] ?? null) !== ($group['cards'] ?? null) || ($choice['count'] ?? null) !== ($group['count'] ?? null) ||
-                ($choice['min'] ?? null) !== $choice['count'] || ($choice['max'] ?? null) !== $choice['count'] ||
-                ! is_array($resume) || ! is_array($resume['item'] ?? null) || ! is_array($resume['steps'] ?? null) || ! array_is_list($resume['steps']) || ! array_key_exists('self', $resume) ||
-                ! is_int($resume['item']['object'] ?? null) || ! isset($game->objects[$resume['item']['object']]) ||
-                ! is_int($resume['item']['incarnation'] ?? null) || ! is_int($resume['item']['controller'] ?? null) || ! isset($game->players[$resume['item']['controller']]) || ! is_int($resume['item']['x'] ?? null) ||
-                ($resume['self'] !== null && (! is_array($resume['self']) || ! array_is_list($resume['self']) || count($resume['self']) !== 2 ||
-                    ! is_int($resume['self'][0]) || ! isset($game->objects[$resume['self'][0]]) || ! is_int($resume['self'][1]))) || ! is_array($resume['followed'] ?? null)) {
-                throw new GameException('Invalid saved sacrifice choice.');
-            }
-            self::assertSavedSteps($resume['steps'], 'Invalid saved sacrifice continuation.');
-            $game->validateEdictGroups($groups);
-            foreach ($groups as $previous => $candidate) {
-                if ($candidate['selected'] === null) {
-                    if ($previous !== $index) {
-                        throw new GameException('Invalid saved sacrifice choice order.');
-                    }
-                    break;
-                }
-            }
+            $game->assertSavedOwnChoice($game->pendingChoice, $version);
         }
         if (($game->pendingChoice['type'] ?? null) === 'fabricate') {
             $choice = $game->pendingChoice;

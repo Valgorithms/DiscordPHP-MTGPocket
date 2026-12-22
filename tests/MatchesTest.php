@@ -1954,6 +1954,52 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame(18, $this->pocket->matches->find($match->id)->game->players[$seat]->life);
     }
 
+    public function testThePanelSaysWhatIsDoneAndKeepsAHandSecret(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        [$player, $other] = [$match->game->players[$seat]->id, $match->game->players[1 - $seat]->id];
+        $spells = $bears = [];
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$spells, &$bears): void {
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+            foreach (['Each player chooses up to one creature they control, then sacrifices the rest.', 'Each player puts a card from their hand on top of their library.'] as $i => $text) {
+                $spells[] = $game->addCard($seat, ['name' => "Own choice {$i}", 'type' => 'Sorcery', 'manaCost' => '{0}', 'text' => $text], GameObject::HAND)->id;
+            }
+            for ($i = 0; $i < 2; $i++) {
+                $bears[] = $game->addCard($seat, ['name' => "Panel Bear {$i}", 'type' => 'Creature — Bear', 'power' => '2', 'toughness' => '2'], GameObject::BATTLEFIELD)->id;
+            }
+        });
+        $play = function (int $spell) use ($panel, $player, &$match): string {
+            [$match] = $panel->run($match->id, $player, 'play', [], [(string) $spell]);
+            for ($i = 0; $i < 2; $i++) {
+                [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+            }
+
+            return (string) $match->game->choiceAwaiting()['id'];
+        };
+        $id = $play($spells[0]);
+        $shown = json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Choose from 0 to 1 to keep. You sacrifice the rest.', $shown);
+        $this->assertFalse($this->sacrificeComponent($match, $player, 'sacgo:'.$id)['disabled'], 'None of them is an answer.');
+        [$match] = $panel->run($match->id, $player, 'sacpick', [$id, '0'], [(string) $bears[1]]);
+        [$match] = $panel->run($match->id, $player, 'sacgo', [$id]);
+        $this->assertSame([GameObject::GRAVEYARD, GameObject::BATTLEFIELD], array_map(fn (int $bear) => $match->game->objects[$bear]->zone, $bears));
+
+        $id = $play($spells[1]);
+        $this->assertStringContainsString('Choose exactly 1 to put on top of your library.', json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE));
+        $card = $match->game->players[$seat]->hand[0];
+        $name = $match->game->objects[$card]->name();
+        [$match] = $panel->run($match->id, $player, 'sacpick', [$id, '0'], [(string) $card]);
+        [$match] = $panel->run($match->id, $player, 'sacgo', [$id]);
+        $shown = json_encode(MatchMessageBuilder::actions($match, $other), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Already chosen by '.$match->game->players[$seat]->name.': 1 from their hand', $shown);
+        $this->assertStringNotContainsString("Already chosen by {$match->game->players[$seat]->name}: {$name}", $shown);
+    }
+
     public function testSacrificePanelKeepsPagedSelectionsAndRejectsStaleOrIllegalAnswers(): void
     {
         $match = $this->startMatch();
@@ -1999,7 +2045,7 @@ final class MatchesTest extends PocketTestCase
         $reject($other, 'sacpage', [$id, '0'], [], 'no longer available');
         $reject($player, 'sacpage', [(string) ((int) $id + 1), '0'], [], 'no longer available');
         $reject($player, 'sacpage', [$id, '99'], [], 'page is unavailable');
-        $reject($player, 'sacpick', [$id, '0'], [(string) $cards[$seat][26]], 'only creatures on this');
+        $reject($player, 'sacpick', [$id, '0'], [(string) $cards[$seat][26]], 'only those on this page');
         $reject($player, 'sacgo', [$id], [], 'exactly 2 distinct');
         [$match, $changed] = $panel->run($match->id, $player, 'sacpage', [$id, '1']);
         $this->assertFalse($changed);
@@ -2008,8 +2054,8 @@ final class MatchesTest extends PocketTestCase
         [$match] = $panel->run($match->id, $player, 'sacpick', [$id, '1'], [(string) $cards[$seat][26]]);
         [$match] = $panel->run($match->id, $player, 'sacpick', [$id, '0'], [(string) $cards[$seat][0]]);
         $this->assertSame([$cards[$seat][26], $cards[$seat][0]], $match->choice($player)['sacrifice']['selected']);
-        $reject($player, 'sacpick', [$id, '0'], [(string) $cards[$seat][0], (string) $cards[$seat][1]], '2 creatures in total');
-        $reject($player, 'sacpick', [$id, '0'], [(string) $cards[$seat][0], (string) $cards[$seat][0]], 'only creatures on this');
+        $reject($player, 'sacpick', [$id, '0'], [(string) $cards[$seat][0], (string) $cards[$seat][1]], 'at most 2 in total');
+        $reject($player, 'sacpick', [$id, '0'], [(string) $cards[$seat][0], (string) $cards[$seat][0]], 'only those on this page');
         $menu = $this->sacrificeComponent($match, $player, 'sacpick:'.$id.':0');
         $this->assertTrue($menu['options'][0]['default']);
         $this->assertFalse($this->sacrificeComponent($match, $player, 'sacgo:'.$id)['disabled']);

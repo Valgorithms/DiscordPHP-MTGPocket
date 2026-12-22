@@ -90,6 +90,7 @@ final class TextParser
     use CommandText;
     use StackText;
     use TopText;
+    use OwnChoiceText;
     use TokenText;
     use TriggerText;
 
@@ -3774,8 +3775,8 @@ final class TextParser
             return [...$first, ...$second];
         }
         // Reforge the Soul: `Each player discards their hand, then draws seven cards.`; `Discard your hand, then draw four cards.`
-        if (preg_match('/^(Discard your hand|Each player discards their hand)(?:, then (draws?) (\w+) cards?)?$/', $sentence, $m)
-            && (! isset($m[2]) || ($m[2] === 'draw') === str_starts_with($m[1], 'Discard')) && (! isset($m[3]) || is_int(self::amount($m[3])))) {
+        if (preg_match('/^([Dd]iscard your hand|Each player discards their hand)(?:, then (draws?) (\w+) cards?)?$/', $sentence, $m)
+            && (! isset($m[2]) || ($m[2] === 'draw') === ! str_starts_with($m[1], 'Each')) && (! isset($m[3]) || is_int(self::amount($m[3])))) {
             $each = str_starts_with($m[1], 'Each') ? ['each' => 'player'] : [];
 
             return [['type' => 'discard', 'amount' => 0, 'all' => true] + $each, ...(isset($m[3]) ? [['type' => 'draw', 'amount' => self::amount($m[3])] + $each] : [])];
@@ -4911,7 +4912,7 @@ final class TextParser
             return ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'self' => true];
         }
         // Incubate (rule 701.53): an Incubator token with N +1/+1 counters and `{2}: Transform this artifact.`
-        // `Put target creature on top of its owner's library.` / `… on the bottom …`; the owner's choice of top or bottom is top.
+        // `Put target creature on top of its owner's library.` / `… on the bottom …`
         if (preg_match("/^put ({$targets}) on (top|the bottom) of its owner's library$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => strtolower($m[2]) !== 'top'];
         }
@@ -4939,8 +4940,9 @@ final class TextParser
         if (preg_match("/^({$targets}) deals damage to itself equal to its power$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? '', self::CREATURE_KINDS, true)) {
             return ['type' => 'self_damage', 'target' => self::TARGETS[strtolower($m[1])]];
         }
-        if (preg_match("/^({$targets})'s owner puts it on (?:their choice of )?the top or bottom of their library$/i", $s, $m) && self::isPermanentTarget($m[1])) {
-            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => false];
+        // `The owner of target nonland permanent puts it on their choice of the top or bottom of their library.`
+        if (preg_match("/^(?:({$targets})'s owner|the owner of ({$targets})) puts it on (?:their choice of )?the top or bottom of their library$/i", $s, $m) && self::isPermanentTarget($m[1] !== '' ? $m[1] : $m[2])) {
+            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1] !== '' ? $m[1] : $m[2])], 'either' => true];
         }
         // Amass (rule 701.47): `Amass Orcs 2`, or the older `Amass 2` (Zombies).
         if (preg_match('/^amass (?:([A-Z][a-z]+) )?(\w+)$/i', $s, $m) && is_int($n = self::amount($m[2])) && $n > 0) {

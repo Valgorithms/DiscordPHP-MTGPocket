@@ -3491,6 +3491,7 @@ final class ModernCardTextTest extends GameTestCase
         $tuck = $this->put(0, 'Tuck Lite', GameObject::HAND);
         $game->cast(0, $tuck, 0, ["o:{$bears}"]);
         $this->resolve();
+        $game->chooseWord(1, $game->choiceAwaiting()['id'], 'top');
         $this->assertSame(GameObject::LIBRARY, $this->zone($bears));
         $this->assertSame($bears, end($game->players[1]->library), 'On top.');
 
@@ -3753,12 +3754,13 @@ final class ModernCardTextTest extends GameTestCase
         $game->objects[$bears]->tapped = false;
         $this->assertSame(['W', 'U', 'B', 'R', 'G'], $game->manaSources(0)[$scene]['colors']);
 
-        // Target player sacrifices a creature: their weakest.
+        // Target player sacrifices a creature of their choice.
         $small = $this->battlefield(1, 'Grizzly Bears');
         $big = $this->battlefield(1, 'Hill Giant');
         $this->lands(0, 'Swamp', 2);
         $game->cast(0, $this->put(0, 'Edict Lite', GameObject::HAND), 0, ['p:1']);
         $this->resolve();
+        $game->chooseSacrifice(1, $game->choiceAwaiting()['id'], [$small]);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($small));
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($big));
 

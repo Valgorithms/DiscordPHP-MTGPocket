@@ -300,56 +300,6 @@ trait ZoneEffects
         }
     }
 
-    /** `edict` */
-    private function effectEdict(EffectContext $fx): void
-    {
-        // Each-player creature edicts request choices; other edict families retain their existing policy.
-        $seats = match ($fx->effect['each'] ?? (isset($fx->effect['kind']) && $fx->target !== null ? 'target' : 'opponent')) {
-            'target' => [(int) substr($fx->target, 2)],
-            'player' => array_keys($this->players),
-            default => array_values($fx->opponents),
-        };
-        $kind = Selector::group($fx->effect['kind'] ?? 'permanent');
-        $fits = fn (GameObject $o) => $this->selects($o, $kind, $fx->controller, $fx->source);
-        if (($fx->effect['each'] ?? null) === 'player' && ($fx->effect['kind'] ?? null) === 'creature' && ! isset($fx->effect['pick'])) {
-            // Each player chooses in APNAP order; no selected object moves until all have chosen.
-            usort($seats, fn (int $a, int $b) => (($a - $this->active + count($this->players)) % count($this->players)) <=> (($b - $this->active + count($this->players)) % count($this->players)));
-            $groups = [];
-            foreach ($seats as $seat) {
-                $eligible = array_values(array_filter($this->permanents($seat), $fits));
-                $cards = array_map(fn (GameObject $o) => $o->id, $eligible);
-                $groups[] = ['seat' => $seat, 'cards' => $cards, 'incarnations' => array_column(array_map(fn (GameObject $o) => ['id' => $o->id, 'incarnation' => $o->incarnation], $eligible), 'incarnation', 'id'),
-                    'count' => min($fx->amount, count($cards)), 'selected' => $fx->amount === 0 ? [] : (count($cards) <= $fx->amount ? $cards : null)];
-            }
-            if ($this->advanceEdictChoices($groups)) {
-                return;
-            }
-
-            return;
-        }
-        $victims = [];
-        foreach ($seats as $seat) {
-            $fitting = $fits;
-            // `… the creature with the greatest power among creatures they control.`: a tie goes to the weakest of them.
-            if (isset($fx->effect['pick'])) {
-                $measure = fn (GameObject $o) => str_ends_with($fx->effect['pick'], 'power') ? $this->power($o) : $o->definition()->cost->manaValue();
-                $values = array_map($measure, array_filter($this->permanents($seat), $fits));
-                if ($values !== []) {
-                    $best = str_starts_with($fx->effect['pick'], 'greatest') ? max($values) : min($values);
-                    $fitting = fn (GameObject $o) => $fits($o) && $measure($o) === $best;
-                }
-            }
-            for ($i = 0; $i < $fx->amount && ($victim = $this->weakest($seat, fn (GameObject $o) => $fitting($o) && ! isset($victims[$o->id]))) !== null; $i++) {
-                $victims[$victim->id] = $victim;
-            }
-        }
-        // All players' selections belong to one event, even when an observer is among them.
-        $this->withDeathObservers(array_values($victims), function (GameObject $victim): void {
-            $this->log("{$this->players[$victim->controller]->name} sacrifices {$victim->name()}.");
-            $this->sacrifice($victim);
-        });
-    }
-
     /** `regrow` */
     private function effectRegrow(EffectContext $fx): void
     {
@@ -397,13 +347,21 @@ trait ZoneEffects
     private function effectTuck(EffectContext $fx): void
     {
         if ($fx->affected !== null && in_array($fx->affected->zone, [GameObject::BATTLEFIELD, GameObject::GRAVEYARD], true)) {
+            // `… on their choice of the top or bottom of their library`
+            if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said'])) {
+                $this->askForWord($fx->affected->owner, $fx->source, 'end', ['top', 'bottom'], $fx->effect);
+                $this->pendingChoice['aim'] = $fx->target;
+
+                return;
+            }
+            $bottom = ($fx->effect['said'] ?? null) === 'bottom' || ($fx->effect['bottom'] ?? false);
             $this->moveTo($fx->affected, GameObject::LIBRARY);
             $library = &$this->players[$fx->affected->owner]->library;
-            if (($fx->effect['bottom'] ?? false) && in_array($fx->affected->id, $library, true)) {
+            if ($bottom && in_array($fx->affected->id, $library, true)) {
                 $library = [$fx->affected->id, ...array_values(array_diff($library, [$fx->affected->id]))];
             }
             unset($library);
-            $this->log("{$fx->affected->name()} is put on the ".(($fx->effect['bottom'] ?? false) ? 'bottom' : 'top')." of {$this->players[$fx->affected->owner]->name}'s library.");
+            $this->log("{$fx->affected->name()} is put on the ".($bottom ? 'bottom' : 'top')." of {$this->players[$fx->affected->owner]->name}'s library.");
         }
     }
 

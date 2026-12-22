@@ -57,7 +57,7 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::TURNS, $unread) && ! preg_match(self::HELD, $unread) && ! preg_match(self::OF_OPPONENT, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread) && ! preg_match(self::ENDOWING, $unread)) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::OWN_CHOICE, $unread) && ! preg_match(self::OWN_WORDS, $unread) && ! preg_match(self::TURNS, $unread) && ! preg_match(self::HELD, $unread) && ! preg_match(self::OF_OPPONENT, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread) && ! preg_match(self::ENDOWING, $unread)) {
             return $result;
         }
         [$swaps, self::$held] = [[], []];

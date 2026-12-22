@@ -95,6 +95,9 @@ trait TurnText
         if (isset(self::DEEDS_OF_LIFE[$n])) {
             return self::DEEDS_OF_LIFE[$n];
         }
+        if ($n < self::ADDING) {
+            return self::$ownChoices[$n - self::OWN_CHOICES] ?? null;
+        }
         $of = $n % 1000;
         $times = $n % 10;
 
