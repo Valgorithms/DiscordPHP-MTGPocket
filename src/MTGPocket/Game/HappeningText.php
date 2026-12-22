@@ -294,7 +294,7 @@ trait HappeningText
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
         // `…, if CARDNAME is untapped, that player draws a card.`
-        if (preg_match('/^if ((?:(?!that player)[^,])+), (that player .+)$/', $does, $m) && ($if = self::condition($m[1])) !== null) {
+        if (preg_match('/^if ((?:(?!that player)[^,])+), ((?:doing )?that player .+)$/', $does, $m) && ($if = self::condition($m[1])) !== null) {
             [$extra['if'], $does] = [$if, $m[2]];
         }
         if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
@@ -334,7 +334,7 @@ trait HappeningText
                 if (isset($effect['to'])) {
                     return null;
                 }
-                $effect = ['thatPlayer' => $which] + array_diff_key($effect, ['target' => true]);
+                $effect = ['thatPlayer' => $which] + ($effect['type'] === 'unless' ? ['text' => str_replace('Target player', 'That player', $effect['text'])] : []) + array_diff_key($effect, ['target' => true]);
                 $named = true;
             } elseif (isset($effect['target'])) {
                 return null;

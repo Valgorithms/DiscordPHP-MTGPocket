@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Has another player, or each of them in turn order, do what a card says; see
+ * {@see DoneByText}. Between two `acting` steps, `you` is that player, for
+ * whatever they are asked and whatever is counted; after them it is the
+ * controller of the spell or ability again.
+ *
+ * @since 0.8.0
+ */
+trait DoneBy
+{
+    /**
+     * @param array       $item
+     * @param array       $effect
+     * @param string|null $target
+     * @param GameObject  $source
+     *
+     * @return array<int, array{0: array, 1: string|null}>
+     */
+    private function doneBySteps(array $item, array $effect, ?string $target, GameObject $source): array
+    {
+        $controller = $item['controller'];
+        $seats = match (true) {
+            isset($effect['player']) => [(int) $effect['player']],
+            isset($effect['each']) => array_filter($this->turnOrderSeats(), fn (int $seat) => $effect['each'] !== 'opponent' || $seat !== $controller),
+            $effect['toEnchanted'] ?? false => array_filter([$source->enchantedPlayer], is_int(...)),
+            str_starts_with((string) $target, 'p:') => [(int) substr((string) $target, 2)],
+            default => [],
+        };
+        $steps = [];
+        foreach ($seats as $seat) {
+            if (! $this->players[$seat]->lost) {
+                $steps = [...$steps, [['type' => 'acting', 'seat' => $seat], null], ...$this->stepsFor($effect['does'], null)];
+            }
+        }
+
+        return $steps === [] ? [] : [...$steps, [['type' => 'acting', 'seat' => $controller, 'since' => $this->happenedFirst], null]];
+    }
+
+    /**
+     * From here on, this player is who does it. What they do `this way` is theirs alone.
+     *
+     * @param array $item
+     * @param array $effect
+     *
+     * @return array The item, controlled by them.
+     */
+    private function acting(array $item, array $effect): array
+    {
+        $this->doer = $effect['seat'];
+        $this->happenedFirst = $effect['since'] ?? count($this->happened);
+        // `Each player exiles all cards from their hand, then draws that many cards.`: as many as they exiled; afterwards it is all of them again.
+        $apart = [...$item['apart'] ?? [], ...$this->exiledNow];
+        $this->exiledNow = isset($effect['since']) ? $apart : [];
+
+        return ['controller' => $effect['seat'], 'apart' => isset($effect['since']) ? [] : $apart] + $item;
+    }
+}

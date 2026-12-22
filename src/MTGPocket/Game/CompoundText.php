@@ -204,7 +204,7 @@ trait CompoundText
 
             return $found === null || count($found) !== 1 ? null : [['sameTarget' => true, 'theirs' => $told[0]['theirs']] + array_diff_key($found[0], ['target' => true])];
         }
-        if (! preg_match("/^(?:Then )?(?<who>that player or that planeswalker's controller|that player|they|(?:its|their|that \\w+'s) (?<whose>controller|owner)) (?<does>.+)$/i", $sentence, $m)) {
+        if (! preg_match("/^(?:Then )?(?<doing>doing )?(?<who>that player or that planeswalker's controller|that player|they|(?:its|their|that \\w+'s) (?<whose>controller|owner)) (?<does>.+)$/i", $sentence, $m)) {
             return null;
         }
         $aimed = array_values(array_filter($effects, fn (array $effect) => isset($effect['target'])));
@@ -218,6 +218,8 @@ trait CompoundText
             $isPlayer => 'player',
             // `Exile target permanent an opponent controls. That player …`
             preg_match("/\\btarget [^.]*\\b(?:an opponent controls|you don't control)\\b/", $before) === 1 && strtolower($m['who']) === 'that player' && ! preg_match("/\\bowner's\\b/", $before) => 'controller',
+            // `Put target creature card from an opponent's graveyard onto the battlefield under your control. Then that player …`
+            preg_match("/\\btarget [^.]*\\bcard[^.]* from an opponent's graveyard\\b/", $before) === 1 && strtolower($m['who']) !== 'they' => 'owner',
             // `Return target permanent to its owner's hand. That player …`
             preg_match("/\\bits owner's\\b/", $before) === 1 && strtolower($m['who']) !== 'they' => 'owner',
             default => null,
@@ -225,7 +227,7 @@ trait CompoundText
         $does = strtolower($m['who']) === 'they' ? (string) preg_replace('/^(draw|discard|lose|gain|mill|sacrifice|create|shuffle|reveal|scry|get)(?= )/', '$1s', $m['does']) : $m['does'];
         $does = self::thatManyDone($does, $before) ?? $does;
         // What else it is about would be the player, too.
-        if ($whose === null || preg_match('/\\b(?:it|its|that(?! (?:died|entered|attacked)\\b)|those|them)\\b/', $does) || ($found = self::sentenceEffects("Target player {$does}")) === null) {
+        if ($whose === null || preg_match('/\\b(?:it|its|that(?! (?:died|entered|attacked)\\b)|those|them)\\b/', $does) || ($found = self::sentenceEffects((($m['doing'] ?? '') === '' ? 'Target' : 'Doing target')." player {$does}")) === null) {
             return null;
         }
         foreach ($found as $i => $effect) {
@@ -280,11 +282,11 @@ trait CompoundText
     {
         if (! preg_match('/^(?<does>.*\bthat many\b.*?)(?: (?<more>plus|minus) (?<n>one|two))?$/', $sentence, $m)
             // Of each player it would be another number.
-            || ! preg_match('/^(?!each )(?:.* )?(?<deed>discard|mill|sacrifice|destroy|exile|return|tap|shuffle)s? /i', $before, $done)) {
+            || ! preg_match('/^(?!each )(?:.* )?(?<deed>discard|mill|sacrifice|destroy|exile|return|tap|shuffle|put(?=[^.]* (?:top|bottom) of (?:your|their) library))s? /i', $before, $done)) {
             return null;
         }
         [$what, $deed] = ['discard' => ['cards', 'discarded'], 'mill' => ['cards', 'milled'], 'sacrifice' => ['permanents', 'sacrificed'], 'destroy' => ['permanents', 'destroyed'],
-            'exile' => ['cards', 'exiled'], 'return' => ['permanents', 'returned'], 'tap' => ['permanents', 'tapped'], 'shuffle' => ['cards', 'shuffled into your library']][strtolower($done['deed'])];
+            'exile' => ['cards', 'exiled'], 'return' => ['permanents', 'returned'], 'tap' => ['permanents', 'tapped'], 'shuffle' => ['cards', 'shuffled into your library'], 'put' => ['cards', 'put into your library']][strtolower($done['deed'])];
         $count = "the number of {$what} {$deed} this way";
 
         return preg_replace('/\bthat many\b/', 'X', $m['does'], 1).', where X is '.match ($m['more'] ?? '') {

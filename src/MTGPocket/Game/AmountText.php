@@ -74,7 +74,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in'];
+    private const array DEEDS_DONE = ['discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [

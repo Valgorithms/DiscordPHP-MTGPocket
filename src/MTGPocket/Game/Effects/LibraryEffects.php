@@ -81,7 +81,7 @@ trait LibraryEffects
     /** `reveal_hand` */
     private function effectRevealHand(EffectContext $fx): void
     {
-        $victim = (int) substr((string) $fx->target, 2);
+        $victim = isset($fx->effect['you']) ? $fx->controller : (int) substr((string) $fx->target, 2);
         $hand = $this->players[$victim]->hand;
         $this->log("{$this->players[$victim]->name} reveals ".($hand === [] ? 'an empty hand' : implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $hand))).'.');
     }

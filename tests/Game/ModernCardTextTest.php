@@ -11430,6 +11430,8 @@ final class ModernCardTextTest extends GameTestCase
         $this->resolve();
         $game->chooseTriggerTargets(0, ["o:{$bears}"]);
         $this->resolve();
+        $this->assertSame(2, $game->power($game->objects[$bears]), 'Not before its player says so.');
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->assertSame(3, $game->power($game->objects[$bears]), 'A +1/+1 counter.');
         $this->assertTrue($game->hasKeyword($game->objects[$bears], 'trample'), 'And trample on the same creature.');
 

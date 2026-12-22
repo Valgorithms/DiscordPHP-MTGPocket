@@ -81,6 +81,7 @@ final class Game
     use OwnChoices;
     use Endowing;
     use Unless;
+    use DoneBy;
     use OnStack;
     use OtherAbilities;
     use Searches;
@@ -4489,6 +4490,17 @@ final class Game
                 // Something else was done: the same condition is asked again.
                 $item['asked'][2] = true;
             }
+            // `Each player exiles the top card of their library.`: as if it were said to them; see DoneBy.
+            if ($effect['type'] === 'done_by') {
+                array_unshift($steps, ...$this->doneBySteps($item, $effect, $target, $source));
+
+                continue;
+            }
+            if ($effect['type'] === 'acting') {
+                $item = $this->acting($item, $effect);
+
+                continue;
+            }
             // `… unless that player discards a card`: each of them is asked in turn; see Unless.
             if ($effect['type'] === 'unless') {
                 array_unshift($steps, ...$this->unlessSteps($item, $effect, $target, $source));
@@ -5856,7 +5868,9 @@ final class Game
                     $effect['type'] === 'optional_cost' => ['then' => array_map(fn (array $then) => $about((isset($effect['thatPlayer']) ? ['thatPlayer' => $effect['thatPlayer']] : []) + $then), $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
                         + (isset($effect['target']) ? ['target' => $about(['type' => '', 'target' => $effect['target']])['target']] : []) + $effect,
                     // `that player loses 5 life unless they discard a card`: what happens is about the event, too.
-                    $effect['type'] === 'unless' && ! isset($effect['said']) => $about(['said' => true, 'else' => array_map($about, $effect['else'])] + $effect),
+                    $effect['type'] === 'unless' && ! isset($effect['said']) => $about(['said' => true, 'else' => array_map($about, $effect['else'])]
+                        + (isset($effect['paid']) ? ['paid' => array_map($about, $effect['paid'])] : [])
+                        + ['ways' => array_map(fn (array $way) => (isset($way['done']) ? ['done' => array_map($about, $way['done'])] : []) + $way, $effect['ways'])] + $effect),
                     // `Whenever another creature you control enters, put a +1/+1 counter on it.`: the creature that entered.
                     ($effect['entering'] ?? false) => ['thatObject' => $event === 'dies' ? $source->id : $context] + $effect
                         + ($told && in_array($effect['type'], ['exile', 'bounce', 'bottom_self', 'return_self', 'later', ...self::COPIES], true) && $this->objects[$context]->zone !== GameObject::BATTLEFIELD ? ['thatGone' => $this->objects[$context]->incarnation + ($this->objects[$context]->zone === GameObject::HAND ? 1 : 0)] : []),
@@ -6457,9 +6471,9 @@ final class Game
     private function findActivatableAbilities(int $seat): array
     {
         $abilities = [];
-        foreach ($this->permanents($seat) as $object) {
+        foreach ($this->permanents() as $object) {
             foreach (array_keys($object->definition()->activated) as $index) {
-                if ($this->canActivate($seat, $object->id, $index)) {
+                if (self::mayActivate($seat, $object, $index) && $this->canActivate($seat, $object->id, $index)) {
                     $abilities[] = [$object->id, $index];
                 }
             }
@@ -6578,6 +6592,16 @@ final class Game
             && self::targetKindsOf($ability['effects']) === [] && ! isset($ability['cost']['loyalty']);
     }
 
+    /** Whether an ability of this permanent is this player's to activate: its controller's, unless it says `Any player may activate this ability.` */
+    private static function mayActivate(int $seat, GameObject $object, int $index): bool
+    {
+        return match ($object->definition()->activated[$index]['who'] ?? 'you') {
+            'any' => true,
+            'opp' => $object->controller !== $seat,
+            default => $object->controller === $seat,
+        };
+    }
+
     /** @param int|null $x The X chosen for its cost, or null before it is: then any that can be paid will do. */
     private function whyNotActivate(int $seat, int $id, int $index, ?int $x = null): ?string
     {
@@ -6590,7 +6614,7 @@ final class Game
         if ($fromGraveyard && ($object->zone !== GameObject::GRAVEYARD || $object->owner !== $seat)) {
             return 'That card is not in your graveyard.';
         }
-        if (! $fromHand && ! $fromGraveyard && ($object === null || $object->zone !== GameObject::BATTLEFIELD || $object->controller !== $seat)) {
+        if (! $fromHand && ! $fromGraveyard && ($object === null || $object->zone !== GameObject::BATTLEFIELD || ! self::mayActivate($seat, $object, $index))) {
             return 'You do not control that permanent.';
         }
         $card = $object->definition();

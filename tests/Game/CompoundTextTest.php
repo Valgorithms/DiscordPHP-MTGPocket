@@ -104,7 +104,6 @@ final class CompoundTextTest extends GameTestCase
     {
         return [
             'a token deals it, not the spell' => ['Create a 3/3 black Horror creature token. It deals 3 damage to you.'],
-            'a number for each player' => ['Each player discards their hand, then draws that many cards.'],
             'an unknown part' => ['Target player loses 3 life and ponders deeply.'],
             'no target to be about' => ['Draw a card. That player loses 2 life.'],
             'whose is not said' => ['CARDNAME deals 3 damage to any target. Its controller loses 2 life.'],

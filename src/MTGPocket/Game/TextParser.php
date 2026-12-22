@@ -74,6 +74,8 @@ final class TextParser
     use PreventText;
     use LaterText;
     use ManaText;
+    use OfferText;
+    use DoneByText;
     use OtherwiseText;
     use InsteadText;
     use UnlessText;
@@ -488,6 +490,7 @@ final class TextParser
         ], ['Choose $2. CARDNAME $1 to its controller$3its $4.', 'Choose $2. CARDNAME $1 to its controller.', '$1 it was under your control', "$1 it was under an opponent's control"], $lines);
         // A flip card that comes back `flipped`, and `that graveyard` of the only opponent.
         $lines = preg_replace(['/\b(return it to the battlefield) flipped\b/', '/(?<=from an opponent\'s graveyard\. If )no cards are in that graveyard/'], ["$1 transformed under its owner's control", "there are no cards in your opponents' graveyards"], $lines);
+        $lines = preg_replace('/\b([Dd]iscards?) all (?:of )?the cards in (your|their) hand\b/', '$1 $2 hand', $lines);
         // `they exile cards from their hand equal to …`
         $lines = preg_replace('/\b(exiles?) cards from (your|their) hand equal to ([^.]+)\./', '$1 X cards from $2 hand, where X is $3.', array_map(self::withDifference(...), self::withResults($lines)));
         // `Kicker {G} and/or {1}{U}`: read as one kicker paying both, so either kicker's `if it was kicked with its {G} kicker` happens.
@@ -1185,6 +1188,9 @@ final class TextParser
             }
             if ($result['unsupported'] !== []) {
                 $result = self::toldAgain($card, $result);
+            }
+            if ($result['unsupported'] !== []) {
+                $result = self::describedAgain($card, $result, true);
             }
 
             return self::castCounted($result, $card);
@@ -3535,6 +3541,12 @@ final class TextParser
             }
             $text = $costs[1].$costs[3];
         }
+        // `Any player may activate this ability but only as a sorcery.`: who else may; see Game::mayActivate().
+        $who = null;
+        if (preg_match('/^(.+?)\s*(Any player|Only your opponents|Any opponent) may activate this ability(?:(?: but| and) (only [^.]+))?\.$/', $text, $limit)) {
+            $who = $limit[2] === 'Any player' ? 'any' : 'opp';
+            $text = $limit[1].(isset($limit[3]) ? ' Activate '.str_replace('during their turn', 'during your turn', $limit[3]).'.' : '');
+        }
         if (preg_match('/^(.+?)\s*Activate only ([^.]+)\.$/', $text, $limit)) {
             if (($limits = self::activationLimits($limit[2])) === null) {
                 return false;
@@ -3570,7 +3582,11 @@ final class TextParser
         if (isset($cost['items'])) {
             $cost['items'] = self::itemsFor($cost['items'], $effects);
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? in_array(GameObject::HAND, array_column($cost['items'] ?? [], 'self'), true)) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) || in_array(GameObject::GRAVEYARD, array_column($cost['items'] ?? [], 'self'), true) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        // Whoever activates it pays for it: a cost of the permanent itself is not theirs to pay, and mana is worked out for its controller alone.
+        if ($who !== null && (Game::isManaAbility(['effects' => $effects, 'cost' => $cost]) || array_diff(array_keys($cost), ['mana', 'items', 'life', 'discard', 'fodder', 'fodderCount']) !== [] || array_filter($cost['items'] ?? [], fn (array $item) => isset($item['self'])) !== [])) {
+            return false;
+        }
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($who !== null ? ['who' => $who] : []) + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? in_array(GameObject::HAND, array_column($cost['items'] ?? [], 'self'), true)) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) || in_array(GameObject::GRAVEYARD, array_column($cost['items'] ?? [], 'self'), true) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }
@@ -3691,7 +3707,7 @@ final class TextParser
         if (! array_key_exists($text, self::$known[$as])) {
             $said = $as === 'effect' ? $text : self::sayingItsCost(self::aboutItsCounters($text));
             $read = $said !== $text ? self::effects($said) : null;
-            $read ??= $as === 'effect' ? self::readEffect($text) : self::rolledEffects($text) ?? self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text)
+            $read ??= $as === 'effect' ? self::readEffect($text) : self::rolledEffects($text) ?? self::readEffects($text) ?? self::costedEffects($text) ?? self::optionalTarget($text) ?? self::offered($text) ?? self::doneBy($text) ?? self::reflexive($text) ?? self::laterEffects($text)
                 ?? self::otherwiseEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
@@ -4179,6 +4195,18 @@ final class TextParser
         return [['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'then' => $then] + ($aimed === [] ? [] : ['target' => $aimed[0]])];
     }
 
+    /** `You may exile target creature. If you do, you gain 2 life.`: one thing to do or not to do. */
+    private static function optionalTarget(string $text): ?array
+    {
+        if (! preg_match('/^you may ((?!have )[^.]*\btarget\b[^.]*)\. If you do, (.+)$/is', $text, $m)
+            || ($then = self::effects(ucfirst($m[1]).'. '.ucfirst($m[2]))) === null
+            || count($aimed = array_column($then, 'target')) !== 1) {
+            return null;
+        }
+
+        return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.')), 'mana' => '', 'items' => [], 'then' => $then, 'target' => $aimed[0]]];
+    }
+
     /**
      * One sentence as effects: one, or two joined by `, then` (`Draw two
      * cards, then discard a card`).
@@ -4554,7 +4582,7 @@ final class TextParser
         $said = self::bonusFirst($sentence);
 
         return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
-            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence);
+            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence);
     }
 
     /**

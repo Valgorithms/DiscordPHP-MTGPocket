@@ -215,6 +215,8 @@ final class AttachTest extends GameTestCase
         $gear = $this->gear(zone: GameObject::GRAVEYARD);
         $survivor = $this->cast('When CARDNAME enters, you may return target Equipment card from your graveyard to the battlefield. If you do, you may attach it to CARDNAME.', type: 'Creature — Human');
         $this->answer();
+        $this->assertSame([GameObject::BATTLEFIELD, null], [$this->zone($gear), $this->host($gear)]);
+        $this->answer();
 
         $this->assertSame($survivor, $this->host($gear));
     }

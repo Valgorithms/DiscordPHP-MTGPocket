@@ -149,6 +149,14 @@ trait UnlessText
      */
     private static function unlessInEvent(string $event, string $text, \Closure $read): ?array
     {
+        // `Whenever an opponent casts a sorcery spell, they may pay {2}. If they don't, you may copy that spell.`
+        if (preg_match('/\b(?:an|each) opponent\b/', $event) && preg_match("/^(?:they|that player|any opponent) may (?<does>[^.]+)\. If (?:they|that player|the player) (?<not>don't|doesn't|do|does), (?<then>[^\"]+)$/", $text, $m) && ! preg_match('/\bIf (?:they|that player|the player) do/', $m['then'])) {
+            $offer = self::offered("Any opponent may {$m['does']}.");
+            $then = $offer === null ? null : $read($m['then']);
+            $part = str_ends_with($m['not'], "n't") ? 'else' : 'paid';
+
+            return $then === null || count($offer) !== 1 || array_column($then, 'target') !== [] ? null : [['text' => rtrim(ucfirst($text), '.'), $part => $then] + $offer[0]];
+        }
         if (! preg_match(str_replace('$/', '\.$/', self::UNLESS_PAYS), $text, $m) || preg_match('/\b(?:opponent|player|target)\b/', $m['does']) || preg_match('/^counter .* pays? (?:\{\w+\})+\.$/', $text)) {
             return null;
         }
@@ -170,14 +178,14 @@ trait UnlessText
     private static function waysToPay(string $pays): ?array
     {
         $ways = [];
-        foreach (preg_split('/ or (?=(?:pay|discard|sacrifice|return|exile|mill)s? )/', $pays) as $way) {
+        foreach (preg_split('/ or (?=(?:pay|discard|sacrifice|return|exile|mill|tap)s? )/', $pays) as $way) {
             // `has CARDNAME deal 3 damage to them`: something done to them, not a cost.
             if (preg_match('/^ha(?:s|ve) CARDNAME deal (\d+) damage to them$/', $way, $m)) {
                 $ways[] = ['text' => "have CARDNAME deal {$m[1]} damage to you", 'mana' => '', 'items' => [], 'then' => [['type' => 'damage', 'amount' => (int) $m[1]]]];
 
                 continue;
             }
-            $way = (string) preg_replace(['/^(pay|discard|sacrifice|return|exile|mill)s /', '/ of their choice\b/', '/ they control\b/', '/\btheir\b/'], ['$1 ', '', ' you control', 'your'], $way);
+            $way = (string) preg_replace(['/^(pay|discard|sacrifice|return|exile|mill|tap)s /', '/ of their choice\b/', '/ (?:that )?they control\b/', '/\btheir\b/'], ['$1 ', '', ' you control', 'your'], $way);
             // `pays X life`: the X of the spell; see Unless.
             $cost = $way === 'pay X life' ? ['mana' => '', 'items' => [['do' => 'life', 'n' => 'X', 'text' => 'pay X life']]] : self::costOf($way, str_contains($way, '{X}'));
             if ($cost === null) {
