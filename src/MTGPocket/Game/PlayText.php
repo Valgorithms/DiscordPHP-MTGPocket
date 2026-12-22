@@ -325,13 +325,16 @@ trait PlayText
             }
             $rule['if'] = $if;
         }
-        if (! preg_match('/^you may (?<what>.+?) from (?<from>the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME)(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
+        // Dracogenesis: `You may cast Dragon spells without paying their mana costs.`
+        $text = (string) preg_replace('/^(you may cast (?:(?! from ).)*spells)(?= without paying their mana costs$)/i', '$1 from your hand', $text);
+        if (! preg_match('/^you may (?<what>.+?) from (?<from>your hand|the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME)(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
             .'(?: by (?:(?<more>.+?) in addition to paying (?:its|their) other costs|(?<else>.+?) rather than paying (?:its|their) mana costs?))?$/i', $text, $m)) {
             return null;
         }
-        $rule += ['from' => ['the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? 'linked'];
+        $rule += ['from' => ['your hand' => 'hand', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? 'linked'];
         $m += ['new' => '', 'free' => '', 'more' => '', 'else' => ''];
-        if ($m['new'] !== '' && $rule['from'] !== 'linked') {
+        // Playing it from there needs no leave.
+        if ($m['new'] !== '' && $rule['from'] !== 'linked' || $rule['from'] === 'hand' && $m['free'].$m['else'] === '') {
             return null;
         }
         $rule += ($m['new'] !== '' ? ['new' => true] : []) + ($m['free'] !== '' ? ['free' => true] : []);

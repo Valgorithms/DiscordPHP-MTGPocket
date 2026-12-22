@@ -59,7 +59,7 @@ trait CastLimits
      */
     private function forbiddenBy(string $deed, int $seat, GameObject $object, ?array $ability = null): ?string
     {
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->rulers() as $permanent) {
             if (! $permanent->definition()->forbids()) {
                 continue;
             }
@@ -123,6 +123,39 @@ trait CastLimits
         && ($rule['what'] === '{any}' || $this->objectFits($object, $rule['what'], null, $source))
         && (! isset($rule['more']) || $this->castThisTurn($seat, $rule['what']) >= $rule['more'])
         && (! isset($rule['if']) || $this->conditionMet($rule['if'], $source, $seat));
+    }
+
+    /**
+     * Whether a player may cast a card as though it had flash, and how much more that costs.
+     *
+     * @param int        $seat
+     * @param GameObject $object
+     *
+     * @return int|null Null when they may not.
+     */
+    private function flashFor(int $seat, GameObject $object): ?int
+    {
+        foreach ($this->rulers() as $ruler) {
+            if (! $ruler->definition()->letsCastAtOnce()) {
+                continue;
+            }
+            foreach (preg_grep('/^flash (?:all )?\{/', $this->keywords($ruler)) as $word) {
+                $all = str_starts_with($word, 'flash all ');
+                if (($all || $ruler->controller === $seat) && (($what = substr($word, $all ? 10 : 6)) === '{any}' || $this->objectFits($object, $what, null, $ruler))) {
+                    return 0;
+                }
+            }
+        }
+        $costs = [];
+        foreach (preg_grep('/^flash own /', $object->printed()->keywords) as $word) {
+            if (preg_match('/^flash own pays (\d+)$/', $word, $m)) {
+                $costs[] = (int) $m[1];
+            } elseif ($this->conditionMet(substr($word, 13), $object, $seat)) {
+                $costs[] = 0;
+            }
+        }
+
+        return $costs === [] ? null : min($costs);
     }
 
     /**

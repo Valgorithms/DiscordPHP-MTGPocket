@@ -247,6 +247,9 @@ final class CardDefinition
 
     private ?bool $forbids = null;
 
+    /** Asked for once; see {@see letsCastAtOnce()}. */
+    private ?bool $atOnce = null;
+
     /** Whether it is a Room card, with two doors. */
     public function isRoom(): bool
     {
@@ -633,6 +636,12 @@ final class CardDefinition
     public function isEquipment(): bool
     {
         return $this->is('Artifact') && in_array('Equipment', $this->subtypes, true);
+    }
+
+    /** Whether it may let someone cast something as though it had flash; asked for every card a player could cast. */
+    public function letsCastAtOnce(): bool
+    {
+        return $this->atOnce ??= str_contains((string) ($this->card['text'] ?? ''), 'had flash');
     }
 
     public function isToken(): bool

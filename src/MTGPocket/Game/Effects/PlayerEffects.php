@@ -205,6 +205,6 @@ trait PlayerEffects
     private function effectExtraLand(EffectContext $fx): void
     {
         // One more land drop this turn: as if one fewer land had been played (reset each turn).
-        $this->players[$fx->controller]->landsPlayed--;
+        $this->players[$fx->controller]->landsPlayed -= $fx->effect['amount'] ?? 1;
     }
 }

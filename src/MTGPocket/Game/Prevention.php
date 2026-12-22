@@ -143,11 +143,10 @@ trait Prevention
     private function damageRules(): array
     {
         $rules = [];
-        foreach ($this->battlefield as $id) {
-            $object = $this->objects[$id];
+        foreach ($this->rulers() as $object) {
             foreach ($object->definition()->triggersOn('prevent') as $ability) {
                 if ($this->gained($object, $ability) && (! isset($ability['if']) || $this->conditionMet($ability['if'], $object, $object->controller))) {
-                    $rules[] = ['source' => $id, 'incarnation' => $object->incarnation, 'controller' => $object->controller, 'rule' => $ability['rule'], 'lasts' => 'always'] + array_intersect_key($ability, ['after' => 1]);
+                    $rules[] = ['source' => $object->id, 'incarnation' => $object->incarnation, 'controller' => $object->controller, 'rule' => $ability['rule'], 'lasts' => 'always'] + array_intersect_key($ability, ['after' => 1]);
                 }
             }
         }

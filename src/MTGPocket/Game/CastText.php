@@ -50,6 +50,12 @@ trait CastText
         "that creature's owner" => 'that', "that creature's controller" => 'that', "that spell's controller" => 'that', 'its controller' => 'that', 'its owner' => 'that', 'that player' => 'that',
     ];
 
+    /** What the made-up keyword starts with that says what can be cast as though it had flash. */
+    public const string FLASH = 'flash (?:all )?\{|flash own ';
+
+    /** What the made-up keyword starts with that says which spells can't be countered. */
+    public const string UNCOUNTERED = 'uncounterable ';
+
     /** How long, as {@see CastLimits::endBans()} knows it. */
     private const array FORBIDDEN_FOR = [
         'this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', "during that player's next turn" => 'their next turn', 'until the end of your next turn' => 'end of next turn',
@@ -76,6 +82,59 @@ trait CastText
 
             return $m['before'].'CARDNAME has '.self::swapRule(array_map(fn (array $rule) => self::FORBIDS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $found['rules']), fn (string $name) => $name, $m[0]).'.';
         }, $line);
+    }
+
+    /**
+     * What can be cast as though it had flash, as a made-up keyword for {@see CastLimits::flashFor()}:
+     * `You may cast sorcery spells and Dragon spells as though they had flash.`,
+     * `You may cast CARDNAME as though it had flash if you pay {2} more to cast it.`
+     *
+     * @param string $line
+     *
+     * @return string|null
+     */
+    private static function flashes(string $line): ?string
+    {
+        $line = (string) preg_replace(['/^(?:'.self::ABILITY_WORDS.') — /u', '/\.$/'], '', $line);
+        if (preg_match('/^You may cast CARDNAME as though it had flash if you pay \{(\d+)\} more to cast it$/', $line, $m)) {
+            return "flash own pays {$m[1]}";
+        }
+        if (preg_match('/^You may cast CARDNAME as though it had flash if (.+)$/', $line, $m) || preg_match('/^(?:If|As long as) (.+), you may cast CARDNAME as though it had flash$/', $line, $m)) {
+            return ($if = self::condition($m[1])) === null ? null : "flash own if {$if}";
+        }
+        if (! preg_match('/^(You|Any player) may cast (?:(.+) )?spells as though they had flash$/', $line, $m)) {
+            return null;
+        }
+        $kinds = array_map(fn (string $words) => self::spellsNamed($words), preg_split('/ (?:spells )?and /', $m[2] ?? ''));
+
+        return in_array(null, $kinds, true) ? null : 'flash '.($m[1] === 'You' ? '' : 'all ').'{'.implode('|', $kinds).'}';
+    }
+
+    /**
+     * Which spells can't be countered, as a made-up keyword for {@see OnStack::isCertain()}:
+     * `Creature and enchantment spells you control can't be countered.`,
+     * `If there are two or more instant and/or sorcery cards in your graveyard, CARDNAME can't be countered.`
+     *
+     * @param string $line
+     *
+     * @return string|null
+     */
+    private static function uncountered(string $line): ?string
+    {
+        $line = (string) preg_replace(['/^(?:'.self::ABILITY_WORDS.') — /u', '/\.$/'], '', $line);
+        if ($line === "Spells and abilities can't be countered") {
+            return self::UNCOUNTERED.'abilities';
+        }
+        if (preg_match("/^If (.+), CARDNAME can't be countered$/", $line, $m)) {
+            return ($if = self::condition($m[1])) === null ? null : self::UNCOUNTERED."own if {$if}";
+        }
+        if (! preg_match("/^(?:(?<kinds>.+) )?spells(?<yours> you (?:control|cast))?(?<limit> with .+)? can't be countered$/i", $line, $m)) {
+            return null;
+        }
+        $m += ['kinds' => '', 'yours' => '', 'limit' => ''];
+        $kinds = array_map(fn (string $words) => self::spellsNamed(preg_match('/^(?:Instant|Sorcery|Creature|Artifact|Enchantment|Noncreature|White|Blue|Black|Red|Green|Colorless|Multicolored)\b/', $words) ? lcfirst($words) : $words, $m['limit']), preg_split('/,? and |, /', $m['kinds']));
+
+        return in_array(null, $kinds, true) ? null : self::UNCOUNTERED.($m['yours'] !== '' ? '' : 'all ').'{'.implode('|', $kinds).'}';
     }
 
     /**

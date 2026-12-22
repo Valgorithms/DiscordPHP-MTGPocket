@@ -249,7 +249,7 @@ trait Permissions
     {
         return $this->asItIs(function () use ($seat): array {
             $rules = [];
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->rulers($seat) as $permanent) {
                 foreach (self::playRules($this->keywords($permanent)) as $rule) {
                     if (! ($rule['self'] ?? false)) {
                         $rules[] = [$rule, $permanent];
@@ -265,6 +265,7 @@ trait Permissions
     private function standsFor(array $rule, GameObject $holder, GameObject $card, int $seat): bool
     {
         $there = array_filter(explode(' ', $rule['from']), fn (string $from) => match ($from) {
+            'hand' => $card->zone === GameObject::HAND && $card->owner === $seat,
             'top' => $card->zone === GameObject::LIBRARY && end($this->players[$seat]->library) === $card->id,
             'graveyard' => $card->zone === GameObject::GRAVEYARD && $card->owner === $seat,
             'exile' => $card->zone === GameObject::EXILE,
@@ -355,10 +356,11 @@ trait Permissions
     private function permittedCards(int $seat): array
     {
         $found = [];
-        $standing = $this->standingRules($seat) !== [];
+        $standing = ($rules = $this->standingRules($seat)) !== [];
+        $hand = in_array('hand', array_column(array_column($rules, 0), 'from'), true) ? $this->players[$seat]->hand : [];
         // What may be cast while something resolves can be in a library or a hand, too.
         $offered = array_merge(...array_map(fn (array $item) => ($item['effects'][0]['type'] ?? null) === 'offered' ? array_column($item['effects'][0]['cards'], 0) : [], $this->stack));
-        foreach ([$offered, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
+        foreach ([$offered, $hand, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
             foreach ($ids as $id) {
                 $card = $this->objects[$id];
                 if (($standing || $card->mayPlay !== [] || self::playRules($card->printed()->keywords) !== []) && ($rule = $this->permission($seat, $id)) !== null) {

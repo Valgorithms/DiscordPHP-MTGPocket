@@ -107,6 +107,28 @@ trait OnStack
         return $card->isPermanentCard() ? [] : self::forX([...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []], (int) ($item['x'] ?? 0));
     }
 
+    /** Whether something says of a spell or ability that it can't be countered: `Creature spells you control can't be countered.` */
+    private function isCertain(array $item): bool
+    {
+        $spell = self::isAbility($item) ? null : $this->objects[$item['object']];
+        foreach ($spell === null ? [] : preg_grep('/^'.TextParser::UNCOUNTERED.'own if /', $spell->definition()->keywords) as $word) {
+            if ($this->conditionMet(substr($word, strlen(TextParser::UNCOUNTERED) + 7), $spell, $item['controller'])) {
+                return true;
+            }
+        }
+        foreach ($this->rulers() as $ruler) {
+            foreach (preg_grep('/^'.TextParser::UNCOUNTERED.'(?!own )/', $this->keywords($ruler)) as $word) {
+                $which = substr($word, strlen(TextParser::UNCOUNTERED));
+                $all = str_starts_with($which, 'all ');
+                if ($which === 'abilities' || ($all || $ruler->controller === $item['controller']) && $this->fitsOnStack($item, 'spell'.($all ? substr($which, 4) : $which), $ruler->controller, $ruler)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Whether a spell or ability on the stack is one that a target kind asks for.
      *

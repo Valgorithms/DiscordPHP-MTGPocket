@@ -94,6 +94,7 @@ trait HappeningText
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['lose life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['become the monarch', 'did:crowned'],
         ['(?:are|is) tempted by the Ring', 'did:tempted'],
         ['(?<how>fully) unlock an? (?<kind>.+)', 'one:unlocked'],
         ['shuffle (?:your|their) library', 'did:shuffled'],

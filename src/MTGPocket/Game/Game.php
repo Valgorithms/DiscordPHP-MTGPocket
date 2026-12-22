@@ -72,6 +72,7 @@ final class Game
     use Faces;
     use FaceDown;
     use CastLimits;
+    use CommandZone;
     use OnStack;
     use OtherAbilities;
     use Searches;
@@ -1076,7 +1077,7 @@ final class Game
             return $this->pendingChoice['count'];
         }
 
-        if (array_filter($this->permanents($this->active), fn (GameObject $o) => $this->hasKeyword($o, 'no maximum hand size')) !== []) {
+        if (array_filter($this->rulers($this->active), fn (GameObject $o) => $this->hasKeyword($o, 'no maximum hand size')) !== []) {
             return 0;
         }
 
@@ -1538,7 +1539,7 @@ final class Game
      */
     public function commandCards(int $seat): array
     {
-        return array_values(array_filter($this->command, fn (int $id) => $this->objects[$id]->owner === $seat));
+        return array_values(array_filter($this->command, fn (int $id) => $this->objects[$id]->owner === $seat && ! $this->objects[$id]->printed()->isToken()));
     }
 
     /**
@@ -1551,25 +1552,6 @@ final class Game
     public function isCommander(GameObject $object): bool
     {
         return isset($this->commanders[$object->id]);
-    }
-
-    /**
-     * Leyline of Anticipation: `You may cast spells as though they had flash.`, or only creature spells.
-     *
-     * @param int            $seat
-     * @param CardDefinition $card
-     *
-     * @return bool
-     */
-    private function flashGranted(int $seat, CardDefinition $card): bool
-    {
-        foreach ($this->permanents($seat) as $permanent) {
-            if ($this->hasKeyword($permanent, 'spells have flash') || ($card->isCreature() && $this->hasKeyword($permanent, 'creature spells have flash'))) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -1650,7 +1632,7 @@ final class Game
         if (($holder = $this->forbiddenBy('land', $seat, $object)) !== null) {
             return "{$holder} stops you playing {$object->name()}.";
         }
-        if ($this->players[$seat]->landsPlayed >= 1 + count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'additional land')))) {
+        if ($this->players[$seat]->landsPlayed >= 1 + count(array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'additional land')))) {
             return 'You have already played a land this turn.';
         }
 
@@ -1914,7 +1896,7 @@ final class Game
         // A plotted card is cast as a sorcery (rule 702.170d).
         // Madness casts it whenever its trigger waits (rule 702.35c).
         // Cascade casts it while its trigger waits (rule 702.85a).
-        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashGranted($seat, $card)) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
+        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashFor($seat, $object) !== null) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
             return "{$card->name} can be cast only in your own main phase, when the stack is empty.";
         }
 
@@ -2197,6 +2179,10 @@ final class Game
         $tax = $this->objects[$id]->zone === GameObject::COMMAND ? $this->commanderTax($id) : 0;
         // `A spell cast this way costs {2} more to cast.`
         $tax += self::isPermitted($options['exiled']) ? ($this->permission($seat, $id, $options['exiled'])['more'] ?? 0) : 0;
+        // `You may cast CARDNAME as though it had flash if you pay {2} more to cast it.`: when it has to be.
+        if (! $options['faceDown'] && $options['exiled'] === '' && ! $options['rebound'] && ! $this->objects[$id]->printed()->hasInstantSpeed() && ! $this->sorcerySpeed($seat)) {
+            $tax += $this->flashFor($seat, $this->objects[$id]) ?? 0;
+        }
 
         $card = $this->objects[$id]->printed();
         if ($options['grave'] === 'harmonize' && ($helper = $this->harmonizer($seat, $id)) !== null) {
@@ -2251,7 +2237,7 @@ final class Game
         $more = $less = '';
         // Face down it is a creature spell without a color or a name.
         $spell = $options['faceDown'] ? CardDefinition::of($card->faceDownCard()) : $card;
-        foreach ([$this->objects[$id], ...$this->permanents()] as $permanent) {
+        foreach ([$this->objects[$id], ...$this->rulers()] as $permanent) {
             // Its own, `CARDNAME costs {2} less to cast if …`, from wherever it is cast.
             $own = $permanent->id === $id;
             foreach ($own ? ($options['faceDown'] ? [] : $card->costReductions) : $permanent->definition()->costReductions as $reduction) {
@@ -5111,7 +5097,7 @@ final class Game
     private function stackItemUncounterable(array $item): bool
     {
         return ($item['uncounterable'] ?? false) || in_array('uncounterable', $item['riders'] ?? [], true) || (! self::isAbility($item)
-            && $this->hasKeyword($this->objects[$item['object']], "can't be countered"));
+            && $this->hasKeyword($this->objects[$item['object']], "can't be countered")) || $this->isCertain($item);
     }
 
     /**
@@ -5422,6 +5408,7 @@ final class Game
             'life_behind' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && $player->life > $this->players[$controller]->life) !== [],
             'sorcery' => $this->sorcerySpeed($controller),
             'blessed' => $you->blessed,
+            'monarch' => ($n === 'none') === (($monarch = $this->monarch()) === null) && ($n === 'none' || ($n === 'you') === ($monarch === $controller)),
             'speed' => $you->speed >= (int) $n,
             'drawn' => $you->drawnTurn === $this->turn && $you->drawn >= (int) $n,
             'lost_life' => $you->lostLifeOnTurn === $this->turn,
@@ -7076,7 +7063,7 @@ final class Game
                     return false;
                 }
                 // `You have hexproof.`
-                if ($seat !== $controller && array_filter($this->permanents($seat), fn (GameObject $o) => in_array('you have hexproof', $o->definition()->keywords, true)) !== []) {
+                if ($seat !== $controller && array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'you have hexproof')) !== []) {
                     return false;
                 }
 
@@ -8356,8 +8343,8 @@ final class Game
             if (in_array('infect', $damageKeywords, true)) {
                 $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller);
             } else {
-                $this->players[(int) $parts[1]]->life -= $amount;
-                $this->lostLife((int) $parts[1], $amount);
+                $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $amount);
+                $this->lostLife((int) $parts[1], $lost);
             }
             array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
             // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
@@ -8497,7 +8484,7 @@ final class Game
             return;
         }
         // `Players can't gain life.` and `Your opponents can't gain life.`
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->rulers() as $permanent) {
             if ($this->hasKeyword($permanent, "players can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life"))) {
                 return;
             }
@@ -9919,8 +9906,7 @@ final class Game
     /** Whether something keeps a player from losing the game for any reason but conceding (rule 104.3). */
     private function cantLose(int $seat): bool
     {
-        foreach ($this->battlefield as $id) {
-            $permanent = $this->objects[$id];
+        foreach ($this->rulers() as $permanent) {
             if (in_array($permanent->controller === $seat ? "you can't lose the game" : "your opponents can't lose the game", $this->keywords($permanent), true)) {
                 return true;
             }
@@ -10001,7 +9987,7 @@ final class Game
      */
     private function watchers(?int $controller = null, ?int $except = null): array
     {
-        $watchers = $this->permanents($controller);
+        $watchers = $this->rulers($controller);
         foreach ($controller === null ? $this->players : [$this->players[$controller]] as $player) {
             foreach ($player->graveyard as $id) {
                 if ($id !== $except && $this->objects[$id]->printed()->watchesThere()) {
@@ -10551,6 +10537,9 @@ final class Game
             foreach ($this->anthems($object) as $anthem) {
                 array_push($keywords, ...$anthem['keywords']);
             }
+        } elseif ($object->zone === GameObject::COMMAND) {
+            // An emblem that says `Your opponents can't cast noncreature spells.`
+            array_push($keywords, ...array_merge(...array_column($this->anthems($object), 'keywords')));
         }
 
         return array_values(array_unique($keywords));
@@ -10606,6 +10595,7 @@ final class Game
             ...array_values(array_filter($this->battlefield, fn (int $id) => $this->objects[$id]->definition()->anthem !== [])),
             // Wonder and the like: from a graveyard.
             ...array_filter(array_merge(...array_column($this->players, 'graveyard')), fn (int $id) => $this->objects[$id]->printed()->helpsFromThere()),
+            ...array_column(array_filter($this->emblems(), fn (GameObject $emblem) => $emblem->printed()->anthem !== []), 'id'),
         ];
     }
 
@@ -10641,7 +10631,7 @@ final class Game
      */
     private function anthems(GameObject $object, bool $withWardOrigins = false): array
     {
-        if ($object->zone !== GameObject::BATTLEFIELD) {
+        if ($object->zone !== GameObject::BATTLEFIELD && $object->zone !== GameObject::COMMAND) {
             return [];
         }
         if ($withWardOrigins) {
@@ -10757,7 +10747,9 @@ final class Game
             }
         }
         if ($anthems !== [] && ! $this->isCreature($object)) {
-            return array_values(array_filter($anthems, fn (array $anthem) => ($anthem['self'] ?? false) || ($anthem['attached'] ?? false) || Selector::described($anthem['subtype'] ?? null) !== null));
+            return array_values(array_filter($anthems, fn (array $anthem) => ($anthem['self'] ?? false) || ($anthem['attached'] ?? false) || Selector::described($anthem['subtype'] ?? null) !== null
+                // `Mountains you control have …`: whatever has the type.
+                || in_array($anthem['subtype'] ?? null, $object->definition()->subtypes, true)));
         }
 
         return $anthems;
