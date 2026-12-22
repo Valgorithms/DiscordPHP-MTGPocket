@@ -28,6 +28,9 @@ trait Exiled
     /** @var int[]|null What has been exiled to pay for what is being cast or activated, or null when nothing is. */
     private ?array $paidExile = null;
 
+    /** How much had happened this turn before it. */
+    private int $paidFrom = 0;
+
     /** @var int[] What was exiled to pay for what resolves, or by the ability that it follows from. */
     private array $exiledBefore = [];
 
@@ -43,6 +46,20 @@ trait Exiled
     private function startPaying(GameObject $for): void
     {
         [$this->paidExile, $this->exiler] = [[], [$for->id, $for->incarnation]];
+        $this->paidFrom = count($this->happened);
+    }
+
+    /**
+     * Which of what happened this turn paid for it: `the discarded card's
+     * mana value`, `the revealed card's power`. See {@see Quantities::done()}.
+     *
+     * @return int[] Where it begins and ends, or none.
+     */
+    private function paidDeeds(): array
+    {
+        $paid = array_filter(array_slice($this->happened, $this->paidFrom), fn (array $fact) => in_array($fact[0], ['discarded', 'revealed', 'milled', 'back'], true));
+
+        return $paid === [] ? [] : [$this->paidFrom, count($this->happened)];
     }
 
     /** @return int[] What was exiled to pay for it, without the card itself. */

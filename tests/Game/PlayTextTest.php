@@ -445,7 +445,7 @@ final class PlayTextTest extends GameTestCase
             }
         }
         unset($object);
-        unset($saved['handled'][5]);
+        array_splice($saved['handled'], 5);
         $this->game = Game::fromArray($saved);
         $this->assertSame('mp', $this->how($card));
 

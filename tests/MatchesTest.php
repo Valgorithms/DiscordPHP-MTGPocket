@@ -2087,6 +2087,41 @@ final class MatchesTest extends PocketTestCase
 
         return null;
     }
+    /** X is chosen first, then as many targets. */
+    public function testASpellWithXTargetsIsCastInSteps(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $spell = 0;
+        $theirs = [];
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$spell, &$theirs): void {
+            for ($i = 0; $i < 2; $i++) {
+                $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Mountain'), GameObject::BATTLEFIELD);
+                $theirs[] = $game->addCard(1 - $seat, ['name' => "Clay Bear {$i}", 'type' => 'Creature — Bear', 'manaCost' => '{0}', 'power' => '2', 'toughness' => '2'], GameObject::BATTLEFIELD)->id;
+            }
+            $spell = $game->addCard($seat, ['name' => 'Many Hands', 'type' => 'Instant', 'text' => 'Tap X target creatures.', 'manaCost' => '{X}'], GameObject::HAND)->id;
+        });
+        [$match, $changed] = $panel->run($match->id, $player, 'play', [], [(string) $spell]);
+        $this->assertFalse($changed);
+        $this->assertStringContainsString(':x', json_encode(MatchMessageBuilder::actions($match, $player)));
+        [$match, $changed] = $panel->run($match->id, $player, 'x', [], ['2']);
+        $this->assertFalse($changed, 'Two targets are asked for.');
+        foreach ($theirs as $n => $id) {
+            $offered = json_encode(MatchMessageBuilder::actions($match, $player));
+            $this->assertStringContainsString("o:{$id}", $offered);
+            [$match, $changed] = $panel->run($match->id, $player, 'tgt', [], ["o:{$id}"]);
+            $this->assertSame($n === 1, $changed);
+        }
+        while ($match->game->stack !== []) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $this->assertSame([true, true], array_map(fn (int $id) => $match->game->objects[$id]->tapped, $theirs));
+    }
+
     /** @dataProvider recoverOptions */
     public function testFixedWardPanelPersistsOptionalPaymentAndRejectsStaleAnswers(string $option, bool $payable): void
     {

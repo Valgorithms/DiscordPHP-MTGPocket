@@ -282,7 +282,7 @@ final class PanelActions
         }
         $card = $match->game->objects[(int) $cast['id']]->printed();
         $options = Game::castOptions((string) ($cast['how'] ?? ''));
-        if (! isset($cast['x']) || count($cast['targets']) < count(Game::castTargetKinds($card, $options, $match->game))) {
+        if (! isset($cast['x']) || count($cast['targets']) < count(Game::castTargetKinds($card, $options, $match->game, (int) $cast['x']))) {
             return [$match, false];
         }
 

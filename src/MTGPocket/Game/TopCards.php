@@ -81,6 +81,9 @@ trait TopCards
         foreach ($effect['how'] === 'exile' ? $cards : [] as $id) {
             $this->moveTo($this->objects[$id], GameObject::EXILE);
         }
+        foreach ($effect['how'] === 'reveal' ? $cards : [] as $id) {
+            $this->happens('revealed', $owner, $this->objects[$id]);
+        }
         if ($pairs !== []) {
             array_unshift($this->nextSteps, [['pairs' => $pairs] + $effect, $fx->target]);
         }

@@ -104,7 +104,7 @@ trait OnStack
         }
         $card = $this->objects[$item['object']]->definition();
 
-        return $card->isPermanentCard() ? [] : [...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []];
+        return $card->isPermanentCard() ? [] : self::forX([...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []], (int) ($item['x'] ?? 0));
     }
 
     /**

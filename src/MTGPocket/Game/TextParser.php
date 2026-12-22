@@ -50,6 +50,7 @@ namespace MTGPocket\Game;
 final class TextParser
 {
     use AmountText;
+    use XText;
     use BecomeText;
     use ChoiceText;
     use EventText;
@@ -1293,7 +1294,7 @@ final class TextParser
 
         $lines = array_merge([], ...array_map(self::sameForEach(...), array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''))));
 
-        $lines = self::withoutModeNames(array_map(self::sayingChosen(...), $lines));
+        $lines = self::withoutModeNames(array_map(self::sayingKeywordX(...), array_map(self::sayingChosen(...), $lines)));
         if (self::$ruled !== null) {
             $lines = array_map(fn (string $line) => self::$ruled[$line] ?? $line, $lines);
         }
@@ -3090,8 +3091,8 @@ final class TextParser
         // `X can't be 0.`: Game::abilityPayment() never offers it.
         $text = $xCost ? (string) preg_replace('/ X can\'t be 0\.$/', '', $text) : $text;
         $effects = self::effects($text);
-        // An X that nothing says is no number.
-        if ($effects === null || ! $xCost && preg_match('/"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects)) || $xCost && ! preg_match('/"X"|xPump/', $json = (string) json_encode($effects)) && ! self::changesByX($json) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
+        // An X that nothing says is no number. How many targets there are is chosen for spells only, so far.
+        if ($effects === null || str_contains((string) json_encode($effects), '"distinctTargets":"X"') || ! $xCost && preg_match('/"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects)) || $xCost && ! preg_match('/"X"|xPump|"(?:xIs|times|ifCondition)":"[^"]*(?<![\w#,])x\b/', $json = (string) json_encode($effects)) && ! self::changesByX($json) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
             || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;
@@ -3838,7 +3839,10 @@ final class TextParser
             }
         }
 
-        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence);
+        $said = self::bonusFirst($sentence);
+
+        return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
+            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::paidX($sentence);
     }
 
     /**

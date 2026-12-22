@@ -185,6 +185,12 @@ trait CostText
         return preg_match('/\bsacrificed[ ,](power|toughness|mv)\b/', (string) json_encode($effects), $m) ? $m[1] : null;
     }
 
+    /** The same of a card from a hand: `the discarded card's mana value`. */
+    public static function handCounts(array $effects, string $deed): ?string
+    {
+        return preg_match("/\\bmost[ ,](power|toughness|mv)[ ,]did[ ,]{$deed}\\b/", (string) json_encode($effects), $m) ? $m[1] : null;
+    }
+
     /**
      * The items of a cost, knowing what is paid for.
      *
@@ -195,9 +201,11 @@ trait CostText
      */
     private static function itemsFor(array $items, array $effects): array
     {
-        $most = self::sacrificeCounts($effects);
+        $most = array_filter([
+            'sacrifice' => self::sacrificeCounts($effects), 'discard' => self::handCounts($effects, 'discarded'), 'reveal' => self::handCounts($effects, 'revealed'),
+        ]);
 
-        return $most === null ? $items : array_map(fn (array $item) => $item['do'] === 'sacrifice' ? $item + ['most' => $most] : $item, $items);
+        return array_map(fn (array $item) => isset($most[$item['do']]) ? $item + ['most' => $most[$item['do']]] : $item, $items);
     }
 
     /**
