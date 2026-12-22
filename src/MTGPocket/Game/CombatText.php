@@ -48,6 +48,8 @@ trait CombatText
         [$how, $m] = match (true) {
             (bool) preg_match("/^(?: that(?:'s| is|'re| are))? (?<how>blocking or blocked by|blocking|blocked by) {$who}(?![\w'-])/", $text, $m) => [$m['how'], $m],
             (bool) preg_match("/^ that (?<how>blocked or (?:was|were) blocked by|blocked|(?:was|were) blocked by) {$who} {$when}/", $text, $m) => [$m['how'], $m],
+            // `Equipment attached to CARDNAME`
+            (bool) preg_match("/^(?: that(?:'s| is|'re| are))? (?<how>attached) to (?:that (?:land|permanent|artifact)|{$who})(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             // `each creature it blocked this combat`
             (bool) preg_match("/^ {$who} blocked {$when}/", $text, $m) => ['blocked by', $m],
             default => ['', []],
@@ -55,10 +57,10 @@ trait CombatText
         if ($how === '') {
             return null;
         }
-        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : 'blocking');
-        $who = ($m['host'] ?? '') !== '' ? 'host' : ['CARDNAME' => 'self', 'it' => 'it'][$m['who']] ?? 'event';
+        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : ($how === 'attached' ? $how : 'blocking'));
+        $who = ($m['host'] ?? '') !== '' ? 'host' : ['CARDNAME' => 'self', 'it' => 'it'][$m['who'] ?? ''] ?? 'event';
 
-        return [[Selector::counted('one_is', "{$who} foes {$how} ".($m['when'] ?? 'now'))], strlen($m[0]), true];
+        return [[Selector::counted('one_is', "{$who} foes {$how} ".($m['when'] ?? 'now'))], strlen($m[0]), $how !== 'attached'];
     }
 
     /** How a phrase about combat starts. */

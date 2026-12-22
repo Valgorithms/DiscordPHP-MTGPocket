@@ -138,7 +138,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> you own\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by) .+| that (?:was |were )?blocked .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that shares? a card type with .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> you own\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:was |were )?blocked .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that shares? a card type with .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -468,15 +468,15 @@ final class ObjectText
 
             return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
         }
-        if (preg_match('/^ with (?:an?|one or more) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
-            || preg_match('/^ with (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ with (?:an?|one or more) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
+            || preg_match('/^ with (?:([+-]\d\/[+-]\d|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
         }
 
-        if (preg_match('/^ (?:with no|without an?) ([+-]1\/[+-]1|[a-z]+) counters? on (?:it|them)(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ (?:with no|without an?) ([+-]\d\/[+-]\d|[a-z]+) counters? on (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [["not:counter:{$m[1]}"], strlen($m[0]), false];
         }
-        if (preg_match('/^ with (\w+) or more (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m) && is_int($n = TextParser::amount($m[1]))) {
+        if (preg_match('/^ with (\w+) or more (?:([+-]\d\/[+-]\d|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m) && is_int($n = TextParser::amount($m[1]))) {
             return [['counter:'.(($m[2] ?? '') === '' ? 'any' : $m[2])."*{$n}"], strlen($m[0]), false];
         }
 

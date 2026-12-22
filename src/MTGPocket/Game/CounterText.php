@@ -37,7 +37,7 @@ trait CounterText
             return null;
         }
         // `… on each creature you control and a loyalty counter on each planeswalker you control`: twice.
-        if (preg_match('/^(.+?),? and (\w+ (?:[+-]1\/[+-]1|[a-z ]+?) counters? '.$m[3].' .+)$/i', $m[4], $twice)) {
+        if (preg_match('/^(.+?),? and (\w+ (?:[+-]\d\/[+-]\d|[a-z ]+?) counters? '.$m[3].' .+)$/i', $m[4], $twice)) {
             // `… on target creature and a -1/-1 counter on another target creature`: another than the first, which may be CARDNAME.
             $another = str_starts_with($twice[1], 'target ') && str_contains($twice[2], ' another target ');
             $one = self::countersOn("{$m[1]} {$m[2]} {$m[3]} {$twice[1]}");
@@ -82,7 +82,7 @@ trait CounterText
      */
     private static function countersChanged(string $sentence): ?array
     {
-        $kinds = '(?:([+-]1\/[+-]1|[a-z]+) )?';
+        $kinds = '(?:([+-]\d\/[+-]\d|[a-z]+) )?';
         $on = fn (string $where): ?array => ($found = self::countersWhere($where)) === null || $found[1] > 1 || isset($found[0]['among']) ? null
             : (isset($found[0]['target']) && $found[2] === 0 ? ['target' => "?{$found[0]['target']}"] : $found[0]);
         if (preg_match("/^remove (?:(all)|up to (\\w+)) {$kinds}counters? from (.+)$/i", $sentence, $m) && ($where = $on($m[4])) !== null) {
@@ -90,7 +90,7 @@ trait CounterText
 
             return $n === null ? null : [['type' => 'remove_counters', 'amount' => $n, 'kind' => $m[3] === '' ? 'any' : $m[3]] + $where];
         }
-        if (preg_match('/^double the number of (each kind of counter|([+-]1\/[+-]1|[a-z]+) counters) on (.+)$/i', $sentence, $m) && ($where = $on($m[3])) !== null) {
+        if (preg_match('/^double the number of (each kind of counter|([+-]\d\/[+-]\d|[a-z]+) counters) on (.+)$/i', $sentence, $m) && ($where = $on($m[3])) !== null) {
             return [['type' => 'double_counters'] + ($m[2] === '+1/+1' ? [] : ['kind' => $m[2] === '' ? 'any' : $m[2]]) + $where];
         }
         // `Move a counter from target permanent you control onto a second target permanent.`: two targets, that must differ.
@@ -139,7 +139,7 @@ trait CounterText
         if ($line === 'If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.') {
             return 'counters {any} any half 2 opp players';
         }
-        $kind = '(?:([+-]1\/[+-]1|[a-z]+) )?counters';
+        $kind = '(?:([+-]\d\/[+-]\d|[a-z]+) )?counters';
         $many = "(twice that many|that many plus one)(?: of each of those kinds of| {$kind}|(?= -1\\/-1 counters minus one)| [+-]1\\/[+-]1 counters)?";
         if (! preg_match("/^If (?:one or more {$kind} would be put on|(you) would put one or more {$kind} on|(an effect) would put one or more {$kind} on) (.+?), (.+) instead\\.$/", $line, $m)) {
             return null;
@@ -175,7 +175,7 @@ trait CounterText
      */
     private static function readCountersPut(string $line, array $m, array &$result): ?bool
     {
-        preg_match('/^Whenever (?:(you) put (one or more|an?)|(one or more|an?)) (?:([+-]1\/[+-]1|[a-z]+) )?counters? (?:(?:are|is) put )?on (.+?)(?<!plus), (.+)$/', $line, $w);
+        preg_match('/^Whenever (?:(you) put (one or more|an?)|(one or more|an?)) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:(?:are|is) put )?on (.+?)(?<!plus), (.+)$/', $line, $w);
         if ($w === []) {
             return null;
         }
@@ -198,7 +198,7 @@ trait CounterText
         } else {
             return null;
         }
-        if (preg_match("/^if it's the first time (?:([+-]1\/[+-]1) )?counters have been put on that (?:creature|permanent) this turn, (.+)$/", $text, $first)) {
+        if (preg_match("/^if it's the first time (?:([+-]\d\/[+-]\d) )?counters have been put on that (?:creature|permanent) this turn, (.+)$/", $text, $first)) {
             if (($first[1] ?: 'any') !== $kind) {
                 return null;
             }
@@ -233,7 +233,7 @@ trait CounterText
         foreach (preg_split('/, and |, | and /', $text) as $part) {
             if ($any && preg_match('/^(\w+) counters?$/', $part, $m)) {
                 $m[2] = 'any';
-            } elseif (! preg_match('/^(\w+)(?: additional)? ([+-]1\/[+-]1|(?:first |double )?[a-z]+) counters?$/i', $part, $m) || ! in_array($m[2], ['+1/+1', '-1/-1'], true) && ! ctype_lower(str_replace(' ', '', $m[2]))) {
+            } elseif (! preg_match('/^(\w+)(?: additional)? ([+-]\d\/[+-]\d|(?:first |double )?[a-z]+) counters?$/i', $part, $m) || ! in_array($m[2], ['+1/+1', '-1/-1'], true) && ! ctype_lower(str_replace(' ', '', $m[2]))) {
                 return null;
             }
             // Those are not put on objects, and `additional` ones are more than a line says.

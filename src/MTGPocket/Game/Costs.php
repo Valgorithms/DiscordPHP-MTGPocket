@@ -45,6 +45,56 @@ trait Costs
     }
 
     /**
+     * Those of what a cost could take that go together: enough for a total
+     * power or mana value, or as many as it asks for that share a name, a
+     * color or a creature type, or that each have a name of their own.
+     *
+     * @param GameObject[] $found Those worth the least first.
+     * @param array        $item
+     *
+     * @return GameObject[] None when there are not enough.
+     */
+    private function together(array $found, array $item): array
+    {
+        if (isset($item['total'])) {
+            [$what, $least] = $item['total'];
+            $worth = fn (GameObject $o): int => max(0, $this->statistic($what, "o:{$o->id}"));
+            usort($found, fn (GameObject $a, GameObject $b) => $worth($b) <=> $worth($a));
+            [$picks, $total] = [[], 0];
+            foreach ($found as $object) {
+                if ($total >= $least) {
+                    break;
+                }
+                $picks[] = $object;
+                $total += $worth($object);
+            }
+
+            return $total >= $least ? $picks : [];
+        }
+        $groups = [];
+        foreach ($found as $object) {
+            $is = $object->definition();
+            foreach (match ($item['alike']) {
+                'creature type' => $this->hasKeyword($object, 'changeling') ? array_keys($groups + array_flip($is->subtypes)) : $is->subtypes,
+                'color' => $is->colors,
+                default => [$is->name],
+            } as $shared) {
+                $groups[$shared][] = $object;
+            }
+        }
+        if ($item['alike'] === 'different name') {
+            return count($groups) < $item['n'] ? [] : array_slice(array_column($groups, 0), 0, $item['n']);
+        }
+        foreach ($groups as $group) {
+            if (count($group) >= $item['n']) {
+                return array_slice($group, 0, $item['n']);
+            }
+        }
+
+        return [];
+    }
+
+    /**
      * What each item of a cost would take, all of them at once.
      *
      * @param int        $seat
@@ -91,12 +141,19 @@ trait Costs
                     // `from among creatures you control`: from those with the most.
                     $counters = fn (GameObject $o) => isset($item['kind']) ? $o->counter($item['kind']) : array_sum($o->counters);
                     usort($picks, fn (GameObject $a, GameObject $b) => $counters($b) <=> $counters($a));
-                    if (array_sum(array_map($counters, $picks)) < $n) {
+                    $most = array_sum(array_map($counters, $picks));
+                    if ($item['each'] ?? false) {
+                        // One from each of them.
+                        $picks = array_slice(array_values(array_filter($picks, fn (GameObject $o) => $counters($o) > 0)), 0, $n);
+                        $most = count($picks);
+                    }
+                    if ($most < $n || ($item['every'] ?? false) && $most !== $n) {
                         return null;
                     }
                 } else {
                     $n = match (true) {
                         $item['do'] === 'discard_hand', $item['all'] ?? false => count($picks),
+                        isset($item['total']), isset($item['alike']) => count($picks = $this->together($picks, $item)),
                         // Any number of counters go on one permanent.
                         $item['do'] === 'put' => min(1, $n),
                         default => $n,
@@ -104,7 +161,7 @@ trait Costs
                     if ($item['do'] === 'put' && isset($item['most']) && $item['n'] > max([0, ...array_map(fn (GameObject $o) => $this->statistic($item['most'], "o:{$o->id}"), $picks)])) {
                         return null;
                     }
-                    if (count($picks) < $n) {
+                    if (count($picks) < $n || $n === 0 && (isset($item['total']) || isset($item['alike']))) {
                         return null;
                     }
                     $picks = array_slice($picks, 0, $n);
@@ -124,6 +181,10 @@ trait Costs
      */
     private function costCandidates(int $seat, GameObject $source, array $item): array
     {
+        if (isset($item['self'])) {
+            // Where it has to be; `true` is on the battlefield.
+            return $source->zone === ($item['self'] === true ? GameObject::BATTLEFIELD : $item['self']) && ($item['do'] !== 'tap' || ! $source->tapped) ? [$source] : [];
+        }
         $player = $this->players[$seat];
         $fits = fn (GameObject $o) => ! isset($item['what']) || $this->objectFits($o, $item['what'], null, $source);
         $cards = fn (array $ids) => array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => $o->id !== $source->id && $fits($o)));
@@ -152,6 +213,10 @@ trait Costs
             case 'bury':
                 return $cheapest($cards($player->graveyard), true);
             case 'process':
+                if ($item['with'] ?? false) {
+                    return array_values($this->exiledCards('with {any}', $source, $seat, $source->incarnation));
+                }
+
                 return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $this->exile), fn (GameObject $o) => $o->owner !== $seat && ! $o->faceDown));
         }
         if ($item['do'] === 'unattach' || isset($item['by'])) {
@@ -163,9 +228,6 @@ trait Costs
                 'tap' => $gear->controller === $seat && ! $gear->tapped,
                 default => $gear->controller === $seat,
             } ? [$gear] : [];
-        }
-        if ($item['self'] ?? false) {
-            return $source->zone === GameObject::BATTLEFIELD && ! $source->tapped ? [$source] : [];
         }
         if (in_array($item['do'], ['remove', 'put'], true) && ! isset($item['what'])) {
             return $source->zone === GameObject::BATTLEFIELD ? [$source] : [];
@@ -349,7 +411,7 @@ trait Costs
                     $left = $item['n'];
                     foreach ($picks as $object) {
                         foreach (isset($item['kind']) ? [$item['kind']] : array_keys($object->counters) as $kind) {
-                            $take = min($left, $object->counter($kind));
+                            $take = min($item['each'] ?? false ? 1 : $left, $object->counter($kind));
                             if ($take > 0) {
                                 $object->addCounters($kind, -$take);
                                 $this->tookOff($kind, $take, $seat);

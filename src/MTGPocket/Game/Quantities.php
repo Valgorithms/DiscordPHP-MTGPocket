@@ -241,6 +241,10 @@ trait Quantities
         if (preg_match('/^half_(up|down) (.+)$/', $count, $m)) {
             return $m[1] === 'up' ? (int) ceil($of($m[2]) / 2) : (int) floor($of($m[2]) / 2);
         }
+        // `for each five counters removed this way`
+        if (preg_match('/^each_(\d+) (.+)$/', $count, $m)) {
+            return intdiv($of($m[2]), (int) $m[1]);
+        }
         if (ctype_digit($count)) {
             return (int) $count;
         }
@@ -257,6 +261,9 @@ trait Quantities
         // `if mana from a Treasure was spent to activate this ability`
         if ($word === 'paid') {
             return GameObject::manaSpent($this->spentOnThis, $rest);
+        }
+        if ($count === 'curses') {
+            return count(array_filter($this->permanents(), fn (GameObject $o) => $source->enchantedPlayer !== null && $o->enchantedPlayer === $source->enchantedPlayer && in_array('Curse', $o->definition()->subtypes, true)));
         }
         if ($count === 'chosen_number') {
             return (int) $source->chosen;

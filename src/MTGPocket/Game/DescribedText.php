@@ -252,6 +252,15 @@ trait DescribedText
     private static function withoutX(string $line): string
     {
         // `return to your hand target card in your graveyard with …`, `Creatures with … can't block CARDNAME`: said the other way around.
+        $line = (string) preg_replace(
+            // `Remove one or more charge counters from CARDNAME: … with mana value less than or equal to the number of charge counters removed this way`: the X of the cost; see CostText::chosenNumber().
+            '/^([^:"]*\b(?:Remove|Exile|Sacrifice|Discard|Tap) (?:one or more|any number of) [^:"]+: .*?\b(?:power|toughness|mana value) )less than or equal to the number of [^.]+ (?:removed|exiled|sacrificed|discarded|tapped) this way(?=\.|$)/',
+            '$1X or less',
+            $line
+        );
+        // `Destroy all Auras attached to target land.`, `Exile target creature and all Equipment attached to it.`: that one is chosen first.
+        $line = (string) preg_replace_callback('/\b(D|d)estroy all ((?:Auras|Equipment)(?: and Equipment)?) attached to target (creature|land|permanent)\b([^.]*)(?=\.|$)/', fn (array $m) => ($m[1] === 'D' ? 'Choose' : 'choose')." target {$m[3]}{$m[4]}. Destroy all {$m[2]} attached to that {$m[3]}", $line);
+        $line = (string) preg_replace_callback('/\b(E|e)xile target ([^.]*?\bcreature) and all ((?:Auras|Equipment)(?: and Equipment)?) attached to it(?=\.|$)/', fn (array $m) => ($m[1] === 'E' ? 'Choose' : 'choose')." target {$m[2]}. Exile all {$m[3]} attached to that creature. Exile that creature", $line);
         $line = (string) preg_replace([
             '/\b([Rr]eturn|[Pp]ut) (to the battlefield|onto the battlefield|to your hand) target ([^.]+? cards?) in your graveyard( with [^.]+)?(?=\.|$)/',
             '/\b([Rr]eturn) to their owners\' hands (all [^.]+)(?=\.|$)/',
@@ -300,11 +309,15 @@ trait DescribedText
                 $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $key, $about, $x, $many, $itself, $gives, $names, $targets): string {
                     $count = $count === 'that named' ? ($names ? 'names chosen' : 'event named') : $count;
                     if ($targets && preg_match('/^event (?:named|types|foes .+)$/', $count)) {
+                        // What is targeted is chosen before anything is known of another target.
+                        $clear = $clear && $key !== 'target';
+
                         return 'target '.substr($count, 6);
                     }
                     // `creatures blocking it`: what the trigger is about, the target before, or else the card itself.
                     if (str_starts_with($count, 'it foes ')) {
-                        return ($about !== null ? 'that ' : ($targets && $key !== 'target' ? 'target ' : 'self ')).substr($count, 3);
+                        // `CARDNAME deals damage equal to the greatest mana value among Equipment attached to it to any target`: its own.
+                        return ($about !== null ? 'that ' : ($targets && $key !== 'target' && ! ($key === 'xIs' && str_starts_with($count, 'it foes attached')) ? 'target ' : 'self ')).substr($count, 3);
                     }
                     $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))

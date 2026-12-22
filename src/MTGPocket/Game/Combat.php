@@ -52,15 +52,19 @@ trait Combat
 
     /**
      * The creatures that block another, or that it blocks: now, or at any time this combat or this turn.
+     * And what is attached to it.
      *
      * @param int    $id
-     * @param string $how  `blocking` it, `attacking` and blocked by it, or `either`.
+     * @param string $how  `blocking` it, `attacking` and blocked by it, `either`, or `attached`.
      * @param string $when `now`, `combat` or `turn`.
      *
      * @return int[]
      */
     private function foes(int $id, string $how, string $when): array
     {
+        if ($how === 'attached') {
+            return array_values(array_filter($this->battlefield, fn (int $one) => $this->objects[$one]->attachedTo === $id));
+        }
         $foes = [];
         // Once it has left, what blocked it still does.
         $now = $when === 'now' && ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD;

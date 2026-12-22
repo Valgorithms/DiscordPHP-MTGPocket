@@ -46,7 +46,7 @@ trait ChosenX
      */
     private static function itemsLeaveX(array $items, bool $value = false): bool
     {
-        return array_filter($items, fn (array $item) => ! $value && ($item['n'] ?? null) === 'X' || preg_match('/_#(?:\d+,\+,)?x\b/', $item['what'] ?? '') === 1) !== [];
+        return array_filter($items, fn (array $item) => ($item['every'] ?? ! $value) && ($item['n'] ?? null) === 'X' || preg_match('/_#(?:\d+,\+,)?x\b/', $item['what'] ?? '') === 1) !== [];
     }
 
     /**
@@ -108,7 +108,9 @@ trait ChosenX
         $ability = $object->definition()->activated[$index];
         $gaps = self::itemsLeaveX($ability['cost']['items'] ?? [], true);
         $found = $aimed = [];
-        for ($x = self::leastX($ability); $x <= self::MOST_X && ($first === null || count($found) < $first); $x++) {
+        // `Remove all counters`: as many as there are.
+        $most = array_column($ability['cost']['items'] ?? [], 'every') === [] ? self::MOST_X : max(self::MOST_X, array_sum($object->counters));
+        for ($x = self::leastX($ability); $x <= $most && ($first === null || count($found) < $first); $x++) {
             $with = self::abilityWithX($ability, $x);
             if (! $this->canPayApartFromMana($seat, $object, $with['cost']) || $this->abilityPayment($seat, $object, $with) === null) {
                 if ($gaps) {

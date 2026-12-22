@@ -314,7 +314,7 @@ trait ChoiceText
         $kinds = preg_match('/^a counter from among (.+)$/', $text, $m) ? self::listed(str_replace(' and ', ' or ', $m[1]))
             : array_map(fn (string $one) => preg_match('/^an? (.+) counter$/', $one, $m) ? $m[1] : '', self::listed($text));
 
-        return count($kinds) < 2 || preg_grep('/^(?:[+-]1\/[+-]1|[a-z]+(?: strike)?)$/', $kinds, PREG_GREP_INVERT) !== [] ? null : self::ONE_OF.implode('|', $kinds);
+        return count($kinds) < 2 || preg_grep('/^(?:[+-]\d\/[+-]\d|[a-z]+(?: strike)?)$/', $kinds, PREG_GREP_INVERT) !== [] ? null : self::ONE_OF.implode('|', $kinds);
     }
 
     /**

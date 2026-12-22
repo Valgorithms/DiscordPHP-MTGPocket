@@ -106,6 +106,10 @@ trait AmountText
      */
     public static function quantity(string $text): ?string
     {
+        // `the number of Curses attached to them`: to the player it enchants.
+        if ($text === 'the number of Curses attached to them') {
+            return 'curses';
+        }
         // It is counted when it resolves, or as near to it as makes no difference.
         $text = (string) preg_replace(['/\bone plus\b/', '/ as (?:this ability resolves|you activate this ability|you cast CARDNAME)$/', '/ attached to (?:him|her|them)$/', '/^(?:his|her) (?=power$|toughness$|mana value$)/'], ['1 plus', '', ' attached to it', 'its '], $text);
         if (($much = self::amountDone($text) ?? self::amountByChance($text)) !== null) {
@@ -271,6 +275,14 @@ trait AmountText
     /** `creatures you control`, `artifacts your opponents control`, `Goblins on the battlefield`, `land cards in all graveyards`. */
     private static function countOf(string $text): ?string
     {
+        // How many a player chose to pay; see CostText::chosenNumber().
+        if (preg_match('/^CHOSENX( plus one)?$/', $text, $m)) {
+            return isset($m[1]) ? '1 + x' : 'x';
+        }
+        // `for each five counters removed this way`
+        if (preg_match('/^(two|three|four|five|ten) (.+)$/', $text, $m)) {
+            return ($of = self::countOf($m[2])) === null || str_contains($of, ' + ') ? null : 'each_'.self::amount($m[1])." {$of}";
+        }
         // `cards in your graveyard that have an Adventure`, `cards you own in exile and in your graveyard that …`
         $text = (string) preg_replace("/ that(?:'s| is) an instant card, a sorcery card, or a card that has an Adventure$/", ' that are instant cards, sorcery cards, and/or have an Adventure', $text);
         if (preg_match('/^(cards?) (you own in exile and )?in your graveyard( that .+)$/', $text, $m) && ($read = ObjectText::read($m[1].$m[3], true)) !== null && $read['rest'] === '' && ! preg_match(self::LIVE, $read['selector'])) {

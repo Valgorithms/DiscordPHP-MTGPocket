@@ -105,7 +105,7 @@ trait TriggerText
         '/^(Whenever an? [^,]+? you control deals combat damage to) an opponent,(?=.* that player\'s library)/' => '$1 a player,',
         // Nobody turns up what another player controls.
         '/^Whenever (?:you turn a permanent face up|a face-down permanent you control is turned face up), /' => 'Whenever a permanent you control is turned face up, ',
-        '/ put ([+-]1\/[+-]1) counters on (it|that creature) equal to /' => ' put a number of $1 counters on $2 equal to ',
+        '/ put ([+-]\d\/[+-]\d) counters on (it|that creature) equal to /' => ' put a number of $1 counters on $2 equal to ',
         // `Whenever another creature you control enters, if it has power 3 or greater, …`: read as `… with power 3 or greater enters, …`.
         '/^Whenever (another|a) creature you control enters, if it has power (\d+) or greater, /' => 'Whenever $1 creature you control with power $2 or greater enters, ',
         // `Whenever another creature you control enters, if it's a Human, …`: read as `Whenever another Human you control enters, …`.
@@ -443,7 +443,7 @@ trait TriggerText
             return true;
         }
         // `When CARDNAME dies, if it had a +1/+1 counter on it, …`: what it died with; see Game::trigger().
-        if (preg_match('/^(When(?:ever)? [^,]+ dies), if it had (?:(no|an?|one or more|\w+ or more) )?(?:([+-]1\/[+-]1|[a-z]+) )?counters? on it, (.+)$/', $line, $had)
+        if (preg_match('/^(When(?:ever)? [^,]+ dies), if it had (?:(no|an?|one or more|\w+ or more) )?(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on it, (.+)$/', $line, $had)
             && is_int($least = ['' => 1, 'no' => 0][$had[2]] ?? self::amount(explode(' ', $had[2])[0]))) {
             $found = $result;
             $before = count($found['triggered'] ?? []);
@@ -980,6 +980,9 @@ trait TriggerText
      */
     private static function aboutThatOne(array $effects): array
     {
+        // `When you do, put X +1/+1 counters on that creature`: with nothing to target it is done at once, as only this ability knows which one that is.
+        $effects = array_merge([], ...array_map(fn (array $effect) => $effect['type'] === 'reflexive' && array_diff_key($effect, ['type' => 1, 'text' => 1, 'effects' => 1]) === [] && ! str_contains((string) json_encode($effect), '"target":') ? $effect['effects'] : [$effect], array_values($effects)));
+
         return array_map(fn (array $effect) => match (true) {
             $effect['type'] === 'optional_cost' => ['text' => str_replace('THATONE', 'it', str_contains($effect['text'], 'THATONE') ? $effect['text'] : str_replace('CARDNAME', 'it', $effect['text'])), 'then' => self::aboutThatOne($effect['then'])] + $effect,
             $effect['type'] === 'unless' => ['text' => str_replace('CARDNAME', 'it', $effect['text']), 'else' => self::aboutThatOne($effect['else'])] + $effect,
@@ -1256,7 +1259,7 @@ trait TriggerText
         }
         if ($effects === null && preg_match('/^(?:[^—]+ — )?When(?:ever)? (?:CARDNAME|you cycle CARDNAME)\b/u', $line)) {
             // `When CARDNAME enters, you may have it deal 2 damage to target creature.`
-            $effects = self::effects((string) preg_replace('/^you may have it /', 'you may have CARDNAME ', $text));
+            $effects = self::effects((string) preg_replace(['/^you may have it /', '/^([^.]+ on )it(?=\. When you do, )/'], ['you may have CARDNAME ', '$1CARDNAME'], $text));
         }
         // `… return it to your hand unless target opponent pays 3 life.`: about what the event is about, too.
         $effects ??= self::unlessInEvent(explode(', ', $line)[0], $text, function (string $does) use ($line, $event, $extra, $result): ?array {
