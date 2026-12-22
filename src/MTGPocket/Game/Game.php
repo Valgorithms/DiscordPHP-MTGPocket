@@ -845,9 +845,10 @@ final class Game
                         $this->objects[$id]->goadedBy = null;
                     }
                 }
+                $held = $this->heldDown($this->active);
                 foreach ($this->permanents($this->active) as $object) {
                     $object->sick = false;
-                    if ($object->frozen) {
+                    if ($object->frozen || in_array($object->id, $held, true)) {
                         $object->frozen = false;
                     } elseif (! $this->hasKeyword($object, "doesn't untap")) {
                         if ($object->tapped && $object->counter('stun') > 0) {
@@ -4168,8 +4169,9 @@ final class Game
                 if ($previous === null) {
                     continue;
                 }
-                $target = $previous;
-                $effect = $this->toWhom($effect, $target);
+                // What is about a group is not done to that player themselves.
+                $target = ($effect['theirs'] ?? null) === 'group' ? null : $previous;
+                $effect = $this->toWhom($effect, $previous);
             } elseif (($effect['with'] ?? null) === 'previous') {
                 // `Target creature you control deals damage equal to its power to each other creature.`
                 $effect['with'] = $previous;
@@ -4199,7 +4201,7 @@ final class Game
                 $previous = $aim;
                 $effect = $this->askingItsTarget($effect, $aim);
             }
-            $steps[] = [$aim === null ? $effect : $this->toWhom($effect, $aim), isset($effect['target']) || ($effect['sameTarget'] ?? false) ? $aim : null];
+            $steps[] = [$aim === null ? $effect : $this->toWhom($effect, $aim), isset($effect['target']) || ($effect['sameTarget'] ?? false) && ($effect['theirs'] ?? null) !== 'group' ? $aim : null];
         }
 
         return $steps;
@@ -4237,6 +4239,12 @@ final class Game
     {
         if (! isset($effect['theirs'])) {
             return $effect;
+        }
+        // `Tap all creatures target player controls.`; see GroupText.
+        if ($effect['theirs'] === 'group') {
+            array_walk_recursive($effect, fn (mixed &$value) => $value = is_string($value) ? str_replace('seat_is_AIMED', 'seat_is_'.(int) substr($target, 2), $value) : $value);
+
+            return array_diff_key($effect, ['sameTarget' => true, 'theirs' => true]);
         }
         $object = $this->objects[(int) (explode(':', $this->objectOf($target))[1] ?? -1)] ?? null;
         $seat = match (true) {

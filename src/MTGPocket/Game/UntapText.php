@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads what doesn't untap during its controller's next untap step, wherever a
+ * card can put a counter on something: the phrase is swapped for a made-up
+ * counter, which then stands for the effect `freeze` on one object and `hold`
+ * on a group: those are the ones that are there as that step begins, as
+ * nothing about them changes now (rule 611.2c). What never untaps has a
+ * keyword; see CombatText.
+ *
+ * @since 0.8.0
+ */
+trait UntapText
+{
+    /** Where a sentence says so. */
+    private const string HELD = '/ (?:doesn\'t|don\'t) untap during (?:(?<player>target (?:player|opponent))\'s|its controller\'s|their controllers?\'s?|their|your|that player\'s|the player\'s) next untap steps?\b/';
+
+    /** The counter that stands for it. */
+    private const string HOAR = 'hoar';
+
+    /** @var array<string, string> What the card says, by what it was swapped for. */
+    private static array $held = [];
+
+    /** A line with those phrases swapped. */
+    private static function withoutUntapping(string $line): string
+    {
+        $from = 0;
+        while (preg_match(self::HELD, $line, $m, PREG_OFFSET_CAPTURE, $from)) {
+            [$words, $at] = $m[0];
+            $from = $at + strlen($words);
+            $before = substr($line, 0, $at);
+            if (substr_count($before, '"') % 2 === 1 || ! preg_match('/^(?<lead>(?:.*(?:[.:,—•] | and (?=(?:it|they|that|those) ?[a-z]*$)))?)(?<who>[^.:,—•]+)$/su', $before, $said)) {
+                continue;
+            }
+            $who = self::heldOne($said['who'].(($m['player'][0] ?? '') === '' ? '' : " {$m['player'][0]} controls"));
+            $put = (preg_match('/(?:^|[.:—•] )$/u', $said['lead']) ? 'Put' : 'put').' a '.self::HOAR." counter on {$who}";
+            self::$held[$put] = $said['who'].$words;
+            $line = $said['lead'].$put.substr($line, $from);
+            $from = strlen($said['lead'].$put);
+        }
+
+        return $line;
+    }
+
+    /** Who doesn't untap, as what a counter is put on. */
+    private static function heldOne(string $who): string
+    {
+        if (preg_match('/^(?:they|those \w+)$/i', $who)) {
+            return 'each of them';
+        }
+        if (preg_match('/^(?:it|that|CARDNAME|target|up to|enchanted|equipped)\b/i', $who)) {
+            return preg_match('/^CARDNAME/', $who) ? $who : lcfirst($who);
+        }
+        [$group, $whose] = [...preg_split('/(?= (?:you|target \w+|that player|they|your opponents) controls?\b)/', $who, 2), ''];
+
+        return 'each '.preg_replace(['/^all /', '/\b(creature|land|artifact|permanent|planeswalker|enchantment)s\b/'], ['', '$1'], lcfirst($group)).$whose;
+    }
+
+    /** What was read, with what the made-up counter stands for. */
+    private static function withUntapping(array $read): array
+    {
+        if (($read['type'] ?? null) === 'counters' && ($read['kind'] ?? null) === self::HOAR) {
+            $read = ['type' => isset($read['all']) ? 'hold' : 'freeze'] + array_diff_key($read, ['amount' => true, 'kind' => true]);
+        }
+        foreach ($read as $key => $value) {
+            $read[$key] = match (true) {
+                is_array($value) => self::withUntapping($value),
+                is_string($value) && str_contains($value, self::HOAR.' counter') => strtr($value, self::$held),
+                default => $value,
+            };
+        }
+
+        return $read;
+    }
+}

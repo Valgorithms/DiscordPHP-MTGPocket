@@ -33,10 +33,10 @@ trait CombatText
     private const string RULED = 'zr[a-p]{12}';
 
     /** What a keyword about combat starts with; none of them changes what a description asks for. */
-    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
+    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
 
     /** How a phrase about combat starts. */
-    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked)\b|can block (?:only|an additional)\b|must be blocked\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
+    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked)\b|can block (?:only|an additional)\b|must be blocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
 
     /** Who a phrase is about when it is one creature. */
     private const string ONE = '/^(?:CARDNAME|it|that|each|target|another|up to one|enchanted|equipped|a|an)\b/i';
@@ -57,12 +57,12 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::TURNS, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread) && ! preg_match(self::ENDOWING, $unread)) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::TURNS, $unread) && ! preg_match(self::HELD, $unread) && ! preg_match(self::OF_OPPONENT, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread) && ! preg_match(self::ENDOWING, $unread)) {
             return $result;
         }
-        $swaps = [];
+        [$swaps, self::$held] = [[], []];
         foreach (self::lines($card) as $line) {
-            if (self::isUnread($line, $result['unsupported']) && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans(self::withoutEndowing($line))))))) !== $line) {
+            if (self::isUnread($line, $result['unsupported']) && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans(self::withoutEndowing(self::withoutUntapping(self::ofOneOpponent($line))))))))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }
@@ -77,7 +77,7 @@ trait CombatText
             self::$ruled = null;
         }
 
-        return count($again['unsupported']) < count($result['unsupported']) ? self::withOutcomes(self::withRules($again) ?? $result) ?? $result : $result;
+        return count($again['unsupported']) < count($result['unsupported']) ? self::withUntapping(self::withOutcomes(self::withRules($again) ?? $result) ?? $result) : $result;
     }
 
     /**

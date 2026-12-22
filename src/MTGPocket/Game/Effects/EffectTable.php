@@ -144,6 +144,7 @@ final class EffectTable
         'tap' => 'effectTap',
         'untap' => 'effectTap',
         'freeze' => 'effectFreeze',
+        'hold' => 'effectHold',
         'goad' => 'effectGoad',
         'attach' => 'effectAttach',
         'control' => 'effectControl',

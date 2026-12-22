@@ -54,6 +54,9 @@ final class GamePlayer
     /** @var array<string, int> How many of their next turns, steps or phases of a kind they skip; see Turns. */
     public array $skips = [];
 
+    /** @var array<int, array{all: string, seat: int, source: int}> What of theirs doesn't untap during their next untap step, as whose effect said; see UntapText. */
+    public array $held = [];
+
     /** The city's blessing (rule 702.131): kept for the rest of the game. */
     public bool $blessed = false;
 
@@ -157,6 +160,7 @@ final class GamePlayer
             'dungeons' => $this->dungeons,
             'venturedTurn' => $this->venturedTurn,
             'skips' => $this->skips,
+            'held' => $this->held,
             'ringBearer' => $this->ringBearer,
             'blessed' => $this->blessed,
             'speedTurn' => $this->speedTurn,
@@ -201,6 +205,7 @@ final class GamePlayer
         $player->crimeTurn = (int) ($data['crimeTurn'] ?? 0);
         $player->dungeons = array_values(array_map(strval(...), (array) ($data['dungeons'] ?? [])));
         $player->venturedTurn = (int) ($data['venturedTurn'] ?? 0);
+        $player->held = array_values((array) ($data['held'] ?? []));
         $player->skips = array_map(intval(...), (array) ($data['skips'] ?? []));
         $player->ringBearer = isset($data['ringBearer']) ? (string) $data['ringBearer'] : null;
         $player->blessed = (bool) ($data['blessed'] ?? false);
