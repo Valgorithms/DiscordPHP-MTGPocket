@@ -84,6 +84,7 @@ trait CopyText
         return match (true) {
             $words === 'CARDNAME' => ['self' => true],
             $words === 'THATONE' => ['entering' => true],
+            $words === 'the exiled card' => ['exiled' => 'one {any}'],
             (bool) preg_match('/^(?:enchanted|equipped) (?:creature|artifact|permanent|enchantment|land)$/', $words) => ['enchanted' => true],
             ($kind = self::TARGETS[strtolower($words)] ?? null) !== null => self::isPermanentTarget($words) || preg_match('/_card_(?:yours|graveyard)/', $kind) ? ['target' => $kind] : null,
             default => null,

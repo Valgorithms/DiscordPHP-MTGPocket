@@ -100,14 +100,18 @@ trait AmountText
         if (preg_match('/^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?$/', $text, $m)) {
             return 'devotion '.implode('', array_map(self::colorLetter(...), array_slice($m, 1)));
         }
-        if (preg_match('/^the number of (.+)$/', $text, $m)) {
+        if (preg_match('/^the (?:total )?number of (.+)$/', $text, $m)) {
             return self::numberOf($m[1]);
         }
         if (preg_match('/^the (?:greatest|highest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
-            return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'most '.self::STATS[$m[1]].substr($among, 5);
+            return ($among = self::countOf($m[2])) === null || ! preg_match('/^(?:board|exile) /', $among) ? null : 'most '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
         }
         if (preg_match('/^the total (power|toughness|mana value) of (.+)$/', $text, $m)) {
-            return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'total '.self::STATS[$m[1]].substr($among, 5);
+            return ($among = self::countOf($m[2])) === null || ! preg_match('/^(?:board|exile) /', $among) ? null : 'total '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
+        }
+        // The one card in exile that is meant; see ExileText.
+        if (preg_match("/^the exiled (?:card|creature|permanent)'s (power|toughness|mana value)$/", $text, $m) || preg_match('/^the (power|toughness|mana value) of the exiled (?:card|creature|permanent)$/', $text, $m)) {
+            return 'total '.self::STATS[$m[1]].' exile one {any}';
         }
         if (preg_match('/^the (power|toughness|mana value) of (the sacrificed \w+|CARDNAME)$/', $text, $m)) {
             $text = "{$m[2]}'s {$m[1]}";
@@ -155,8 +159,11 @@ trait AmountText
         if (preg_match('/^card types? among cards in (your graveyard|all graveyards)$/', $text, $m)) {
             return 'cardtypes '.($m[1] === 'your graveyard' ? 'you' : 'all');
         }
+        if (preg_match('/^card types? among (cards? exiled .+)$/', $text, $m)) {
+            return ($among = self::exiledCards($m[1])) === null ? null : "cardtypes {$among}";
+        }
         if (preg_match('/^(?:different (power|toughness|mana value)s?|(colors?)) among (.+)$/', $text, $m) || preg_match('/^(?:differently named)()() (.+)$/', $text, $m)) {
-            return ($among = self::countOf($m[3])) === null || ! preg_match('/^(?:board|grave) /', $among) ? null
+            return ($among = self::countOf($m[3])) === null || ! preg_match('/^(?:board|grave|exile) /', $among) ? null
                 : 'various '.(self::STATS[$m[1]] ?? ($m[2] !== '' ? 'colors' : 'name'))." {$among}";
         }
         if (preg_match('/^cards? in (your|their|that player\'s) hand$/', $text, $m)) {
@@ -169,6 +176,14 @@ trait AmountText
     /** `creatures you control`, `artifacts your opponents control`, `Goblins on the battlefield`, `land cards in all graveyards`. */
     private static function countOf(string $text): ?string
     {
+        if (str_contains($text, 'exile')) {
+            // `instant and sorcery cards you own in exile and in your graveyard`
+            if (preg_match('/^(.+?) you own in exile and in your graveyard$/', $text, $m)) {
+                return ($exiled = self::exiledCards("{$m[1]} you own in exile")) === null || ($buried = self::countOf("{$m[1]} in your graveyard")) === null ? null : "{$exiled} + {$buried}";
+            }
+
+            return self::exiledCards($text);
+        }
         if (preg_match('/^cards? named CARDNAME in (your graveyard|all graveyards|each graveyard)$/', $text, $m)) {
             return 'named '.($m[1] === 'your graveyard' ? 'you' : 'all').' grave';
         }

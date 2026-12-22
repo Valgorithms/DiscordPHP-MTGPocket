@@ -1,0 +1,194 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+use MTGPocket\Game\Effects\EffectContext;
+
+/**
+ * Finds the cards in exile that {@see ExileText} reads of, and moves or copies them.
+ *
+ * What a permanent, spell or ability exiled is written on the card, in
+ * {@see GameObject::$exiledWith}, as it goes into exile.
+ *
+ * @since 0.14.0
+ */
+trait Exiled
+{
+    /** @var int[]|null What has been exiled to pay for what is being cast or activated, or null when nothing is. */
+    private ?array $paidExile = null;
+
+    /** @var int[] What was exiled to pay for what resolves, or by the ability that it follows from. */
+    private array $exiledBefore = [];
+
+    /** What an Aura is on, or was as it was sacrificed for its own ability (rule 608.2h). */
+    private function wornBy(GameObject $source, ?GameObject $self, ?int $incarnation): ?GameObject
+    {
+        $on = $this->objects[$self !== null ? $self->attachedTo ?? -1 : $source->lastKnownDamage[$incarnation ?? -1]['object']['attachedTo'] ?? -1] ?? null;
+
+        return $on?->zone === GameObject::BATTLEFIELD ? $on : null;
+    }
+
+    /** From now on, what is exiled is exiled to pay for this. */
+    private function startPaying(GameObject $for): void
+    {
+        [$this->paidExile, $this->exiler] = [[], [$for->id, $for->incarnation]];
+    }
+
+    /** @return int[] What was exiled to pay for it, without the card itself. */
+    private function donePaying(GameObject $for): array
+    {
+        $paid = array_values(array_diff($this->paidExile ?? [], [$for->id]));
+        [$this->paidExile, $this->exiler] = [null, null];
+
+        return $paid;
+    }
+
+    /** A spell becomes another object than the card that was cast, and a permanent another than the spell: what was exiled with it stays so (rule 400.7). */
+    private function keepLinked(GameObject $object, int $before): void
+    {
+        foreach ($this->exile as $id) {
+            if (($this->objects[$id]->exiledWith['id'] ?? null) === $object->id && $this->objects[$id]->exiledWith['incarnation'] === $before) {
+                $this->objects[$id]->exiledWith['incarnation'] = $object->incarnation;
+            }
+        }
+    }
+
+    /**
+     * @param string     $of          `WHO {selector}`; see {@see ExileText}.
+     * @param GameObject $source
+     * @param int        $controller
+     * @param int|null   $incarnation The source's.
+     *
+     * @return GameObject[]
+     */
+    private function exiledCards(string $of, GameObject $source, int $controller, ?int $incarnation = null): array
+    {
+        [$who, $kind] = explode(' ', $of, 2);
+        $now = fn (): array => array_values(array_unique($this->exiledNow === [] ? $this->exiledBefore : $this->exiledNow));
+        $with = fn (): array => array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $source, $incarnation));
+        $ids = match ($who) {
+            'now' => $now(),
+            'with' => $with(),
+            'them' => $now() ?: $with(),
+            'one' => array_slice($now() ?: $with(), -1),
+            default => array_filter($this->exile, fn (int $id) => ($this->objects[$id]->owner === $controller) === ($who === 'you')),
+        };
+        $selector = Selector::described($kind) ?? 'none';
+
+        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term))));
+    }
+
+    /**
+     * `from_exile`: `Return all cards exiled with CARDNAME to the battlefield`,
+     * `You may put a card exiled with CARDNAME into your hand`.
+     */
+    private function effectFromExile(EffectContext $fx): void
+    {
+        $cards = array_values(array_filter($this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => $card->zone === GameObject::EXILE
+            // Only a permanent card can enter the battlefield (rule 110.4).
+            && ($fx->effect['to'] !== 'battlefield' || $card->printed()->isPermanentCard())));
+        $pick = $fx->effect['pick'] ?? null;
+        if ($pick !== null && $cards !== []) {
+            if ($fx->affected !== null) {
+                $cards = in_array($fx->affected, $cards, true) ? [$fx->affected] : [];
+            } elseif ($pick === 'random') {
+                $cards = array_slice($this->random()->shuffleArray($cards), 0, 1);
+            } elseif ($pick === 'may' || count($cards) > 1) {
+                $this->askForOne($fx->controller, $fx->source, 'exile', array_map(fn (GameObject $card) => $card->id, $cards), $pick === 'may', $fx->effect);
+
+                return;
+            }
+        }
+        $this->followed = [];
+        foreach ($cards as $card) {
+            $before = "o:{$card->id}:{$card->incarnation}";
+            $name = self::openName($card);
+            $owner = $this->players[$card->owner]->name;
+            switch ($fx->effect['to']) {
+                case 'battlefield':
+                    $this->putOntoBattlefield($card, ($fx->effect['owner'] ?? false) ? $card->owner : $fx->controller, tapped: $fx->effect['tapped'] ?? false, entryState: $this->arrival($fx->effect, $fx));
+                    $this->log("{$card->name()} enters from exile.");
+                    break;
+                case 'hand':
+                    $this->moveTo($card, GameObject::HAND);
+                    $this->log(ucfirst($name)." goes from exile to {$owner}'s hand.");
+                    break;
+                case 'graveyard':
+                    $this->moveTo($card, GameObject::GRAVEYARD);
+                    $this->log("{$card->name()} goes from exile to {$owner}'s graveyard.");
+                    break;
+                default:
+                    $this->backToLibrary($card->id, false);
+            }
+            $this->followed[$before] = "o:{$card->id}:{$card->incarnation}";
+        }
+    }
+
+    /**
+     * The activated abilities a permanent has from the cards it exiled; see {@see ExileText::aboutExiled()}.
+     *
+     * @param GameObject $object
+     * @param string[]   $keywords
+     *
+     * @return string[]
+     */
+    private function exiledAbilities(GameObject $object, array $keywords): array
+    {
+        $lines = [];
+        foreach ($keywords as $keyword) {
+            if (str_starts_with($keyword, TextParser::EXILED_ABILITIES)) {
+                foreach ($this->exiledCards(substr($keyword, strlen(TextParser::EXILED_ABILITIES)), $object, $object->controller) as $card) {
+                    array_push($lines, ...TextParser::activatedLines($card->printed()));
+                }
+            }
+        }
+
+        return array_values(array_unique($lines));
+    }
+
+    /** What stops a player casting a spell with this name: a permanent that exiled a card named so. */
+    private function namedInExile(int $seat, string $name): ?GameObject
+    {
+        foreach ($this->permanents() as $permanent) {
+            foreach (preg_grep('/^'.TextParser::EXILED_NAMES.'/', $permanent->definition()->keywords) as $keyword) {
+                if ((str_ends_with($keyword, 'all') || $permanent->controller !== $seat)
+                    && array_filter($this->exiledCards('with {any}', $permanent, $permanent->controller), fn (GameObject $card) => $card->printed()->name === $name) !== []) {
+                    return $permanent;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Copies of cards, in exile, to be cast from there (rule 707.12). One that is not is gone at once.
+     *
+     * @param int[] $ids
+     * @param int   $owner Whose they are.
+     *
+     * @return int[]
+     */
+    private function copiedCards(array $ids, int $owner): array
+    {
+        $copies = [];
+        foreach (array_filter($ids, fn (int $id) => $this->objects[$id]->zone === GameObject::EXILE) as $id) {
+            $copy = new GameObject($this->nextId++, $owner, ['token' => true] + $this->copiableCard($this->objects[$id], true), GameObject::EXILE);
+            $this->objects[$copy->id] = $copy;
+            $copies[] = $this->exile[] = $copy->id;
+        }
+
+        return $copies;
+    }
+}

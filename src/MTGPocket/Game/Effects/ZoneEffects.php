@@ -53,6 +53,9 @@ trait ZoneEffects
     {
         if (isset($fx->effect['all'])) {
             $doomed = $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source);
+            if (isset($fx->effect['random'])) {
+                $doomed = array_slice($this->random()->shuffleArray(array_values($doomed)), 0, $fx->effect['random']);
+            }
             if ($fx->effect['type'] === 'destroy') {
                 $this->withDeathObservers($doomed, fn (GameObject $object) => $this->destroy($object, ! ($fx->effect['noRegen'] ?? false)));
             } else {

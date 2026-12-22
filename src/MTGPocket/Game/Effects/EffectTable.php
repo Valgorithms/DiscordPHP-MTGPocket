@@ -162,6 +162,7 @@ final class EffectTable
         'bottom_self' => 'effectBottomSelf',
         'reanimate' => 'effectReanimate',
         'from_hand' => 'effectFromHand',
+        'from_exile' => 'effectFromExile',
         'land_from_hand' => 'effectFromHand',
         'chosen' => 'effectChosen',
         'return_own' => 'effectReturnOwn',

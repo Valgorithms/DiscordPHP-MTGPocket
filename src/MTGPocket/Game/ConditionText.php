@@ -124,7 +124,7 @@ trait ConditionText
     {
         $if = self::staticCondition($text);
 
-        return $if !== null && preg_match('/\b(?:greatest|total_power|power_ge|coven)\b|(?<!card:)kw:|\b(?:pow|tou)_/', $if) ? null : $if;
+        return $if !== null && preg_match('/\b(?:greatest|total_power|power_ge|coven)\b|(?<!card:)kw:|\b(?:pow|tou)_/', (string) preg_replace('/\b(?:exile|grave) \w+ \{[^}]*\}/', '', $if)) ? null : $if;
     }
 
     /**
@@ -191,7 +191,7 @@ trait ConditionText
             default => null,
         };
 
-        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::joinedCondition($text);
+        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::joinedCondition($text);
     }
 
     /**
@@ -248,6 +248,10 @@ trait ConditionText
         if (preg_match('/^you control (\w+) or more (.+) with different names$/', $text, $m)) {
             return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "names {$n} {{$what}}" : null;
         }
+        // `you control three or more creatures with different powers`
+        if (preg_match('/^you control (\w+) or more (.+) with different (power|toughness|mana value)s$/', $text, $m)) {
+            return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "counts {$n} various ".self::STATS[$m[3]]." board you {{$what}}" : null;
+        }
         $who = match (true) {
             (bool) preg_match('/^you control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'controls',
             (bool) preg_match('/^(?:an opponent|defending player) controls '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
@@ -272,6 +276,13 @@ trait ConditionText
     private static function graveyardCondition(string $text): ?string
     {
         $text = (string) preg_replace('/^(\w+ or more .+ cards) are in your graveyard$/', 'there are $1 in your graveyard', $text);
+        // `a creature card in your graveyard has flying`, `a creature card with flying is in a graveyard`
+        if (preg_match('/^(?<many>an?|\w+ or more) (?<what>.+? cards?) (?:in (?<whose>your|a|all) graveyards? (?:has|have) (?<kw>[a-z ]+)|(?<with>with [a-z ]+ )(?:is|are) in (?<where>your|a|all) graveyards?)$/', $text, $m)) {
+            $read = ObjectText::read($m['what'].' '.(($m['kw'] ?? '') !== '' ? "with {$m['kw']}" : trim($m['with'])));
+            $n = preg_match('/^an?$/', $m['many']) ? 1 : self::amount(strtok($m['many'], ' '));
+
+            return $read === null || $read['rest'] !== '' || $read['noun'] !== 'card' || ! is_int($n) ? null : "counts {$n} grave ".(($m['whose'] ?: $m['where'] ?? '') === 'your' ? 'you' : 'all')." {{$read['selector']}}";
+        }
         if (! preg_match("/^(?:there(?:'s| is| are)|you have) ".self::MANY.'(?<what>.+?) cards? in your graveyard$/', $text, $m)
             || ($many = self::many($m['many'])) === null || $many['other'] || ($what = self::whatFits(str_replace('and/or', 'or', $m['what']), false)) === null) {
             return null;

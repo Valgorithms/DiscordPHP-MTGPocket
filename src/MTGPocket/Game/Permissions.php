@@ -36,13 +36,24 @@ trait Permissions
     private function effectMayPlay(EffectContext $fx): void
     {
         if ($fx->effect['exiled'] ?? false) {
-            $cards = array_values(array_unique($this->exiledNow));
+            // `When you do, copy it.`: exiled by the ability before.
+            $cards = array_values(array_unique($this->exiledNow === [] && ($fx->effect['copy'] ?? false) ? $this->exiledBefore : $this->exiledNow));
+        } elseif (isset($fx->effect['of'])) {
+            $cards = array_map(fn (GameObject $card) => $card->id, $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation));
         } elseif ($fx->effect['milled'] ?? false) {
             $cards = $this->lastMilled;
         } elseif ($fx->effect['shown'] ?? false) {
             $cards = $this->players[$this->opponent($fx->controller)]->hand;
         } elseif ($fx->effect['linked'] ?? false) {
             $cards = array_values(array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $fx->source, $fx->sourceIncarnation)));
+            if (($fx->effect['choose'] ?? false) && count($cards) > 1) {
+                if ($fx->affected === null) {
+                    $this->askForOne($fx->controller, $fx->source, 'exile', $cards, false, $fx->effect);
+
+                    return;
+                }
+                $cards = array_intersect($cards, [$fx->affected->id]);
+            }
         } elseif ($fx->effect['grave'] ?? false) {
             $cards = $this->players[$fx->controller]->graveyard;
         } else {
@@ -63,6 +74,7 @@ trait Permissions
      */
     private function permit(array $ids, array $rule, EffectContext $fx, ?int $x = null): void
     {
+        $ids = ($rule['copy'] ?? false) ? $this->copiedCards($ids, $fx->controller) : $ids;
         $slot = $this->countedSlot(['filter' => $rule['filter'] ?? 'any'], $fx, $x ?? $fx->x);
         $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) || $rule['lasts'] === 'now')
             && $this->fitsSearch($card, $slot) && ! (($rule['cast'] ?? false) && $card->printed()->isLand())));
@@ -166,12 +178,13 @@ trait Permissions
     /** Where a card goes that was not played: `If you don't, put it into your hand.` */
     private function notPlayed(GameObject $card, string $else): void
     {
-        if (! in_array($else, ['bottom', 'shuffle'], true)) {
+        if (! in_array($else, ['bottom', 'shuffle', 'gone'], true)) {
             $this->log(ucfirst(self::openName($card)).' goes '.['hand' => "to {$this->players[$card->owner]->name}'s hand", 'graveyard' => 'to the graveyard', 'exile' => 'into exile', 'top' => 'on top of the library'][$else].'.');
         }
         match ($else) {
             'hand' => $this->moveTo($card, GameObject::HAND),
-            'graveyard' => $this->moveTo($card, GameObject::GRAVEYARD),
+            // A copy of a card is nothing anywhere else.
+            'graveyard', 'gone' => $this->moveTo($card, GameObject::GRAVEYARD),
             'exile' => $this->moveTo($card, GameObject::EXILE),
             default => $this->backToLibrary($card->id, $else === 'top'),
         };
