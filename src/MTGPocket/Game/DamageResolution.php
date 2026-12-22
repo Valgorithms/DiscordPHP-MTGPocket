@@ -411,7 +411,7 @@ trait DamageResolution
         $object = $this->objects[$after['object']];
         if ($after['kind'] === 'cast') {
             if (array_keys($after) !== [...['kind', 'seat', 'object', 'incarnation', 'x', 'targets', 'options', 'payment', 'revealed', 'wardDiscard', 'wardLife', 'xCount'], ...($this->wardExecutionEnabled ? ['wardExecution'] : [])]
-                || ! is_array($after['options']) || self::castOptions($after['options']) !== $after['options']
+                || ! is_array($after['options']) || self::castOptions($after['options']) !== $after['options'] + ['face' => '']
                 || ! is_array($after['payment']) || ! is_int($after['payment']['life'] ?? null) || $after['payment']['life'] < 0
                 || ! is_int($after['wardLife']) || $after['wardLife'] < 0 || ! is_int($after['xCount']) || $after['xCount'] < 0
                 || ($after['revealed'] !== null && (! is_int($after['revealed']) || ! isset($this->objects[$after['revealed']])))
@@ -424,7 +424,7 @@ trait DamageResolution
                     throw new GameException('Invalid saved completed mana payment.');
                 }
             }
-            $options = $after['options'];
+            $options = $after['options'] + ['face' => ''];
             foreach (self::castOptions('') as $key => $default) {
                 if (get_debug_type($options[$key]) !== get_debug_type($default)) {
                     throw new GameException('Invalid saved cast option.');

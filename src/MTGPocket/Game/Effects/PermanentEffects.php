@@ -216,11 +216,29 @@ trait PermanentEffects
             'two_spells' => $this->spellsLastTurn() >= 2,
             default => true,
         };
-        if ($met && $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && $fx->self->printed()->back !== null) {
+        if ($met && $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && ($fx->self->face === 'back' || $fx->self->printed()->back !== null)) {
             $before = $fx->self->name();
-            $fx->self->transformed = ! $fx->self->transformed;
+            // The back of a modal double-faced card is a card of its own, with its own mana value.
+            if ($fx->self->face === 'back' || isset($fx->self->printed()->faces['back'])) {
+                $fx->self->face = $fx->self->face === null ? 'back' : null;
+            } else {
+                $fx->self->transformed = ! $fx->self->transformed;
+            }
             $this->log("{$before} transforms into {$fx->self->name()}.");
             $this->tell('one:turned', $fx->self->controller, $fx->self);
+        }
+    }
+
+    /** `turn_door`: a door of a Room is unlocked, or `either` that or locked; its controller chooses which. */
+    private function effectTurnDoor(EffectContext $fx): void
+    {
+        $doors = $fx->affected?->zone === GameObject::BATTLEFIELD ? self::doorsToTurn($fx->affected, $fx->effect['either']) : [];
+        $said = $fx->effect['said'] ?? (count($doors) === 1 ? $doors[0] : null);
+        if ($said === null && $doors !== []) {
+            $this->askForWord($fx->controller, $fx->source, 'door', $doors, $fx->effect);
+            $this->pendingChoice['aim'] = $fx->target;
+        } elseif (in_array($said, $doors, true)) {
+            $this->turnLock($fx->affected, explode(' ', $said)[1], $fx->controller);
         }
     }
 

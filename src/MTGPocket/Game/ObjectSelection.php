@@ -63,6 +63,7 @@ trait ObjectSelection
                 'attacking' => isset($this->attackers[$object->id]),
                 'blocking' => isset($this->blockers[$object->id]),
                 'goaded' => $object->goadedBy !== null,
+                'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
                 'kw' => $this->hasKeyword($object, $value),
                 'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),

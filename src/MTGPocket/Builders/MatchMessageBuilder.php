@@ -23,6 +23,7 @@ use Discord\Builders\Components\TextDisplay;
 use Discord\Parts\Channel\Message\AllowedMentions;
 use MTG\Builders\CardMessageBuilder;
 use MTG\Helpers\Text;
+use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\Game;
 use MTGPocket\Decks\DeckBuilder;
 use MTGPocket\Game\GameObject;
@@ -87,6 +88,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
         'share' => ['status' => 'divide what is dealt or put by', 'select' => 'How much…', 'prompt' => 'divide it among its targets.'],
         'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
+        'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],
     ];
 
     /**
@@ -932,8 +934,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     $select = StringSelect::new($id('ability'))->setPlaceholder('Use an ability');
                     foreach ($abilities as [$objectId, $index]) {
                         $object = $game->objects[$objectId];
+                        $ability = $object->definition()->activated[$index];
+                        // The door of a Room is known by its name.
+                        $door = $object->printed()->faces[$ability['effects'][0]['door'] ?? '']->name ?? null;
+                        $says = $door === null ? $ability['text'] : "Unlock {$door} for ".strstr($ability['text'], ':', true).'.';
                         $select->addOption(Option::new(Text::clip($object->name(), 100), "{$objectId}.{$index}")
-                            ->setDescription(Text::clip(str_replace('CARDNAME', $object->name(), $object->definition()->activated[$index]['text']), 100)));
+                            ->setDescription(Text::clip(str_replace('CARDNAME', $object->name(), $says), 100)));
                     }
                     $message->addComponent(ActionRow::new()->addComponent($select));
                 }
@@ -966,8 +972,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
     {
         $game = $match->game;
         $object = $game->objects[(int) $cast['id']];
-        $card = $object->printed();
         $how = (string) ($cast['how'] ?? '');
+        $card = Game::faceOf($object->printed(), $how);
         $options = in_array($how, Game::SPECIAL_PLAYS, true) ? null : Game::castOptions($how);
 
         if (Game::castLeavesX($card, $how) && ! isset($cast['x'])) {
@@ -1201,7 +1207,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
     private static function playOption(Game $game, int $id, string $how): Option
     {
         $object = $game->objects[$id];
-        $card = $object->printed();
+        // The back of a card, or one door of a Room, is offered as what it is.
+        $card = Game::faceOf($object->printed(), $how);
         $options = in_array($how, Game::SPECIAL_PLAYS, true) ? null : Game::castOptions($how);
         $way = $options === null ? match ($how) {
             'cycle' => "cycle {$card->costText('cycling')}",
@@ -1240,7 +1247,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         ]));
         $description = $options !== null && $options['modes'] !== []
             ? implode(' + ', array_map(fn (int $mode) => str_replace('CARDNAME', $card->name, $card->modes[$mode]['text']), $options['modes']))
-            : self::cardDescription($object);
+            : self::cardDescription($object, $card === $object->printed() ? null : $card);
 
         return Option::new(Text::clip($card->name.($way === '' ? '' : " — {$way}"), 100), "{$id}:{$how}")->setDescription(Text::clip($description, 100));
     }
@@ -1285,9 +1292,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
         return "**{$object->name()}** ".self::cardDescription($object);
     }
 
-    private static function cardDescription(GameObject $object): string
+    private static function cardDescription(GameObject $object, ?CardDefinition $card = null): string
     {
-        $card = $object->definition();
+        $card ??= $object->definition();
         $stats = $card->power !== null ? " {$card->power}/{$card->toughness}" : '';
 
         return trim(((string) $card->cost).' · '.$card->typeLine.$stats, ' ·');

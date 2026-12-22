@@ -194,7 +194,18 @@ trait ConditionText
             default => null,
         };
 
-        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::joinedCondition($text);
+        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::joinedCondition($text) ?? self::amountCondition($text);
+    }
+
+    /** `there are two or more unlocked doors among Rooms you control`: at least that much of any amount that is read. */
+    private static function amountCondition(string $text): ?string
+    {
+        if (! preg_match('/^there are (?<n>\w+) or more (?<of>.+)$/', $text, $m) && ! preg_match('/^the number of (?<of>.+) is (?<n>\w+) or (?:more|greater)$/', $text, $m)) {
+            return null;
+        }
+        $count = self::quantity("the number of {$m['of']}");
+
+        return is_int($n = self::amount($m['n'])) && $count !== null && self::isSteady($count) ? "counts {$n} {$count}" : null;
     }
 
     /**

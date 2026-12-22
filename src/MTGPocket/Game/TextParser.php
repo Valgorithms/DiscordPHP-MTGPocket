@@ -1284,7 +1284,7 @@ final class TextParser
         foreach (self::namesOf($card) as $name) {
             $text = str_replace($name, 'CARDNAME', $text);
         }
-        $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Tt]oken)\b/', 'CARDNAME', $text);
+        $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Rr]oom|[Tt]oken)\b/', 'CARDNAME', $text);
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
@@ -4848,6 +4848,17 @@ final class TextParser
         }
         if (preg_match('/^(tap|untap) enchanted (?:creature|permanent|artifact|land)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'enchanted' => true];
+        }
+        // A Room's locked door; see CardDefinition::withDoors().
+        if (preg_match('/^unlock the (left|right) door$/i', $s, $m)) {
+            return ['type' => 'open_door', 'door' => strtolower($m[1]), 'self' => true];
+        }
+        // Keys to the House: `Lock or unlock a door of target Room you control.`
+        if (preg_match("/^(lock or unlock a|unlock a locked) door of ({$targets})$/i", $s, $m) && self::isPermanentTarget($m[2])) {
+            return ['type' => 'turn_door', 'either' => strtolower($m[1]) === 'lock or unlock a', 'target' => self::TARGETS[strtolower($m[2])]];
+        }
+        if (preg_match('/^unlock a locked door of a Room you control$/i', $s)) {
+            return ['type' => 'turn_door', 'either' => false, 'among' => 'sub:Room&you&locked'];
         }
         if (preg_match('/^turn CARDNAME face up$/i', $s)) {
             return ['type' => 'face_up', 'self' => true];

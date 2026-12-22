@@ -200,6 +200,15 @@ final class CardDefinition
     /** The back face of a transforming or modal double-faced card (rule 712). */
     public readonly ?CardDefinition $back;
 
+    /**
+     * What else it can be played as: the `back` of a modal double-faced card
+     * (rule 712.11), or the `left` and `right` door of a Room, which can't be
+     * played whole (rule 709.5); see {@see Faces}.
+     *
+     * @var array<string, CardDefinition>
+     */
+    public readonly array $faces;
+
     /** A split card (rule 709): its halves are its modes, each with its own cost; see Game::castCost(). */
     public readonly bool $split;
 
@@ -237,6 +246,74 @@ final class CardDefinition
     private ?bool $gives = null;
 
     private ?bool $forbids = null;
+
+    /** Whether it is a Room card, with two doors. */
+    public function isRoom(): bool
+    {
+        return isset($this->faces['left']);
+    }
+
+    /**
+     * What a Room is on the battlefield: only its unlocked halves have a name,
+     * a mana cost and abilities (rule 709.5c). The others can be unlocked.
+     *
+     * @param string[] $unlocked `left`, `right`.
+     *
+     * @return self
+     */
+    public function withDoors(array $unlocked): self
+    {
+        return self::of(self::roomCard($this->card, $unlocked, true));
+    }
+
+    /**
+     * The two halves of a Room card, each as a card.
+     *
+     * @return array<string, array>
+     */
+    private static function doorsOf(array $card): array
+    {
+        $right = $card['split'];
+        unset($card['split']);
+
+        return [
+            'left' => ['uuid' => ($card['uuid'] ?? '').'-left', 'name' => explode(' // ', (string) $card['name'])[0]] + $card,
+            'right' => ['uuid' => ($card['uuid'] ?? '').'-right'] + $right + array_intersect_key($card, ['type' => 1, 'types' => 1, 'supertypes' => 1, 'subtypes' => 1]),
+        ];
+    }
+
+    /**
+     * A Room card with some of its halves: which door is `this door` is said
+     * in each, and a locked one can be unlocked for its mana cost.
+     *
+     * @param array    $card
+     * @param string[] $unlocked
+     * @param bool     $locks
+     *
+     * @return array
+     */
+    private static function roomCard(array $card, array $unlocked, bool $locks = false): array
+    {
+        $doors = self::doorsOf($card);
+        $lines = $colors = $names = [];
+        $cost = '';
+        foreach ($doors as $side => $door) {
+            if (in_array($side, $unlocked, true)) {
+                $lines[] = str_replace('this door', "the {$side} door", preg_replace('/\s*\([^)]*\)/', '', (string) ($door['text'] ?? '')));
+                $names[] = $door['name'];
+                $cost .= $door['manaCost'] ?? '';
+                $colors = [...$colors, ...$door['colors'] ?? []];
+            } elseif ($locks) {
+                $lines[] = "{$door['manaCost']}: Unlock the {$side} door. Activate only as a sorcery.";
+            }
+        }
+        unset($card['split'], $card['manaValue']);
+
+        return [
+            'uuid' => ($card['uuid'] ?? '').'-doors-'.implode('-', $unlocked), 'name' => $names === [] ? 'Locked Room' : implode(' // ', $names),
+            'manaCost' => $cost, 'text' => implode("\n", array_filter($lines)), 'colors' => array_values(array_unique($colors)),
+        ] + $card;
+    }
 
     /**
      * This card with more abilities than its own.
@@ -341,6 +418,11 @@ final class CardDefinition
      */
     public function __construct(public readonly array $card)
     {
+        $doors = is_array($card['split'] ?? null) && str_contains((string) ($card['type'] ?? ''), 'Room') ? self::doorsOf($card) : [];
+        if ($doors !== []) {
+            // Anywhere but on the battlefield and the stack, it is both halves at once (rule 709.4).
+            $card = self::roomCard($card, ['left', 'right']);
+        }
         $this->key = (string) ($card['uuid'] ?? '');
         $this->name = (string) ($card['name'] ?? 'Unknown card');
         $this->typeLine = (string) ($card['type'] ?? '');
@@ -431,6 +513,7 @@ final class CardDefinition
         $this->triggered = $parsed['triggered'];
         // Transforming changes characteristics, not whether this object is a token.
         $this->back = is_array($card['back'] ?? null) ? new CardDefinition(['uuid' => $this->key, 'token' => $this->isToken()] + $card['back']) : null;
+        $this->faces = array_map(self::of(...), $doors) + (($card['layout'] ?? null) === 'modal_dfc' && $this->back !== null ? ['back' => $this->back] : []);
         $this->prepare = is_array($card['prepare'] ?? null) ? new CardDefinition(['uuid' => $this->key.'-prepare'] + $card['prepare']) : null;
         $activated = $parsed['activated'];
         $prepareUnsupported = [];

@@ -69,6 +69,7 @@ final class Game
     use ChosenX;
     use Permissions;
     use Exiled;
+    use Faces;
     use CastLimits;
     use OnStack;
     use OtherAbilities;
@@ -1255,7 +1256,7 @@ final class Game
         $plays = [];
         foreach ([...$this->players[$seat]->hand, ...$this->commandCards($seat)] as $id) {
             $card = $this->objects[$id]->printed();
-            $ways = $card->isLand() ? ($this->canPlayLand($seat, $id) ? [''] : []) : array_filter(self::castWays($card, false), fn (string $how) => $this->canCast($seat, $id, $how));
+            $ways = [...$this->landWays($seat, $id), ...array_filter(self::castWays($card, false), fn (string $how) => $this->canCast($seat, $id, $how))];
             foreach ($ways as $how) {
                 $plays[] = ['id' => $id, 'how' => $how];
                 // Splice onto Arcane: each card that could be spliced onto it, then all of them.
@@ -1291,15 +1292,15 @@ final class Game
         $top = end($this->players[$seat]->library);
         if ($top !== false && $this->playableFromTop($seat, $top)) {
             $card = $this->objects[$top]->printed();
-            $ways = $card->isLand() ? ($this->canPlayLand($seat, $top) ? [''] : []) : array_filter(self::castWays($card, false), fn (string $how) => $this->canCast($seat, $top, $how));
+            $ways = [...$this->landWays($seat, $top), ...array_filter(self::castWays($card, false), fn (string $how) => $this->canCast($seat, $top, $how))];
             foreach ($ways as $how) {
                 $plays[] = ['id' => $top, 'how' => $how];
             }
         }
         foreach ($this->players[$seat]->graveyard as $id) {
             $card = $this->objects[$id]->printed();
-            if ($card->isLand() && $this->canPlayLand($seat, $id)) {
-                $plays[] = ['id' => $id, 'how' => ''];
+            foreach ($this->landWays($seat, $id) as $how) {
+                $plays[] = ['id' => $id, 'how' => $how];
             }
             if ($card->flashback !== null) {
                 foreach (self::castWays($card, true) as $how) {
@@ -1355,12 +1356,10 @@ final class Game
         // `You may play that card this turn.`: from exile or a graveyard, its own or another player's.
         foreach ($this->permittedCards($seat) as $id => $code) {
             $card = $this->objects[$id]->printed();
-            if ($card->isLand()) {
-                if ($this->canPlayLand($seat, $id) && ! in_array(['id' => $id, 'how' => ''], $plays, true)) {
-                    $plays[] = ['id' => $id, 'how' => ''];
+            foreach ($this->landWays($seat, $id) as $how) {
+                if (! in_array(['id' => $id, 'how' => $how], $plays, true)) {
+                    $plays[] = ['id' => $id, 'how' => $how];
                 }
-
-                continue;
             }
             foreach (self::castWays($card, false) as $how) {
                 if (! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how)
@@ -1382,6 +1381,28 @@ final class Game
      * @return string[]
      */
     private static function castWays(CardDefinition $card, bool $flashback): array
+    {
+        if ($card->isLand() || $card->isRoom()) {
+            $ways = [];
+        } else {
+            $ways = self::castFaceWays($card, $flashback);
+        }
+        // The back of a modal double-faced card, or either door of a Room.
+        foreach ($card->faces as $face => $other) {
+            foreach ($other->isLand() ? [] : self::castFaceWays($other, $flashback) as $how) {
+                $ways[] = implode(',', array_filter([self::FACES[$face], $how]));
+            }
+        }
+
+        return $ways;
+    }
+
+    /**
+     * The ways one face of a card could be cast; see {@see castWays()}.
+     *
+     * @return string[]
+     */
+    private static function castFaceWays(CardDefinition $card, bool $flashback): array
     {
         $ways = [];
         foreach ($card->modeChoices() as $modes) {
@@ -1438,11 +1459,11 @@ final class Game
      *
      * @throws GameException When it is not a way to cast a spell.
      *
-     * @return array{modes: int[], kicked: bool, flashback: bool, faceDown: bool, rebound: bool, bestowed: bool, alt: string, exiled: string, entwined: bool, grave: string, bargained: bool, casualty: bool, buyback: bool, conspire: bool, kicks: int, gifted: bool, evidence: bool, splice: int[]}
+     * @return array{modes: int[], kicked: bool, flashback: bool, faceDown: bool, rebound: bool, bestowed: bool, alt: string, exiled: string, entwined: bool, grave: string, bargained: bool, casualty: bool, buyback: bool, conspire: bool, kicks: int, gifted: bool, evidence: bool, splice: int[], face: string}
      */
     public static function castOptions(string|array $how): array
     {
-        $options = ['modes' => [], 'kicked' => false, 'flashback' => false, 'faceDown' => false, 'rebound' => false, 'bestowed' => false, 'alt' => '', 'exiled' => '', 'entwined' => false, 'grave' => '', 'bargained' => false, 'casualty' => false, 'buyback' => false, 'conspire' => false, 'kicks' => 0, 'gifted' => false, 'evidence' => false, 'splice' => []];
+        $options = ['modes' => [], 'kicked' => false, 'flashback' => false, 'faceDown' => false, 'rebound' => false, 'bestowed' => false, 'alt' => '', 'exiled' => '', 'entwined' => false, 'grave' => '', 'bargained' => false, 'casualty' => false, 'buyback' => false, 'conspire' => false, 'kicks' => 0, 'gifted' => false, 'evidence' => false, 'splice' => [], 'face' => ''];
         if (is_array($how)) {
             return array_intersect_key($how, $options) + $options;
         }
@@ -1453,6 +1474,8 @@ final class Game
             } elseif (preg_match('/^kick([2-9])$/', $part, $kicks)) {
                 $options['kicked'] = true;
                 $options['kicks'] = (int) $kicks[1];
+            } elseif (($face = array_search($part, self::FACES, true)) !== false) {
+                $options['face'] = $face;
             } elseif ($part === 'fb') {
                 $options['flashback'] = true;
             } elseif ($part === 'rb') {
@@ -1594,12 +1617,14 @@ final class Game
         return $this->asItIs(fn (): array => array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'play from top') || ($land && $this->hasKeyword($o, 'lands from top')) || ($creature && $this->hasKeyword($o, 'creatures from top')))) !== [];
     }
 
-    public function canPlayLand(int $seat, int $id): bool
+    public function canPlayLand(int $seat, int $id, string $how = ''): bool
     {
-        return $this->whyNotPlayLand($seat, $id) === null;
+        $face = $how === '' ? '' : self::castOptions($how)['face'];
+
+        return $this->withFace($id, $face, fn () => $this->whyNotPlayLand($seat, $id, $face)) === null;
     }
 
-    private function whyNotPlayLand(int $seat, int $id): ?string
+    private function whyNotPlayLand(int $seat, int $id, string $face = ''): ?string
     {
         $object = $this->objects[$id] ?? null;
         // `You may play lands from your graveyard.`
@@ -1607,6 +1632,9 @@ final class Game
             && array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands from graveyard')) !== [];
         if ($object === null || (! in_array($id, $this->players[$seat]->hand, true) && ($allowed = $this->permission($seat, $id)) === null && ! $fromGraveyard && ! $this->playableFromTop($seat, $id))) {
             return 'That card is not in your hand.';
+        }
+        if (($reason = $this->whyNotFace($object, $face)) !== null) {
+            return $reason;
         }
         if (! $object->definition()->isLand()) {
             return 'That is not a land.';
@@ -1630,16 +1658,20 @@ final class Game
      *
      * @param int $seat
      * @param int $id
+     * @param string $how `bk` for its back face; see {@see plays()}.
      *
      * @return void
      */
-    public function playLand(int $seat, int $id): void
+    public function playLand(int $seat, int $id, string $how = ''): void
     {
         $this->expect($seat, 'priority');
-        if (($reason = $this->whyNotPlayLand($seat, $id)) !== null) {
+        $face = $how === '' ? '' : self::castOptions($how)['face'];
+        if (($reason = $this->withFace($id, $face, fn () => $this->whyNotPlayLand($seat, $id, $face))) !== null) {
             throw new GameException($reason);
         }
         $object = $this->objects[$id];
+        // Until it enters, which may wait for a choice.
+        $object->face = $face === '' ? null : $face;
         $this->usePermission($seat, $id);
         $this->putOntoBattlefield($object, $seat);
         $this->players[$seat]->landsPlayed++;
@@ -1667,14 +1699,9 @@ final class Game
     public function canCast(int $seat, int $id, string|array $how = ''): bool
     {
         $options = self::castOptions($how);
-        if ($this->whyNotCast($seat, $id, $options) !== null) {
-            return false;
-        }
-        if (! $this->hasCastTargets($seat, $id, $options)) {
-            return false;
-        }
 
-        return $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::aimsByX($card, $options) ? self::MOST_X : 0) !== [];
+        return $this->withFace($id, $options['face'], fn (): bool => $this->whyNotCast($seat, $id, $options) === null && $this->hasCastTargets($seat, $id, $options)
+            && $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::aimsByX($card, $options) ? self::MOST_X : 0) !== []);
     }
 
     /** Whether each target of a spell has something to choose; for `mana value X`, with an X its caster can pay. */
@@ -1700,6 +1727,9 @@ final class Game
         if ($options['exiled'] === 'madness' && ($madnessChoice === null || ($madnessChoice['seat'] ?? null) !== $seat
             || ($madnessChoice['object'] ?? null) !== $id || ($madnessChoice['incarnation'] ?? null) !== $object?->incarnation)) {
             return 'Madness can be cast only while its original trigger resolves.';
+        }
+        if ($object !== null && ($reason = $this->whyNotFace($object, $options['face'])) !== null) {
+            return $reason;
         }
         // A legendary instant or sorcery (rule 205.4e).
         if ($object !== null && $object->printed()->isLegendary() && ! $object->printed()->isPermanentCard()
@@ -2015,6 +2045,7 @@ final class Game
      */
     public static function castTargetKinds(CardDefinition $card, string|array $how, ?Game $game = null, ?int $x = null): array
     {
+        $card = self::faceOf($card, $how);
         $options = self::castOptions($how);
         $kinds = match (true) {
             $options['faceDown'], $options['alt'] === 'overload' => [],
@@ -2038,6 +2069,7 @@ final class Game
      */
     public static function castWithoutMore(CardDefinition $card, string|array $how, int $x, array $targets): array
     {
+        $card = self::faceOf($card, $how);
         $options = self::castOptions($how);
 
         return $options['faceDown'] || $options['bestowed'] || $card->aura !== null || in_array($options['alt'], ['overload', 'mutate'], true)
@@ -2062,6 +2094,7 @@ final class Game
      */
     public static function castCost(CardDefinition $card, string|array $how): string
     {
+        $card = self::faceOf($card, $how);
         $options = self::castOptions($how);
         // Additional costs: kicker, entwine and each Spree mode's.
         $more = ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] ? str_repeat((string) $card->kicker, max(1, $options['kicks'])) : '').($options['entwined'] ? (string) $card->entwine : '').($options['buyback'] ? (string) ($card->altCosts['buyback'] ?? '') : '')
@@ -2471,6 +2504,18 @@ final class Game
     private function castInternal(int $seat, int $id, int $x, array $targets, string|array $how, ?array $madnessChoice): ?array
     {
         $options = self::castOptions($how);
+        $object = $this->objects[$id] ?? null;
+        if ($object !== null && $object->face === null && isset($object->printed()->faces[$options['face']])) {
+            // What it is cast as, from now on; unless it can't be.
+            $object->face = $options['face'];
+            try {
+                return $this->castInternal($seat, $id, $x, $targets, $how, $madnessChoice);
+            } catch (GameException $refused) {
+                $object->face = $object->zone === GameObject::STACK ? $object->face : null;
+
+                throw $refused;
+            }
+        }
         if (($reason = $this->whyNotCast($seat, $id, $options, $madnessChoice)) !== null) {
             throw new GameException($reason);
         }
@@ -2625,6 +2670,7 @@ final class Game
         $object->controller = $seat;
         $object->faceDown = $options['faceDown'];
         $object->transformed = $options['grave'] === 'disturb';
+        $object->face = ($options['face'] ?? '') === '' ? null : $options['face'];
         $object->spent = (string) ($payment['spent'] ?? '');
         $object->kicks = $options['kicked'] ? max(1, (int) $options['kicks']) : 0;
         $object->castX = $x;
@@ -6159,7 +6205,7 @@ final class Game
      */
     private static function isSpecialAction(array $ability): bool
     {
-        return ($ability['effects'][0]['type'] ?? null) === 'face_up';
+        return in_array($ability['effects'][0]['type'] ?? null, ['face_up', 'open_door'], true);
     }
 
     /**
@@ -6802,7 +6848,12 @@ final class Game
         }
 
         if (self::isSpecialAction($ability)) {
-            $this->turnFaceUp($object);
+            if ($ability['effects'][0]['type'] === 'open_door') {
+                $this->passes = 0;
+                $this->turnLock($object, $ability['effects'][0]['door'], $seat);
+            } else {
+                $this->turnFaceUp($object);
+            }
             $this->settle();
 
             return null;
@@ -8610,10 +8661,11 @@ final class Game
         }, ['' => $card->entersWithCounters] + $card->entersWithOther);
         // The mana spent to cast it, for what its abilities ask as it enters.
         [$spent, $kicks] = $object->zone === GameObject::STACK ? [$object->spent, $object->kicks] : ['', 0];
-        $from = $object->zone;
+        [$from, $face] = [$object->zone, $object->face];
         $this->removeFromZone($object);
         $before = $object->incarnation;
         $object->moveTo(GameObject::BATTLEFIELD);
+        $this->entersAsFace($object, $face);
         if ($from === GameObject::STACK) {
             $this->keepLinked($object, $before);
         }
@@ -8736,6 +8788,9 @@ final class Game
             }
             $this->entering = $object->id;
             $this->trigger($object, 'enters', $controller);
+            foreach ($object->doors as $door) {
+                $this->doorOpened($object, $door);
+            }
             $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped']]);
             if ($x >= 5) {
                 $this->trigger($object, 'ravenous', $controller);

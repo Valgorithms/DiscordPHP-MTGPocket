@@ -230,6 +230,14 @@ trait Quantities
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
                 fn (string $type) => array_filter($first === 'exile' ? $this->among('exile', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : $this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
             )),
+            'doors' => (function () use ($first, $second, $controller, $source, $which): int {
+                $names = array_merge([], ...array_map(
+                    fn (GameObject $o) => array_map(fn (string $door) => $o->printed()->faces[$door]->name, $o->doors),
+                    array_values($this->among(...explode(' ', $second, 3), controller: $controller, source: $source, which: $which))
+                ));
+
+                return count($first === 'named' ? array_unique($names) : $names);
+            })(),
             'poison' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->poison, $this->seatsOf($first, $controller, $which))),
             'hand' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->hand), $this->seatsOf($first, $controller, $which))),
             'counters' => $this->countersOn($which($first), $second),

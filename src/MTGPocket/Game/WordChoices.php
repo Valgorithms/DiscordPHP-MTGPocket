@@ -40,6 +40,8 @@ trait WordChoices
         'share' => [],
         // The X of a cost that may be paid, or `no`; see ChosenX.
         'x' => [],
+        // Which door of a Room is locked or unlocked; see Faces.
+        'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
     ];
 
     /** Subtypes a card can have that are no creature types. */
@@ -399,7 +401,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'door'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);
