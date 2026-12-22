@@ -2301,7 +2301,7 @@ final class Game
                     'opponents' => $own || $permanent->controller === $seat,
                     'worn' => $own || $permanent->enchantedPlayer !== $seat,
                     default => $own,
-                } || isset($reduction['from']) && ! in_array($this->objects[$id]->zone, $reduction['from'], true) || isset($reduction['way']) && ! $options[$reduction['way']] || isset($reduction['nth']) && $this->castThisTurn($seat, $reduction['kind']) !== $reduction['nth'] - 1) {
+                } || isset($reduction['from']) && ! in_array($this->objects[$id]->zone, $reduction['from'], true) || isset($reduction['way']) && ! ($options[$reduction['way']] ?? $options['alt'] === $reduction['way']) || isset($reduction['nth']) && $this->castThisTurn($seat, $reduction['kind']) !== $reduction['nth'] - 1) {
                     continue;
                 }
                 $is = fn (string $kind): bool => match ($kind) {
@@ -5101,9 +5101,13 @@ final class Game
      * Removes exactly one stack entry. Only a card spell moves its underlying
      * object; an ability or ability-shaped spell copy never moves its source.
      *
+     * @param int      $stackId
+     * @param string   $to
+     * @param int|null $by      Whose spell or ability counters it.
+     *
      * @return array|null The removed entry, or null if absent, stale or uncounterable.
      */
-    private function counterStackItem(int $stackId, string $to = GameObject::GRAVEYARD): ?array
+    private function counterStackItem(int $stackId, string $to = GameObject::GRAVEYARD, ?int $by = null): ?array
     {
         foreach ($this->stack as $index => $item) {
             if ($item['id'] !== $stackId) {
@@ -5118,6 +5122,9 @@ final class Game
             $name = self::isAbility($item) ? $item['label'] : $object->name();
             $this->log("{$name} is countered.", null, "{$name} countered");
             if (! self::isAbility($item)) {
+                if ($by !== null && $by !== $item['controller']) {
+                    $this->happens('thwarted', $item['controller'], $object);
+                }
                 if ($to !== GameObject::GRAVEYARD) {
                     // One cast from a graveyard for its flashback cost is exiled instead of going anywhere else.
                     $this->moveTo($object, ($item['flashback'] ?? false) ? GameObject::EXILE : $to);
@@ -7442,7 +7449,7 @@ final class Game
     {
         return array_values(array_map(fn (GameObject $o) => $o->id, array_filter(
             $this->permanents($this->active),
-            fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && (! $o->sick || $this->hasKeyword($o, 'haste')) && ! $this->hasKeyword($o, 'defender') && ! $this->hasKeyword($o, "can't attack")
+            fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && (! $o->sick || $this->hasKeyword($o, 'haste')) && (! $this->hasKeyword($o, 'defender') || $this->hasKeyword($o, 'attacks with defender')) && ! $this->hasKeyword($o, "can't attack")
                 && $this->attackAllowedByLands($o)
         )));
     }
@@ -8207,7 +8214,7 @@ final class Game
         $assignments = [];
         foreach (array_keys($this->attackers) as $id) {
             $attacker = $this->objects[$id];
-            if (! $deals($attacker) || ($power = $this->power($attacker)) <= 0) {
+            if (! $deals($attacker) || ($power = $this->combatPower($attacker)) <= 0) {
                 continue;
             }
             // What it attacked may be gone: then it deals no damage but to its blockers.
@@ -8254,7 +8261,7 @@ final class Game
         }
         foreach ($this->blockers as $blocker => $attacker) {
             $object = $this->objects[$blocker];
-            if (! $deals($object) || ($power = $this->power($object)) <= 0) {
+            if (! $deals($object) || ($power = $this->combatPower($object)) <= 0) {
                 continue;
             }
             // Blocking more than one: lethal damage to each in order, the rest to the last.
@@ -8637,6 +8644,7 @@ final class Game
         $first = $player->gainedTurn !== $this->turn;
         [$player->gained, $player->gainedTurn] = [($first ? 0 : $player->gained) + $amount, $this->turn];
         $this->eventAmount = $amount;
+        $this->happened[] = ['gained_life', $seat, $amount, ''];
         $this->tell('did:gained', $seat, null, ['amount' => $amount, 'nth' => $first ? 1 : 2]);
         foreach ($this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'gain_life', $seat);

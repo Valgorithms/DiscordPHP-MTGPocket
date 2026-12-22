@@ -66,6 +66,11 @@ trait CommandText
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
         } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn| rather than only once| as though none of its loyalty abilities have been activated this turn)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
+        } elseif (preg_match('/^(.*\bspells\b.* costs? \{.+ to cast) until your next turn$/i', $sentence, $m)) {
+            [$when, $rule] = ['until your next turn', ucfirst($m[1])];
+        } elseif (preg_match('/^(.*\b(?:spells|abilities) (?:you|your opponents) (?:cast|activate)) this turn ((?:that .+ )?costs? \{.+)$/i', $sentence, $m)) {
+            // `Artifact spells you cast this turn cost {1} less to cast.`
+            [$when, $rule] = ['this turn', ucfirst("{$m[1]} {$m[2]}")];
         } else {
             return null;
         }

@@ -33,10 +33,10 @@ trait CombatText
     private const string RULED = 'zr[a-p]{12}';
 
     /** What a keyword about combat starts with; none of them changes what a description asks for. */
-    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|untargetable |can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
+    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|untargetable |can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block|assigns toughness)/';
 
     /** How a phrase about combat starts. */
-    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of)\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
+    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of)\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
 
     /** Who a phrase is about when it is one creature. */
     private const string ONE = '/^(?:CARDNAME|it|that|each|target|another|up to one|enchanted|equipped|a|an)\b/i';
@@ -103,6 +103,8 @@ trait CombatText
 
             return $m[1].self::swapRule(["can't be blocked by {$by}"], fn (string $rule) => self::given($subject, $rule, isset($m[4])).'.', substr($line, strlen($m[1])));
         }
+        // `CARDNAME can attack as though it didn't have defender and it can't be blocked.`
+        $line = (string) preg_replace("/^((?:As long as [^.]+?, )?CARDNAME can(?:'t)? [^.]+) and it (can(?:'t)? (?:be blocked|block|attack)\b)/", '$1 and $2', $line);
         $from = 0;
         while (preg_match(self::RULE_STARTS, $line, $m, PREG_OFFSET_CAPTURE, $from)) {
             $at = $m[0][1];
@@ -142,7 +144,7 @@ trait CombatText
             if (($keywords = self::restrictions($phrase)) !== null) {
                 return ['keywords' => $keywords, 'words' => $words, 'turn' => $turn, 'you' => $you];
             }
-            $words = preg_match('/^(.+)(?:,? and |, | as long as | unless | if (?!able)|, where )/', $words, $m) ? $m[1] : '';
+            $words = preg_match('/^(.+)(?:,? and |, | as long as | unless | if (?!able)|, where )/', $words, $m) ? rtrim($m[1], ',') : '';
         }
 
         return null;
@@ -159,6 +161,13 @@ trait CombatText
      */
     private static function swapped(string $before, array $found, string $after): ?array
     {
+        // `Until end of turn, target creature gains haste, can attack as though …, and assigns …`
+        if (! $found['turn'] && preg_match('/(?:^|[.:—,] )[Uu]ntil end of turn, (?<said>[^."]+?)(?:,? and |,? )$/u', $before, $m)) {
+            $gains = preg_match('/\bgains? [^.]+$/', $m['said']) === 1;
+            $swapped = self::swapRule($found['keywords'], fn (string $rule) => $gains ? $rule : (preg_match('/^(?:Creatures|creatures|[^.]*\bcreatures you control)\b/', $m['said']) ? "gain {$rule}" : "gains {$rule}"), $found['words']);
+
+            return [$before.$swapped.$after, strlen($before.$swapped)];
+        }
         // `… gets +1/+0 until end of turn and can't be blocked this turn`
         if ($found['turn'] && preg_match('/^(.*)( until end of turn,? and )$/s', $before, $m)) {
             $clause = (string) preg_replace('/^.*(?:[.:] |, (?!and |[a-z ]+(?:,|$)))/s', '', $m[1]);

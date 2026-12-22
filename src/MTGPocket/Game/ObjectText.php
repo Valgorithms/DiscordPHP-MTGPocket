@@ -393,6 +393,13 @@ final class ObjectText
         if (preg_match('/^ that(?:\'s| is|\'re| are) both (white|blue|black|red|green) and (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
             return [[self::ADJECTIVES[$m[1]], self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
         }
+        if (preg_match('/^ (?:with|that each have) toughness greater than (?:its|their) power(?![\w\'-])/', $text, $m)) {
+            return [['bulky'], strlen($m[0]), false];
+        }
+        // `creature card with mutate`, `cards with cycling`: said on the card.
+        if (preg_match('/^ with (mutate|cycling|flashback|disguise|cascade|foretell|morph|madness|kicker|escape|suspend)(?: abilities)?(?![\w\'-])/', $text, $m)) {
+            return [["says:{$m[1]}"], strlen($m[0]), false];
+        }
         // `a card that has an Adventure`, `a creature that has a -1/-1 counter on it`
         if (preg_match('/^ that ha(?:s|ve) an Adventure(?![\w\'-])/', $text, $m)) {
             return [['adventure'], strlen($m[0]), false];
