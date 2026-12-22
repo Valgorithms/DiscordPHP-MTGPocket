@@ -54,6 +54,7 @@ final class Game
     use WardExecution;
     use TriggerOrdering;
     use DamageResolution;
+    use Prevention;
     use PaidActionContinuation;
     use RecoverResolution;
     use MadnessResolution;
@@ -769,6 +770,7 @@ final class Game
             }
             $this->exileAtEndOfCombat = [];
             $this->endEffects('combat');
+            $this->endBarriers('combat');
             $this->attackers = $this->blockers = $this->extraBlocks = $this->blocked = $this->struckFirst = [];
         }
         $this->enterStep($this->step->next());
@@ -786,6 +788,7 @@ final class Game
             $player->landsPlayed = 0;
         }
         $this->endEffects('next turn');
+        $this->endBarriers('next turn');
         $this->step = Step::Untap;
         $this->log("Turn {$this->turn}: {$this->players[$this->active]->name}.", $this->active);
         $this->enterStep(Step::Untap);
@@ -1038,6 +1041,7 @@ final class Game
             $object->shields = 0;
         }
         $this->endEffects('turn');
+        $this->endBarriers('turn');
         $this->endControlThisTurn();
         $this->advance();
     }
@@ -7920,7 +7924,9 @@ final class Game
         // Prevention shields (rule 615.7): `Prevent the next N damage that would be dealt to …`.
         // Shields are keyed without a target's incarnation (`o:ID`, not `o:ID:N`).
         $shielded = implode(':', array_slice(explode(':', $target), 0, 2));
-        $preventable = $prevention && $this->unpreventableTurn !== $this->turn;
+        $rules = $this->damageRules();
+        $canPrevent = $this->canPrevent($source, $target, $combat, $rules);
+        $preventable = $prevention && $canPrevent;
         if ($preventable && ($source->preventDealing === $this->turn || ($combat && $this->fogTurn === $this->turn))) {
             $this->log("{$amount} damage from {$source->name()} is prevented.");
 
@@ -7937,6 +7943,9 @@ final class Game
             if ($amount <= 0) {
                 return 0;
             }
+        }
+        if ($canPrevent && $rules !== [] && ($amount = $this->afterPrevention($source, $target, $amount, $combat, $rules)) <= 0) {
+            return 0;
         }
         $parts = explode(':', $target);
         if ($parts[0] === 'p') {
@@ -10508,6 +10517,7 @@ final class Game
             'happened' => $this->happened,
             'happenedBefore' => $this->happenedBefore,
             'later' => $this->later,
+            'barriers' => $this->barriers,
             'handled' => [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid],
             'startingLife' => $this->startingLife,
             'spellsTurn' => $this->spellsTurn,
@@ -10675,6 +10685,7 @@ final class Game
         $game->happened = array_values((array) ($data['happened'] ?? []));
         $game->happenedBefore = array_values((array) ($data['happenedBefore'] ?? []));
         $game->later = $game->savedLater($data['later'] ?? []);
+        $game->barriers = $game->savedBarriers($data['barriers'] ?? []);
         [$game->touched, $game->handled, $game->handledBefore, $game->exiledNow, $game->lastDid] = $game->savedHandled($data['handled'] ?? [[], [], [], [], null]);
         // A game saved before this was kept: only Commander starts elsewhere.
         $game->startingLife = (int) ($data['startingLife'] ?? (($data['commanders'] ?? []) !== [] ? 40 : GamePlayer::STARTING_LIFE));

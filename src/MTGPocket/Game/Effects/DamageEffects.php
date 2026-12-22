@@ -48,6 +48,7 @@ trait DamageEffects
             // `… deals 3 damage to that creature's controller.`
             default => isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : [$fx->target]),
         };
+        $this->makeCertain($fx->effect['certain'] ?? false, $fx);
         $damage = [];
         foreach ($hits as $hit) {
             // `It can't be regenerated.`: its regeneration shields are gone.

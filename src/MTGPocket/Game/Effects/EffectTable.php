@@ -33,6 +33,7 @@ final class EffectTable
         'divided' => 'effectDivided',
         'self_damage' => 'effectSelfDamage',
         'prevent' => 'effectPrevent',
+        'barrier' => 'effectBarrier',
         'fight' => 'effectFight',
         'regenerate' => 'effectRegenerate',
 
