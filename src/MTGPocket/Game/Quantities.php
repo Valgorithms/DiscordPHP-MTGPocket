@@ -262,6 +262,8 @@ trait Quantities
             'party' => $this->partySize($controller),
             'life' => $player->life,
             'speed' => $player->speed,
+            // `the number of times this ability has resolved this turn`; see PlayerEffects::effectCounted().
+            'times' => count(array_filter($this->happened, fn (array $fact) => $fact[0] === "{$rest} ".($this->exiler[1] ?? $source->incarnation) && $fact[2] === $source->id)),
             'dungeons' => count(array_unique($player->dungeons)),
             'gained' => $player->gainedTurn === $this->turn ? $player->gained : 0,
             'kicked' => $source->kicks,

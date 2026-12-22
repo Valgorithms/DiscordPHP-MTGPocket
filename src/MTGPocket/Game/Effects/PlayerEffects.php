@@ -184,6 +184,12 @@ trait PlayerEffects
         $this->endingTurn = true;
     }
 
+    /** `counted`: that this ability resolved, or was done, for the count `times`. */
+    private function effectCounted(EffectContext $fx): void
+    {
+        $this->happens("{$fx->effect['deed']} ".($fx->sourceIncarnation ?? $fx->source->incarnation), $fx->controller, $fx->source);
+    }
+
     /** `energy` */
     private function effectEnergy(EffectContext $fx): void
     {

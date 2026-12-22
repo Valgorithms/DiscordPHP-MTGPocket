@@ -212,6 +212,12 @@ trait ConditionText
             // `enchanted creature is untapped`, `equipped creature's power is 4 or greater`
             (bool) preg_match("/^(?:enchanted|equipped) (creature|permanent|artifact|land)(?= is |'s | has )(.+)$/", $text, $m) && ($worn = self::aboutIt("that {$m[1]}{$m[2]}")) !== null => "worn {$worn}",
             (bool) preg_match('/^(you|another player|an opponent) controls? enchanted (?:creature|permanent|land|artifact)$/', $text, $m) => 'worn {permanent&'.($m[1] === 'you' ? 'you' : 'opp').'}',
+            // `@` is the ability that asks; see TextParser::countingItself().
+            (bool) preg_match('/^this is the (first|second|third|fourth|fifth)(?: or (second|third))? time this ability has resolved this turn$/', $text, $m) => (function () use ($m): string {
+                $which = ['first' => 1, 'second' => 2, 'third' => 3, 'fourth' => 4, 'fifth' => 5];
+
+                return ($which[$m[1]] > 1 ? "counts {$which[$m[1]]} times resolved @ AND " : '').'NOT counts '.($which[$m[2] ?? $m[1]] + 1).' times resolved @';
+            })(),
             (bool) preg_match('/^you have exactly (\w+) life$/', $text, $m) && is_int($n = self::amount($m[1])) => "life {$n} AND life_le {$n}",
             (bool) preg_match('/^(you|an opponent) lost (\w+) or more life this turn$/', $text, $m) => $with($m[1] === 'you' ? 'lost_life you' : 'lost_life opp', $m[2]),
             (bool) preg_match('/^a player lost (\w+) or more life this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "lost_life you {$n} OR lost_life opp {$n}",

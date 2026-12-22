@@ -387,6 +387,25 @@ trait TriggerText
 
             return true;
         }
+        // `Whenever …, you may draw a card. Do this only once each turn.`: they are not asked again once they did; see TextParser::countingItself().
+        if (preg_match('/^(When(?:ever)? .+\.) Do this only once each turn\.$/', $line, $once)) {
+            [$found, $before] = [$result, count($result['triggered'] ?? [])];
+            if (! self::triggered($once[1], $found)) {
+                return false;
+            }
+            for ($i = $before; $i < count($found['triggered']); $i++) {
+                $effects = $found['triggered'][$i]['effects'];
+                $asks = array_keys(array_filter($effects, fn (array $effect) => $effect['type'] === 'optional_cost' && ! isset($effect['ifCondition'])));
+                if (count($asks) !== 1) {
+                    return false;
+                }
+                $effects[$asks[0]] = ['ifCondition' => 'NOT counts 1 times once @', 'then' => [['type' => 'counted', 'deed' => 'once @'], ...$effects[$asks[0]]['then']]] + $effects[$asks[0]];
+                $found['triggered'][$i] = ['text' => $line, 'effects' => $effects] + $found['triggered'][$i];
+            }
+            $result = $found;
+
+            return true;
+        }
         // `When CARDNAME dies, if it had a +1/+1 counter on it, …`: what it died with; see Game::trigger().
         if (preg_match('/^(When(?:ever)? [^,]+ dies), if it had (?:(no|an?|one or more|\w+ or more) )?(?:([+-]1\/[+-]1|[a-z]+) )?counters? on it, (.+)$/', $line, $had)
             && is_int($least = ['' => 1, 'no' => 0][$had[2]] ?? self::amount(explode(' ', $had[2])[0]))) {

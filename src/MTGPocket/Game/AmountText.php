@@ -80,7 +80,9 @@ trait AmountText
         'opponents?(?: you have)?' => 'opponents',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
         'times? CARDNAME has mutated' => 'mutated',
+        'times? this ability has resolved this turn' => 'times resolved @',
         'of its colors' => 'its: colors',
+        'of that spell\'s colors' => 'its:spell colors',
         'attacking creatures?' => 'attacking',
         'differently named dungeons? you\'ve completed' => 'dungeons',
     ];
