@@ -40,7 +40,7 @@ trait PlayerEffects
 
             return;
         }
-        $this->gainLife(isset($fx->effect['target']) && str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $fx->controller, $fx->amount);
+        $this->gainLife((isset($fx->effect['target']) || isset($fx->effect['player'])) && str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $fx->controller, $fx->amount);
     }
 
     /** `extort` */

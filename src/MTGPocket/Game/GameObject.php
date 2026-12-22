@@ -147,6 +147,9 @@ final class GameObject
     /** Where it was cast from as it entered, `hand` or `elsewhere`; empty when it entered without being cast: `When CARDNAME enters, if you cast it, …`. */
     public string $cast = '';
 
+    /** How it was cast: the zone it came from, the cost paid (`madness`) and `kicked2` when kicked twice, with spaces between. */
+    public string $castAs = '';
+
     /** Miracle: `{turn}:{step}` when it was revealed as the first card drawn that turn. */
     public string $miracle = '';
 
@@ -497,6 +500,7 @@ final class GameObject
             'prepared' => $this->prepared,
             'spent' => $this->spent,
             'cast' => $this->cast,
+            'castAs' => $this->castAs,
             'miracle' => $this->miracle,
             'pairedWith' => $this->pairedWith,
             'hidden' => $this->hidden,
@@ -605,6 +609,7 @@ final class GameObject
         $object->prepared = (bool) ($data['prepared'] ?? false);
         $object->spent = (string) ($data['spent'] ?? '');
         $object->cast = (string) ($data['cast'] ?? '');
+        $object->castAs = (string) ($data['castAs'] ?? '');
         $object->miracle = (string) ($data['miracle'] ?? '');
         $object->pairedWith = isset($data['pairedWith']) ? (int) $data['pairedWith'] : null;
         $object->hidden = isset($data['hidden']) ? (int) $data['hidden'] : null;

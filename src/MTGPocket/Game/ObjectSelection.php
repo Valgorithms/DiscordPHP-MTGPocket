@@ -179,6 +179,9 @@ trait ObjectSelection
                 'chosen_type' => $source?->chosen !== null && (in_array($source->chosen, $card->subtypes, true) || in_array('changeling', $card->keywords, true)),
                 'chosen_color' => $source?->chosen !== null && in_array($source->chosen, $card->colors, true),
                 'kw' => $this->hasKeyword($object, $value),
+                // How it is on the battlefield, or was as it left.
+                'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded' => $onField
+                    ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $this->leftAs[$object->id] ?? [], true),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
                 default => match (Selector::number($term)[0] ?? null) {
                     // X counts on the stack (rule 202.3e).

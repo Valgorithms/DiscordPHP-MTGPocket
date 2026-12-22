@@ -140,7 +140,7 @@ trait DamageResolution
             throw new GameException('A damage batch is already pending.');
         }
         if ($this->damageEffects === []) {
-            $dealt = [];
+            $dealt = $this->hitters = [];
             foreach ($assignments as $assignment) {
                 [$source, $target, $amount, $combat] = $assignment;
                 $snapshot = $this->damageSourceSnapshot($source, $assignment[4] ?? $source->controller, $assignment[5] ?? $source->incarnation);
@@ -175,7 +175,7 @@ trait DamageResolution
             return true;
         }
         $this->pendingDamage = null;
-        $assignments = [];
+        $assignments = $this->hitters = [];
         foreach ($progress['results'] as $index => $result) {
             $event = $result['event'];
             $source = $this->sourceFromDamageSnapshot($pending['sources'][$index]);

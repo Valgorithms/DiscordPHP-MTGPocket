@@ -186,7 +186,7 @@ trait LibraryEffects
     private function effectGyShuffle(EffectContext $fx): void
     {
         // The best cards back: highest mana value nonlands first.
-        $seat = ($fx->effect['target'] ?? null) === 'player' && $fx->target !== null ? (int) substr($fx->target, 2) : $fx->controller;
+        $seat = (($fx->effect['target'] ?? null) === 'player' || isset($fx->effect['player'])) && $fx->target !== null ? (int) substr($fx->target, 2) : $fx->controller;
         $player = $this->players[$seat];
         $cards = $player->graveyard;
         usort($cards, fn (int $a, int $b) => [$this->objects[$a]->printed()->isLand(), $this->objects[$b]->definition()->cost->manaValue()] <=> [$this->objects[$b]->printed()->isLand(), $this->objects[$a]->definition()->cost->manaValue()]);

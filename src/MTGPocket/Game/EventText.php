@@ -93,6 +93,10 @@ trait EventText
         }
         for ($at = strpos($event, ' or '); $at !== false; $at = strpos($event, ' or ', $at + 1)) {
             [$left, $right] = [substr($event, 0, $at), substr($event, $at + 4)];
+            // `blocks or becomes blocked by a white creature`: white either way.
+            if (str_ends_with($left, 'blocks') && str_starts_with($right, 'becomes blocked by ')) {
+                continue;
+            }
             // The first may leave out how it ends (`CARDNAME or equipped creature attacks`, `you cast or copy a spell`), the second how it starts (`CARDNAME enters or attacks`).
             // `another creature or artifact you control enters` is one event: an artifact creature is both.
             $lefts = [$left];

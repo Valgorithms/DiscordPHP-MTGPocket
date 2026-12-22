@@ -60,6 +60,7 @@ final class TextParser
     use ControlText;
     use CounterText;
     use GraveyardText;
+    use HappeningText;
     use TokenText;
     use TriggerText;
 
@@ -1040,6 +1041,9 @@ final class TextParser
             if ($result['unsupported'] !== []) {
                 $result = self::ruledAgain($card, $result);
             }
+            if ($result['unsupported'] !== []) {
+                $result = self::toldAgain($card, $result);
+            }
 
             return $result;
         }
@@ -1272,10 +1276,17 @@ final class TextParser
         $face = explode(' // ', $card->name)[0];
 
         $names = [$card->name, $face, explode(',', $face)[0]];
-        // `Zurgo Bellstriker`: "Zurgo can't block …" is about itself.
-        $first = explode(' ', $face)[0];
-        if ($card->isLegendary() && $first !== $face && strlen($first) > 3 && preg_match("/(?:^|\\. |, | — |: )".preg_quote($first, '/')." (?:can't|attacks|blocks|gets|gains|has|deals|enters|becomes|fights)\\b/mu", $card->text)) {
-            $names[] = $first;
+        // `Zurgo Bellstriker`: "Zurgo can't block …", and `Captain Kathryn Janeway`: "Captain Janeway enters", are about itself.
+        $words = explode(' ', $face);
+        if ($card->isLegendary() && count($words) > 1) {
+            $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was";
+            foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
+                if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
+                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever )'.preg_quote($short, '/')." (?:{$verbs})\\b/mu", $card->text)) {
+                    $names[] = $short;
+                    break;
+                }
+            }
         }
 
         return array_unique(array_filter($names, fn ($name) => strlen(trim($name)) > 2));
@@ -3009,7 +3020,7 @@ final class TextParser
         if (isset($cost['items'])) {
             $cost['items'] = self::itemsFor($cost['items'], $effects);
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($boast ? ['boast' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }

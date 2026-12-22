@@ -89,6 +89,7 @@ trait CounterEffects
             $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             $fx->affected->renowned = true;
             $this->log("{$fx->affected->name()} becomes renowned.");
+            $this->tell('one:renowned', $fx->affected->controller, $fx->affected);
         }
     }
 
@@ -266,6 +267,7 @@ trait CounterEffects
         }
         $this->players[$fx->controller]->energy += $this->players[$fx->controller]->energy > 0 ? $this->playerCountersBecome(1, 'energy', $fx->controller) : 0;
         $this->log("{$this->players[$fx->controller]->name} proliferates.");
+        $this->tell('did:proliferated', $fx->controller);
     }
 
     /** `scavenge` */

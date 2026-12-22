@@ -356,6 +356,7 @@ trait PaymentEffects
             $before = $fx->self->name();
             $fx->self->transformed = true;
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->effect['cost']}, and {$before} transforms into {$fx->self->name()}.");
+            $this->tell('one:turned', $fx->self->controller, $fx->self);
         }
     }
 }
