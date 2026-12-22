@@ -449,7 +449,8 @@ trait DamageResolution
                     || $this->objects[$id]->zone !== GameObject::BATTLEFIELD || $this->objects[$id]->controller !== $after['seat']) !== []) {
                 throw new GameException('Invalid saved paid activation.');
             }
-            $this->validateFrozenChosenTargets(self::targetKindsOf($ability['effects']), $after['targets'], $ability['effects']);
+            $effects = self::abilityWithX($ability, $after['x'])['effects'];
+            $this->validateFrozenChosenTargets(self::kindsForX(self::targetKindsOf($effects), $after['x']), $after['targets'], $effects);
         }
     }
 }

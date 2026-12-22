@@ -46,7 +46,7 @@ trait XText
         if (preg_match('/'.self::LONE_X.'/', $sentence) !== 1) {
             return null;
         }
-        if (preg_match('/\bX (?:other )?target /', $sentence)) {
+        if (preg_match('/\bX (?:other )?targets? /', "{$sentence} ")) {
             return self::forXTargets($sentence);
         }
         if (str_contains($sentence, 'where X is ')) {
@@ -143,7 +143,7 @@ trait XText
             }
             $sentence = $m[1];
         }
-        $two = (string) preg_replace('/\b(up to )?X ((?:other )?target )/', '$1two $2', $sentence, 1);
+        $two = (string) preg_replace('/\b(up to )?X ((?:other )?targets?\b)/', '$1two $2', $sentence, 1);
         $two = ucfirst($two);
         // What else is X in it was paid too.
         $effects = self::sentenceEffects($two);

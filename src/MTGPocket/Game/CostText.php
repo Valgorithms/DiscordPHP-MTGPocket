@@ -34,19 +34,24 @@ trait CostText
      *
      * @param string $text Such as `pay 6 life and sacrifice three black creatures`.
      *
+     * @param bool   $x    Whether it may leave an X to the player; see {@see ChosenX}.
+     *
      * @return array{mana: string, items: array[]}|null
      */
-    private static function costOf(string $text): ?array
+    private static function costOf(string $text, bool $x = false): ?array
     {
         $text = trim($text);
-        if (preg_match('/^(?:[Pp]ay )?((?:\{[0-9WUBRGCP\/]+\})+)$/', $text, $m)) {
+        if (! $x && preg_match('/\bX\b/', $text)) {
+            return null;
+        }
+        if (preg_match('/^(?:[Pp]ay )?((?:\{[0-9WUBRGCPX\/]+\})+)$/', $text, $m)) {
             return ['mana' => $m[1], 'items' => []];
         }
         if (($item = self::costItem($text)) !== null) {
             return ['mana' => '', 'items' => [$item]];
         }
         // `sacrifice an artifact or discard a card`
-        if (preg_match('/^([^,]+?) or ([a-z]+ .+)$/', $text, $m) && ($one = self::costOf($m[1])) !== null && ($other = self::costOf($m[2])) !== null && $one['mana'].$other['mana'] === '') {
+        if (preg_match('/^([^,]+?) or ([a-z]+ .+)$/', $text, $m) && ! preg_match('/\bX\b/', $text) && ($one = self::costOf($m[1])) !== null && ($other = self::costOf($m[2])) !== null && $one['mana'].$other['mana'] === '') {
             return ['mana' => '', 'items' => [['do' => 'either', 'ways' => [$one['items'], $other['items']], 'text' => lcfirst($text)]]];
         }
         preg_match_all('/,? and |, /', $text, $joins, PREG_OFFSET_CAPTURE);
@@ -56,7 +61,7 @@ trait CostText
             if (preg_match('/^(sacrifice|exile|tap|return|discard) .+$/i', $text, $verb) && preg_match('/^(?:an?|another|two|three) /', $rest)) {
                 $rest = "{$verb[1]} {$rest}";
             }
-            if (($first = self::costOf(substr($text, 0, $at))) !== null && ($then = self::costOf($rest)) !== null) {
+            if (($first = self::costOf(substr($text, 0, $at), $x)) !== null && ($then = self::costOf($rest, $x)) !== null) {
                 return ['mana' => $first['mana'].$then['mana'], 'items' => [...$first['items'], ...$then['items']]];
             }
         }
@@ -69,13 +74,14 @@ trait CostText
      *
      * @param string $text Such as `tap three untapped Clerics you control`.
      *
-     * @return array{do: string, text: string, n: int, what?: string}|null
+     * @return array{do: string, text: string, n: int|string, what?: string}|null `n` can be `X`.
      */
     private static function costItem(string $text): ?array
     {
-        $text = lcfirst($text);
-        $number = 'an?|another|'.implode('|', array_filter(array_keys(self::NUMBERS), fn (string $word) => ! in_array($word, ['a', 'an'], true))).'|\d+';
-        $count = fn (string $word): ?int => in_array($word, ['a', 'an', 'another'], true) ? 1 : (is_int($n = self::amount($word)) ? $n : null);
+        // `Sacrifice a creature you control other than CARDNAME`
+        $text = (string) preg_replace(['/^(\w+) an? (.+) other than CARDNAME$/', '/^(sacrifice .+?) you control(?= with )/'], ['$1 another $2', '$1'], lcfirst($text));
+        $number = 'an?|another|'.implode('|', array_filter(array_keys(self::NUMBERS), fn (string $word) => ! in_array($word, ['a', 'an'], true))).'|\d+|X';
+        $count = fn (string $word): int|string|null => in_array($word, ['a', 'an', 'another'], true) ? 1 : (is_int($n = self::amount($word)) || $word === 'X' ? $n : null);
         $item = null;
         if (preg_match("/^(sacrifice|exile|tap|untap|return) ({$number}) (other )?(untapped |tapped )?(.+?)( to (?:its|their) owner's hand)?$/", $text, $m) && (($m[6] ?? '') !== '') === ($m[1] === 'return')
             && match ($m[1]) {
@@ -107,10 +113,10 @@ trait CostText
             $item = ['do' => 'life', 'n' => $count($m[1])];
         } elseif (preg_match('/^pay (?:((?:\{E\})+)|(\w+) \{E\})$/', $text, $m)) {
             $item = ['do' => 'energy', 'n' => isset($m[2]) ? $count($m[2]) : substr_count($m[1], '{E}')];
-        } elseif (preg_match('/^collect evidence (\d+)$/', $text, $m)) {
-            $item = ['do' => 'evidence', 'n' => (int) $m[1]];
-        } elseif (preg_match('/^reveal an? (.+) (?:from|in) your hand$/', $text, $m) && ($what = self::costKind($m[1], cards: true)) !== null) {
-            $item = ['do' => 'reveal', 'n' => 1] + ($what === '' ? [] : ['what' => $what]);
+        } elseif (preg_match('/^collect evidence (\d+|X)$/', $text, $m)) {
+            $item = ['do' => 'evidence', 'n' => $count($m[1])];
+        } elseif (preg_match('/^reveal (an?|X) (.+) (?:from|in) your hand$/', $text, $m) && ($what = self::costKind($m[2], cards: true)) !== null) {
+            $item = ['do' => 'reveal', 'n' => $count($m[1])] + ($what === '' ? [] : ['what' => $what]);
         } elseif ($text === 'tap CARDNAME') {
             $item = ['do' => 'tap', 'n' => 1, 'self' => true];
         } elseif ($text === 'discard your hand') {
@@ -144,7 +150,7 @@ trait CostText
         if ($cards && preg_match('/^cards?$/', $words)) {
             return '';
         }
-        $read = ObjectText::read($words, str_contains($words, ' named '));
+        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b/', $words) === 1);
         if ($read !== null && $read['rest'] === $end && $read['noun'] === ($cards ? 'card' : '') && ! preg_match('/\bopp\b/', $read['selector'])) {
             return "{{$read['selector']}}";
         }
@@ -155,6 +161,14 @@ trait CostText
         }
 
         return preg_match('/^(.+) of the chosen type$/', $words, $m) && ($one = self::costKind($m[1], $end, $cards)) !== null && $one !== '' ? substr($one, 0, -1).'&kind_is_chosen}' : null;
+    }
+
+    /** Whether effects ask for the X that was paid, a made-up type that may stand for `with mana value X` included. */
+    private static function saysX(array $effects): bool
+    {
+        $said = (string) json_encode($effects);
+
+        return preg_match('/"-?X"|xPump|"unless":"\{X\}"|"(?:xIs|times|ifCondition)":"[^"]*(?<![\w#,])x\b|_#(?:[^"]*,)?x\b/', $said) || self::changesByX($said) || self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $said);
     }
 
     /**
@@ -226,7 +240,9 @@ trait CostText
         }
         if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
             // Discarding a card asks which one; see TriggerText::triggerPayment().
-            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2])) === null || $cost['items'] === [] && $m[1] === '') {
+            // `you may pay {X}`: how much is asked as it resolves; see ChosenX. What `When you do` leads to has its targets chosen then.
+            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2], true)) === null || ! ($x = Game::leavesX($cost)) && $cost['items'] === [] && $m[1] === ''
+                || $x && str_contains($text, '. When you do, ')) {
                 return null;
             }
             $then = $m[3];
@@ -238,6 +254,9 @@ trait CostText
             $itself = str_contains($m[2], 'CARDNAME') && ! str_contains($then, 'target') ? (string) preg_replace('/\bit\b/', 'CARDNAME', $then) : $then;
             if ($before === null || ($then = self::effects($then) ?? self::effects($itself)) === null || self::asksFor($then, 'sacrificed') && ! self::sacrificesOne($cost['items'])
                 || array_filter($then, fn (array $effect) => $effect['sameTarget'] ?? false) !== [] && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
+                return null;
+            }
+            if ($x && ! self::saysX($then)) {
                 return null;
             }
             // Its one target is chosen as the ability goes on the stack; two different ones are not read yet.
@@ -269,7 +288,7 @@ trait CostText
         } elseif (preg_match('/^pay ((?:\{[0-9WUBRGC\/]+\})+) or (.+)$/', $text, $m)) {
             [$text, $keyword] = [$m[2], "or pay {$m[1]}"];
         }
-        if (($cost = self::costOf($text)) === null || $cost['mana'] !== '') {
+        if (($cost = self::costOf($text, true)) === null || $cost['mana'] !== '') {
             return false;
         }
         if ($keyword !== null) {
@@ -288,7 +307,7 @@ trait CostText
      */
     private static function castingCost(string $line, array &$result, bool $spell): bool
     {
-        if (preg_match('/^(Flashback|Buyback|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2])) !== null) {
+        if (preg_match('/^(Flashback|Buyback|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2], strtolower($m[1]) === 'flashback')) !== null) {
             $way = ['cumulative upkeep' => 'cumulative', 'megamorph' => 'morph', 'disguise' => 'morph'][strtolower($m[1])] ?? strtolower($m[1]);
             if ($cost['items'] === [] || ! self::keywords("{$m[1]} {0}", $result, $spell)) {
                 return false;
@@ -308,7 +327,7 @@ trait CostText
 
             return true;
         }
-        if (preg_match("/^(?:If (.+?), )?[Yy]ou may (.+) rather than pay CARDNAME's mana cost\\.$/", $line, $m) && ! isset($result['altCosts']['conditional']) && ($cost = self::costOf($m[2])) !== null
+        if (preg_match("/^(?:If (.+?), )?[Yy]ou may (.+) rather than pay CARDNAME's mana cost\\.$/", $line, $m) && ! isset($result['altCosts']['conditional']) && ($cost = self::costOf($m[2], true)) !== null
             && ($m[1] !== '' ? ($if = self::condition($m[1])) !== null : $cost['items'] !== [] || ! $spell)) {
             $result['altCosts']['conditional'] = $cost['mana'];
             if ($m[1] !== '') {

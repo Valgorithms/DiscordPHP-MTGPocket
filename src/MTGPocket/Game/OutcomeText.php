@@ -103,12 +103,12 @@ trait OutcomeText
     private static function severalDeeds(string $sentence): ?array
     {
         $deed = '(?:discards|loses|mills|draws|sacrifices|gains) [^,]+?';
-        if (! preg_match("/^(?<who>(?:target|each) (?:player|opponent)) (?<first>{$deed}), (?<second>{$deed}),? (?:and|then|and then) (?<third>{$deed})$/i", $sentence, $m)) {
+        if (! preg_match("/^(?<who>(?:target|each) (?:player|opponent)) (?<deeds>{$deed}(?:, {$deed})+),? (?:and|then|and then) (?<last>{$deed})$/i", $sentence, $m)) {
             return null;
         }
         $effects = [];
-        foreach (['first', 'second', 'third'] as $part) {
-            $found = self::sentenceEffects("{$m['who']} {$m[$part]}");
+        foreach ([...explode(', ', $m['deeds']), $m['last']] as $deed) {
+            $found = self::sentenceEffects("{$m['who']} {$deed}");
             if ($found === null || count($found) !== 1) {
                 return null;
             }

@@ -915,8 +915,8 @@ trait TriggerText
             $text = 'each opponent '.substr($text, strlen('defending player '));
         }
         // `Whenever CARDNAME attacks, it deals 1 damage to defending player.`
-        if (in_array($event, ['attacks', 'creature_attacks', 'creature_attacks_other'], true) && self::effects($text) === null) {
-            $text = (string) preg_replace('/^(?:CARDNAME|it) deals (\w+) damage to defending player\b/', 'CARDNAME deals $1 damage to each opponent', $text);
+        if ((in_array($event, ['attacks', 'creature_attacks', 'creature_attacks_other', 'blocked', 'becomes_blocked'], true) || $event === 'attached_attacks' && str_contains($line, 'equipped creature attacks')) && self::effects($text) === null) {
+            $text = (string) preg_replace(['/^(?:CARDNAME|it) deals (\w+) damage to defending player\b/', '/\b(deals (?:\w+ damage|damage equal to [^.]+?)) to defending player\b/'], ['CARDNAME deals $1 damage to each opponent', '$1 to each opponent'], $text);
         }
         $kicked = false;
         if (in_array($event, ['enters', 'cast_self'], true) && ($result['kicker'] !== null && preg_match('/^if it was kicked, (.+)$/', $text, $match)

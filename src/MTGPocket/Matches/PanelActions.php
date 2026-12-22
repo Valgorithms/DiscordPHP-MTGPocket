@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace MTGPocket\Matches;
 
-use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\OptionalChoices;
@@ -102,6 +101,7 @@ final class PanelActions
             'play' => $this->play($matchId, $playerId, ...array_pad(explode(':', (string) ($values[0] ?? '0'), 2), 2, '')),
             'x' => $this->castStep($matchId, $playerId, fn (array $cast) => ['x' => max(0, (int) ($values[0] ?? 0))] + $cast),
             'tgt' => $this->castStep($matchId, $playerId, fn (array $cast) => ['targets' => [...(array) ($cast['targets'] ?? []), (string) ($values[0] ?? '')]] + $cast),
+            'abilityx' => $this->activateStep($matchId, $playerId, null, null, max(0, (int) ($values[0] ?? 0))),
             'ability' => $this->ability($matchId, $playerId, (string) ($values[0] ?? '')),
             'atgt' => $this->activateStep($matchId, $playerId, (string) ($values[0] ?? '')),
             'trig' => $this->triggerStep($matchId, $playerId, (string) ($values[0] ?? '')),
@@ -208,7 +208,7 @@ final class PanelActions
         $options = Game::castOptions('md');
 
         return $this->castStep($matchId, $playerId, fn () => ['id' => $choice['object'], 'how' => 'md', 'targets' => [], 'madnessChoiceId' => $choiceId]
-            + (self::xCount($card, $options) > 0 ? [] : ['x' => 0]));
+            + (Game::castLeavesX($card, $options) ? [] : ['x' => 0]));
     }
 
     private function play(string $matchId, string $playerId, string $id, string $how): array
@@ -218,13 +218,16 @@ final class PanelActions
         $card = ($match->game?->objects[$id] ?? throw new GameException('That card is not in your hand.'))->printed();
         $options = in_array($how, Game::SPECIAL_PLAYS, true) ? null : Game::castOptions($how);
 
-        if ($options !== null && ! $card->isLand() && (self::xCount($card, $options) > 0 || count(Game::castTargetKinds($card, $options, $match->game)) > 0)) {
+        if ($options === null && Game::castLeavesX($card, $how)) {
+            return $this->castStep($matchId, $playerId, fn () => ['id' => $id, 'how' => $how, 'targets' => []]);
+        }
+        if ($options !== null && ! $card->isLand() && (Game::castLeavesX($card, $options) || count(Game::castTargetKinds($card, $options, $match->game)) > 0)) {
             $seat = $match->game->seatOf($playerId);
             if ($seat === null || ! $match->game->canCast($seat, $id, $how)) {
                 throw new GameException("You cannot cast {$card->name} that way now.");
             }
 
-            return $this->castStep($matchId, $playerId, fn () => ['id' => $id, 'how' => $how, 'targets' => []] + (self::xCount($card, $options) > 0 ? [] : ['x' => 0]));
+            return $this->castStep($matchId, $playerId, fn () => ['id' => $id, 'how' => $how, 'targets' => []] + (Game::castLeavesX($card, $options) ? [] : ['x' => 0]));
         }
 
         return [$this->matches->act($matchId, $playerId, function (Game $game, int $seat, MatchRecord $match) use ($id, $how, $card, $playerId): void {
@@ -247,19 +250,6 @@ final class PanelActions
     }
 
     /**
-     * How many X a spell's cost has, cast a given way.
-     *
-     * @param CardDefinition $card
-     * @param array                           $options
-     *
-     * @return int
-     */
-    public static function xCount(CardDefinition $card, array $options): int
-    {
-        return \MTGPocket\Game\Mana\ManaCost::parse(Game::castCost($card, $options))->xCount;
-    }
-
-    /**
      * Records one more pick for the spell being cast, and casts it once
      * everything is picked.
      *
@@ -274,7 +264,7 @@ final class PanelActions
         $game = $this->matches->find($matchId)?->game;
         $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($change, $game) {
             $choice['cast'] = $cast = $change((array) ($choice['cast'] ?? []));
-            if (isset($cast['id'], $cast['x'], $game->objects[(int) $cast['id']])) {
+            if (isset($cast['id'], $cast['x'], $game->objects[(int) $cast['id']]) && ! in_array($cast['how'] ?? '', Game::SPECIAL_PLAYS, true)) {
                 $choice['cast']['targets'] = Game::castWithoutMore($game->objects[(int) $cast['id']]->printed(), (string) ($cast['how'] ?? ''), (int) $cast['x'], array_values($cast['targets'] ?? []));
             }
 
@@ -283,6 +273,11 @@ final class PanelActions
         $cast = $match->choice($playerId)['cast'];
         if (! isset($cast['id'])) {
             throw new GameException('Pick the spell to cast first.');
+        }
+        if (in_array($cast['how'] ?? '', Game::SPECIAL_PLAYS, true)) {
+            // Cycling or suspend with an X.
+            return ! isset($cast['x']) ? [$match, false] : $this->finish($matchId, $playerId, 'cast', fn (Game $game, int $seat) => $cast['how'] === 'cycle'
+                ? $game->cycle($seat, (int) $cast['id'], (int) $cast['x']) : $game->suspend($seat, (int) $cast['id'], (int) $cast['x']));
         }
         $card = $match->game->objects[(int) $cast['id']]->printed();
         $options = Game::castOptions((string) ($cast['how'] ?? ''));
@@ -332,26 +327,28 @@ final class PanelActions
     }
 
     /**
-     * Records one more target for the ability being activated, and
-     * activates it once every target is picked.
+     * Records one more pick for the ability being activated, its X or a
+     * target, and activates it once everything is picked.
      *
      * @param string      $matchId
      * @param string      $playerId
      * @param string|null $target
      * @param array|null  $start    A new ability to start on.
+     * @param int|null    $x
      *
      * @return array{0: MatchRecord, 1: bool}
      */
-    private function activateStep(string $matchId, string $playerId, ?string $target, ?array $start = null): array
+    private function activateStep(string $matchId, string $playerId, ?string $target, ?array $start = null, ?int $x = null): array
     {
         $game = $this->matches->find($matchId)?->game;
-        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($target, $start, $game) {
+        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($target, $start, $game, $x) {
             $activate = $start ?? (array) ($choice['activate'] ?? []);
+            if ($x !== null) {
+                $activate = ['x' => $x, 'targets' => []] + $activate;
+            }
             if ($target !== null) {
-                $activate['targets'] = Game::withoutMore(
-                    isset($activate['id'], $game->objects[(int) $activate['id']]) ? $game->objects[(int) $activate['id']]->definition()->activated[(int) $activate['index']]['effects'] ?? [] : [],
-                    [...(array) ($activate['targets'] ?? []), $target],
-                );
+                $activate['targets'] = isset($activate['id'], $game->objects[(int) $activate['id']])
+                    ? $game->activateWithoutMore((int) $activate['id'], (int) $activate['index'], $activate['x'] ?? null, [...(array) ($activate['targets'] ?? []), $target]) : [];
             }
             $choice['activate'] = $activate;
 
@@ -361,13 +358,15 @@ final class PanelActions
         if (! isset($activate['id'])) {
             throw new GameException('Pick the ability to activate first.');
         }
-        $ability = $match->game->objects[(int) $activate['id']]->definition()->activated[(int) $activate['index']] ?? [];
-        $needed = count(array_filter((array) ($ability['effects'] ?? []), fn (array $effect) => isset($effect['target'])));
-        if (count($activate['targets']) < $needed) {
+        [$id, $index] = [(int) $activate['id'], (int) $activate['index']];
+        $seat = $match->game->seatOf($playerId);
+        // What can't be activated is refused by the game, with its reason.
+        if ($seat !== null && $match->game->canActivate($seat, $id, $index)
+            && ($match->game->abilityLeavesX($id, $index) && ! isset($activate['x']) || count($activate['targets']) < count($match->game->abilityKinds($seat, $id, $index, $activate['x'] ?? null)))) {
             return [$match, false];
         }
 
-        return $this->finish($matchId, $playerId, 'activate', fn (Game $game, int $seat) => $game->activate($seat, (int) $activate['id'], (int) $activate['index'], array_values($activate['targets'])));
+        return $this->finish($matchId, $playerId, 'activate', fn (Game $game, int $seat) => $game->activate($seat, $id, $index, array_values($activate['targets']), $activate['x'] ?? null));
     }
 
     /**

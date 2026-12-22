@@ -2122,6 +2122,67 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame([true, true], array_map(fn (int $id) => $match->game->objects[$id]->tapped, $theirs));
     }
 
+    /** X is asked for first, then as many targets; cycling asks for its X too, and so does a payment as something resolves. */
+    public function testXIsPickedInThePanel(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $made = $theirs = [];
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$made, &$theirs): void {
+            for ($i = 0; $i < 6; $i++) {
+                $game->addCard($seat, $this->pocket->deckBuilder->cardData('basic:Mountain'), GameObject::BATTLEFIELD);
+            }
+            for ($i = 0; $i < 2; $i++) {
+                $theirs[] = $game->addCard(1 - $seat, ['name' => "Clay Bear {$i}", 'type' => 'Creature — Bear', 'manaCost' => '{0}', 'power' => '2', 'toughness' => '2'], GameObject::BATTLEFIELD)->id;
+            }
+            $made['tapper'] = $game->addCard($seat, ['name' => 'Many Fingers', 'type' => 'Artifact', 'text' => '{X}, {T}: Tap X target creatures.', 'manaCost' => '{0}'], GameObject::BATTLEFIELD)->id;
+            $made['cycled'] = $game->addCard($seat, ['name' => 'Many Wheels', 'type' => 'Enchantment', 'text' => "Cycling {X}\nWhen you cycle this card, you gain X life.", 'manaCost' => '{9}'], GameObject::HAND)->id;
+            $made['asks'] = $game->addCard($seat, ['name' => 'Many Coins', 'type' => 'Artifact', 'text' => 'When this artifact enters, you may pay {X}. If you do, you gain X life.', 'manaCost' => '{0}'], GameObject::HAND)->id;
+        });
+        $life = $match->game->players[$seat]->life;
+        $resolve = function () use ($panel, &$match): void {
+            while ($match->game->stack !== [] && $match->game->choiceAwaiting() === null) {
+                [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+            }
+        };
+        $offered = function () use (&$match, $player): string {
+            return (string) json_encode(MatchMessageBuilder::actions($match, $player));
+        };
+
+        [$match, $changed] = $panel->run($match->id, $player, 'ability', [], ["{$made['tapper']}.0"]);
+        $this->assertFalse($changed);
+        $this->assertStringContainsString('X = 2', $offered());
+        $this->assertStringNotContainsString('X = 3', $offered(), 'There are only two to tap.');
+        [$match, $changed] = $panel->run($match->id, $player, 'abilityx', [], ['2']);
+        $this->assertFalse($changed, 'Two targets are asked for.');
+        foreach ($theirs as $n => $id) {
+            $this->assertStringContainsString("o:{$id}", $offered());
+            [$match, $changed] = $panel->run($match->id, $player, 'atgt', [], ["o:{$id}"]);
+            $this->assertSame($n === 1, $changed);
+        }
+        $resolve();
+        $this->assertSame([true, true], array_map(fn (int $id) => $match->game->objects[$id]->tapped, $theirs));
+
+        [$match, $changed] = $panel->run($match->id, $player, 'play', [], ["{$made['cycled']}:cycle"]);
+        $this->assertFalse($changed);
+        $this->assertStringContainsString('X = 4', $offered());
+        [$match, $changed] = $panel->run($match->id, $player, 'x', [], ['1']);
+        $this->assertTrue($changed);
+        $resolve();
+        $this->assertSame([$life + 1, GameObject::GRAVEYARD], [$match->game->players[$seat]->life, $match->game->objects[$made['cycled']]->zone]);
+
+        [$match] = $panel->run($match->id, $player, 'play', [], [(string) $made['asks']]);
+        $resolve();
+        $this->assertStringContainsString('Do not pay', $offered());
+        [$match] = $panel->run($match->id, $player, 'word', [(string) $match->game->choiceAwaiting()['id']], ['3']);
+        $resolve();
+        $this->assertSame($life + 4, $match->game->players[$seat]->life);
+    }
+
     /** As many as the player likes, up to a number, or none. */
     public function testDiscardingUpToANumberInThePanel(): void
     {

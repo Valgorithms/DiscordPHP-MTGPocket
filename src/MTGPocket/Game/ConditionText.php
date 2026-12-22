@@ -582,6 +582,8 @@ trait ConditionText
     private static function conditionalEffects(string $sentence): ?array
     {
         [$does, $if] = self::underCondition($sentence, self::condition(...), 'if|unless') ?? [null, ''];
+        // `If X is 10 or more, also create …`: after what came before, as always.
+        $does = $does === null ? null : (string) preg_replace('/^(CARDNAME )?also /', '$1', $does);
         if ($does === null || str_starts_with($does, 'instead') || str_ends_with($does, 'instead') || ($effects = self::sentenceEffects($does)) === null
             // `Draw a card and lose 1 life unless …` would not say how much waits.
             || ! str_starts_with($sentence, 'If ') && count($effects) !== 1

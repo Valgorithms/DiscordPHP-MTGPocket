@@ -525,6 +525,8 @@ final class PracticeBot
         return match ($choice['why']) {
             'mana' => self::neededColor($game, $seat, $choice['options']),
             'share' => (string) self::share($game, $seat, $choice),
+            // As much as it can.
+            'x' => $choice['options'][count($choice['options']) - 1],
             default => $choice['options'][0] ?? 'Lightning Bolt',
         };
     }

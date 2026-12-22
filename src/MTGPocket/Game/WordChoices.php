@@ -38,6 +38,8 @@ trait WordChoices
         'word' => [], 'number' => [], 'ability' => [],
         // How much of what is divided one target gets; see Dividing.
         'share' => [],
+        // The X of a cost that may be paid, or `no`; see ChosenX.
+        'x' => [],
     ];
 
     /** Subtypes a card can have that are no creature types. */
@@ -382,6 +384,8 @@ trait WordChoices
         }
         if ($choice['why'] === 'share') {
             $this->log("{$this->players[$seat]->name} gives {$word} of {$choice['left']} to {$this->describeTarget($choice['aim'])} with {$choice['label']}.");
+        } elseif ($choice['why'] === 'x') {
+            $this->log("{$this->players[$seat]->name} ".($word === 'no' ? 'does not pay' : "chooses X = {$word}")." for {$choice['label']}.");
         } elseif (! in_array($choice['why'], ['name', 'mana'], true)) {
             $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : $word)." for {$choice['label']}.");
         }
@@ -395,7 +399,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);
