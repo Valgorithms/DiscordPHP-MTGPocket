@@ -458,6 +458,7 @@ final class TextParser
         ];
         $spell = ! $card->isPermanentCard();
         self::$creature = $card->is('Creature');
+        self::$manaX = str_contains((string) ($card->card['manaCost'] ?? ''), '{X}');
         self::$subtypes = $card->subtypes;
         $lines = self::lines($card);
         if ($card->isBattle() && in_array('Siege', $card->subtypes, true)) {
@@ -1044,13 +1045,6 @@ final class TextParser
                     continue;
                 }
             }
-            // `Kicker—Sacrifice an artifact or creature.`: paid like bargain, by sacrificing one; see Game::bargainFodder().
-            if (preg_match('/^Kicker—Sacrifice an? (artifact|creature|enchantment)(?: or (artifact|creature|enchantment))?\.$/u', $line, $sacrifice)) {
-                $result['keywords'][] = 'bargain';
-                $result['altCosts']['bargain'] = ucfirst($sacrifice[1]).(isset($sacrifice[2]) ? '|'.ucfirst($sacrifice[2]) : '');
-
-                continue;
-            }
             // Snuff Out: `If you control a Swamp, you may pay 4 life rather than pay CARDNAME's mana cost.`, and casting free if you control a Dragon.
             if (preg_match("/^(?:If you control an? ([A-Z][a-z]+), you may (?:pay (\\w+) life rather than pay CARDNAME's mana cost|cast CARDNAME without paying its mana cost)|You may cast CARDNAME without paying its mana cost if you control an? ([A-Z][a-z]+))\\.$/", $line, $pitch)
                 && (($pitch[2] ?? '') === '' || is_int(self::amount($pitch[2])))) {
@@ -1305,7 +1299,7 @@ final class TextParser
             || isset($result['altCosts']['mastery']) && preg_match('/^If the (\\S+) cost was paid, (.+)$/', $sentence, $paid) && $paid[1] === $result['altCosts']['mastery']) {
             // Surge and spectacle read as kicked (see Game::cast()).
             $match = [$paid[0], $paid[2]];
-        } elseif (($result['kicker'] === null && ! isset($result['altCosts']['bargain']) || ! preg_match('/^If CARDNAME was kicked, (.+)$/', $sentence, $match))
+        } elseif (($result['kicker'] === null || ! preg_match('/^If CARDNAME was kicked, (.+)$/', $sentence, $match))
             && (! isset($result['altCosts']['teamwork']) || ! preg_match('/^If CARDNAME was cast using teamwork, (.+)$/', $sentence, $match))
             && (! in_array('bargain', $result['keywords'], true) || ! preg_match('/^If CARDNAME was bargained, (.+)$/', $sentence, $match))
             && (! isset($result['altCosts']['evidence']) || ! preg_match('/^If evidence was collected, (.+)$/', $sentence, $match))) {
@@ -1342,6 +1336,11 @@ final class TextParser
         if (! $unkicked && preg_match('/^(?|instead (.+)|(.+) instead)$/', $match[1], $instead) && ($last = array_key_last($result['effects'])) !== null
             && ($alt = self::effects(ucfirst($instead[1]).'.')) !== null && count($alt) === 1 && ($alt[0]['type'] === $result['effects'][$last]['type'] || self::isSearch($alt[0]) && self::isSearch($result['effects'][$last]))
             && ! isset($result['effects'][$last]['kicked']) && ! isset($result['effects'][$last]['unkicked'])) {
+            if (($alt[0]['sameTarget'] ?? false) && isset($result['effects'][$last]['target'])) {
+                // The target of what is not done now is this one's.
+                unset($alt[0]['sameTarget']);
+                $alt[0]['target'] = $result['effects'][$last]['target'];
+            }
             $result['effects'][$last]['unkicked'] = true;
             $result['effects'][] = $alt[0] + ['kicked' => true];
 
@@ -1437,6 +1436,34 @@ final class TextParser
             '/\b(get)(s?)( [+-]\w+\/[+-]\w+) until end of turn and must be blocked this turn if able\b/',
             '/\b(gains? [^.,"]+?) until end of turn and must be blocked this turn if able\b/',
         ], ['$1$2$3 and gain$2 must be blocked if able until end of turn', '$1 and must be blocked if able until end of turn'], $text);
+        // `If CARDNAME was kicked, it also deals 4 damage to target player.`
+        $text = (string) preg_replace('/\b(If CARDNAME was kicked, (?:it|CARDNAME)) also (?=deals\b)/', '$1 ', $text);
+        // What an additional cost was paid with, and whether it was; see optionalCost().
+        if (str_contains($text, 'additional cost to cast CARDNAME')) {
+            $text = (string) preg_replace([
+                '/^(As an additional cost to cast CARDNAME, you may) (?:reveal an? (\w+) card from your hand or choose an? \2 you control)\.$/m',
+                '/\bIf you revealed an? (\w+) card or chose an? \1 as you cast CARDNAME, (.+) equal to the power of that card or creature instead\./',
+                '/\bthe power of the creature you chose or the card you revealed\b/',
+                '/\bthe creature tapped to pay CARDNAME\'s additional cost\b/',
+                '/^(As an additional cost to cast CARDNAME, you may [^.]+) and copy CARDNAME\b/m',
+            ], ['$1 behold a $2.', 'If a $1 was beheld, $2 to that permanent equal to the revealed card\'s power instead.', 'the revealed card\'s power', 'each creature tapped this way', '$1'], $text);
+            if (preg_match('/^As an additional cost to cast CARDNAME, you may /m', $text)) {
+                // One mode, or all with it paid, as entwine says it.
+                $text = (string) preg_replace("/^As an additional cost to cast CARDNAME, you may ([^.]+)\.\n(Choose one)\. If CARDNAME's additional cost was paid, choose both instead\./m", "Entwine—$1.\n$2 —", $text);
+                $text = (string) preg_replace_callback("/([^.\n ][^.\n]*) instead if CARDNAME's additional cost was paid\./", fn (array $m) => 'If CARDNAME was kicked, '.(str_starts_with($m[1], 'CARDNAME') ? $m[1] : lcfirst($m[1])).' instead.', $text);
+                $text = (string) preg_replace("/\b([Ii]f) CARDNAME's additional cost was paid\b/", '$1 CARDNAME was kicked', $text);
+            }
+        }
+        // `Exile the top two cards of your library. If CARDNAME was kicked, exile the top three cards instead.`: one more for it.
+        $text = (string) preg_replace('/\b(Exile the top) two (cards of your library)\. If CARDNAME was kicked, exile the top three cards instead\./', '$1 X $2, where X is 2 plus the number of times CARDNAME was kicked.', $text);
+        // `Target creature gets +3/+0 until end of turn. For each Spirit sacrificed this way, that creature gets an additional +3/+0 until end of turn.`, `loses 2 life plus 2 life for each Spirit sacrificed this way`
+        $often = fn (string $n): string => ['1' => 'one time', '2' => 'twice', '3' => 'three times', '4' => 'four times'][$n] ?? "{$n} times";
+        $text = (string) preg_replace_callback(
+            '/\bgets \+(\d)\/\+0 until end of turn\. For each ([\w ]+ this way), that creature gets an additional \+\1\/\+0 until end of turn\.|\bloses (\d) life plus \3 life for each ([\w ]+ this way)\./',
+            fn (array $m) => $m[1] !== '' ? "gets +X/+0 until end of turn, where X is {$m[1]} plus {$often($m[1])} the number of ".self::manyOf($m[2]).'.' : "loses X life, where X is {$m[3]} plus {$often($m[3])} the number of ".self::manyOf($m[4]).'.',
+            $text
+        );
+        $text = (string) preg_replace('/\b(loses X life), (where X is [^.]+)\. You gain that much life\./', '$1 and you gain X life, $2.', $text);
         // `up to two target creature cards each with mana value 2 or less`
         $text = (string) preg_replace('/\b(target [\w ]+ cards) each (?=with )/', '$1 ', $text);
         // `As long as …, you may play the top card of your library.`
@@ -2220,7 +2247,9 @@ final class TextParser
             return true;
         }
         // Fortified Beachhead: `As CARDNAME enters, you may reveal a Soldier card from your hand. CARDNAME enters tapped unless you revealed a Soldier card this way or you control a Soldier.`
-        if (preg_match('/^As CARDNAME enters, you may reveal an? ([A-Z][a-z]+) card from your hand\. CARDNAME enters tapped unless you revealed an? \1 card this way or you control an? \1\.?$/', $line, $match)) {
+        // Theorist's Sanctum: `As CARDNAME enters, you may behold a Jace. If you don't, CARDNAME enters tapped.`
+        if (preg_match('/^As CARDNAME enters, you may reveal an? ([A-Z][a-z]+) card from your hand\. CARDNAME enters tapped unless you revealed an? \1 card this way or you control an? \1\.?$/', $line, $match)
+            || preg_match('/^As CARDNAME enters, you may behold an? ([A-Z][a-z]+)\. If you don\'t, CARDNAME enters tapped\.$/', $line, $match)) {
             $result['tappedUnless'] = ['reveal' => $match[1], 'any' => [$match[1]]];
 
             return true;
@@ -2650,6 +2679,12 @@ final class TextParser
         return $word === 'Those' ? null : ObjectText::singular($word) ?? $word;
     }
 
+    /** `Spirit sacrificed this way`, said of several. */
+    private static function manyOf(string $one): string
+    {
+        return (string) preg_replace('/^((?:\w+ )*?\w+)(?= \w+ this way$)/', '$1s', $one);
+    }
+
     /**
      * `As an additional cost to cast this spell, sacrifice a creature.`,
      * `… discard a card.` or `… exile a creature card from your graveyard.`
@@ -2701,7 +2736,7 @@ final class TextParser
             return true;
         }
         if (! preg_match('/^As an additional cost to cast CARDNAME, (sacrifice a creature|sacrifice an artifact or creature|sacrifice an artifact|sacrifice a land|discard a card|exile a creature card from your graveyard|exile a card from your graveyard)(?: or pay ((?:\{[^}]+\})+))?\.?$/', $line, $m)) {
-            return preg_match('/^As an additional cost to cast CARDNAME, ([^.]+)\.$/', $line, $m) && self::additionalItems($m[1], $result);
+            return self::optionalCost($line, $result) || preg_match('/^As an additional cost to cast CARDNAME, ([^.]+)\.$/', $line, $m) && self::additionalItems($m[1], $result);
         }
         if (isset($m[2])) {
             $result['keywords'][] = "or pay {$m[2]}";
@@ -5413,6 +5448,10 @@ final class TextParser
         // Bolster (rule 701.39): counters on your creature with the least toughness.
         if (preg_match('/^bolster (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1])) && $n > 0) {
             return ['type' => 'bolster', 'amount' => $n];
+        }
+        // Blight N (Lorwyn Eclipsed); see OwnChoiceText for other players.
+        if (preg_match('/^blight (\d+)$/i', $s, $m)) {
+            return ['type' => 'counters', 'amount' => (int) $m[1], 'kind' => '-1/-1', 'among' => 'creature&you'];
         }
         if (preg_match('/^proliferate(?: (?:(twice)|(\w+) times))?$/i', $s, $m) && ($n = isset($m[1]) ? ($m[1] !== '' ? 2 : self::amount($m[2])) : 1) !== null) {
             return ['type' => 'proliferate'] + ($n === 1 ? [] : ['amount' => $n]);

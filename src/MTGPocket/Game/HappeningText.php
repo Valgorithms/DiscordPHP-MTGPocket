@@ -107,6 +107,7 @@ trait HappeningText
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['lose life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['collect evidence', 'did:evidence'],
         ['become the monarch', 'did:crowned'],
         ['take the initiative', 'did:led'],
         ['complete a dungeon', 'did:completed'],

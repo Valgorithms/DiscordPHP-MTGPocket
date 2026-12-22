@@ -1460,8 +1460,8 @@ final class Game
             $ways[] = implode(',', $base);
             if ($card->kicker !== null) {
                 $ways[] = implode(',', [...$base, 'kick']);
-                // Multikicker: twice or three times too.
-                foreach (in_array('multikicker', $card->keywords, true) ? [2, 3] : [] as $times) {
+                // Multikicker: more than once too.
+                foreach (in_array('multikicker', $card->keywords, true) ? range(2, 9) : [] as $times) {
                     $ways[] = implode(',', [...$base, "kick{$times}"]);
                 }
             }
@@ -1738,7 +1738,7 @@ final class Game
         $options = self::castOptions($how);
 
         return $this->withFace($id, $options['face'], fn (): bool => $this->whyNotCast($seat, $id, $options) === null && $this->hasCastTargets($seat, $id, $options)
-            && $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::aimsByX($card, $options) ? self::MOST_X : 0) !== []);
+            && $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::cheaperByX($card) || self::aimsByX($card, $options) ? self::MOST_X : 0) !== []);
     }
 
     /** Whether each target of a spell has something to choose; for `mana value X`, with an X its caster can pay. */
@@ -1843,13 +1843,13 @@ final class Game
         if ($options['evidence'] && (! isset($card->altCosts['evidence']) || $this->evidence($seat, $id, (int) $card->altCosts['evidence']) === null)) {
             return "{$card->name} cannot collect evidence now.";
         }
-        if ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && ! $options['team'] && $card->kicker === null) {
+        if (self::isKicked($options) && $card->kicker === null) {
             return "{$card->name} has no kicker.";
         }
         if ($options['gifted'] && ! isset($card->altCosts['gift'])) {
             return "{$card->name} has no gift.";
         }
-        if ($options['bargained'] && (! in_array('bargain', $card->keywords, true) || $this->bargainFodder($seat, $card) === null)) {
+        if ($options['bargained'] && (! in_array('bargain', $card->keywords, true) || $this->bargainFodder($seat) === null)) {
             return "{$card->name} cannot be bargained now.";
         }
         if ($options['casualty'] && (self::casualty($card) === 0 || $this->casualtyFodder($seat, self::casualty($card)) === null)) {
@@ -2137,7 +2137,7 @@ final class Game
         $card = self::faceOf($card, $how);
         $options = self::castOptions($how);
         // Additional costs: kicker, entwine and each Spree mode's.
-        $more = ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && ! $options['team'] ? str_repeat((string) $card->kicker, max(1, $options['kicks'])) : '').($options['entwined'] ? (string) $card->entwine : '').($options['buyback'] ? (string) ($card->altCosts['buyback'] ?? '') : '')
+        $more = (self::isKicked($options) ? str_repeat((string) $card->kicker, max(1, $options['kicks'])) : '').($options['entwined'] ? (string) $card->entwine : '').($options['buyback'] ? (string) ($card->altCosts['buyback'] ?? '') : '').($options['faceDown'] ? '' : $card->altCosts['waterbend'] ?? '')
             .implode('', array_map(fn ($mode) => $card->modes[(int) $mode]['cost'] ?? '', $options['modes']))
             .str_repeat((string) ($card->altCosts['escalate'] ?? ''), max(0, count($options['modes']) - 1));
         if ($options['rebound'] || in_array($options['exiled'], ['plot', 'suspended', 'cascade', 'free'], true)) {
@@ -2266,7 +2266,12 @@ final class Game
                 $tax -= (int) $m[1] * $this->quantity($m[2], $this->objects[$id], $seat);
             }
             if (preg_match('/^costs (\d+) less for each (\w+)$/', $keyword, $m)) {
-                $tax -= (int) $m[1] * $this->costCount($seat, $id, $m[2]);
+                // `for each creature sacrificed this way`: as many as are chosen for the cost.
+                $tax -= (int) $m[1] * match ($m[2]) {
+                    'x' => $x,
+                    'kick' => $options['kicks'],
+                    default => $this->costCount($seat, $id, $m[2]),
+                };
             }
             if (preg_match('/^costs (\d+) less if you control (.+)$/', $keyword, $m)
                 && array_filter($this->permanents($seat), fn (GameObject $o) => match ($m[2]) {
@@ -2329,6 +2334,21 @@ final class Game
         }
         $convoke = ! $options['faceDown'] && in_array('convoke', $card->keywords, true);
         $improvise = ! $options['faceDown'] && in_array('improvise', $card->keywords, true);
+        // Waterbend (TLA): that much generic mana can be paid by tapping artifacts and creatures; as few as it takes.
+        if (! $options['faceDown'] && ($water = $card->altCosts['waterbend'] ?? (self::isKicked($options) && in_array('waterbend', $card->keywords, true) ? $card->kicker : null)) !== null) {
+            $most = $water === '{X}' ? $x : (int) trim($water, '{}');
+            $helpers = array_filter($this->permanents($seat), fn (GameObject $o) => ! $o->tapped && ! in_array($o->id, $without, true) && ($this->isCreature($o) || $o->definition()->is('Artifact')));
+            usort($helpers, fn (GameObject $a, GameObject $b) => [$a->definition()->manaAbility !== null, $this->isCreature($a) ? $this->power($a) : -1] <=> [$b->definition()->manaAbility !== null, $this->isCreature($b) ? $this->power($b) : -1]);
+            for ($n = 0; $n <= min($most, count($helpers)); $n++) {
+                $tapped = array_map(fn (GameObject $o) => $o->id, array_slice($helpers, 0, $n));
+                $payment = $this->payFor($seat, $cost, $wardLife, [...$without, ...$tapped], $x, $tax - $n, $convoke, $improvise);
+                if ($payment !== null) {
+                    return ['tap' => [...$payment['tap'], ...$tapped], 'ways' => $payment['ways'] + array_fill_keys($tapped, ['convoke' => true])] + $payment;
+                }
+            }
+
+            return null;
+        }
         // Delve (rule 702.66): cards exiled from your graveyard pay for generic mana, as many as can help.
         if (! $options['faceDown'] && in_array('delve', $card->keywords, true)) {
             $generic = max(0, (ManaCost::parse($cost)->payments($x)[0]['mana']['generic'] ?? 0) + $tax);
@@ -2638,6 +2658,10 @@ final class Game
         // Sunburst (rule 702.44): how many colors of mana were spent.
         $colorsSpent = count(array_intersect(['W', 'U', 'B', 'R', 'G'], [...array_values($payment['made'] ?? []), ...array_keys(array_filter($payment['pool'] ?? []))]));
         $this->startPaying($object);
+        if ($revealed !== null) {
+            // `damage equal to the power of that card or creature`
+            $this->happens('revealed', $seat, $revealed);
+        }
         if (($payment['delve'] ?? 0) > 0) {
             $delved = array_slice(array_values(array_diff($this->players[$seat]->graveyard, [$id])), 0, $payment['delve']);
             foreach ($delved as $delvedId) {
@@ -2652,8 +2676,9 @@ final class Game
                 $this->moveTo($this->objects[$exiled], GameObject::EXILE);
             }
             $this->log("{$this->players[$seat]->name} collects evidence, exiling ".count($evidence).' card'.(count($evidence) === 1 ? '' : 's').' from their graveyard.');
+            $this->tell('did:evidence', $seat);
         }
-        if ($options['bargained'] && ($fodder = $this->bargainFodder($seat, $card)) !== null) {
+        if ($options['bargained'] && ($fodder = $this->bargainFodder($seat)) !== null) {
             $this->log("{$this->players[$seat]->name} sacrifices {$fodder->name()} to bargain.");
             $this->sacrifice($fodder);
         }
@@ -3107,15 +3132,8 @@ final class Game
         return $total >= $n ? $picked : null;
     }
 
-    private function bargainFodder(int $seat, ?CardDefinition $card = null): ?GameObject
+    private function bargainFodder(int $seat): ?GameObject
     {
-        // `Kicker—Sacrifice an artifact or creature.`: only those types.
-        if (isset($card?->altCosts['bargain'])) {
-            $types = explode('|', $card->altCosts['bargain']);
-
-            return $this->weakest($seat, fn (GameObject $o) => array_filter($types, fn (string $type) => $o->definition()->is($type)) !== []);
-        }
-
         return $this->weakest($seat, fn (GameObject $o) => $o->definition()->isToken() || $o->definition()->is('Artifact') || $o->definition()->is('Enchantment'));
     }
 
@@ -3359,6 +3377,10 @@ final class Game
         for ($i = 0; $i < max(1, (int) ($item['kicks'] ?? 0)) && in_array('replicate', $card->keywords, true) && $item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false); $i++) {
             $this->copySpell($item, $seat, 'replicate');
         }
+        // `As an additional cost to cast CARDNAME, you may sacrifice one or more creatures. When you do, copy CARDNAME for each creature sacrificed this way.`
+        for ($i = 0; $i < (int) ($item['x'] ?? 0) && in_array('copied for each x', $card->keywords, true) && $item !== false && $item['object'] === $spell->id; $i++) {
+            $this->copySpell($item, $seat, 'copy');
+        }
         // Increment: `Whenever you cast a spell, if the amount of mana you spent is greater than this creature's power or toughness, put a +1/+1 counter on this creature.`
         // The mana spent is read as the spell's mana value with its X.
         $spent = $card->cost->manaValue($item !== false && $item['object'] === $spell->id ? (int) ($item['x'] ?? 0) : 0);
@@ -3381,7 +3403,7 @@ final class Game
         if ($from === GameObject::HAND) {
             $this->happens('cast_hand', $seat, $spell);
         }
-        $kicked = $card->kicker !== null && $item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false);
+        $kicked = $card->kicker !== null && ! in_array(TextParser::OPTIONAL_COST, $card->keywords, true) && $item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false);
         $events = [...($from === GameObject::GRAVEYARD ? ['cast_from_graveyard'] : []), ...($from === GameObject::EXILE ? ['cast_from_exile'] : []), ...($from !== GameObject::HAND ? ['cast_not_from_hand'] : []), ...($kicked ? ['cast_kicked'] : []), ...($caster->cast === 1 ? ['first_spell', ...($this->active !== $seat ? ['first_spell_opponent_turn'] : [])] : []), ...($caster->cast === 2 ? ['second_spell'] : []), ...($caster->cast === 3 ? ['third_spell'] : []), 'cast_spell', ($this->active !== $seat ? 'cast_spell_opponent_turn' : 'cast_spell_your_turn'), ...($card->isCreature() ? ['cast_creature'] : ['cast_noncreature']), ...($card->is('Artifact') ? ['cast_artifact'] : []), ...($card->is('Enchantment') ? ['cast_enchantment'] : []), ...($card->isPermanentCard() ? [] : ['cast_instant_sorcery']),
             ...(array_intersect(['Spirit', 'Arcane'], $card->subtypes) !== [] ? ['cast_spirit_arcane'] : []),
             ...array_map(fn (string $color) => "cast_color_{$color}", $card->colors), ...(count($card->colors) > 1 ? ['cast_multicolored'] : [])];

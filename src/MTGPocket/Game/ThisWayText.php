@@ -69,7 +69,8 @@ trait ThisWayText
         }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
         if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|land)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
-            return null;
+            // `Spirits sacrificed this way`
+            return preg_match("/^([A-Z]\\w+) ({$deeds}) this way$/", $text, $m) && ($what = self::whatFits($m[1], false)) !== null ? 'did '.self::DEEDS_DONE[$m[2]]." {{$what}}" : null;
         }
         $what = $m[2] === '' ? 'any' : $m[2];
         $more = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);
@@ -227,6 +228,17 @@ trait ThisWayText
                 return false;
             }
             $effects[] = ['type' => 'each_done', 'did' => 'did hurt {creature}', 'effects' => $found];
+
+            return true;
+        }
+        // `Put a +1/+1 counter on each creature tapped this way.`
+        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed) this way)$/', $sentence, $m)) {
+            $did = self::quantity("the number of {$m['what']}");
+            $found = $did === null || ! str_starts_with($did, 'did ') ? null : self::doneToOne("{$m['does']} that creature");
+            if ($found === null) {
+                return false;
+            }
+            $effects[] = ['type' => 'each_done', 'did' => $did, 'effects' => $found];
 
             return true;
         }

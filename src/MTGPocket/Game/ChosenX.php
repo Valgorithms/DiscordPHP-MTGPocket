@@ -282,6 +282,12 @@ trait ChosenX
         return [str_replace('{X}', "{{$x}}", self::specialCost($card, $how)), $x];
     }
 
+    /** Whether a card costs less for each object that its cost with an X takes: then more can be paid where less can't. */
+    private static function cheaperByX(CardDefinition $card): bool
+    {
+        return preg_grep('/^costs \d+ less for each x$/', $card->keywords) !== [];
+    }
+
     /** Whether what a spell targets, cast this way, depends on its X: `X target creatures`, `target creature with mana value X`. */
     private static function aimsByX(CardDefinition $card, array $options): bool
     {
@@ -311,7 +317,7 @@ trait ChosenX
         if ($this->objects[$id]->face === null && isset($this->objects[$id]->printed()->faces[$options['face']])) {
             return $this->withFace($id, $options['face'], fn () => $this->castXs($seat, $id, $options, $limit));
         }
-        $gaps = self::itemsLeaveX(self::itemsToCast($this->objects[$id]->printed(), $options), true);
+        $gaps = self::cheaperByX($this->objects[$id]->printed()) || self::itemsLeaveX(self::itemsToCast($this->objects[$id]->printed(), $options), true);
         $aims = self::aimsByX($this->objects[$id]->printed(), $options);
         $found = $aimed = [];
         for ($x = self::leastXToCast($this->objects[$id]->printed()); $x <= $limit; $x++) {

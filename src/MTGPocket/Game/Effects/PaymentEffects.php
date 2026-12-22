@@ -269,6 +269,7 @@ trait PaymentEffects
                     $this->moveTo($this->objects[$exiled], GameObject::EXILE);
                 }
                 $this->log("{$this->players[$fx->controller]->name} collects evidence {$m[1]} for {$fx->source->name()}.");
+                $this->tell('did:evidence', $fx->controller);
                 $this->afterPaying($fx->effect['then'], $fx->target);
             }
 

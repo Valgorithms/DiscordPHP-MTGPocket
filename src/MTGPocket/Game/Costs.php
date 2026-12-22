@@ -26,7 +26,7 @@ trait Costs
     /** Everything an item of a cost can have a player do. */
     private const array COST_DOES = [
         'sacrifice', 'exile', 'tap', 'untap', 'return', 'discard', 'discard_hand', 'exile_hand', 'put_back', 'reveal', 'exile_graveyard', 'bury',
-        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process',
+        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold',
     ];
 
     /** Whether something saved is a list of cost items. */
@@ -89,7 +89,15 @@ trait Costs
                         return null;
                     }
                 } else {
-                    $n = $item['do'] === 'discard_hand' ? count($picks) : $n;
+                    $n = match (true) {
+                        $item['do'] === 'discard_hand', $item['all'] ?? false => count($picks),
+                        // Any number of counters go on one permanent.
+                        $item['do'] === 'put' => min(1, $n),
+                        default => $n,
+                    };
+                    if ($item['do'] === 'put' && isset($item['most']) && $item['n'] > max([0, ...array_map(fn (GameObject $o) => $this->statistic($item['most'], "o:{$o->id}"), $picks)])) {
+                        return null;
+                    }
                     if (count($picks) < $n) {
                         return null;
                     }
@@ -131,6 +139,9 @@ trait Costs
             case 'put_back':
             case 'reveal':
                 return $cheapest($cards($player->hand), false);
+            case 'behold':
+                // A card in hand is only shown; one that is exiled comes from there first, too.
+                return [...$cheapest($cards($player->hand), false), ...array_values(array_filter($this->permanents($seat), $fits))];
             case 'exile_graveyard':
             case 'bury':
                 return $cheapest($cards($player->graveyard), true);
@@ -292,14 +303,27 @@ trait Costs
                         $this->moveTo($this->objects[$id], GameObject::EXILE);
                     }
                     $say("collects evidence {$item['n']}");
+                    $this->tell('did:evidence', $seat);
                     break;
                 case 'exert':
                     $source->frozen = true;
                     $say("exerts {$source->name()}");
                     break;
+                case 'behold':
+                    $say(($item['exile'] ?? false ? 'beholds and exiles' : 'beholds')." {$names}");
+                    foreach ($picks as $object) {
+                        // `the power of the creature you chose or the card you revealed`
+                        $this->happens('revealed', $seat, $object);
+                    }
+                    if ($item['exile'] ?? false) {
+                        $each(GameObject::EXILE);
+                    }
+                    break;
                 case 'put':
-                    $this->putCounters($picks[0], $item['kind'], $item['n'], paid: true);
-                    $say("puts {$item['n']} {$item['kind']} on {$names}");
+                    if ($picks !== []) {
+                        $this->putCounters($picks[0], $item['kind'], $item['n'], paid: true);
+                        $say("puts {$item['n']} {$item['kind']} on {$names}");
+                    }
                     break;
                 case 'remove':
                     $left = $item['n'];
@@ -316,6 +340,9 @@ trait Costs
                     }
                     break;
             }
+        }
+        if (in_array('forage', array_map(fn (array $paid) => $paid[0]['as'] ?? '', $plan), true)) {
+            $this->foraged($seat);
         }
         $this->exiler = $exiler;
 
@@ -359,14 +386,21 @@ trait Costs
                 'additional' => ! $orPaid,
                 'conditional', 'evoke' => $options['alt'] === $way,
                 'entwine' => $options['entwined'],
+                'kicker' => self::isKicked($options),
                 'flashback', 'buyback' => $options[$way],
                 default => false,
             }) {
-                array_push($owed, ...$items);
+                array_push($owed, ...($way === 'kicker' && $options['kicks'] > 1 ? array_map(fn (array $item) => ['n' => $item['n'] * $options['kicks']] + $item, $items) : $items));
             }
         }
 
         return $owed;
+    }
+
+    /** Whether a kicker is paid, and not something else that a card reads as one. */
+    private static function isKicked(array $options): bool
+    {
+        return $options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && ! $options['team'];
     }
 
     /**

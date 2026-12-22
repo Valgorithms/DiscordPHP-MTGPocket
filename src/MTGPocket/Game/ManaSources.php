@@ -131,6 +131,7 @@ trait ManaSources
             $off = min($generic, max(0, -$tax));
             [$mana, $tax] = [(string) preg_replace(['/\{\d+\}/', '/\{(?!\d+\}|[XC]\})[^}]+\}/'], ['{'.($generic - $off).'}', '{1}'], $mana), $tax < 0 && ! str_contains($mana, '{X}') ? 0 : $tax + $off];
         }
+        $mana = $this->lifeForMana($seat, $mana);
         $player = $this->players[$seat];
         $sources = [];
         foreach (array_diff_key($this->manaSources($seat), array_flip($without)) as $id => $source) {
@@ -191,6 +192,25 @@ trait ManaSources
         }
 
         return null;
+    }
+
+    /** A cost with the mana that a permanent lets 2 life be paid for as Phyrexian mana: `For each {B} in a cost, you may pay 2 life rather than pay that mana.` */
+    private function lifeForMana(int $seat, string $mana): string
+    {
+        foreach (preg_match('/\{[WUBRG]\}/', $mana) ? $this->permanents($seat) : [] as $permanent) {
+            foreach (preg_grep('/^life pays /', $permanent->definition()->keywords) as $rule) {
+                if (! $this->hasKeyword($permanent, $rule)) {
+                    continue;
+                }
+                preg_match('/^life pays (one )?\{(\w)\}(?: of (.+))?$/', $rule, $m);
+                if (isset($m[3]) && (($this->spending['do'] ?? '') !== 'cast' || ($this->spending['options']['faceDown'] ?? false) || ! $this->spending['object']->printed()->isPermanentCard() || ! $this->objectFits($this->spending['object'], $m[3], null, $permanent))) {
+                    continue;
+                }
+                $mana = (string) preg_replace("/\\{{$m[2]}\\}/", "{{$m[2]}/P}", $mana, $m[1] === '' ? -1 : 1);
+            }
+        }
+
+        return $mana;
     }
 
     /** One mana of any of several colors is one way, whichever ability makes it; those that cost nothing come first. */

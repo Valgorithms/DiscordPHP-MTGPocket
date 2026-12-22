@@ -7748,10 +7748,10 @@ final class ModernCardTextTest extends GameTestCase
         $game = $this->newGame();
         $this->lands(0, 'Mountain', 2);
         $stomp = $this->put(0, 'Stomp Lite', GameObject::HAND);
-        $this->assertFalse($game->canCast(0, $stomp, 'bargain'));
+        $this->assertFalse($game->canCast(0, $stomp, 'kick'));
         $bears = $game->addCard(0, self::card('Grizzly Bears'), GameObject::BATTLEFIELD);
         $life = $this->life(1);
-        $game->cast(0, $stomp, 0, ['p:1'], 'bargain');
+        $game->cast(0, $stomp, 0, ['p:1'], 'kick');
         $this->resolve();
         $this->assertSame(GameObject::GRAVEYARD, $bears->zone);
         $this->assertSame($life - 4, $this->life(1));
