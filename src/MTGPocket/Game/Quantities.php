@@ -518,6 +518,8 @@ trait Quantities
             foreach (['ifCondition', 'insteadIf'] as $if) {
                 if (is_string($effect[$if] ?? null)) {
                     $effect[$if] = (string) preg_replace("/(?<!did )\\b{$word} \{/", "{$one} {", $effect[$if]);
+                    // `if five or more mana was spent to cast that spell`: as it was cast, wherever it is by then.
+                    $effect[$if] = (string) preg_replace_callback("/(?<=^counts \d |^NOT counts \d |^ELSE counts \d ){$word} (spent_colors|spent)\b/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$if]);
                 }
             }
             foreach (['xIs', 'times'] as $count) {

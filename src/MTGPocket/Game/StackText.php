@@ -222,7 +222,7 @@ trait StackText
      */
     private static function doneOnStack(string $sentence): ?array
     {
-        $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: [^,.]+?)?)|(?<that>'.self::THAT.')';
+        $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if )[^,.]+?)?)|(?<that>'.self::THAT.')';
         $aim = function (array $m): ?array {
             if (($m['target'] ?? '') === '') {
                 return ['thatStack' => true];
@@ -250,8 +250,10 @@ trait StackText
         if (preg_match('/^the controller of target ([^,.]+? spell) copies it$/i', $sentence, $m) && ($kind = self::onStack($m[1])) !== null) {
             return ['type' => 'copy_spell', 'target' => $kind, 'by' => 'caster'];
         }
-        if (preg_match("/^counter (?<some>up to one )?(?:{$which})(?: unless (?:its|that ability's) controller pays (?<cost>(?:\\{[^{}]+\\})+))?$/i", $sentence, $m) && ($about = $aim($m)) !== null) {
-            return ['type' => 'counter'] + (($m['some'] ?? '') === '' ? $about : ['target' => '?'.($about['target'] ?? '')]) + (($m['cost'] ?? '') === '' ? [] : ['unless' => $m['cost']]);
+        if (preg_match("/^counter (?<some>up to one )?(?:{$which})(?: unless (?:its|that ability's) controller pays (?<cost>(?:\\{[^{}]+\\})+))?(?<free> if no (?:colored )?mana was spent to cast it)?$/i", $sentence, $m) && ($about = $aim($m)) !== null) {
+            $free = ($m['free'] ?? '') === '' ? [] : ['ifCondition' => (string) self::condition(str_replace([' if ', 'cast it'], ['', isset($about['target']) ? 'cast AIMED' : 'cast THAT'], $m['free']))];
+
+            return ['type' => 'counter'] + $free + (($m['some'] ?? '') === '' ? $about : ['target' => '?'.($about['target'] ?? '')]) + (($m['cost'] ?? '') === '' ? [] : ['unless' => $m['cost']]);
         }
         if (preg_match("/^(?:you may )?choose new targets for (?:{$which})$/i", $sentence, $m) && ($about = $aim($m)) !== null) {
             return ['type' => 'retarget'] + $about;
