@@ -299,8 +299,8 @@ trait DescribedText
             array_walk_recursive($part, function (&$value) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): void {
                 $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): string {
                     $count = $count === 'that named' ? ($names ? 'names chosen' : 'event named') : $count;
-                    if ($targets && $count === 'event named') {
-                        return 'target named';
+                    if ($targets && in_array($count, ['event named', 'event types'], true)) {
+                        return 'target '.substr($count, 6);
                     }
                     $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))

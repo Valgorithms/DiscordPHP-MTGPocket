@@ -30,7 +30,7 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
+    private const string RULES = '/^(?:no maximum hand size|look at top any time|play from top|lands from top|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
         .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|counters \{|tokens times |entering \{)/';
 
     /**
@@ -69,6 +69,8 @@ trait CommandText
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
         } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn| rather than only once| as though none of its loyalty abilities have been activated this turn)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
+        } elseif (preg_match('/^(You may cast spells from your hand) this turn( without paying their mana costs)$/i', $sentence, $m)) {
+            [$when, $rule] = ['this turn', ucfirst($m[1].$m[2])];
         } elseif (preg_match('/^(.*\bspells\b.* costs? \{.+ to cast) until your next turn$/i', $sentence, $m)) {
             [$when, $rule] = ['until your next turn', ucfirst($m[1])];
         } elseif (preg_match('/^(.*\b(?:spells|abilities) (?:you|your opponents) (?:cast|activate)) this turn ((?:that .+ )?costs? \{.+)$/i', $sentence, $m)) {

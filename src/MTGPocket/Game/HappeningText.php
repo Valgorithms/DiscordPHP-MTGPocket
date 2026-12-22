@@ -228,6 +228,10 @@ trait HappeningText
             $about = (string) preg_replace("/\\b(?:its|(?:that|the) (?:creature|permanent|artifact|land|enchantment|spell)'s) controller(?= (?:loses|discards|mills|sacrifices|draws|gains|may)|[.,])/", 'that player', $does);
             [$does, $told] = $about === $does ? [$does, $told] : [$about, $extra['by'] ?? 'any'];
             $whose = true;
+            // `When enchanted creature dies, exile the top card of its owner's library.`
+            if (preg_match("/\\bexile the top (?:\\w+ )?cards? of its owner's library/", $does) && ! str_contains($does, 'that player')) {
+                [$does, $told] = [str_replace("its owner's library", "that player's library", $does), 'owner'];
+            }
         }
         if (! preg_match('/\bthat player\b/', $does)) {
             return self::triggerBody($line, $event, $does, $extra, $result);
@@ -242,7 +246,7 @@ trait HappeningText
 
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
-        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b/', '', $does) : $does)
+        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
             || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, $told === 'owner' ? 'owner' : (isset($whose) ? 'whose' : true))) === null) {
             return false;
         }

@@ -454,7 +454,7 @@ final class Selector
             // A creature card's printed power or toughness.
             default => match (self::number($term)[0] ?? null) {
                 'mv' => self::compare($term, $card->cost->manaValue()),
-                null => self::isCalled($card, $term) || self::isChosen($card, $term),
+                null => self::isCalled($card, $term) || self::isChosen($card, $term) || preg_match('/^typed_is_(\d+)$/', $term, $m) && ((int) $m[1] & self::typesNumber($card)) !== 0,
                 'pow' => $card->isCreature() && is_numeric($card->power) && self::compare($term, (int) $card->power),
                 'tou' => $card->isCreature() && is_numeric($card->toughness) && self::compare($term, (int) $card->toughness),
                 default => false,
@@ -545,6 +545,23 @@ final class Selector
     public static function nameNumber(string $name): int
     {
         return $name === '' ? 0 : crc32(mb_strtolower($name));
+    }
+
+    /**
+     * The card types of a card as one number, each a bit of it: two cards share one when their numbers do (rule 205.2).
+     *
+     * @param CardDefinition $card
+     *
+     * @return int
+     */
+    public static function typesNumber(CardDefinition $card): int
+    {
+        $number = 0;
+        foreach (['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Land', 'Planeswalker', 'Sorcery', 'Kindred'] as $bit => $type) {
+            $number |= $card->is($type) || $type === 'Kindred' && $card->is('Tribal') ? 1 << $bit : 0;
+        }
+
+        return $number;
     }
 
     /**

@@ -590,6 +590,9 @@ trait AmountText
                 $text = (string) preg_replace('/(?<=where X is |equal to )its (power|toughness|mana value)\b/', "THAT's \$1", $text);
             }
         }
+        if (preg_match(self::ABOUT_ONE, $event) || preg_match(self::ABOUT_SPELL, $event)) {
+            $text = (string) preg_replace('/\b(shares? a card type with) (?:it|that (?:spell|card|creature|permanent))\b/', '$1 THAT', $text);
+        }
         if (preg_match('/dies/', $event)) {
             $text = (string) preg_replace('/\bthe (power|toughness|mana value) of the creature that died\b/', "THAT's $1", $text);
         }

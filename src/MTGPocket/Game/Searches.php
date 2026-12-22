@@ -294,6 +294,7 @@ trait Searches
                 $this->putOntoBattlefield($card, $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + $this->arrival(['attached' => false] + $effect, $fx));
             } elseif ($to !== 'top') {
                 $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]);
+                $card->exiledBy = $to === 'exile' && ($effect['down'] ?? false) ? 'face down' : $card->exiledBy;
             }
             $goes[$to.($tapped ? ' tapped' : '')][] = $card->printed()->name;
         }
@@ -305,7 +306,7 @@ trait Searches
         foreach ($goes as $to => $names) {
             $where = ['hand' => 'into their hand', 'top' => 'on top of it', 'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'battlefield' => 'onto the battlefield', 'battlefield tapped' => 'onto the battlefield tapped'][$to];
             // What nobody else gets to see is told to that player alone.
-            $seen = ($effect['reveal'] ?? false) || ! in_array($to, ['hand', 'top'], true);
+            $seen = ($effect['reveal'] ?? false) || ! in_array($to, ['hand', 'top'], true) && ! ($effect['down'] ?? false);
             $this->log($searches.' and puts '.($seen ? implode(', ', $names) : (count($names) === 1 ? 'a card' : count($names).' cards'))." {$where}.", $seat);
             if (! $seen) {
                 $this->note("{$player->name} finds ".implode(', ', $names).'.', $seat);

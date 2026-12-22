@@ -200,7 +200,7 @@ trait TriggerText
         ['/^Whenever you (?:cycle or )?discard an? (creature|land|artifact|enchantment|instant or sorcery) card, (.+)$/', 'you_discard_kind', ['not' => 'it|that card', 'extra' => ['objectKind' => '$1']]],
         ['/^Whenever an opponent (?:cycles or )?discards a card, (.+)$/', 'opponent_discards', ['not' => 'it|that card', 'player' => true]],
         // "One or more" triggers once for them all. A permanent is never discarded, so "another card" is any card.
-        ['/^Whenever you (?:cycle or )?discard (a card|another card|one or more cards), (.+)$/', [1, ['a card' => 'you_discard', 'another card' => 'you_discard', 'one or more cards' => 'you_discard_batch']]],
+        ['/^Whenever you (?:cycle or )?discard (a card|another card|one or more cards), (.+)$/', [1, ['a card' => 'you_discard', 'another card' => 'you_discard', 'one or more cards' => 'you_discard_batch']], ['not' => 'exiles? (?:it|that card)|(?:play|cast|reveal) that card']],
         // Mana abilities do not use the stack and never get to Game::activate().
         ["/^Whenever you activate (an ability that isn't a mana ability|an exhaust ability)(?: that isn't a mana ability)?, (.+)$/", [1, ['an ability that isn\'t a mana ability' => 'you_activate', 'an exhaust ability' => 'you_activate_exhaust']], ['not' => 'it|that ability']],
         // The Nth total mana spent this turn; see Game::pay().

@@ -41,7 +41,7 @@ trait BecomeText
     public const string LASTS = 'lasts: ';
 
     /** Phrases {@see withoutChanges()} may swap. */
-    private const string CHANGING = '/\b(?:becomes?|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+    private const string CHANGING = '/\b(?:becomes?|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|until CARDNAME is cast|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
 
     private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
 
@@ -121,7 +121,7 @@ trait BecomeText
         if (preg_match('/^(.+), where X is (.+?)( until end of turn)?$/', $clause, $m)) {
             [$clause, $where] = [$m[1].($m[3] ?? ''), $m[2]];
         }
-        if (preg_match('/^(.+?),? (until end of turn|until end of combat|until your next turn|for as long as .+)$/', $clause, $m) && $lasts === null) {
+        if (preg_match('/^(.+?),? (until end of turn|until end of combat|until your next turn|until CARDNAME is cast from exile|for as long as .+)$/', $clause, $m) && $lasts === null) {
             [$clause, $lasts] = [$m[1], $m[2]];
         }
         if (preg_match('/^(.+?) until end of turn((?:,? and|,) .+)$/', $clause, $m) && ($lasts === null || $lasts === 'until end of turn')) {
@@ -200,6 +200,7 @@ trait BecomeText
             $lasts === null => 'always',
             $lasts === 'until your next turn' => 'next turn',
             $lasts === 'until end of combat' => 'combat',
+            $lasts === 'until CARDNAME is cast from exile' => 'cast from exile',
             $lasts === 'for as long as CARDNAME remains on the battlefield' => 'stays',
             $lasts === 'for as long as CARDNAME remains tapped' => 'tapped',
             $lasts === 'for as long as you control CARDNAME' => 'controls',

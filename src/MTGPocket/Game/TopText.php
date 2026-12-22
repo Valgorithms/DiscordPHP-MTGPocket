@@ -170,7 +170,12 @@ trait TopText
         }
         $who = "(?<may>you may )?(?:(?<who>target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?";
         $text = (string) preg_replace('/\bthat many cards from the top of /i', 'the top that_many cards of ', $text);
-        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the top (?:card|(?<n>\\w+) cards) of (?<whose>your|their|that player's|target opponent's|target player's|each player's|that) library(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
+        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the top (?:card|(?<n>\\w+) cards) of (?<whose>your|their|that player's|an opponent's|target opponent's|target player's|each player's|that|its (?:owner|controller)'s) library(?<down> face down)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
+            if ($m['down'] !== '' && stripos($m['how'], 'exile') !== 0) {
+                return null;
+            }
+            // `You may look at that card for as long as it remains exiled. You may play …`: whoever may play it may look.
+            $m['then'] = (string) preg_replace('/^\\. You may look at (?:and (?=play )|(?:it|them|that card|those cards) for as long as (?:it|they|those cards) remains? exiled\\. (?:You may (?=play )))/', '. You may ', $m['then'], 1);
             $count = $m['n'] === '' ? 1 : ($m['n'] === 'that_many' ? ['xIs' => 'that_many'] : self::amount($m['n']));
             if ($m['x'] !== '') {
                 // Whose power "its" is, when nothing else was named: the card's own.
@@ -180,7 +185,7 @@ trait TopText
             if ($count === null || $count === 0) {
                 return null;
             }
-            $top = ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count];
+            $top = ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => true]);
         } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+)\$/i", $text, $m)) {
             $count = in_array($m['n'], ['a', 'an'], true) ? 1 : self::amount($m['n']);
             if ($m['x'] !== '') {
@@ -203,6 +208,7 @@ trait TopText
             $who === '' && $whose === 'your' => [],
             $who === '' && ($whose === "target opponent's" || $whose === "target player's") => ['whose' => 'target', 'target' => self::TARGETS[substr($whose, 0, -2)]],
             $who === '' && $whose === "each player's" => ['whose' => 'player'],
+            $who === '' && $whose === "an opponent's" => ['whose' => 'opponent'],
             $who === '' && $whose !== 'their' => ['whose' => 'target', 'sameTarget' => true],
             // `Whenever CARDNAME deals combat damage to a player, exile the top X cards of their library`
             $who === '' => ['whose' => 'target', 'sameTarget' => true],
@@ -302,7 +308,7 @@ trait TopText
             // `You may play one of those cards this turn.`, once they are exiled; see PlayText.
             $play = self::mayPlay($then);
             if ($play !== null) {
-                if ($top['how'] !== 'exile' && ($last === null || $acts[$last]['to'] !== 'exile') && $play[0]['lasts'] !== 'now' || isset($play[0]['linked']) || isset($play[0]['grave'])) {
+                if ($top['how'] !== 'exile' && ($last === null || $acts[$last]['to'] !== 'exile') && $play[0]['lasts'] !== 'now' || isset($play[0]['linked']) || array_intersect_key($play[0], self::PLAY_ZONES) !== []) {
                     return null;
                 }
                 [$rule, $length] = $play;

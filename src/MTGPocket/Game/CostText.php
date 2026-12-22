@@ -445,6 +445,7 @@ trait CostText
      */
     private static function castingCost(string $line, array &$result, bool $spell): bool
     {
+        [$whole, $atOnce] = [$line, false];
         if (preg_match('/^(Flashback|Buyback|Kicker|Replicate|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2], strtolower($m[1]) === 'flashback')) !== null) {
             $way = ['cumulative upkeep' => 'cumulative', 'megamorph' => 'morph', 'disguise' => 'morph'][strtolower($m[1])] ?? strtolower($m[1]);
             $way = $way === 'replicate' ? 'kicker' : $way;
@@ -478,6 +479,12 @@ trait CostText
 
             return true;
         }
+        // `If …, you may cast CARDNAME without paying its mana cost and as though it had flash.`
+        $line = (string) preg_replace('/^(If CARDNAME is [^.]+, you may cast )it( without paying its mana cost\b)/', '$1CARDNAME$2', $line);
+        if (str_contains($line, ' you may cast CARDNAME without paying its mana cost')) {
+            $line = (string) preg_replace('/^(If .+), you may cast CARDNAME without paying its mana cost( and as though it had flash)?\.$/', "$1, you may pay {0} rather than pay CARDNAME's mana cost.", $line, 1, $free);
+            $atOnce = $free === 1 && str_ends_with($whole, ' as though it had flash.');
+        }
         // `You may pay {B} rather than pay CARDNAME's mana cost if there are thirteen or more creatures on the battlefield.`
         $line = (string) preg_replace("/^You may (.+ rather than pay CARDNAME's mana cost) if (.+)\\.$/", 'If $2, you may $1.', $line);
         if (preg_match("/^(?:If (.+?), )?[Yy]ou may (.+) rather than pay CARDNAME's mana cost\\.$/", $line, $m) && ! isset($result['altCosts']['conditional']) && ($cost = self::costOf($m[2], true)) !== null
@@ -485,6 +492,9 @@ trait CostText
             $result['altCosts']['conditional'] = $cost['mana'];
             if ($m[1] !== '') {
                 $result['keywords'][] = "conditional when {$if}";
+                if ($atOnce) {
+                    $result['keywords'][] = "flash own if {$if}";
+                }
             }
             if ($cost['items'] !== []) {
                 $result['costItems']['conditional'] = $cost['items'];

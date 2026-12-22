@@ -173,6 +173,11 @@ trait Changes
         if ($lasts === null || in_array($lasts['until'], ['always', 'next turn', 'combat'], true)) {
             return true;
         }
+        if ($lasts['until'] === 'cast from exile') {
+            $by = $this->objects[$lasts['by']] ?? null;
+
+            return $by === null || $by->zone !== GameObject::STACK || ! str_starts_with((string) $by->castAs, GameObject::EXILE);
+        }
         if ($lasts['until'] === 'itself tapped') {
             return $object->tapped;
         }

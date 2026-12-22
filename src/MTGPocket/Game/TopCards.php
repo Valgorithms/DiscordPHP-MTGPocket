@@ -77,12 +77,15 @@ trait TopCards
             $many = count($cards) === 1 ? 'the top card' : 'the top '.count($cards).' cards';
             $this->log(match ($effect['how']) {
                 'look' => "{$this->players[$seat]->name} looks at {$many} of {$whose}.",
-                'exile' => "{$this->players[$seat]->name} exiles {$names} from the top of {$whose}.",
+                'exile' => "{$this->players[$seat]->name} exiles ".(($effect['down'] ?? false) ? "{$many} of {$whose} face down." : "{$names} from the top of {$whose}."),
                 default => count($cards) > 5 ? "{$this->players[$seat]->name} reveals {$many} of {$whose}".($hits === [] ? '.' : ', down to '.$this->objects[end($hits)]->printed()->name.'.') : "{$this->players[$seat]->name} reveals {$names} from the top of {$whose}.",
-            }, $seat, null, $effect['how'] === 'look' ? null : "{$this->players[$seat]->name} {$effect['how']}s {$names} from the top of {$whose}.");
+            }, $seat, null, $effect['how'] === 'look' || ($effect['down'] ?? false) ? null : "{$this->players[$seat]->name} {$effect['how']}s {$names} from the top of {$whose}.");
         }
         foreach ($effect['how'] === 'exile' ? $cards : [] as $id) {
             $this->moveTo($this->objects[$id], GameObject::EXILE);
+            if ($effect['down'] ?? false) {
+                $this->objects[$id]->exiledBy = 'face down';
+            }
         }
         foreach ($effect['how'] === 'reveal' ? $cards : [] as $id) {
             $this->happens('revealed', $owner, $this->objects[$id]);
@@ -208,7 +211,7 @@ trait TopCards
     private function countedSlot(array $slot, EffectContext $fx, int $x): array
     {
         foreach (array_intersect_key($slot, ['filter' => true, 'or' => true]) as $key => $filter) {
-            $slot[$key] = str_replace('named:CARDNAME', "named:{$fx->source->printed()->name}", $this->countedOut($filter, $fx->source, $fx->controller, $x, $fx->sourceIncarnation));
+            $slot[$key] = str_replace('named:CARDNAME', "named:{$fx->source->printed()->name}", $this->countedOut($filter, $fx->source, $fx->controller, $x, $fx->sourceIncarnation, $fx->target));
         }
         if (($slot['count'] ?? null) === 'X') {
             $slot['count'] = $x;

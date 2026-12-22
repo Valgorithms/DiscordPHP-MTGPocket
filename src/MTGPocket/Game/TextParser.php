@@ -1167,7 +1167,10 @@ final class TextParser
                 $result = self::toldAgain($card, $result);
             }
 
-            return $result;
+            return self::castCounted($result, $card);
+        }
+        if (self::$swapped === null) {
+            $result = self::castCounted($result, $card);
         }
         foreach (['triggered', 'activated'] as $kind) {
             $result[$kind] = array_map(fn (array $ability) => self::countingItself(self::copyingItself(self::tappingItself($ability))), $result[$kind]);
@@ -1554,6 +1557,36 @@ final class TextParser
         // `up to two target creature cards each with mana value 2 or less`
         $text = (string) preg_replace('/\b(target [\w ]+ cards) each (?=with )/', '$1 ', $text);
         // `As long as …, you may play the top card of your library.`
+        // `You may look at the top card of your library any time, and you may play lands from the top of your library.`: each on its own.
+        $text = (string) preg_replace('/^((?:[A-Z][a-z]+ — )?)(You may look at the top card of your library any time),? and (you may (?:play|cast) .+)$/m', "$1$2.\n$1Y\$3", $text);
+        $text = (string) preg_replace(['/^((?:[A-Z][a-z]+ — )?)Yyou may /m', '/\b(until end of turn, )(you may look at the top card of your library any time),? and (?=you may (?:play|cast) )/i'], ['$1You may ', '$1$2. Until end of turn, '], $text);
+        // `you may copy the exiled card. If you do, you may cast the copy`: that is one thing to do.
+        $text = (string) preg_replace('/\b(Y|y)ou may copy the exiled card\. If you do, you may cast the copy\b/', '$1Zcopy the exiled card. You may cast the copy', $text);
+        $text = str_replace(['YZcopy', 'yZcopy'], ['Copy', 'copy'], $text);
+        // `As long as CARDNAME is on the battlefield, you may cast Knight spells from your graveyard.`
+        $text = (string) preg_replace('/^As long as CARDNAME is on the battlefield, you may (?=cast|play)/m', 'You may ', $text);
+        // `sacrifice any number of other creatures, then draw X cards, where X is their total power`
+        $text = (string) preg_replace('/(\bsacrifices? any number of (?:other )?creatures\b[^.]*\bwhere X is )their (total power)\b/i', '$1the $2 of the sacrificed creatures', $text);
+        // `Whenever you discard a noncreature, nonland card, …`: both of it.
+        $text = (string) preg_replace('/^(When(?:ever)? [^,.]*\bnon-?\w+), (?=non-?\w+ (?:cards?|permanents?|spells?)\b)/m', '$1 ', $text);
+        $text = (string) preg_replace('/^(Whenever you discard an? (?:[\w ]+ )?card, (?:you may )?exile) that card\b/m', '$1 it', $text);
+        // `for each opponent, you may cast up to one target instant or sorcery card from that player's graveyard`: with two players there is one.
+        $text = (string) preg_replace('/\bfor each opponent, (?=you may cast up to one target [^.]+ from that player\'s graveyard)/', '', $text);
+        // `If that spell would be put into your graveyard, exile it instead.`: the spell, not what a trigger is about.
+        $text = (string) preg_replace('/^(Whenever (?:equipped|enchanted) creature .*\bspell(?: cast this way)? would be put into (?:your|a) graveyard, exile) it instead\b/m', '$1 that spell instead', $text);
+        // `Whenever one or more Rogues you control deal combat damage to a player, exile the top card of that player's library.`: the only opponent there is.
+        $text = (string) preg_replace('/^(Whenever one or more [^,.]+ you control deal combat damage to a player, (?:(?!that player)[^"])*?\bexile the top (?:\w+ )?cards? of )that player\'s library\b(?![^"]*\bthat player\b)/m', '$1an opponent\'s library', $text);
+        // `Cast any number of red instant and/or sorcery cards from your graveyard without paying their mana costs.`
+        $text = (string) preg_replace('/\bCast (any number of (?:[a-z]+ )*?instant and\/or sorcery) cards( from your graveyard without paying their mana costs)\./', 'You may cast $1 spells$2.', $text);
+        // `Choose target artifact card in your graveyard. You may cast that card this turn.`
+        $text = (string) preg_replace('/\bChoose (target [^.]+? card) in (your graveyard)\. (If [^.,]+, )?you may (cast|play) that card\b/i', '$3you may $4 $1 from $2', $text);
+        $text = (string) preg_replace('/(?<=: )(if|you) /', '$1 ', $text);
+        // `Whenever you discard a card, you may exile that card from your graveyard.`; each of them, when there are more.
+        $text = (string) preg_replace(['/^(Whenever you discard a card, (?:you may )?exile (?:that card|it)) from your graveyard\b/m', '/^Whenever you discard one or more cards, exile them from your graveyard\.$/m'], ['$1', 'Whenever you discard a card, exile it.'], $text);
+        // `Shuffle your library, then exile the top card.`
+        $text = (string) preg_replace('/\b(shuffle your library, then (?:exile|reveal) the top card)\./i', '$1 of your library.', $text);
+        // `exile cards equal to its power from the top of its owner's library`
+        $text = (string) preg_replace('/\b(exiles?|mills?|reveals?) cards equal to ([^.,]+?) from the top of ([^.,]+? library)\b/', '$1 the top X cards of $3, where X is $2', $text);
         $text = (string) preg_replace('/\b(you may) play the top card of your library\.$/im', '$1 play lands and cast spells from the top of your library.', $text);
         $text = implode("\n", array_map(self::shufflingItself(...), explode("\n", $text)));
         $text = (string) preg_replace([
@@ -3319,15 +3352,8 @@ final class TextParser
         foreach (array_map('trim', explode(',', $match[1])) as $part) {
             if ($part === '{T}') {
                 $cost['tap'] = true;
-            } elseif ($part === '{Q}' && in_array([$match[1], $match[2]], [
-                ['{1}{W/U}, {Q}', 'Tap target creature.'],
-                ['{2}{W}, {Q}', 'CARDNAME gets +0/+2 until end of turn.'],
-                ['{1}{U}, {Q}', 'CARDNAME gains flying until end of turn.'],
-                ['{1}{U/B}, {Q}', 'Target creature gets -2/-0 until end of turn.'],
-                ['{1}{W}, {Q}', 'Create a 1/1 white Kithkin Soldier creature token.'],
-                ['{1}{R/W}, {Q}', 'Attacking creatures get +1/+0 until end of turn.'],
-            ], true)) {
-                // Bounded untap-symbol support for the tested effect and cost shapes.
+            } elseif ($part === '{Q}') {
+                // Only while it is tapped; see Game::whyNotActivate().
                 $cost['untap'] = true;
             } elseif (preg_match('/^(\{[0-9WUBRGCX\/P]+\})+$/', $part) && ! isset($cost['waterbend'])) {
                 $cost['mana'] = ($cost['mana'] ?? '').$part;
@@ -4074,6 +4100,10 @@ final class TextParser
         // `Draw three cards and reveal them.`
         if (preg_match('/^(draw \w+ cards?) and reveal (?:it|them)$/i', $sentence, $m) && ($draw = self::effects("{$m[1]}.")) !== null) {
             return [['shows' => true] + $draw[0]];
+        }
+        // `you may exile an instant card with mana value 2 or less from your hand`
+        if (preg_match('/^you may (exile an? [^.]*?\bcard(?: with [^.]+)? from your hand)$/i', $sentence, $m) && ($cost = self::costOf($m[1])) !== null && count($cost['items']) === 1 && $cost['mana'] === '') {
+            return [['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => $cost['items'], 'then' => []]];
         }
         if (preg_match('/ may (?:play|cast) /i', $sentence) && ($plays = self::playEffects($sentence)) !== null) {
             return $plays;
@@ -5214,6 +5244,10 @@ final class TextParser
         // A Saga's last chapter: `Exile CARDNAME, then return it to the battlefield transformed under your control.`
         if (preg_match('/^exile CARDNAME, then return it to the battlefield transformed under (?:your|its owner\'s) control$/i', $s)) {
             return ['type' => 'exile_transformed', 'self' => true];
+        }
+        // The last chapter of a back face: the front face comes back.
+        if (preg_match('/^exile CARDNAME, then return it to the battlefield$/i', $s)) {
+            return ['type' => 'exile_transformed', 'self' => true, 'front' => true];
         }
         if (preg_match("/^(?:you may )?shuffle (?:CARDNAME|it) into its owner's library$/i", $s)) {
             return ['type' => 'shuffle_self', 'self' => true];

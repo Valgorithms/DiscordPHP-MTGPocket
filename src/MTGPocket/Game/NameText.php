@@ -50,6 +50,13 @@ final class NameText
         if (preg_match('/^ with (?:the chosen name|(?:a|the) name chosen for CARDNAME|(that name))(?![\w\'-])/', $text, $m)) {
             return [[Selector::counted('called_is', isset($m[1]) ? 'that named' : 'names chosen')], strlen($m[0]), false];
         }
+        // `that shares a card type with it`: with the same words for whose.
+        if (preg_match('/^ that shares? a card type with (.+)/', $text, $m)) {
+            $whose = $m[1] === 'THAT' || str_starts_with($m[1], 'THAT ') ? self::whose('that'.' card'.substr($m[1], 4)) : self::whose($m[1]);
+            $kin = $whose === null ? '' : str_replace(['called_is', ',named', 'names,'], ['typed_is', ',types', 'types,'], $whose[0][0]);
+
+            return $whose === null || count($whose[0]) > 1 || preg_match('/^typed_is_#(?:(?:target|event|self),types|types,exile,)/', $kin) !== 1 ? null : [[$kin], strlen($m[0]) - strlen($m[1]) + $whose[1] - (str_starts_with($m[1], 'THAT') ? 5 : 0), false];
+        }
         if (! preg_match("/^ (?:with|that (?:has|have)|(that (?:doesn't|don't) have)) the same name as (.+)/", $text, $m) || ($whose = self::whose($m[2])) === null) {
             return null;
         }

@@ -1651,7 +1651,7 @@ final class Game
 
         $creature = ! $land && $object->printed()->isCreature();
 
-        return $this->asItIs(fn (): array => array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'play from top') || ($land && $this->hasKeyword($o, 'lands from top')) || ($creature && $this->hasKeyword($o, 'creatures from top')))) !== [];
+        return $this->asItIs(fn (): array => array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'play from top') || ($land && $this->hasKeyword($o, 'lands from top')) || ($creature && $this->hasKeyword($o, 'creatures from top')))) !== [];
     }
 
     public function canPlayLand(int $seat, int $id, string $how = ''): bool
@@ -1959,7 +1959,7 @@ final class Game
         // A plotted card is cast as a sorcery (rule 702.170d).
         // Madness casts it whenever its trigger waits (rule 702.35c).
         // Cascade casts it while its trigger waits (rule 702.85a).
-        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashFor($seat, $object) !== null) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
+        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ! ($allowed['flash'] ?? false) && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashFor($seat, $object) !== null) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
             return "{$card->name} can be cast only in your own main phase, when the stack is empty.";
         }
 
@@ -2775,7 +2775,7 @@ final class Game
             'controller' => $seat,
             'x' => $x,
             'targets' => $targets,
-        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile', 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
+        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile' || ($rule['after'] ?? null) === 'exile spells' && ! $card->isPermanentCard(), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
             'spent' => $object->spent,
             'castAs' => $castAs,
@@ -4327,6 +4327,12 @@ final class Game
         if ($permanent !== null && ($permanent->zone !== GameObject::BATTLEFIELD || $permanent->incarnation !== $self[1])) {
             $permanent = null;
         }
+        // `Counter target spell. You may cast a spell that shares a card type with it …`: what it is while it is still there.
+        foreach ($steps as $i => [$effect, $target]) {
+            if (str_starts_with((string) $target, 's:') && is_string($effect['filter'] ?? null) && str_contains($effect['filter'], '_#target,')) {
+                $steps[$i][0]['filter'] = $this->countedOut($effect['filter'], $source, $item['controller'], null, (int) $item['incarnation'], $this->objectOf($target));
+            }
+        }
         $exiled = null;
         while ($steps !== []) {
             [$effect, $target] = array_shift($steps);
@@ -5404,6 +5410,7 @@ final class Game
             'no_creatures' => array_filter($this->permanents($controller), fn (GameObject $object) => $this->isCreature($object)) === [],
             'no_other' => array_filter($this->permanents($controller), fn (GameObject $object) => $object->id !== $source->id && $object->definition()->is((string) $n)) === [],
             'celebration' => $this->players[$controller]->nonlandEnteredTurn === $this->turn && $this->players[$controller]->nonlandEntered >= 2,
+            'cast_this_game' => $this->players[$controller]->castTurn > 0,
             'spells_cast' => $this->players[$controller]->castTurn === $this->turn && $this->players[$controller]->cast >= (int) $n,
             'life_le' => $this->players[$controller]->life <= (int) $n,
             'life_lead' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && $player->life >= $this->players[$controller]->life) === [],
@@ -5767,7 +5774,7 @@ final class Game
                     $effect['type'] === 'unless' && ! isset($effect['said']) => $about(['said' => true, 'else' => array_map($about, $effect['else'])] + $effect),
                     // `Whenever another creature you control enters, put a +1/+1 counter on it.`: the creature that entered.
                     ($effect['entering'] ?? false) => ['thatObject' => $event === 'dies' ? $source->id : $context] + $effect
-                        + ($told && in_array($effect['type'], ['exile', 'bounce', 'bottom_self', 'return_self', 'later', ...self::COPIES], true) && $this->objects[$context]->zone !== GameObject::BATTLEFIELD ? ['thatGone' => $this->objects[$context]->incarnation] : []),
+                        + ($told && in_array($effect['type'], ['exile', 'bounce', 'bottom_self', 'return_self', 'later', ...self::COPIES], true) && $this->objects[$context]->zone !== GameObject::BATTLEFIELD ? ['thatGone' => $this->objects[$context]->incarnation + ($this->objects[$context]->zone === GameObject::HAND ? 1 : 0)] : []),
                     // `… you may pay {3}. If you do, put a +1/+1 counter on that creature.`, `… If you do, copy that spell.`
                     in_array($effect['type'], ['pay', 'reflexive'], true) && isset($effect['then']) => ['then' => array_map($about, $effect['then'])]
                         + ($effect['type'] === 'pay' && $effect['cost'] === 'exile self' && ($there || in_array($event, ['dies', 'to_graveyard'], true)) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false) ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
