@@ -65,6 +65,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'populate' => ['status' => 'choose which token to populate for', 'select' => 'Copy this token…', 'prompt' => 'choose a creature token you control. You create a token that is a copy of it.'],
         'copy' => ['status' => 'choose what to copy with', 'select' => 'Enter as a copy of…', 'prompt' => 'it may enter as a copy of one of these. If you choose none, it enters as itself.'],
         'one' => ['status' => 'choose one permanent for', 'select' => 'Choose…', 'prompt' => 'choose one of these. It is not a target.'],
+        'hand' => ['status' => 'choose which card to put onto the battlefield with', 'select' => 'Put onto the battlefield…', 'prompt' => 'choose a card from your hand to put onto the battlefield.'],
         'enchant' => ['status' => 'choose what to enchant with', 'select' => 'Enchant…', 'prompt' => 'it enters as an Aura. Choose what it enchants.'],
     ];
 

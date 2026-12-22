@@ -17,7 +17,8 @@ namespace MTGPocket\Game;
 trait ObjectSelection
 {
     /**
-     * The permanents that fit a selector, in the order they entered.
+     * The permanents that fit a selector, in the order they entered, or the
+     * cards in graveyards when it is about those.
      *
      * @param array|string    $selector   See {@see Selector::parse()}.
      * @param int             $controller Whose `you` it is.
@@ -27,7 +28,10 @@ trait ObjectSelection
      */
     private function selected(array|string $selector, int $controller, ?GameObject $source = null): array
     {
-        return array_filter($this->permanents(), fn (GameObject $object) => $this->selects($object, $selector, $controller, $source));
+        $among = Selector::mentions($selector, 'graveyard')
+            ? array_map(fn (int $id) => $this->objects[$id], array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players)))) : $this->permanents();
+
+        return array_filter($among, fn (GameObject $object) => $this->selects($object, $selector, $controller, $source));
     }
 
     /**

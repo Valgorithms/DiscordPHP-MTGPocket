@@ -62,6 +62,7 @@ final class Game
     use Costs;
     use Quantities;
     use Copies;
+    use Control;
     use Counters;
     use CounterEffects;
     use DamageEffects;
@@ -191,6 +192,9 @@ final class Game
 
     /** @var array<string, string> A card returned to the battlefield, by its old target, for `It gains haste …` after it. */
     private array $followed = [];
+
+    /** @var array[] What the effect just applied leads to, before the rest of its ability; see runSteps(). */
+    private array $nextSteps = [];
 
     /** @var array<string, int> Damage to prevent this turn, by target (`p:SEAT` or `o:ID`) (rule 615). */
     public array $prevent = [];
@@ -1015,15 +1019,8 @@ final class Game
             $object->untilEndOfTurn = [];
             $object->endCopy();
             $object->shields = 0;
-            if ($object->borrowedFrom !== null) {
-                if ($object->controller !== $object->borrowedFrom) {
-                    $this->removeFromCombat($object);
-                }
-                $object->controller = $object->borrowedFrom;
-                $object->borrowedFrom = null;
-                $this->log("{$object->name()} returns to {$this->players[$object->controller]->name}'s control.");
-            }
         }
+        $this->endControlThisTurn();
         $this->advance();
     }
 
@@ -4115,7 +4112,7 @@ final class Game
             if (isset($effect['target'])) {
                 $target = $item['targets'][$slot];
                 // A fight needs both its creatures; it keeps the first one's target, legal or not.
-                if ($effect['type'] === 'fight' || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen') {
+                if ($effect['type'] === 'fight' || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen' || ($effect['with'] ?? $effect['to'] ?? null) === 'previous') {
                     $effect['with'] = $previous;
                 }
                 $previous = $legal[$slot] ? $target : null;
@@ -4275,7 +4272,9 @@ final class Game
 
                 continue;
             }
-            if ($this->applyEffect($effect, $source, $permanent, $item['controller'], $item['x'], $target, (int) $item['incarnation'])) {
+            $waits = $this->applyEffect($effect, $source, $permanent, $item['controller'], $item['x'], $target, (int) $item['incarnation']);
+            [$steps, $this->nextSteps] = [[...$this->nextSteps, ...$steps], []];
+            if ($waits) {
                 $steps = array_merge($this->pendingChoice['nestedSteps'] ?? [], $steps);
                 unset($this->pendingChoice['nestedSteps']);
                 $this->pendingChoice['resume'] = ['item' => $item, 'steps' => $steps, 'self' => $self, 'followed' => $this->followed];
@@ -5604,20 +5603,18 @@ final class Game
 
                 continue;
             }
-            $targets = [];
-            foreach ($trigger['kinds'] as $kind) {
-                $options = $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']);
-                if ($options === []) {
-                    $this->shiftPendingTrigger();
-                    $this->log("{$trigger['label']} has no legal targets and is removed.");
+            // It needs a legal target for each (rule 603.3d), before its controller is asked for the first.
+            $options = array_map(fn (string $kind) => $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']), array_values($trigger['kinds']));
+            if (! self::canChooseEach($options, self::targetGroups($trigger['effects']))) {
+                $this->shiftPendingTrigger();
+                $this->log("{$trigger['label']} has no legal targets and is removed.");
 
-                    continue 2;
-                }
-                if (count($options) > 1) {
-                    return true;
-                }
-                $targets[] = $options[0];
+                continue;
             }
+            if (array_filter($options, fn (array $some) => count($some) > 1) !== []) {
+                return true;
+            }
+            $targets = array_merge(...$options);
             if ($this->wardExecutionEnabled) {
                 try {
                     $this->prepareWardExecution($this->freezeChosenTargets($targets), $trigger['controller']);
@@ -5632,6 +5629,30 @@ final class Game
         }
 
         return $this->pendingChoice !== null;
+    }
+
+    /**
+     * Whether every target of an ability can be chosen: those of one clause (`two target creatures`) are different ones.
+     *
+     * @param array<int, string[]> $options What each may be; `-` where choosing none is allowed.
+     * @param int[]                $groups  Which clause each belongs to, from {@see targetGroups()}.
+     *
+     * @return bool
+     */
+    private static function canChooseEach(array $options, array $groups): bool
+    {
+        $needed = [];
+        foreach ($options as $slot => $some) {
+            if ($some === []) {
+                return false;
+            }
+            if (! in_array('-', $some, true)) {
+                $clause = $groups[$slot] ?? $slot;
+                $needed[$clause] = [($needed[$clause][0] ?? 0) + 1, array_unique([...$needed[$clause][1] ?? [], ...$some])];
+            }
+        }
+
+        return array_filter($needed, fn (array $clause) => count($clause[1]) < $clause[0]) === [];
     }
 
     /**
@@ -8279,7 +8300,7 @@ final class Game
         // entries in this batch wait too; no entry triggers fire prematurely.
         $card = $object->printed();
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || (! $faceDown && ($card->entersAs !== null || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || (! $faceDown && ($card->entersAs !== null || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -8695,6 +8716,18 @@ final class Game
                     }
                 }
             }
+            // An Aura that was not cast: its controller chooses what it enchants, or it stays where it is (rule 303.4f).
+            if (! $entry['faceDown'] && self::entersUnattached($object, $card, $entry['entryState'])) {
+                if (($cards = $this->mayEnchant($card, $entry['controller'])) !== []) {
+                    $this->askForOne($entry['controller'], $object, 'enchant', $cards, false);
+
+                    return;
+                }
+                array_shift($this->pendingEntries);
+                $this->log("{$object->name()} has nothing to enchant.");
+
+                continue;
+            }
             $life = $entry['faceDown'] ? null : ($card->entersTappedUnless['life'] ?? null);
             if ($life !== null && $card->isLand()) {
                 $this->pendingChoice = [
@@ -8709,6 +8742,13 @@ final class Game
             array_shift($this->pendingEntries);
             $this->finishEntry($entry, false);
         }
+    }
+
+    /** Whether it is an Aura card that something other than being cast puts onto the battlefield, attached to nothing yet. */
+    private static function entersUnattached(GameObject $object, CardDefinition $card, array $entryState): bool
+    {
+        return $card->isAura() && $object->zone !== GameObject::STACK && ! $card->isToken() && $card->entersAs === null
+            && ! isset($entryState['attachedTo']) && ! in_array($card->aura['enchant'] ?? 'player', ['player', 'opponent'], true);
     }
 
     /** Applies one saved entry exactly once, after its replacement decision. */
@@ -9567,40 +9607,6 @@ final class Game
                 unset($this->extraBlocks[$blocker]);
             } else {
                 $this->extraBlocks[$blocker] = $remaining;
-            }
-        }
-    }
-
-    /**
-     * `You control enchanted creature.`: its controller is the Aura's while
-     * the Aura is on it, and goes back to its owner after.
-     *
-     * @return void
-     */
-    private function updateControl(): void
-    {
-        foreach ($this->permanents() as $object) {
-            if ($object->stolenBy !== null) {
-                $aura = $this->objects[$object->stolenBy] ?? null;
-                if ($aura === null || $aura->zone !== GameObject::BATTLEFIELD || $aura->attachedTo !== $object->id) {
-                    $object->stolenBy = null;
-                    if ($object->controller !== $object->owner) {
-                        $this->removeFromCombat($object);
-                    }
-                    $object->controller = $object->owner;
-                    $object->sick = true;
-                    $this->log("{$object->name()} returns to {$this->players[$object->owner]->name}'s control.");
-                }
-            }
-        }
-        foreach ($this->permanents() as $aura) {
-            $stolen = $aura->attachedTo === null ? null : ($this->objects[$aura->attachedTo] ?? null);
-            if (($aura->definition()->aura['control'] ?? false) && $stolen !== null && $stolen->zone === GameObject::BATTLEFIELD && $stolen->controller !== $aura->controller) {
-                $this->removeFromCombat($stolen);
-                $stolen->controller = $aura->controller;
-                $stolen->stolenBy = $aura->id;
-                $stolen->sick = true;
-                $this->log("{$this->players[$aura->controller]->name} gains control of {$stolen->name()}.");
             }
         }
     }

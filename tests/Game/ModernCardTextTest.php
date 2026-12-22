@@ -6887,6 +6887,7 @@ final class ModernCardTextTest extends GameTestCase
         $land = $game->addCard(0, self::card('Forest'), GameObject::HAND)->id;
         $game->activate(0, $herbalist, 0);
         $this->resolve();
+        $game->choosePick(0, $game->choiceAwaiting()['id'], $land);
         $this->assertSame(GameObject::BATTLEFIELD, $game->objects[$land]->zone);
     }
 
@@ -11242,6 +11243,7 @@ final class ModernCardTextTest extends GameTestCase
         $hand = count($game->players[0]->hand);
         $game->cast(0, $this->put(0, 'Land Drop Draw Lite', GameObject::HAND));
         $this->resolve();
+        $game->choosePick(0, $game->choiceAwaiting()['id'], $forest);
         $this->assertSame(GameObject::BATTLEFIELD, $game->objects[$forest]->zone, 'The land enters.');
         $this->assertTrue($game->objects[$forest]->tapped, 'Tapped.');
         $this->assertCount($hand, $game->players[0]->hand, 'One card drawn, one land put down; the spell itself left.');

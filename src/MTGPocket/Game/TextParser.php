@@ -56,6 +56,7 @@ final class TextParser
     use DescribedText;
     use QuotedText;
     use CopyText;
+    use ControlText;
     use CounterText;
     use GraveyardText;
     use TokenText;
@@ -1270,6 +1271,8 @@ final class TextParser
     {
         // `tap target creature an opponent controls and put a stun counter on it.`: two sentences, see modifies().
         $line = preg_replace('/\b(tap target [^.]+?) and put (\w+) stun counters? on it\./i', '$1. Put $2 stun counters on it.', $line);
+        // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
+        $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
         return array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''));
     }
@@ -2296,7 +2299,7 @@ final class TextParser
         }
         $effect = self::effect("{$m[1]}{$m[2]} {$m[3]}creature".(strtolower($m[2]) === 'all' ? 's' : '').$m[5]);
         $group = $effect['all'] ?? $effect['each'] ?? null;
-        if (! in_array($effect['type'] ?? null, ['destroy', 'exile', 'bounce', 'tap', 'untap', 'damage', 'counters', 'pump'], true) || isset($effect['subtype']) || isset($effect['withKeyword']) || isset($effect['withCounter'])
+        if (! in_array($effect['type'] ?? null, ['destroy', 'exile', 'bounce', 'tap', 'untap', 'damage', 'counters', 'pump', 'control'], true) || isset($effect['subtype']) || isset($effect['withKeyword']) || isset($effect['withCounter'])
             || ! in_array($group, ['all', 'yours', 'opponents', 'theirs', 'creature', 'creature_other', 'creature_opponents', 'all creatures', 'all other creatures', "all creatures you don't control", 'all creatures your opponents control'], true)) {
             return null;
         }
@@ -3599,7 +3602,7 @@ final class TextParser
         if (($effect = self::effect($sentence)) !== null || ($effect = self::typedEffect($sentence)) !== null) {
             return [$effect];
         }
-        if (($effects = self::countersOn($sentence) ?? self::countersChanged($sentence)) !== null) {
+        if (($effects = self::countersOn($sentence) ?? self::countersChanged($sentence) ?? self::controlChanges($sentence)) !== null) {
             return $effects;
         }
         // `When CARDNAME dies, you gain life equal to its toughness.`: its own power or toughness as it last was (a target's is read in modifies()).
@@ -4035,6 +4038,20 @@ final class TextParser
 
             return true;
         }
+        if ($effects[$last]['type'] === 'from_hand') {
+            if (preg_match('/^(?:It|That (?:creature|permanent|artifact)) gains haste(?: until end of turn)?$/', $sentence)) {
+                $effects[$last]['haste'] = true;
+
+                return true;
+            }
+            // `If you do, draw a card.`, `If you don't, draw a card.`: about nothing else that happened.
+            if (preg_match("/^If you (do|don't), (.+)$/", $sentence, $m) && ! isset($effects[$last][$m[1] === 'do' ? 'then' : 'else']) && ($follows = self::effects(ucfirst($m[2]).'.')) !== null
+                && array_column($follows, 'target') === [] && array_column($follows, 'sameTarget') === []) {
+                $effects[$last][$m[1] === 'do' ? 'then' : 'else'] = $follows;
+
+                return true;
+            }
+        }
         // Kiki-Jiki: `Create a token that's a copy of target creature you control. It gains haste.`
         if ($effects[$last]['type'] === 'copy_token' && preg_match('/^(?:(?:It|That token) gains|They gain|Those tokens gain) haste(?: until end of turn)?$/', $sentence)) {
             $effects[$last]['haste'] = true;
@@ -4043,9 +4060,9 @@ final class TextParser
         }
         // "It gains haste. Exile it at the beginning of the next end step." after a token or a creature returned to the battlefield.
         for ($made = $last; $made > 0 && $effects[$made]['type'] === 'pump' && ($effects[$made]['sameTarget'] ?? false); $made--);
-        if (in_array($effects[$made]['type'], ['token', 'reanimate', 'copy_token'], true)
-            && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?|that creature) at the beginning of the next end step$/', $sentence, $m)) {
-            $effects[$made]['endStep'] = strtolower($m[1]);
+        if (in_array($effects[$made]['type'], ['token', 'reanimate', 'copy_token', 'from_hand'], true)
+            && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?|that (?:creature|permanent|artifact)) at the beginning of the next end step$|^At the beginning of the next end step, (exile|sacrifice) (?:it|them|that (?:creature|permanent|artifact|token))$/', $sentence, $m)) {
+            $effects[$made]['endStep'] = strtolower($m[2] ?? $m[1]);
 
             return true;
         }
@@ -4544,9 +4561,9 @@ final class TextParser
         if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under its owner's control$/i", $s)) {
             return ['type' => 'flicker', 'self' => true];
         }
-        // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`
-        if (preg_match('/^(?:then )?(?:you may )?put a land card from your hand onto the battlefield( tapped)?$/i', $s, $m)) {
-            return ['type' => 'land_from_hand', 'tapped' => ($m[1] ?? '') !== ''];
+        // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`; see GraveyardText.
+        if (($put = self::fromHand($s)) !== null) {
+            return $put;
         }
         // Cackling Counterpart: `Create a token that's a copy of target creature you control.`
         // `CARDNAME becomes a copy of target land.`; see CopyText.
@@ -4805,8 +4822,8 @@ final class TextParser
         })) {
             return ['type' => 'token', 'amount' => $n, 'token' => self::artifactToken('Clue')];
         }
-        if (preg_match("/^gain control of ({$targets}) until end of turn$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])], ['artifact', ...self::CREATURE_KINDS], true)) {
-            return ['type' => 'control', 'target' => self::TARGETS[strtolower($m[1])]];
+        if (($control = self::controlChanges($s)) !== null && count($control) === 1) {
+            return $control[0];
         }
         if (preg_match('/^attach (?:it|CARDNAME) to target creature you control$/', $s)) {
             return ['type' => 'attach', 'target' => 'creature_you_control'];
@@ -4815,7 +4832,7 @@ final class TextParser
             return ['type' => strtolower($m[1]), 'sameTarget' => true];
         }
         // `Return target creature card with mana value 3 or less from your graveyard to the battlefield.`; see GraveyardText.
-        if (($moved = self::fromGraveyard($s)) !== null) {
+        if (($moved = self::fromGraveyard($s) ?? self::allFromGraveyard($s)) !== null) {
             return $moved;
         }
         if (preg_match('/^empower jace (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
