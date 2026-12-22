@@ -30,8 +30,8 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|additional land|you have hexproof|life stays at 1|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|opponents can\'t gain life)$'
-        .'|^(?:'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|counters \{|tokens times |entering \{)/';
+    private const string RULES = '/^(?:no maximum hand size|additional land|you have hexproof|life stays at 1|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
+        .'|^(?:'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|counters \{|tokens times |entering \{)/';
 
     /**
      * A sentence that gives a player an emblem.
@@ -64,7 +64,7 @@ trait CommandText
     {
         if (preg_match('/^(until end of turn|until your next turn|until the end of your next turn|this turn), (.+)$/i', $sentence, $m)) {
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
-        } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn)$/', $sentence, $m)) {
+        } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn| rather than only once| as though none of its loyalty abilities have been activated this turn)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
         } else {
             return null;

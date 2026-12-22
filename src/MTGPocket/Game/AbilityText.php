@@ -39,7 +39,10 @@ trait AbilityText
     /** What a keyword starts with that lets its controller spend any mana; `all`, `own abilities`, `abilities {selector}` or `spells {selector}` follows. */
     public const string ANY_MANA = 'any mana for ';
 
-    private const string ABOUT_ABILITIES = '/\btriggers? an additional time\b|\bactivated abilities\b|\bdetains? |\bdon\'t cause abilities\b/i';
+    /** What a keyword starts with that says when, or how often, its controller may activate loyalty abilities: `any`, `twice` or `again`, and then `own` or a selector; see {@see loyaltyRule()}. */
+    public const string LOYALTY = 'loyalty of ';
+
+    private const string ABOUT_ABILITIES = '/\bloyalty abilities\b|\btriggers? an additional time\b|\bactivated abilities\b|\bdetains? |\bdon\'t cause abilities\b/i';
 
     /** How a card says what has an ability trigger, after what it is about. */
     private const array CAUSES = [
@@ -84,6 +87,9 @@ trait AbilityText
             },
             $line
         );
+        // `As long as CARDNAME entered this turn, you may activate its loyalty abilities any time you could cast an instant.`
+        $line = (string) preg_replace_callback('/(?<=^As long as CARDNAME entered this turn, )(?<!\w)you may activate .+$/', fn (array $m): string => ($rule = self::loyaltyRule($m[0])) === null ? $m[0]
+            : 'CARDNAME has '.self::swapRule([$rule], fn (string $name) => $name, $m[0]).'.', $line);
         // Of dungeons in the command zone; see Dungeons.
         $line = (string) preg_replace_callback('/^Room abilities of dungeons you own trigger an additional time\.$/', fn (array $m): string => 'CARDNAME has '.self::swapRule([self::TRIGGERS_AGAIN.'{"of":"dungeon"}'], fn (string $name) => $name, $m[0]).'.', $line);
         // `Creatures entering or dying don't cause abilities to trigger.`
@@ -134,6 +140,28 @@ trait AbilityText
         );
 
         return self::withoutItsAbilities($line);
+    }
+
+    /**
+     * When or how often a player may activate loyalty abilities (rule 606.3):
+     * `You may activate loyalty abilities of CARDNAME on any player's turn any
+     * time you could cast an instant.`, `… twice each turn rather than only once.`
+     *
+     * @param string $line
+     *
+     * @return string|null As a keyword; see {@see LOYALTY}.
+     */
+    private static function loyaltyRule(string $line): ?string
+    {
+        if (preg_match('/^For each (planeswalker you control), you may activate one of its loyalty abilities once as though none of its loyalty abilities have been activated\.$/', $line, $m)) {
+            return self::LOYALTY.'again '.self::permanentsNamed("{$m[1]}");
+        }
+        if (! preg_match('/^you may activate (?:(?<its>its) loyalty abilities|(?:the )?loyalty abilities of (?<of>.+?)) (?:(?<any>(?:on any player\'s turn )?any time you could cast an instant)|twice(?: each turn)? rather than only once)\.$/i', $line, $m)) {
+            return null;
+        }
+        $of = $m['its'] !== '' || $m['of'] === 'CARDNAME' ? 'own' : self::permanentsNamed($m['of']);
+
+        return $of === null ? null : self::LOYALTY.(($m['any'] ?? '') !== '' ? 'any' : 'twice')." {$of}";
     }
 
     /** `Tap target permanent. Its activated abilities can't be activated this turn.`: something it gains. */

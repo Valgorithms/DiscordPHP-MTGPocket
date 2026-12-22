@@ -89,6 +89,8 @@ trait HappeningText
         ['transforms into (?:CARDNAME|an? (?<kind>.+))', 'one:turned'],
         ['becomes renowned', 'one:renowned'],
         ['mutates', 'one:mutated'],
+        ['phases out', 'one:faded'],
+        ['phases in', 'one:shimmered'],
     ];
 
     /** What a player does, with the verb as it goes with `you`. */

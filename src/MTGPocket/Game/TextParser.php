@@ -81,6 +81,7 @@ final class TextParser
     use TurnText;
     use GroupText;
     use UntapText;
+    use PhaseText;
     use SearchText;
     use ShuffleText;
     use PlayText;
@@ -703,6 +704,7 @@ final class TextParser
                 'If an opponent would search a library, that player searches the top four cards of that library instead.' => 'opponents search only the top four',
                 // Read by Game::lifeLostTo().
                 'Damage that would reduce your life total to less than 1 reduces it to 1 instead.' => 'life stays at 1',
+                "Permanents can't phase in." => "permanents can't phase in",
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
@@ -725,6 +727,11 @@ final class TextParser
             }
             if (! $spell && ($flash = self::flashes($line)) !== null) {
                 $result['keywords'][] = $flash;
+
+                continue;
+            }
+            if (! $spell && ($loyalty = self::loyaltyRule($line)) !== null) {
+                $result['keywords'][] = $loyalty;
 
                 continue;
             }
@@ -1494,7 +1501,7 @@ final class TextParser
             $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was|entered";
             foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
                 if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
-                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever )'.preg_quote($short, '/')." (?:{$verbs})\\b/mu", $card->text)) {
+                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f )'.preg_quote($short, '/')." (?:{$verbs})\\b/mu", $card->text)) {
                     $names[] = $short;
                     break;
                 }
@@ -1853,9 +1860,9 @@ final class TextParser
                 $found['keywords'][] = "fading {$m[1]}";
                 $found['otherCounters']['fade'] = ($found['otherCounters']['fade'] ?? 0) + (int) $m[1];
                 $found['triggered'][] = ['text' => $part, 'event' => 'upkeep', 'effects' => [['type' => 'fading', 'self' => true]]];
-            } elseif (preg_match('/^vanishing (\d+)$/i', $part, $m) && ! $spell) {
-                // Vanishing (rule 702.63): time counters, one removed each upkeep; sacrificed when the last goes.
-                $found['keywords'][] = "vanishing {$m[1]}";
+            } elseif (preg_match('/^vanishing(?: (\d+))?$/i', $part, $m) && ! $spell) {
+                // Vanishing (rule 702.63): time counters, one removed each upkeep; sacrificed when the last goes. Without a number it enters with none.
+                $found['keywords'][] = 'vanishing '.($m[1] ?? 0);
                 $found['triggered'][] = ['text' => $part, 'event' => 'upkeep', 'effects' => [['type' => 'vanishing', 'self' => true]]];
             } elseif ($word === 'mentor' && ! $spell) {
                 // Mentor (rule 702.134): a +1/+1 counter on an attacking creature with lesser power.
@@ -4061,8 +4068,8 @@ final class TextParser
             return $divided;
         }
         // Strive: `any number of target creatures`, read as up to three (a choice the game offers as optional targets).
-        if (preg_match('/(?<!among )\bany number of target /i', $sentence)) {
-            return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three target ', $sentence));
+        if (preg_match('/(?<!among )\bany number of (?:other )?target /i', $sentence)) {
+            return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of (other )?target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three '.($m[2] ?? '').'target ', $sentence));
         }
         // "Tap up to two target creatures": optional targets, `?kind` (see Game::isLegalTarget()).
         if (preg_match('/^(tap|untap) up to (\w+) target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2])) && $n >= 1 && $n <= 5
@@ -4298,7 +4305,7 @@ final class TextParser
         }
         // `Create a 3/3 green Beast creature token. Put your choice of a reach counter or a trample counter on it.`
         if ($effects[$last]['type'] === 'token' && ! isset($effects[$last]['counters']) && ! isset($effects[$last]['xIs']) && ($effects[$last]['amount'] ?? 1) === 1
-            && preg_match('/^Put ((?:your choice of )?an? .+?) on (?:it|that token)$/', $sentence, $m) && count($kinds = self::counterList($m[1]) ?? []) === 1 && is_int($kinds[0][0])) {
+            && preg_match('/^Put ((?:your choice of )?an? (?!'.self::MADE_UP.').+?) on (?:it|that token)$/', $sentence, $m) && count($kinds = self::counterList($m[1]) ?? []) === 1 && is_int($kinds[0][0])) {
             [$effects[$last]['counters'], $effects[$last]['kind']] = $kinds[0];
 
             return true;
@@ -4306,6 +4313,13 @@ final class TextParser
         // Tenacity: `Creatures you control get +1/+1 … until end of turn. Untap those creatures.`
         if ($sentence === 'Untap those creatures' && $effects[$last]['type'] === 'pump' && ($effects[$last]['each'] ?? null) === 'yours') {
             $effects[] = ['type' => 'untap', 'each' => 'yours'];
+
+            return true;
+        }
+        // `Untap all creatures, then those creatures phase out.`: the same ones.
+        if (preg_match('/^Put an? (?!'.self::HOAR.')[\w\/+-]+ counter on each of (?:them|those \w+)$/', $sentence) && in_array($effects[$last]['type'], ['tap', 'untap'], true) && is_string($all = $effects[$last]['all'] ?? null)
+            && ($put = self::sentenceEffects((string) preg_replace('/ each of .+$/', ' each creature', $sentence))) !== null && count($put) === 1) {
+            $effects[] = ['all' => $all] + array_diff_key($put[0], ['each' => true]);
 
             return true;
         }

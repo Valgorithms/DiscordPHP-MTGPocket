@@ -95,6 +95,20 @@ trait OtherAbilities
         return false;
     }
 
+    /** How many rules of a planeswalker's controller let its loyalty abilities be activated at `any` time, `twice` each turn or once `again`; see TextParser::LOYALTY. */
+    private function loyaltyRules(GameObject $walker, string $how): int
+    {
+        $rules = 0;
+        foreach ($this->rulers($walker->controller) as $ruler) {
+            foreach (preg_grep('/^'.TextParser::LOYALTY."{$how} /", $this->keywords($ruler)) as $keyword) {
+                $of = substr($keyword, strlen(TextParser::LOYALTY.$how) + 1);
+                $rules += (int) ($of === 'own' ? $ruler === $walker : $this->selects($walker, Selector::parse(substr($of, 1, -1)), $ruler->controller, $ruler));
+            }
+        }
+
+        return $rules;
+    }
+
     /**
      * Whether a player may spend mana as though it were of any color on a spell or on the abilities of a permanent.
      *
