@@ -1,0 +1,410 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads what a permanent becomes: `becomes a 4/4 blue Elemental creature with
+ * flying`, `loses all abilities and has base power and toughness 0/1`, `is a
+ * Knight in addition to its other types`; and how long that lasts.
+ *
+ * Every wording that gives something can already give keywords, so such a
+ * phrase in an unread line is swapped for a made-up one, as {@see CombatText}
+ * does with who can attack and block, and the card is read again. It stands
+ * for {@see BECOMES} and what changes, for {@see LASTS} and how long when that
+ * is not until end of turn, and for the keywords that come with it.
+ * {@see Changes} writes the change on whatever has the keyword.
+ *
+ * @since 0.8.0
+ */
+trait BecomeText
+{
+    /** What a keyword that changes what its permanent is starts with; the change follows, as JSON. */
+    public const string BECOMES = 'becomes: ';
+
+    /** What a keyword that says how long the others with it last starts with. */
+    public const string LASTS = 'lasts: ';
+
+    /** Phrases {@see withoutChanges()} may swap. */
+    private const string CHANGING = '/\b(?:becomes?|loses? all|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+
+    private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
+
+    /**
+     * A line with what permanents become in it swapped for made-up keywords.
+     */
+    private static function withoutChanges(string $line): string
+    {
+        // An ability in quotes that is not read leaves the line unread anyway.
+        if (! preg_match(self::CHANGING, $line) || str_contains($line, '"')) {
+            return $line;
+        }
+        // `Enchanted creature is a Citizen …. It has defender and loses all other abilities.`: all of it always so.
+        $line = (string) preg_replace('/^(Enchanted [^.]+)\. It (?=(?:has|can\'t|loses) [^.]+\.$)/', '$1 and ', $line);
+        $sentences = (array) preg_split('/(?<=\.) (?=\S)/', $line);
+        $result = [];
+        for ($i = 0; $i < count($sentences); $i++) {
+            $still = preg_match('/^(?:It\'s|They\'re) still (?:an? |the )?(?:[A-Z][a-z]+ )?\w+\.$/', $sentences[$i + 1] ?? '') === 1;
+            $swapped = preg_match(self::CHANGING, $sentences[$i]) ? self::changedSentence($sentences[$i], $still ? $sentences[$i + 1] : '') : null;
+            $result[] = $swapped ?? $sentences[$i];
+            $i += (int) ($swapped !== null && $still);
+        }
+
+        return implode(' ', $result);
+    }
+
+    /**
+     * One sentence with its change swapped, wherever in it that starts.
+     *
+     * @param string $sentence
+     * @param string $still    `It's still a land.`, when that comes next.
+     *
+     * @return string|null
+     */
+    private static function changedSentence(string $sentence, string $still): ?string
+    {
+        $end = str_ends_with($sentence, '.') ? '.' : '';
+        $whole = $end === '' ? $sentence : substr($sentence, 0, -1);
+        preg_match_all('/(?:^|: |, (?:and |then )?|— |[•|] |\bthen |\byou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
+        // `As long as it's a Detective, it has …`: always so while that holds, not from then on.
+        $always = preg_match('/^(?:.* — )?(?:As long as|During|While) /', $whole) === 1;
+        foreach ($starts[0] as [$lead, $at]) {
+            $from = $at + strlen($lead);
+            // How a copy differs is read by CopyText.
+            if (preg_match('/\bexcept\b/', substr($whole, 0, $from))) {
+                break;
+            }
+            $swapped = self::changedClause(substr($whole, $from), $still !== '', $always, str_ends_with($lead, 'have '), $still === '' ? '' : '. '.rtrim($still, '.'));
+            if ($swapped !== null) {
+                return substr($whole, 0, $from).(preg_match('/^(?:.*[:—] |[•|] )?$/u', substr($whole, 0, $from)) ? ucfirst($swapped) : $swapped).$end;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Who becomes what, how long, as a clause that gives a made-up keyword.
+     *
+     * @param string $clause
+     * @param bool   $still  Whether it keeps the types it has.
+     * @param bool   $always Whether it is so while something else is.
+     * @param bool   $bare   Whether its verbs are bare: `you may have it become …`.
+     * @param string $after  `. It's still a land`, when the card says so next.
+     *
+     * @return string|null
+     */
+    private static function changedClause(string $clause, bool $still, bool $always, bool $bare, string $after): ?string
+    {
+        $said = $clause;
+        $lasts = null;
+        if (preg_match('/^(until end of turn|until your next turn|for as long as [^,]+), (.+)$/i', $clause, $m)) {
+            [$lasts, $clause] = [lcfirst($m[1]), $m[2]];
+        }
+        // The amount at the end, and what a bonus depends on.
+        $where = null;
+        if (preg_match('/^(.+), where X is (.+?)( until end of turn)?$/', $clause, $m)) {
+            [$clause, $where] = [$m[1].($m[3] ?? ''), $m[2]];
+        }
+        if (preg_match('/^(.+?),? (until end of turn|until end of combat|until your next turn|for as long as .+)$/', $clause, $m) && $lasts === null) {
+            [$clause, $lasts] = [$m[1], $m[2]];
+        }
+        if (preg_match('/^(.+?) until end of turn((?:,? and|,) .+)$/', $clause, $m) && ($lasts === null || $lasts === 'until end of turn')) {
+            [$clause, $lasts] = [$m[1].$m[2], 'until end of turn'];
+        }
+        $depends = '';
+        if ($lasts === null && preg_match('/^(.+?)( as long as .+)$/', $clause, $m)) {
+            [$clause, $depends] = [$m[1], $m[2]];
+        }
+        $clause = (string) preg_replace(['/^(it|he|she)\'s /i', '/^(they)\'re /i'], ['$1 is ', '$1 are '], $clause);
+        // `CARDNAME's base power becomes equal to …`
+        $clause = (string) preg_replace('/^(.+?)\'s base (power and toughness|power|toughness) becomes? equal to /', '$1 becomes with base $2 equal to ', $clause);
+        $clause = (string) preg_replace('/^(?:the )?base (power and toughness|power|toughness) of (.+?) becomes? equal to /', '$2 becomes with base $1 equal to ', $clause);
+
+        preg_match_all('/ (?='.self::CHANGE_VERBS.' )/', $clause, $verbs, PREG_OFFSET_CAPTURE);
+        foreach ($verbs[0] as [, $at]) {
+            $who = substr($clause, 0, $at);
+            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|put|choose)\b/iu', $who)) {
+                return null;
+            }
+            if (($found = self::changesIn(substr($clause, $at + 1), $still, $where)) !== null) {
+                return self::changeGiven($who, $found, $lasts, $always ? ' ' : $depends, $bare, $said, $after);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The clause that gives what was read, with everything about the change in one made-up keyword.
+     *
+     * @param string      $who
+     * @param array       $found   See {@see changesIn()}.
+     * @param string|null $lasts   Null when the card does not say.
+     * @param string      $depends ` as long as …`, or a space when that was said before.
+     * @param bool        $bare
+     * @param string      $said    The card's own words.
+     * @param string      $after
+     *
+     * @return string|null
+     */
+    private static function changeGiven(string $who, array $found, ?string $lasts, string $depends, bool $bare, string $said, string $after): ?string
+    {
+        ['change' => $change, 'keywords' => $keywords, 'gets' => $gets, 'happens' => $happens] = $found;
+        // Said once as it resolves, or always so.
+        $effect = $lasts !== null || $happens || $bare || preg_match('/\btarget\b|^(?:it|they|that .+|those .+|the .+)$/i', $who) && $depends === '' && ! $found['is'];
+        $effect = $effect || $depends === '' && preg_match('/^(?:it|they|(?:that|those|the) \w+)$/i', $who) === 1;
+        if ($effect && $depends !== '' || $change === [] && ($lasts === null || $lasts === 'until end of turn')) {
+            return null;
+        }
+        if ($effect && ($until = self::lastsUntil($lasts)) !== null) {
+            array_unshift($keywords, self::LASTS.$until);
+        } elseif ($effect && $lasts !== 'until end of turn') {
+            return null;
+        }
+        if ($change !== []) {
+            array_splice($keywords, (int) str_starts_with($keywords[0] ?? '', self::LASTS), 0, [self::BECOMES.json_encode($change, JSON_THROW_ON_ERROR)]);
+        }
+        $one = ! $bare && preg_match(self::ONE, $who) === 1 && ! str_ends_with($who, ' each') && ! preg_match('/^(?:up to )?(?:two|three|X|any number of)\b/i', $who);
+        $verb = $effect ? ($one ? 'gains' : 'gain') : ($one ? 'has' : 'have');
+        $write = fn (string $rule) => "{$who} ".($gets === null ? '' : ($one ? 'gets' : 'get')." {$gets} and ")."{$verb} {$rule}".($effect ? ' until end of turn' : rtrim($depends));
+
+        return self::swapRule($keywords, $write, $said.$after);
+    }
+
+    /**
+     * How long an effect lasts that does not end this turn, as {@see Changes::stillLasts()} knows it.
+     *
+     * @param string|null $lasts Null when the card does not say, so for good (rule 611.2c).
+     *
+     * @return string|null
+     */
+    private static function lastsUntil(?string $lasts): ?string
+    {
+        return match (true) {
+            $lasts === null => 'always',
+            $lasts === 'until your next turn' => 'next turn',
+            $lasts === 'until end of combat' => 'combat',
+            $lasts === 'for as long as CARDNAME remains on the battlefield' => 'stays',
+            $lasts === 'for as long as CARDNAME remains tapped' => 'tapped',
+            $lasts === 'for as long as you control CARDNAME' => 'controls',
+            (bool) preg_match('/^for as long as (?:it has|that \w+ has|they have) an? (\S+) counter on (?:it|them)$/', $lasts, $m) => "counter {$m[1]}",
+            default => null,
+        };
+    }
+
+    /**
+     * What someone becomes, gets, has and loses: `gets +3/+3, becomes an Angel, and gains flying and lifelink`.
+     *
+     * @param string      $text
+     * @param bool        $still
+     * @param string|null $where What X is, in words.
+     *
+     * @return array{change: array, keywords: string[], gets: string|null, happens: bool, is: bool}|null
+     */
+    private static function changesIn(string $text, bool $still, ?string $where): ?array
+    {
+        $found = ['change' => [], 'keywords' => [], 'gets' => null, 'happens' => false, 'is' => false];
+        foreach ((array) preg_split('/(?:,? and |, )(?='.self::CHANGE_VERBS.' )/', $text) as $clause) {
+            if (preg_match('/^gets? ([+-]\d+\/[+-]\d+)$/', $clause, $m) && $found['gets'] === null) {
+                $found['gets'] = $m[1];
+            } elseif (preg_match('/^loses? all (?:other )?abilities$/', $clause)) {
+                $found['change']['loses'] = true;
+            } elseif (preg_match('/^(?:has|have|gains?) (.+)$/', $clause, $m)) {
+                if (! self::hadToo($m[1], $found, $where)) {
+                    return null;
+                }
+            } elseif (preg_match('/^(becomes?|is|are) (.+)$/', $clause, $m)) {
+                $found[str_starts_with($m[1], 'become') ? 'happens' : 'is'] = true;
+                if (! self::becomesA($m[2], $found, $still, $where)) {
+                    return null;
+                }
+            } elseif (($rule = self::ruleAt($clause)) !== null && $rule['words'] === $clause && ! $rule['you']) {
+                array_push($found['keywords'], ...$rule['keywords']);
+            } elseif (($rules = self::restrictions($clause)) !== null) {
+                array_push($found['keywords'], ...$rules);
+            } else {
+                return null;
+            }
+        }
+        ksort($found['change']);
+
+        return $found;
+    }
+
+    /**
+     * What it has: `base power and toughness 4/4, flying, and haste`.
+     *
+     * @param string      $text
+     * @param array       $found
+     * @param string|null $where
+     *
+     * @return bool Whether all of it is read.
+     */
+    private static function hadToo(string $text, array &$found, ?string $where): bool
+    {
+        if (preg_match('/^(.*?)(?:,? and )?\bbase (power and (?:base )?toughness|power|toughness) (\w+\/\w+|\d+|X|(?:each )?equal to .+?)(?:(?:,? and |, )((?!toughness|power).+))?$/', $text, $m)) {
+            [$one, $other] = explode('/', $m[3]) + [1 => ''];
+            if (preg_match('/^(?:each )?equal to (.+)$/', $m[3], $n)) {
+                // `equal to that creature's power and toughness`: each to its own.
+                $both = preg_match('/^(.+\'s) power and toughness$/', $n[1], $of) === 1;
+                [$one, $other] = $both ? [self::sizeOf("{$of[1]} power"), self::sizeOf("{$of[1]} toughness")] : array_fill(0, 2, self::sizeOf($n[1]));
+            } else {
+                [$one, $other] = [self::sizeOf($one, $where), self::sizeOf($other === '' ? $one : $other, $where)];
+            }
+            if ($one === null || $other === null || str_contains($m[3], '/') !== str_contains($m[2], ' and ') && ! str_contains($m[3], 'equal')) {
+                return false;
+            }
+            if ($m[2] !== 'toughness') {
+                $found['change']['power'] = $one;
+            }
+            if ($m[2] !== 'power') {
+                $found['change']['toughness'] = $other;
+            }
+            $text = implode(', ', array_filter([rtrim($m[1], ', '), $m[4] ?? ''], fn (string $part) => $part !== ''));
+        }
+        $text = (string) preg_replace('/\ball creature types\b/', 'changeling', $text);
+        if (($keywords = self::keywordList($text)) === null) {
+            return false;
+        }
+        array_push($found['keywords'], ...$keywords);
+
+        return true;
+    }
+
+    /**
+     * A base power or toughness: a number, or a count after `#` that is worked out later.
+     *
+     * @param string      $text
+     * @param string|null $where What X is.
+     *
+     * @return int|string|null
+     */
+    private static function sizeOf(string $text, ?string $where = null): int|string|null
+    {
+        if (ctype_digit($text)) {
+            return (int) $text;
+        }
+        if ($text === 'X' && $where === null) {
+            return '#x';
+        }
+        if (in_array($text, ['its mana value', 'their mana values'], true)) {
+            return '#own mv';
+        }
+        $count = self::quantity($text === 'X' ? (string) $where : $text);
+
+        // What only an event, a target or a choice says is not known where the change is made.
+        return $count === null || preg_match('/\b(?:its|that|event|target|prior|sacrificed|host)\b/', $count) ? null : "#{$count}";
+    }
+
+    /**
+     * What it becomes: `a 4/4 white and blue Elemental creature with flying`.
+     *
+     * @param string      $text
+     * @param array       $found
+     * @param bool        $still
+     * @param string|null $where
+     *
+     * @return bool Whether all of it is read.
+     */
+    private static function becomesA(string $text, array &$found, bool $still, ?string $where): bool
+    {
+        $change = &$found['change'];
+        if (preg_match('/^(.*?),? in addition to (?:its|their|his|her) other (colors and types|colors|(?:creature |land )?types)(.*)$/', $text, $m)) {
+            $change['adds'] = true;
+            if (str_starts_with($m[2], 'colors')) {
+                $change['addsColors'] = true;
+            }
+            $text = $m[1].$m[3];
+        }
+        if (preg_match('/^(.*?) (?:that\'s|that is|that are) still (?:an? )?(?:lands?|artifacts?|planeswalkers?|enchantments?)(.*)$/', $text, $m)) {
+            [$still, $text] = [true, $m[1].$m[2]];
+        }
+        if (preg_match('/^(.+?) named ([A-Z][\w\' -]+)$/', $text, $m)) {
+            [$text, $change['name']] = [$m[1], $m[2]];
+        }
+        if (preg_match('/^(.*?)(?:^| )with (.+)$/', $text, $m)) {
+            if (! self::hadToo((string) preg_replace('/^(?=power and toughness each equal to )/', 'base ', $m[2]), $found, $where)) {
+                return false;
+            }
+            $text = $m[1];
+        }
+        if ($text === '') {
+            return true;
+        }
+        if (in_array($text, ['the chosen type', 'the chosen color', 'all colors', 'every basic land type', 'every creature type'], true)) {
+            match ($text) {
+                'the chosen type' => $change['subtypes'] = ['#chosen'],
+                'the chosen color' => $change['colors'] = ['#chosen'],
+                'all colors' => $change['colors'] = ['W', 'U', 'B', 'R', 'G'],
+                'every basic land type' => $change['subtypes'] = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
+                'every creature type' => $found['keywords'][] = 'changeling',
+            };
+
+            return true;
+        }
+        $text = (string) preg_replace('/^(?:an?|the) /', '', $text);
+        if (preg_match('/^(\w+)\/(\w+) (.+)$/', $text, $m)) {
+            [$change['power'], $change['toughness'], $text] = [self::sizeOf($m[1], $where), self::sizeOf($m[2], $where), $m[3]];
+            if ($change['power'] === null || $change['toughness'] === null) {
+                return false;
+            }
+        }
+        foreach (explode(' ', str_replace(',', '', $text)) as $word) {
+            $type = ucfirst((string) preg_replace('/s$/', '', $word));
+            if (in_array($word, ['white', 'blue', 'black', 'red', 'green'], true)) {
+                $change['colors'][] = self::colorLetter($word);
+            } elseif ($word === 'colorless') {
+                $change['colors'] ??= [];
+            } elseif ($word === 'legendary') {
+                $change['legendary'] = true;
+            } elseif (in_array($type, ['Artifact', 'Creature', 'Enchantment', 'Land'], true) && $word === strtolower($word)) {
+                $change['types'][] = $type;
+            } elseif ($word !== 'and') {
+                if (! ctype_upper($word[0]) || in_array($word, ['You', 'Your', 'CARDNAME', 'X'], true) || ($type = ObjectText::singular($word)) === null) {
+                    return false;
+                }
+                $change['subtypes'][] = $type;
+            }
+        }
+        // An artifact creature, and what is still a land, keeps its other types (rule 205.1b).
+        if (isset($change['types']) && ($still || in_array('Artifact', $change['types'], true) && in_array('Creature', $change['types'], true))) {
+            $change['keeps'] = true;
+        }
+
+        return true;
+    }
+
+    /** Whether the X of a cost says what something in these effects becomes. */
+    private static function changesByX(string $effects): bool
+    {
+        preg_match_all('/'.self::RULED.'/', $effects, $rules);
+
+        return array_filter($rules[0], fn (string $rule) => str_contains(implode(self::$rules[$rule]['keywords'] ?? []), '"#x"')) !== [];
+    }
+
+    /**
+     * The changes among keywords, as {@see CardDefinition::changed()} takes them.
+     *
+     * @param string[] $keywords
+     *
+     * @return array[]
+     */
+    public static function changesAmong(array $keywords): array
+    {
+        return array_values(array_map(
+            fn (string $keyword) => (array) json_decode(substr($keyword, strlen(self::BECOMES)), true),
+            array_filter($keywords, fn (string $keyword) => str_starts_with($keyword, self::BECOMES))
+        ));
+    }
+}

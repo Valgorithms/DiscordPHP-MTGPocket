@@ -33,7 +33,7 @@ trait CombatText
     private const string RULED = 'zr[a-p]{12}';
 
     /** What a keyword about combat starts with; none of them changes what a description asks for. */
-    private const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
+    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
 
     /** How a phrase about combat starts. */
     private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked)\b|can block (?:only|an additional)\b|must be blocked\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
@@ -57,12 +57,12 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread)) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::CHANGING, $unread)) {
             return $result;
         }
         $swaps = [];
         foreach (self::lines($card) as $line) {
-            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules($line))) !== $line) {
+            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges($line)))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }

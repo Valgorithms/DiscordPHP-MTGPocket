@@ -61,6 +61,7 @@ final class Game
     use ObjectSelection;
     use Costs;
     use Quantities;
+    use Changes;
     use Copies;
     use Control;
     use Combat;
@@ -769,6 +770,7 @@ final class Game
                 }
             }
             $this->exileAtEndOfCombat = [];
+            $this->endEffects('combat');
             $this->attackers = $this->blockers = $this->extraBlocks = $this->blocked = $this->struckFirst = [];
         }
         $this->enterStep($this->step->next());
@@ -785,6 +787,7 @@ final class Game
         foreach ($this->players as $player) {
             $player->landsPlayed = 0;
         }
+        $this->endEffects('next turn');
         $this->step = Step::Untap;
         $this->log("Turn {$this->turn}: {$this->players[$this->active]->name}.", $this->active);
         $this->enterStep(Step::Untap);
@@ -1033,10 +1036,10 @@ final class Game
             $object->damage = 0;
             $object->deathtouched = false;
             $object->damagedBy = [];
-            $object->untilEndOfTurn = [];
             $object->endCopy();
             $object->shields = 0;
         }
+        $this->endEffects('turn');
         $this->endControlThisTurn();
         $this->advance();
     }
@@ -4305,6 +4308,13 @@ final class Game
                 && (in_array($effect['ifTargetSubtype'], $it->definition()->subtypes, true) || in_array('changeling', $it->definition()->keywords, true)))) {
                 continue;
             }
+            // `If it isn't a creature, it becomes …`: what the step before was about.
+            if (isset($effect['ifIt'])) {
+                $it = $this->targetObject((string) $target) ?? $this->objects[$this->handledLast()[0] ?? -1] ?? null;
+                if ($it?->zone !== GameObject::BATTLEFIELD || ! $this->selects($it, Selector::parse($effect['ifIt']), $item['controller'], $source)) {
+                    continue;
+                }
+            }
             // `If it was a creature card, …`: the card the step before exiled.
             if (isset($effect['ifItWas'])) {
                 // By id: exiling it made it a new object.
@@ -5258,6 +5268,7 @@ final class Game
             'cast_as' => in_array((string) $n, explode(' ', $source->castAs), true),
             'day' => $this->dayNight === 'day',
             'opponent_lost' => array_filter($this->players, fn (GamePlayer $other, int $seat) => $seat !== $controller && $other->lostLifeOnTurn === $this->turn, ARRAY_FILTER_USE_BOTH) !== [],
+            'always' => true,
             'main_phase' => $this->active === $controller && in_array($this->step, [Step::PrecombatMain, Step::PostcombatMain], true),
             'attacking' => isset($this->attackers[$source->id]),
             'controls' => array_filter($this->permanents($controller), fn (GameObject $o) => (in_array($n, $o->definition()->subtypes, true) || $o->definition()->is($n))) !== [],
@@ -5310,7 +5321,7 @@ final class Game
             'renowned' => $source->renowned,
             'monstrous' => $source->monstrous,
             // `counters oil 2`
-            'counters' => $source->counter((string) $n) >= (int) explode(' ', $condition)[2],
+            'counters' => ($n === 'any' ? array_sum($source->counters) : $source->counter((string) $n)) >= (int) explode(' ', $condition)[2],
             // `spent RRR` (adamant): so much mana of the color was spent to cast it.
             'spent' => array_filter(count_chars((string) $n, 1), fn (int $least, int $color) => substr_count($source->spent, chr($color)) < $least, ARRAY_FILTER_USE_BOTH) === [],
             'spent_none' => $source->spent === '',
@@ -9428,33 +9439,6 @@ final class Game
     }
 
     /**
-     * Writes on every permanent the abilities other cards give it now, or that
-     * it has until end of turn (`Creatures you control have "…"`); see
-     * QuotedText. From then on they are abilities like its own.
-     *
-     * @return void
-     */
-    private function giveAbilities(): void
-    {
-        $permanents = array_map(fn (int $id) => $this->objects[$id], $this->battlefield);
-        // Nearly always nothing does.
-        $any = false;
-        foreach ($permanents as $object) {
-            if ($object->given() !== [] || $object->definition()->givesAbilities() || TextParser::givenAbilities(array_merge(...array_column($object->untilEndOfTurn, 'keywords'))) !== []) {
-                $any = true;
-                break;
-            }
-        }
-        if (! $any) {
-            return;
-        }
-        $given = $this->asItIs(fn (): array => array_map(fn (GameObject $object) => TextParser::givenAbilities($this->keywords($object)), $permanents));
-        foreach ($permanents as $index => $object) {
-            $object->give($given[$index]);
-        }
-    }
-
-    /**
      * Rule 704: checks state-based actions until none apply, then ends the
      * game if a player has lost.
      *
@@ -9463,6 +9447,7 @@ final class Game
     private function checkStateBasedActions(): void
     {
         $this->updateSpeed();
+        $this->endEffects();
         $this->giveAbilities();
         // `Whenever CARDNAME (a creature you control) becomes tapped, …`: compared with the last check, wherever it was tapped.
         $tapped = [];
@@ -9764,14 +9749,6 @@ final class Game
         }
         if ($object->definition()->isCreature() || $object->awakened) {
             return true;
-        }
-        // A Zendikon: `Enchanted land is a 2/2 white Knight creature with first strike. It's still a land.`
-        if ($object->zone === GameObject::BATTLEFIELD && $object->definition()->isLand()) {
-            foreach ($this->battlefield as $id) {
-                if ($this->objects[$id]->attachedTo === $object->id && ($this->objects[$id]->definition()->aura['animates'] ?? false)) {
-                    return true;
-                }
-            }
         }
         foreach ($object->untilEndOfTurn as $effect) {
             if ($effect['creature'] ?? false) {
@@ -10154,7 +10131,7 @@ final class Game
 
     public function power(GameObject $object): int
     {
-        $power = $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
+        $power = $object->base()[0] ?? $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
         $power = $this->baseFromAuras($object)[0] ?? $power;
         foreach ($object->untilEndOfTurn as $effect) {
             // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
@@ -10178,7 +10155,7 @@ final class Game
 
     public function toughness(GameObject $object): int
     {
-        $toughness = $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
+        $toughness = $object->base()[1] ?? $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
         $toughness = $this->baseFromAuras($object)[1] ?? $toughness;
         foreach ($object->untilEndOfTurn as $effect) {
             // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
@@ -10210,6 +10187,9 @@ final class Game
      */
     public function keywords(GameObject $object): array
     {
+        if ($object->losesAbilities()) {
+            return $this->keywordsLeft($object);
+        }
         $keywords = $object->definition()->keywords;
         if ($object->zone === GameObject::BATTLEFIELD) {
             array_push($keywords, ...($this->levelBand($object)['keywords'] ?? []));
@@ -10232,12 +10212,7 @@ final class Game
                 }
             }
             foreach ($this->attachments($object) as $attached) {
-                foreach ($this->bonusOf($attached)['keywords'] as $keyword) {
-                    // `Enchanted creature can't attack you.`: two players, so its controller's opponent is the one it attacks.
-                    if ($keyword !== "can't attack you" || $attached->controller !== $object->controller) {
-                        $keywords[] = $keyword === "can't attack you" ? "can't attack" : $keyword;
-                    }
-                }
+                array_push($keywords, ...$this->attachedKeywords($object, $attached));
             }
             foreach ($object->untilEndOfTurn as $effect) {
                 array_push($keywords, ...$effect['keywords']);
@@ -10369,6 +10344,9 @@ final class Game
                     $n = $this->quantity($anthem['per'], $source, $source->controller);
                     $sourceAnthems[$index] = ['power' => $anthem['power'] * $n, 'toughness' => $anthem['toughness'] * $n] + $anthem;
                 }
+                if ($source->definition()->givesAbilities()) {
+                    $sourceAnthems[$index] = ['keywords' => $this->settledChanges($anthem['keywords'], $source, $source->controller)] + $sourceAnthems[$index];
+                }
             }
             if ($withWardOrigins) {
                 foreach ($sourceAnthems as $index => $anthem) {
@@ -10447,7 +10425,7 @@ final class Game
             }
         }
         if ($anthems !== [] && ! $this->isCreature($object)) {
-            return array_values(array_filter($anthems, fn (array $anthem) => Selector::described($anthem['subtype'] ?? null) !== null));
+            return array_values(array_filter($anthems, fn (array $anthem) => ($anthem['self'] ?? false) || ($anthem['attached'] ?? false) || Selector::described($anthem['subtype'] ?? null) !== null));
         }
 
         return $anthems;

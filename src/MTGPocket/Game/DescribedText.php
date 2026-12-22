@@ -246,9 +246,11 @@ trait DescribedText
         $line = (string) preg_replace([
             '/\b([Rr]eturn|[Pp]ut) (to the battlefield|onto the battlefield|to your hand) target ([^.]+? cards?) in your graveyard( with [^.]+)?(?=\.|$)/',
             '/\b([Rr]eturn) to their owners\' hands (all [^.]+)(?=\.|$)/',
+            '/\btarget (creature|artifact|enchantment|land|permanent) other than CARDNAME\b/',
+            '/\bTarget (creature|artifact|enchantment|land|permanent) other than CARDNAME\b/',
             '/^Creatures (with [^.]+?) can\'t block (?:CARDNAME|it)\.$/',
             '/^Each creature (with [^.]+?) can\'t /',
-        ], ['$1 target $3$4 from your graveyard $2', '$1 $2 to their owners\' hands', 'CARDNAME can\'t be blocked by creatures $1.', 'Creatures $1 can\'t '], $line);
+        ], ['$1 target $3$4 from your graveyard $2', '$1 $2 to their owners\' hands', 'another target $1', 'Another target $1', 'CARDNAME can\'t be blocked by creatures $1.', 'Creatures $1 can\'t '], $line);
 
         return (string) preg_replace_callback('/([^.]*?)\b(power|toughness|mana value) X( or less| or greater)?(?![\w\'-])([^.]*?), where X is ([^.]+)/', function (array $m): string {
             if (($found = self::amountUpTo($m[5], self::quantity(...))) === null) {
@@ -299,7 +301,7 @@ trait DescribedText
         }
         foreach ($read['activated'] as $i => $ability) {
             // A cost with an X that nothing asks for was not read right.
-            if (str_contains($ability['cost']['mana'] ?? '', '{X}') && ! preg_match('/"X"|xPump|_#(?:[^"]*,)?x\b/', (string) json_encode($ability['effects']))) {
+            if (str_contains($ability['cost']['mana'] ?? '', '{X}') && ! preg_match('/"X"|xPump|_#(?:[^"]*,)?x\b/', $effects = (string) json_encode($ability['effects'])) && ! self::changesByX($effects)) {
                 return null;
             }
             $read['activated'][$i] = $within($ability, null, str_contains($ability['cost']['mana'] ?? '', '{X}'), false, true);
@@ -452,7 +454,8 @@ trait DescribedText
      */
     private static function describedBonus(string $line, array &$result): bool
     {
-        if (($found = self::describedGroup(rtrim($line, '.'))) === null || ($bonus = self::bonus($found['does'])) === null || ! $found['creatures'] || preg_match('/\bx\b/', $found['selector'])) {
+        if (($found = self::describedGroup(rtrim($line, '.'))) === null || ($bonus = self::bonus($found['does'])) === null || ! $found['creatures'] && ($bonus['power'] !== 0 || $bonus['toughness'] !== 0) || preg_match('/\bx\b/', $found['selector'])
+            || str_starts_with($found['whose'], 'target ')) {
             return false;
         }
         $asks = match (true) {
@@ -487,9 +490,11 @@ trait DescribedText
             || preg_match('/\bx\b/', $found['selector']) || $found['whose'] === 'enchanted player controls') {
             return null;
         }
-        $whose = ['' => '', 'you control' => '&you'][$found['whose']] ?? '&opp';
+        // `Creatures target player controls gain …`
+        $aimed = preg_match('/^target (player|opponent) /', $found['whose'], $m) === 1 ? ['target' => $m[1]] : [];
+        $whose = ['' => '', 'you control' => '&you'][$found['whose']] ?? ($aimed === [] ? '&opp' : '');
 
-        return ['type' => 'pump'] + $bonus + ['all' => ($found['other'] ? 'other ' : '')."{{$found['selector']}{$whose}}"];
+        return ['type' => 'pump'] + $bonus + ['all' => ($found['other'] ? 'other ' : '')."{{$found['selector']}{$whose}}"] + $aimed;
     }
 
     /**
@@ -505,7 +510,7 @@ trait DescribedText
             || ($found = ObjectText::read($m[3], true)) === null || $found['noun'] !== '' || $found['plural'] === (strtolower($m[1]) === 'each')
             // What only an event or a choice says is not known here.
             || preg_match('/lesser |#.*\b(?:that|event|that_many|its|sacrificed)\b/', $found['selector'])
-            || ! preg_match('/^(?: (you control|(?:your opponents|an opponent|defending player|enchanted player) controls?))?(?: that(?:\'s| is| are) (enchanted|equipped|modified|tapped|attacking|blocking))? ((?:gets?|ha(?:s|ve)|gains?) .+)$/', $found['rest'], $after)) {
+            || ! preg_match('/^(?: (you control|(?:your opponents|an opponent|defending player|enchanted player|target player|target opponent) controls?))?(?: that(?:\'s| is| are) (enchanted|equipped|modified|tapped|attacking|blocking))? ((?:gets?|ha(?:s|ve)|gains?) .+)$/', $found['rest'], $after)) {
             return null;
         }
 

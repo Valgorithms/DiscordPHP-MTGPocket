@@ -92,6 +92,12 @@ trait Later
         }
     }
 
+    /** @return int[] What the last step made, moved or was done to. */
+    private function handledLast(): array
+    {
+        return array_values(array_unique($this->touched !== [] ? $this->touched : $this->handled));
+    }
+
     /** `later` */
     private function effectLater(EffectContext $fx): void
     {

@@ -357,7 +357,7 @@ final class CombatTextTest extends GameTestCase
             ['Creature — Bear', "This creature can't be blocked by creatures that don't have a name."],
             ['Creature — Bear', "This creature can't attack unless you return an enchantment you control to its owner's hand."],
             ['Enchantment', 'Each opponent must attack you with at least one creature each combat if able.'],
-            ['Creature — Bear', "When this creature enters, target creature can't block for as long as you control this creature."],
+            ['Creature — Bear', "When this creature enters, target creature can't block for as long as it remains enchanted."],
             ['Instant', "Creatures controlled by that player can't block this turn."],
         ];
     }

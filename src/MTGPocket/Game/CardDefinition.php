@@ -252,10 +252,80 @@ final class CardDefinition
         return self::of(['text' => implode("\n", array_filter([$this->text, ...$own, ...$abilities], fn (string $text) => $text !== ''))] + $this->card);
     }
 
-    /** Whether something on the battlefield may have an ability because of it. */
+    /** What a subtype belongs to when it is no creature type. */
+    private const array SUBTYPES_OF = [
+        'Land' => ['Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Gate', 'Desert', 'Cave', 'Town', 'Sphere', 'Locus', 'Lair', 'Urza', "Urza's", 'Mine', 'Tower', 'Power-Plant', 'Planet'],
+        'Artifact' => ['Equipment', 'Vehicle', 'Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Spacecraft', 'Incubator', 'Powerstone', 'Gold', 'Junk', 'Lander', 'Fortification', 'Contraption', 'Attraction', 'Stone', 'Mutagen'],
+        'Enchantment' => ['Aura', 'Saga', 'Class', 'Room', 'Shrine', 'Curse', 'Role', 'Background', 'Case', 'Cartouche', 'Rune'],
+    ];
+
+    /** The card type a subtype belongs to. */
+    private static function typeOf(string $subtype): string
+    {
+        foreach (self::SUBTYPES_OF as $type => $subtypes) {
+            if (in_array($subtype, $subtypes, true)) {
+                return $type;
+            }
+        }
+
+        return 'Creature';
+    }
+
+    /**
+     * What this card is while it is changed (rules 613 and 205.1).
+     *
+     * @param array[] $changes The oldest first: `types`, `subtypes` and `colors` it becomes, whether it `adds` them to
+     *                         its others or `keeps` its other types, its `power` and `toughness`, a `name`, being
+     *                         `legendary`, and whether it `loses` its abilities. See {@see BecomeText}.
+     *
+     * @return self
+     */
+    public function changed(array $changes): self
+    {
+        $is = ['name' => $this->name, 'supertypes' => $this->supertypes, 'types' => $this->types, 'subtypes' => $this->subtypes, 'colors' => $this->colors, 'text' => $this->text];
+        $size = [];
+        foreach ($changes as $change) {
+            $adds = $change['adds'] ?? false;
+            $new = $change['subtypes'] ?? [];
+            if (isset($change['types'])) {
+                $only = ! $adds && ! ($change['keeps'] ?? false);
+                $is['types'] = $only ? $change['types'] : array_values(array_unique([...$change['types'], ...$is['types']]));
+                // It has no subtypes of a type it is no longer.
+                $is['subtypes'] = $only ? array_values(array_filter($is['subtypes'], fn (string $subtype) => in_array(self::typeOf($subtype), $is['types'], true))) : $is['subtypes'];
+            }
+            if ($new !== []) {
+                $of = array_map(self::typeOf(...), $new);
+                $is['subtypes'] = array_values(array_unique([...$adds ? $is['subtypes'] : array_filter($is['subtypes'], fn (string $subtype) => ! in_array(self::typeOf($subtype), $of, true)), ...$new]));
+                if (($land = self::basicLandMana($new)) !== null) {
+                    // A land that becomes one of the basic types has its mana ability and no other; one that is it too has both (rule 305.7).
+                    $is['text'] = $adds ? implode("\n", array_filter([$is['text'], ...$is['text'] === '' ? [] : array_map(fn (string $color) => "{T}: Add {{$color}}.", $land['colors'])])) : '';
+                }
+            }
+            if (isset($change['colors'])) {
+                $is['colors'] = array_values(array_unique([...($change['addsColors'] ?? false) ? $is['colors'] : [], ...$change['colors']]));
+            }
+            if ($change['legendary'] ?? false) {
+                $is['supertypes'] = array_values(array_unique(['Legendary', ...$is['supertypes']]));
+            }
+            if ($change['loses'] ?? false) {
+                $is['text'] = '';
+            }
+            $is['name'] = $change['name'] ?? $is['name'];
+            $size = array_map(strval(...), array_intersect_key($change, ['power' => 1, 'toughness' => 1])) + $size;
+        }
+        if (count($size) === 2) {
+            // What says how big it is no longer does.
+            $is['text'] = implode("\n", preg_grep('/\b(?:power|toughness)\b.* (?:is|are each) equal to /', explode("\n", $is['text']), PREG_GREP_INVERT) ?: []);
+        }
+        $is['type'] = trim(implode(' ', [...$is['supertypes'], ...$is['types']]).($is['subtypes'] === [] ? '' : ' — '.implode(' ', $is['subtypes'])));
+
+        return self::of($is + $size + $this->card);
+    }
+
+    /** Whether something on the battlefield may have an ability, or be something else, because of it. */
     public function givesAbilities(): bool
     {
-        return $this->gives ??= str_contains((string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed]), '"'.TextParser::GIVEN);
+        return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.')/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
     }
 
     /**
