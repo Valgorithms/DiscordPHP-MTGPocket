@@ -98,6 +98,10 @@ trait ConditionText
         'you have more cards in hand than each opponent' => 'hand_lead',
         'an opponent has more cards in hand than you' => 'hand_behind',
         'your life total is greater than or equal to your starting life total' => 'life_over 0',
+        'your life total is less than or equal to half your starting life total' => 'low_life you 0',
+        'your life total is less than half your starting life total' => 'low_life you 1',
+        "an opponent's life total is less than half their starting life total" => 'low_life opp 1',
+        "a player's life total is less than or equal to half their starting life total" => 'low_life all 0',
         'defending player is poisoned' => 'opp_poison 1',
         'an opponent is poisoned' => 'opp_poison 1',
         'you lost life this turn' => 'lost_life',
@@ -292,6 +296,7 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME has (\w+) or fewer ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m) && is_int($n = self::amount($m[1])) => "NOT counters {$m[2]} ".($n + 1),
             $text === 'your life total is greater than your starting life total' => 'life_over 1',
             $text === 'your life total is less than your starting life total' => 'NOT life_over 0',
+            (bool) preg_match('/^your life total is less than (\w+)$/', $text, $m) && is_int($n = self::amount($m[1])) => "NOT life {$n}",
             (bool) preg_match('/^your life total is (\w+) or (less|greater|more)$/', $text, $m) => self::condition("you have {$m[1]} or ".($m[2] === 'less' ? 'less' : 'more').' life'),
             // Two players: there is one opponent.
             (bool) preg_match('/^an opponent (?:has drawn|drew) (\w+) or more cards this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} drawn opp",

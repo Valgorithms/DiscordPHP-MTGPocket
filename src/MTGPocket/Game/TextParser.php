@@ -94,6 +94,7 @@ final class TextParser
     use StackText;
     use TopText;
     use OwnChoiceText;
+    use OwnShareText;
     use TokenText;
     use TriggerText;
 
@@ -719,6 +720,8 @@ final class TextParser
                 'If an opponent would search a library, that player searches the top four cards of that library instead.' => 'opponents search only the top four',
                 // Read by Game::lifeLostTo().
                 'Damage that would reduce your life total to less than 1 reduces it to 1 instead.' => 'life stays at 1',
+                'As long as you have 7 or more life, damage that would reduce your life total to less than 7 reduces it to 7 instead.' => 'life stays at 7',
+                "Your life total can't change." => "life can't change",
                 "Permanents can't phase in." => "permanents can't phase in",
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
@@ -1443,6 +1446,18 @@ final class TextParser
         // `Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered.`: each on its own.
         $text = preg_replace('/\b(spells) (with \w+) (you cast)(?= cost \{| can\'t)/i', '$1 $3 $2', $text);
         $text = preg_replace('/^(.*\bspells\b.*?) (cost \{\d\} less to cast) and (can\'t be countered\.)$/mi', "$1 $2.\n$1 $3", $text);
+        // `Count the number of permanents you control. Your life total becomes that number.`, `if your life total is less than your starting life total, it becomes …`
+        $text = (string) preg_replace(
+            ['/\bcount (the number of [^.]+)\. (Your life total becomes) that number\./i', '/\bif your life total is (less than [^,.]+), it becomes /', '/\bwhere X is the difference\.(?<=^If your life total is less than your starting life total, CARDNAME costs \{X\} less to cast, where X is the difference\.)/m'],
+            ['$2 $1.', 'if your life total is $1, your life total becomes ', 'where X is your starting life total minus your life total.'],
+            (string) $text
+        );
+        // `Pay half your life, rounded up: …`: one cost.
+        $text = (string) preg_replace('/\b([Pp]ay half your life), (rounded up)(?=[^."\n]*: )/', '$1 $2', $text);
+        // `CARDNAME gets an additional +5/+5 as long as …`: a line of its own.
+        $text = (string) preg_replace('/^(As long as .+?\.) CARDNAME gets an additional ([+-]\d+\/[+-]\d+) as long as ([^.]+)\.$/m', "$1\nAs long as $3, CARDNAME gets $2.", $text);
+        // `Each player loses half their life, then discards half the cards in their hand. Round up each time.`
+        $text = implode("\n", array_map(self::roundedEach(...), explode("\n", (string) $text)));
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
@@ -3975,12 +3990,16 @@ final class TextParser
         if (($given = self::commandEffects($sentence)) !== null) {
             return $given;
         }
+        // `Two target players exchange life totals.`
+        if (preg_match('/^two target players exchange life totals$/i', $sentence)) {
+            return [['type' => 'chosen', 'target' => 'player', 'distinctTargets' => 2], ['type' => 'swap_life', 'target' => 'player', 'with' => 'previous']];
+        }
         // `Create a 1/1 green Snake creature token, a 2/2 green Wolf creature token, and …`: before anything splits it; see TokenText.
         if (($tokens = self::createdTokens($sentence)) !== null) {
             return $tokens;
         }
         // `Prevent all damage that would be dealt to you this turn.`, unless one of the effects below says it; see PreventText.
-        if (preg_match('/^(?:prevent|the next time|until your next turn, prevent|(?:combat )?damage) /i', $sentence) && self::effect($sentence) === null && ($barriers = self::barriers($sentence)) !== null) {
+        if (preg_match('/^(?:prevent|the next time|until your next turn, prevent|(?:combat )?damage|each time|if .+ would deal .*damage\b.* instead\b)(?: |$)/i', $sentence) && self::effect($sentence) === null && ($barriers = self::barriers($sentence)) !== null) {
             return $barriers;
         }
         // `Search your library for up to two Forest cards, put them onto the battlefield tapped, then shuffle.`, after something else or not; see SearchText.

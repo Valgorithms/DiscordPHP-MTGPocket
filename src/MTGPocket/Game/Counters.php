@@ -73,11 +73,11 @@ trait Counters
     private function countersBecome(GameObject $object, string $kind, int $n, int $by, bool $paid): int
     {
         $more = 0;
-        $times = 1;
+        $times = $half = 1;
         foreach (in_array($object->id, $this->battlefield, true) ? $this->rulers() : [...$this->rulers(), $object] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
-                if (! preg_match('/^counters \{(.+?)\} (\S+(?: \S+)?) (plus|minus|times) (\d)( you)?( effect)?(?: players)?$/', $word, $m)
-                    || $m[2] !== 'any' && $m[2] !== $kind || ($m[5] ?? '') !== '' && $permanent->controller !== $by || isset($m[6]) && $paid
+                if (! preg_match('/^counters \{(.+?)\} (\S+(?: \S+)?) (plus|minus|times|half) (\d)( you| opp)?( effect)?(?: players)?$/', $word, $m)
+                    || $m[2] !== 'any' && $m[2] !== $kind || ($m[5] ?? '') !== '' && ($permanent->controller !== $by) === ($m[5] === ' you') || isset($m[6]) && $paid
                     // As it enters, only what a permanent says of itself is about itself (rule 614.12).
                     || ($m[1] === 'self' ? $permanent->id !== $object->id : $permanent === $object && ! in_array($permanent->id, $this->battlefield, true) || ! $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent))) {
                     continue;
@@ -86,12 +86,13 @@ trait Counters
                     'plus' => $more += (int) $m[4],
                     'minus' => $more -= (int) $m[4],
                     'times' => $times *= (int) $m[4],
+                    'half' => $half *= (int) $m[4],
                 };
             }
         }
 
         // What doubles itself every turn must not hold up the other matches.
-        return min(self::MOST_COUNTERS, max(0, $n + $more) * $times);
+        return intdiv(min(self::MOST_COUNTERS, max(0, $n + $more) * $times), $half);
     }
 
     /**
@@ -105,10 +106,10 @@ trait Counters
      */
     private function playerCountersBecome(int $n, string $kind, int $by): int
     {
-        foreach ($n > 0 ? $this->rulers($by) : [] as $permanent) {
+        foreach ($n > 0 ? $this->rulers() : [] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
-                if (preg_match('/^counters \{.+\} (\w+) times (\d) you(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true)) {
-                    $n = min(self::MOST_COUNTERS, $n * (int) $m[2]);
+                if (preg_match('/^counters \{.+\} (\w+) (times|half) (\d) (you|opp)(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true) && ($permanent->controller === $by) === ($m[4] === 'you')) {
+                    $n = $m[2] === 'half' ? intdiv($n, (int) $m[3]) : min(self::MOST_COUNTERS, $n * (int) $m[3]);
                 }
             }
         }
@@ -126,8 +127,8 @@ trait Counters
      */
     private function tokensBecome(int $seat, int $n): int
     {
-        foreach ($n > 0 ? $this->rulers($seat) : [] as $permanent) {
-            foreach (preg_grep('/^tokens times \d$/', $this->keywords($permanent)) as $word) {
+        foreach ($n > 0 ? $this->rulers() : [] as $permanent) {
+            foreach (preg_grep($permanent->controller === $seat ? '/^(?:all )?tokens times \d$/' : '/^all tokens times \d$/', $this->keywords($permanent)) as $word) {
                 $n = min(self::MOST_TOKENS, $n * (int) substr($word, -1));
             }
         }

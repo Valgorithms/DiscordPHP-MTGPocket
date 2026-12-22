@@ -131,6 +131,9 @@ trait ManaSources
             $off = min($generic, max(0, -$tax));
             [$mana, $tax] = [(string) preg_replace(['/\{\d+\}/', '/\{(?!\d+\}|[XC]\})[^}]+\}/'], ['{'.($generic - $off).'}', '{1}'], $mana), $tax < 0 && ! str_contains($mana, '{X}') ? 0 : $tax + $off];
         }
+        if ($life > 0 && $this->lifeIsFixed($seat)) {
+            return null;
+        }
         $mana = $this->lifeForMana($seat, $mana);
         $player = $this->players[$seat];
         $sources = [];

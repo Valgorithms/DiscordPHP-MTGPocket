@@ -4324,6 +4324,12 @@ final class Game
         $exiled = null;
         while ($steps !== []) {
             [$effect, $target] = array_shift($steps);
+            // `Each player loses half their life.`
+            if (isset($effect['ownIs'])) {
+                array_unshift($steps, ...$this->ownShares(self::knowingX($effect, (int) $item['x']), $source, $item['controller'], $target, (int) $item['incarnation']));
+
+                continue;
+            }
             $settle = fn (array $effect, ?string $target): array => $this->settled(self::knowingX($effect, (int) $item['x']), $source, $item['controller'], $target, (int) $item['incarnation']);
             $effect = $settle($effect, $target);
             if ($effect['type'] === 'divided') {
@@ -4967,6 +4973,14 @@ final class Game
      */
     private function mill(int $seat, int $count): void
     {
+        // `If an opponent would mill one or more cards, they mill twice that many cards instead.`
+        $others = $count > 0 ? array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $seat) : [];
+        foreach ($others as $permanent) {
+            $count += $this->keywordAmount($permanent, 'opponents mill plus');
+        }
+        foreach ($others as $permanent) {
+            $count = min(count($this->players[$seat]->library), $count * max(1, $this->keywordAmount($permanent, 'opponents mill times')));
+        }
         [$milled, $this->lastMilled] = [[], []];
         for ($i = 0; $i < $count && $this->players[$seat]->library !== []; $i++) {
             $object = $this->objects[end($this->players[$seat]->library)];
@@ -5473,6 +5487,16 @@ final class Game
             'top' => $you->library !== [] && $this->objectFits($this->objects[$you->library[array_key_last($you->library)]], substr($condition, 4), null, $source),
             'drawn' => $you->drawnTurn === $this->turn && $you->drawn >= (int) $n,
             'lost_life' => $you->lostLifeOnTurn === $this->turn,
+            // `if your life total is less than or equal to half your starting life total`, or less than that.
+            'low_life' => array_filter(
+                $this->players,
+                fn (GamePlayer $player) => ! $player->lost && 2 * $player->life + (int) explode(' ', $condition)[2] <= $this->startingLife
+                    && match ($n) {
+                        'you' => $player->seat === $controller,
+                        'opp' => $player->seat !== $controller,
+                        default => true,
+                    }
+            ) !== [],
             'life_over' => $you->life >= $this->startingLife + (int) $n,
             'any_hand_le' => $anyone([$you, ...$opponents], fn (GamePlayer $player) => count($player->hand) <= (int) $n),
             'hand_lead' => ! $anyone($opponents, fn (GamePlayer $player) => count($player->hand) >= count($you->hand)),
@@ -8489,6 +8513,16 @@ final class Game
     // Damage, zones and state-based actions
     // ----------------------------------------------------------------------
 
+    /** A player loses life for any reason but damage or a cost. */
+    private function losesLife(int $seat, int $amount): void
+    {
+        if ($this->lifeIsFixed($seat)) {
+            return;
+        }
+        $this->players[$seat]->life -= $amount;
+        $this->lostLife($seat, $amount);
+    }
+
     /**
      * Records that a player lost life this turn, then triggers `Whenever an
      * opponent loses life, …` on the other players' permanents and `Whenever
@@ -8546,6 +8580,9 @@ final class Game
         // Shields are keyed without a target's incarnation (`o:ID`, not `o:ID:N`).
         $shielded = implode(':', array_slice(explode(':', $target), 0, 2));
         $rules = $this->damageRules();
+        if ($rules !== [] && ($amount = $this->damageBecomes($source, $target, $amount, $combat, $rules)) <= 0) {
+            return 0;
+        }
         $canPrevent = $this->canPrevent($source, $target, $combat, $rules);
         $preventable = $prevention && $canPrevent;
         if ($preventable && ($source->preventDealing === $this->turn || ($combat && $this->fogTurn === $this->turn))) {
@@ -8714,6 +8751,21 @@ final class Game
         return $needed === [] ? 0 : max(0, $amount - max($needed));
     }
 
+    /** `Players can't gain life.` and `Your opponents can't gain life.` */
+    private function cantGainLife(int $seat): bool
+    {
+        if ($this->lifeIsFixed($seat)) {
+            return true;
+        }
+        foreach ($this->rulers() as $permanent) {
+            if ($this->hasKeyword($permanent, "players can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life"))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * A player gains life, triggering `Whenever you gain life, …`.
      *
@@ -8727,15 +8779,16 @@ final class Game
         if ($amount <= 0) {
             return;
         }
-        // `Players can't gain life.` and `Your opponents can't gain life.`
-        foreach ($this->rulers() as $permanent) {
-            if ($this->hasKeyword($permanent, "players can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life"))) {
-                return;
-            }
+        if ($this->cantGainLife($seat)) {
+            return;
         }
         // `If you would gain life, you gain that much life plus 1 instead.`
         foreach ($this->permanents($seat) as $permanent) {
             $amount += $this->keywordAmount($permanent, 'gain life plus');
+        }
+        // `… you gain twice that much life instead.`
+        foreach ($this->permanents($seat) as $permanent) {
+            $amount = min(self::MOST_DAMAGE, $amount * max(1, $this->keywordAmount($permanent, 'gain life times')));
         }
         $player = $this->players[$seat];
         $player->life += $amount;
