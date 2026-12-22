@@ -98,7 +98,7 @@ final class OptionalChoices
             'prompt' => '**:label**: you may draw a card. This does not target a player; declining does not draw.',
             'accept' => 'Draw a card', 'decline' => 'Decline',
         ],
-        // Any cost {@see CostText} reads; what it asks for, and what follows, are in the choice.
+        // Any cost {@see CostText} reads, or none; what it asks for, and what follows, are in the choice.
         'optional_cost' => [
             'action' => 'maypay', 'since' => 22, 'name' => 'cost', 'targeted' => false, 'cost' => '', 'sourceOnly' => false, 'steps' => [],
             'unavailable' => 'That optional cost is no longer available to you.',
@@ -158,7 +158,13 @@ final class OptionalChoices
      */
     public static function text(array $choice, string $field, string $target = ''): string
     {
-        return strtr(self::KINDS[$choice['type']][$field], [
+        $says = self::KINDS[$choice['type']];
+        if ($choice['type'] === 'optional_cost' && $choice['mana'] === '' && $choice['items'] === []) {
+            // `You may untap CARDNAME.`: nothing is paid.
+            $says = ['status' => 'choose whether to use :label', 'accept' => 'Yes', 'decline' => 'No'] + $says;
+        }
+
+        return strtr($says[$field], [
             ':label' => (string) ($choice['label'] ?? ''),
             ':counter' => (string) ($choice['counterKind'] ?? '+1/+1'),
             ':target' => $target,

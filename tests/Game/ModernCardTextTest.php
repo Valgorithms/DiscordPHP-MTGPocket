@@ -10693,6 +10693,7 @@ final class ModernCardTextTest extends GameTestCase
         // Another: not itself, so the Bears are the only choice.
         $this->assertContains("Undertaker Lite's ability triggers targeting Grizzly Bears.", $game->log);
         $this->resolve();
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->assertSame([GameObject::HAND, GameObject::GRAVEYARD], [$this->zone($bears), $this->zone($undertaker)]);
 
         $raider = $this->put(0, 'Grave Raider Lite', GameObject::BATTLEFIELD);
@@ -10889,6 +10890,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $digger);
         $this->resolve();
         $this->resolve();
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->assertSame([GameObject::HAND, GameObject::GRAVEYARD], [$this->zone($dead), $bears->zone]);
 
         $this->lands(0, 'Forest', 2);
