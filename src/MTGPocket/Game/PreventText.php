@@ -1,0 +1,530 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads what prevents damage, and what damage can't be prevented (rule 615):
+ * `Prevent all combat damage that would be dealt to CARDNAME.`, `If a source
+ * would deal damage to you, prevent 1 of that damage.`, `The next time a red
+ * source of your choice would deal damage to you this turn, prevent that
+ * damage.`
+ *
+ * Every wording becomes one rule: `to` whom and `by` what the damage is dealt
+ * (each a list, any of which fits), whether only `combat` damage counts, and
+ * how much of it is prevented (`take`: nothing said for all of it, a number,
+ * a count, or `leave` for all but some). A permanent's own rule is an ability
+ * for the event `prevent`; one a spell or ability makes is the effect
+ * `barrier`. {@see Prevention} applies them.
+ *
+ * What is dealt or protected is `self`, `worn` (what an Aura or Equipment is
+ * attached to), `you`, `opp`, `player`, a description such as
+ * `{creature&you}`, or `it`: what the effect is aimed at. A source may also be
+ * `spell {…}`, `facing` (what blocks it) or `chosen`.
+ *
+ * @since 0.8.0
+ */
+trait PreventText
+{
+    /** Stands for the damage prevented while what follows from it is read. */
+    private const int PREVENTED = 7919;
+
+    /** Effects that can follow at once, with nothing to choose. */
+    private const array AT_ONCE = ['damage', 'counters', 'remove_counters', 'gain_life', 'lose_life', 'draw', 'mill', 'token'];
+
+    private const string HOW_LONG = 'this turn|this combat|until your next turn|for as long as CARDNAME remains on the battlefield';
+
+    /**
+     * A permanent's own prevention.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool Whether it was that, and is read.
+     */
+    private static function preventing(string $line, array &$result): bool
+    {
+        if (! preg_match('/\bprevent/i', $line) || preg_match('/^[^"]*: |^(?:When|Whenever|At) /', $line) && ! preg_match('/^(?:As long as|During) /', $line)) {
+            return false;
+        }
+        $said = (string) preg_replace(['/^(?:'.self::ABILITY_WORDS.'|Immune) — /u', '/^During your turn, /', '/^During turns other than yours, /'], ['', "As long as it's your turn, ", "As long as it's not your turn, "], $line);
+        $if = null;
+        if (preg_match('/^As long as /', $said)) {
+            [$said, $if] = self::underCondition($said, self::condition(...), 'as long as') ?? ['', null];
+            $said = ucfirst($said);
+        }
+        $rule = $said === '' ? null : self::prevention($said);
+        if ($rule === null || $rule['lasts'] !== null || isset($rule['aim']) || isset($rule['choose']) || isset($rule['next']) || isset($rule['amount']) || $if !== null && isset($rule['if'])) {
+            return false;
+        }
+        $if ??= $rule['if'] ?? null;
+        $result['triggered'][] = ['text' => $line, 'event' => 'prevent', 'effects' => [], 'rule' => $rule['rule']]
+            + (isset($rule['after']) ? ['after' => $rule['after']] : []) + ($if === null ? [] : ['if' => $if]);
+
+        return true;
+    }
+
+    /**
+     * What a spell or ability prevents, as effects.
+     *
+     * @param string $text With what follows from the damage prevented, if anything does.
+     *
+     * @return array[]|null
+     */
+    private static function barriers(string $text): ?array
+    {
+        if (! preg_match('/\bprevent/i', $text)) {
+            return null;
+        }
+        $rule = self::prevention(ucfirst(rtrim($text, '.')));
+        if ($rule === null || $rule['lasts'] === null || isset($rule['if'])) {
+            return null;
+        }
+        $effect = ['type' => 'barrier', 'rule' => $rule['rule'], 'lasts' => $rule['lasts']] + array_intersect_key($rule, ['after' => 1, 'next' => 1, 'amount' => 1, 'choose' => 1, 'spread' => 1]);
+
+        return array_map(fn (array $aim) => $effect + $aim, $rule['aim'] ?? [[]]);
+    }
+
+    /**
+     * A sentence about the damage that the one before it prevents, or says can't be prevented.
+     *
+     * @param string  $sentence
+     * @param array[] $effects
+     *
+     * @return bool Whether it was one, and is read.
+     */
+    private static function aboutPrevented(string $sentence, array &$effects): bool
+    {
+        $last = array_key_last($effects);
+        $effect = $effects[$last];
+        // `If you attacked this turn, instead CARDNAME deals 5 damage to that permanent or player …`: said the other way around.
+        if ($effect['type'] === 'damage' && preg_match('/^(If .+?), instead (?:CARDNAME|it) deals (\w+) damage to that (?:permanent or player|creature|permanent|player)( and the damage can\'t be prevented)?$/', $sentence, $m)) {
+            $sentence = "{$m[1]}, it deals {$m[2]} damage instead".($m[3] ?? '');
+            if (! isset($m[3])) {
+                return self::modifies($sentence, $effects);
+            }
+        }
+        if (preg_match('/^The damage can\'t be prevented$/', $sentence) && $effect['type'] === 'damage') {
+            foreach ($effects as $index => $dealt) {
+                if ($dealt['type'] === $effect['type']) {
+                    $effects[$index]['certain'] = true;
+                }
+            }
+
+            return true;
+        }
+        // Only the damage dealt instead can't be.
+        if (preg_match('/^(.+\bdeals\b.+) and the damage can\'t be prevented$/', $sentence, $m)) {
+            $more = $effects;
+            if (! self::modifies($m[1], $more) || ! isset($more[$last]['insteadIf']) || $effect['type'] !== 'damage') {
+                return false;
+            }
+            $more[$last]['instead'] = ['certain' => true] + ($more[$last]['instead'] ?? []);
+            $effects = $more;
+
+            return true;
+        }
+        if (! in_array($effect['type'], ['barrier', 'prevent'], true) || isset($effect['after']) || ! preg_match('/\bprevented this way\b/', $sentence)) {
+            return false;
+        }
+        if ($effect['type'] === 'prevent') {
+            $effect = ['type' => 'barrier', 'rule' => ['to' => [match (true) {
+                isset($effect['you']) => 'you',
+                isset($effect['self']) => 'self',
+                default => 'it',
+            }]], 'lasts' => 'turn'] + ($effect['amount'] === 'all' ? [] : ['amount' => $effect['amount']]) + array_diff_key($effect, ['type' => 1, 'amount' => 1, 'you' => 1, 'self' => 1]);
+        }
+        $then = self::afterPrevented($sentence, $effect + ['target' => null]);
+        if ($then === null) {
+            return false;
+        }
+        $effects[$last] = $effect + ['after' => $then];
+
+        return true;
+    }
+
+    /**
+     * One sentence that prevents damage, and the sentences about what it prevented.
+     *
+     * @return array{rule: array, lasts: string|null, aim?: array[], choose?: string, next?: bool, amount?: int|string, after?: array, if?: string, spread?: string[]}|null
+     *
+     * @see rolesOf() For what the keys mean.
+     */
+    private static function prevention(string $text): ?array
+    {
+        [$first, $after] = explode('. ', rtrim($text, '.'), 2) + [1 => ''];
+        $lasts = null;
+        if (preg_match('/^Until your next turn, (.+)$/', $first, $m)) {
+            [$first, $lasts] = [ucfirst($m[1]), 'next turn'];
+        }
+        $found = self::preventsAll($first) ?? self::preventsThat($first) ?? self::cannotPrevent($first);
+        if ($found === null || $lasts !== null && $found['lasts'] !== null) {
+            return null;
+        }
+        $found['lasts'] ??= $lasts;
+        $follows = trim(($found['follows'] ?? '').($after === '' ? '' : '. '.$after), '. ');
+        unset($found['follows']);
+        if ($follows !== '') {
+            $found['after'] = self::afterPrevented($follows, $found);
+            if ($found['after'] === null) {
+                return null;
+            }
+        }
+
+        return $found;
+    }
+
+    /** `Prevent all combat damage that would be dealt to you this turn by creatures`. */
+    private static function preventsAll(string $text): ?array
+    {
+        if (! preg_match('/^Prevent (?:all|the next (?<next>\w+)) (?:(?<non>non)?(?<combat>combat) )?damage (?<rest>.+)$/', $text, $m)) {
+            return null;
+        }
+        $found = ['rule' => ($m['combat'] ?? '') === '' ? [] : ['combat' => $m['non'] === ''], 'lasts' => null];
+        if (($m['next'] ?? '') !== '') {
+            $found['amount'] = $m['next'] === 'X' ? 'X' : self::amount($m['next']);
+            if ($found['amount'] !== 'X' && ! is_int($found['amount'])) {
+                return null;
+            }
+        }
+        $rest = $m['rest'];
+        // `… dealt this turn by creatures`, `… dealt to you this turn`: how long is said anywhere.
+        if (preg_match('/ ('.self::HOW_LONG.')(?= |$)/', $rest, $time)) {
+            $rest = str_replace($time[0], '', $rest);
+            $found['lasts'] = self::howLong($time[1]);
+        }
+        if (preg_match('/^that would be dealt(?<parts>(?: (?:to and dealt by|to|by) .+)?)$/', $rest, $m)) {
+            $parts = preg_split('/ (to and dealt by|to|by) /', $m['parts'], flags: PREG_SPLIT_DELIM_CAPTURE);
+            $roles = [];
+            for ($i = 1; $i < count((array) $parts); $i += 2) {
+                $roles[$parts[$i]] = $parts[$i + 1];
+            }
+            if (count((array) $parts) !== count($roles) * 2 + 1 || isset($roles['to and dealt by']) && count($roles) > 1) {
+                return null;
+            }
+        } elseif (preg_match('/^(?:that )?(?<by>.+?) would deal(?: to (?<to>.+))?$/', $rest, $m)) {
+            $roles = ['by' => $m['by']] + (isset($m['to']) ? ['to' => $m['to']] : []);
+        } else {
+            return null;
+        }
+
+        return self::rolesOf($roles, $found);
+    }
+
+    /** `If a source would deal damage to you, prevent 1 of that damage`, `The next time … would deal damage …, prevent that damage`. */
+    private static function preventsThat(string $text): ?array
+    {
+        $found = ['rule' => [], 'lasts' => null];
+        if (! preg_match('/^(?:(?<if>If)|The (?<next>next) time) (?<event>.+?), prevent (?:that damage|(?<leave>all but (?<but>\d+)|\w+) of that damage|(?<one>\d+) damage that spell would deal to that permanent or player)(?:, where X is (?<where>[^.]+)|(?:,| and) (?<follows>.+))?$/', $text, $m, PREG_UNMATCHED_AS_NULL)) {
+            return null;
+        }
+        $event = $m['event'];
+        if (preg_match('/ (this turn|this combat)$/', $event, $time)) {
+            $event = substr($event, 0, -strlen($time[0]));
+            $found['lasts'] = self::howLong($time[1]);
+        }
+        if (($m['next'] !== null) !== ($found['lasts'] !== null)) {
+            return null;
+        }
+        if ($m['next'] !== null) {
+            $found['next'] = true;
+        }
+        if ($m['but'] !== null) {
+            $found['rule']['leave'] = (int) $m['but'];
+        } elseif (($some = $m['one'] ?? $m['leave']) !== null) {
+            $found['rule']['take'] = $some === 'X' ? ($m['where'] === null ? null : self::quantity($m['where'])) : self::amount($some);
+            if ($found['rule']['take'] === null) {
+                return null;
+            }
+        }
+        if (($m['where'] !== null) !== ($m['leave'] === 'X')) {
+            return null;
+        }
+        if ($m['follows'] !== null) {
+            $found['follows'] = $m['follows'];
+        }
+        if (preg_match('/^(?<by>.+?) would deal (?:(?<non>non)?(?<combat>combat) )?damage(?: to (?<to>.+))?$/', $event, $e)) {
+            $roles = ['by' => $e['by']] + (isset($e['to']) ? ['to' => $e['to']] : []);
+        } elseif (preg_match('/^(?:(?<non>non)?(?<combat>combat) )?damage would be dealt to (?<to>.+)$/i', $event, $e) || preg_match('/^(?<to>.+?) would be dealt (?:(?<non>non)?(?<combat>combat) )?damage$/', $event, $e)) {
+            if (preg_match('/^(.+?) while (.+)$/', $e['to'], $w)) {
+                $found['if'] = self::condition((string) preg_replace('/^it /', 'CARDNAME ', $w[2]));
+                if ($found['if'] === null || $w[1] !== 'CARDNAME') {
+                    return null;
+                }
+                $e['to'] = $w[1];
+            }
+            $roles = ['to' => $e['to']];
+        } else {
+            return null;
+        }
+        if (($e['combat'] ?? '') !== '') {
+            $found['rule']['combat'] = $e['non'] === '';
+        }
+
+        return self::rolesOf($roles, $found);
+    }
+
+    /** `Damage can't be prevented`, `Combat damage that would be dealt by creatures you control can't be prevented`. */
+    private static function cannotPrevent(string $text): ?array
+    {
+        if (! preg_match('/^(?<combat>Combat d|D)amage(?: that would be dealt by (?<by>.+?))? can\'t be prevented(?<turn> this turn)?$/', $text, $m)) {
+            return null;
+        }
+
+        return self::rolesOf(($m['by'] ?? '') === '' ? [] : ['by' => $m['by']], ['rule' => ['cannot' => true] + ($m['combat'] === 'D' ? [] : ['combat' => true]), 'lasts' => isset($m['turn']) ? 'turn' : null]);
+    }
+
+    private static function howLong(string $words): string
+    {
+        return ['this turn' => 'turn', 'this combat' => 'combat', 'until your next turn' => 'next turn'][$words] ?? 'stays';
+    }
+
+    /**
+     * Writes who deals the damage and who is dealt it into a rule. What an effect needs besides that: `aim`, its targets as
+     * other effects have them; `choose`, what its controller chooses a source among; `spread`, whom each it protects.
+     *
+     * @param array<string, string> $roles `to`, `by` or `to and dealt by`, in words.
+     * @param array                 $found What is read so far.
+     *
+     * @return array|null
+     */
+    private static function rolesOf(array $roles, array $found): ?array
+    {
+        if (isset($roles['to and dealt by'])) {
+            $roles = ['to' => $roles['to and dealt by'], 'by' => $roles['to and dealt by']];
+            $found['rule']['either'] = true;
+        }
+        foreach ($roles as $role => $words) {
+            // `a source of your choice`, `a red source of your choice`, `a source of your choice of the chosen color`
+            if ($role === 'by' && preg_match('/^an? (?:(.+) )?source of your choice( of the chosen color)?$/', $words, $m)) {
+                $kind = ($m[1] ?? '') === '' ? 'any' : self::sourceKind($m[1]);
+                if ($kind === null) {
+                    return null;
+                }
+                $found['choose'] = $kind.(isset($m[2]) ? '&chosen_color' : '');
+                $found['rule']['by'] = ['chosen'];
+
+                continue;
+            }
+            // `each creature and each player`: as much for each of them.
+            if ($role === 'to' && isset($found['amount']) && preg_match('/^each /', $words)) {
+                $found['spread'] = self::everyone($words, false);
+                if ($found['spread'] === null) {
+                    return null;
+                }
+                $found['rule']['to'] = ['it'];
+
+                continue;
+            }
+            // What an effect before this one is about.
+            if ($found['lasts'] !== null && in_array($words, ['it', 'them', 'that creature', 'that permanent', 'that player'], true)) {
+                $found['aim'] = [['sameTarget' => true]];
+                $found['rule'][$role] = ['it'];
+
+                continue;
+            }
+            $aim = null;
+            if (preg_match('/^(creatures) (target (?:opponent|player)) controls$/', $words, $m)) {
+                // Two players: whose creatures they are is who is targeted.
+                if ($m[2] !== 'target opponent') {
+                    return null;
+                }
+                [$aim, $words, $fixed] = [[['target' => 'opponent']], 'creatures your opponents control', true];
+            } elseif (preg_match('/^(creatures) other than (target creature)$/', $words, $m)) {
+                [$aim, $words, $but] = [[['target' => 'creature']], $m[1], true];
+            } elseif (preg_match('/\btargets?\b/', $words)) {
+                $aim = self::aimedAt($words);
+                if ($aim === null) {
+                    return null;
+                }
+            }
+            if ($aim !== null) {
+                if (isset($found['aim']) && ! isset($found['rule']['either'])) {
+                    return null;
+                }
+                $found['aim'] = $aim;
+                if (isset($but)) {
+                    $found['rule']['not'] = true;
+                }
+                if (! isset($fixed) && ! isset($but)) {
+                    $found['rule'][$role] = ['it'];
+
+                    continue;
+                }
+            }
+            $who = self::everyone($words, $role === 'by');
+            if ($who === null) {
+                return null;
+            }
+            if ($who !== []) {
+                $found['rule'][$role] = $who;
+            }
+        }
+        return $found;
+    }
+
+    /**
+     * What `target creature`, `one or two target creatures`, `any target` or `that creature` aims at, as the other effects have it.
+     *
+     * @return array[]|null
+     */
+    private static function aimedAt(string $words): ?array
+    {
+        $read = self::effects("Destroy {$words}") ?? self::effects("CARDNAME deals 1 damage to {$words}");
+        if ($read === null || array_filter($read, fn (array $effect) => ! in_array($effect['type'], ['destroy', 'damage'], true)) !== []) {
+            return null;
+        }
+
+        return array_map(fn (array $effect) => array_diff_key($effect, ['type' => 1, 'amount' => 1]), $read);
+    }
+
+    /**
+     * `you and creatures you control`, `black sources and red sources`, `attacking creatures`, `CARDNAME`.
+     *
+     * @param string $words
+     * @param bool   $sources Whether they deal the damage, rather than being dealt it.
+     *
+     * @return string[]|null Nothing when anyone or anything fits.
+     */
+    private static function everyone(string $words, bool $sources): ?array
+    {
+        if (in_array($words, $sources ? ['a source', 'sources', 'any source'] : ['a permanent or player', 'permanents and players'], true)) {
+            return [];
+        }
+        $known = match ($words) {
+            'CARDNAME', 'it', 'him', 'her', 'them' => ['self'],
+            'enchanted creature', 'equipped creature', 'enchanted permanent', 'enchanted planeswalker' => ['worn'],
+            'creatures blocking it', 'creatures blocking CARDNAME' => $sources ? ['facing'] : null,
+            'you' => $sources ? null : ['you'],
+            'an opponent', 'opponents', 'your opponents', 'each opponent', 'one or more opponents' => $sources ? null : ['opp'],
+            'a player', 'players', 'each player', 'one or more players' => $sources ? null : ['player'],
+            default => null,
+        };
+        if ($known !== null) {
+            return $known;
+        }
+        if ($sources && preg_match('/^(?:an? )?(?:(.+) )?spells?( you control| an opponent controls| your opponents control)?$/', $words, $m)) {
+            $kind = ($m[1] ?? '') === '' ? 'any' : self::spellSort($m[1]);
+
+            return $kind === null ? null : ['spell {'.$kind.self::whose($m[2] ?? '').'}'];
+        }
+        $kind = self::groupKind($words, $sources);
+        if ($kind !== null) {
+            return [$kind];
+        }
+        // `you or a planeswalker you control`, `artifacts, creatures, and enchantments you control`: one by one.
+        if (preg_match('/^(.+?)(?:,? (?:and\/or|and|or) )(.+)$/', $words, $m) && ($one = self::everyone($m[1], $sources)) !== null && $one !== [] && ($two = self::everyone($m[2], $sources)) !== null && $two !== []) {
+            return [...$one, ...$two];
+        }
+
+        return null;
+    }
+
+    private static function spellSort(string $words): ?string
+    {
+        $read = ObjectText::read("{$words} spell", true);
+
+        return $read === null || $read['rest'] !== '' || $read['noun'] !== 'spell' ? null : $read['selector'];
+    }
+
+    private static function whose(string $words): string
+    {
+        return match (trim($words)) {
+            '' => '',
+            'you control' => '&you',
+            default => '&opp',
+        };
+    }
+
+    /** What a red, artifact or non-Human source is. */
+    private static function sourceKind(string $words): ?string
+    {
+        $read = ObjectText::read("{$words} permanent", true);
+
+        return $read === null || $read['rest'] !== '' ? null : $read['selector'];
+    }
+
+    /** `other attacking Soldiers you control`, `an artifact`, `a source an opponent controls`, `creatures with power 4 or less`. */
+    private static function groupKind(string $words, bool $sources): ?string
+    {
+        $words = (string) preg_replace('/ (you control|an opponent controls|your opponents control|you don\'t control) (with(?:out)? .+)$/', ' $2 $1', $words);
+        if (! preg_match('/^(?:(?<other>another|other) |an? |each (?<each>other )?|all )?(?<what>.+?)(?<whose> you control| an opponent controls| your opponents control| you don\'t control)?$/', $words, $m)) {
+            return null;
+        }
+        $what = $m['what'];
+        $kind = match (true) {
+            in_array($what, ['permanent', 'permanents'], true), $sources && in_array($what, ['source', 'sources'], true) => 'any',
+            $sources && preg_match('/^(.+) sources?$/', $what, $s) === 1 => self::sourceKind($s[1]),
+            default => ($read = ObjectText::read($what, true)) !== null && $read['rest'] === '' && $read['noun'] === '' ? $read['selector'] : null,
+        };
+        if ($kind === null || str_contains($kind, '|') && ! str_contains($kind, 'changeling')) {
+            return null;
+        }
+
+        return '{'.$kind.self::whose($m['whose'] ?? '').(($m['other'] ?? '') !== '' || ($m['each'] ?? '') !== '' ? '&other' : '').'}';
+    }
+
+    /**
+     * What happens once damage is prevented: an ability about who would have been dealt it, whose X is how much it was.
+     *
+     * @param string $text
+     * @param array  $found The prevention it follows.
+     *
+     * @return array|null
+     */
+    private static function afterPrevented(string $text, array $found): ?array
+    {
+        $to = $found['rule']['to'] ?? [];
+        $creature = $to !== [] && array_intersect($to, ['you', 'opp', 'player', 'self']) === [];
+        $much = ' (?:equal to the damage prevented this way|for each 1 damage prevented this way)';
+        $n = (string) self::PREVENTED;
+        $times = str_contains($text, 'twice that many') ? 'twice' : (preg_match('/half that many.*, rounded (up|down)/', $text, $m) ? "half {$m[1]}" : null);
+        $does = (string) preg_replace([
+            '/, rounded (?:up|down)\b/',
+            '/\b(?:twice|half) that (many|much)\b/',
+            '/\b[Ff]or each 1 damage prevented this way, put an? (\S+) counter on /',
+            '/\b([Pp])ut an? (\S+) counter on ([^.]+?) for each 1 damage prevented this way/',
+            '/\b([Cc])reate an? (.+?) token( with [^.]+?)? for each 1 damage prevented this way/',
+            '/\bcards'.$much.'/', '/\blife'.$much.'/', '/\bthat (?:many|much)\b/',
+        ], ['', 'that $1', "put {$n} $1 counters on ", '$1ut '.$n.' $2 counters on $3', '$1reate '.$n.' $2 tokens$3', "{$n} cards", "{$n} life", $n], $text);
+        // The first letter of a sentence that began differently.
+        $does = (string) preg_replace_callback('/(?<=^|\. )(?:(?:When|If) damage is prevented this way, )?(\w)/', fn (array $m) => strtoupper($m[1]), $does, -1);
+        $reflexive = (bool) preg_match('/\bWhen (?:damage is|one or more|you) /', $text);
+        $about = (string) preg_replace(["/\bT(?:he|hat) source's controller\b/", "/\bt(?:he|hat) source's controller\b/"], ['Target player', 'target player'], $does);
+        if ($about !== $does) {
+            $effects = preg_match('/\btarget (?!player\b)/', $about) ? null : self::effects($about);
+            $effects = $effects === null ? null : self::aboutThatPlayer($effects, 'whose');
+        } else {
+            $probe = ['triggered' => [], 'keywords' => []];
+            $extra = in_array('self', $to, true) ? ['is' => 'self'] : [];
+            $read = self::triggerBody('Whenever a creature is dealt damage, '.lcfirst($does).'.', $creature ? 'one:hurt' : 'did:hurt', lcfirst($does).'.', $extra, $probe);
+            $effects = $read && count($probe['triggered']) === 1 && array_diff_key($probe['triggered'][0], ['text' => 1, 'event' => 1, 'effects' => 1, 'is' => 1]) === [] ? $probe['triggered'][0]['effects'] : null;
+        }
+        if ($effects === null) {
+            return null;
+        }
+        $aims = false;
+        foreach ($effects as $effect) {
+            $aims = $aims || isset($effect['target']);
+        }
+        // What is chosen is chosen by an ability of its own; the rest happens at once.
+        if ($aims && ! $reflexive || ! $aims && array_filter($effects, fn (array $effect) => ! in_array($effect['type'], self::AT_ONCE, true) || isset($effect['among'])) !== [] && ! $reflexive) {
+            return null;
+        }
+        array_walk_recursive($effects, function (&$value): void {
+            $value = $value === self::PREVENTED ? 'X' : $value;
+        });
+
+        return ['text' => ucfirst($text).'.', 'event' => $creature ? 'one:hurt' : 'did:hurt', 'effects' => $effects] + ($times === null ? [] : ['times' => $times]) + ($reflexive ? ['waits' => true] : []);
+    }
+}

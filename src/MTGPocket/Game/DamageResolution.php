@@ -100,7 +100,7 @@ trait DamageResolution
                     $operations[] = ['id' => 'double:'.$effect['id'], 'kind' => 'double', 'resource' => null];
                 }
             }
-            if ($this->unpreventableTurn !== $this->turn) {
+            if ($this->canPrevent($source, $target, $combat)) {
                 if ($source->preventDealing === $this->turn) {
                     $operations[] = ['id' => 'source', 'kind' => 'all', 'resource' => null];
                 }
@@ -150,6 +150,7 @@ trait DamageResolution
                     $dealt[] = [$source, $target, $actual];
                 }
             }
+            $this->followPrevented();
             if ($completion === 'combat') {
                 $this->finishCombatDamage($dealt);
             }
@@ -193,11 +194,12 @@ trait DamageResolution
                     $this->log("{$op['prevented']} damage from {$source->name()} is prevented.");
                 }
             }
-            $this->applyDamage($source, $event['target'], $result['amount'], $event['combat'], prevention: false, damageKeywords: $pending['sources'][$index]['keywords']);
-            if ($result['amount'] > 0) {
-                $assignments[] = [$source, $event['target'], $result['amount']];
+            $actual = $this->applyDamage($source, $event['target'], $result['amount'], $event['combat'], prevention: false, damageKeywords: $pending['sources'][$index]['keywords']);
+            if ($actual > 0) {
+                $assignments[] = [$source, $event['target'], $actual];
             }
         }
+        $this->followPrevented();
         if ($pending['completion'] === 'combat') {
             $this->finishCombatDamage($assignments);
         } elseif ($pending['completion'] === 'payment') {

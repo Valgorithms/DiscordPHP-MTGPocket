@@ -109,7 +109,7 @@ trait Copies
      *
      * @param int        $seat
      * @param GameObject $source
-     * @param string     $why   `populate`, `copy`, `enchant`, `hand` or `one`, for the prompt.
+     * @param string     $why   `populate`, `copy`, `enchant`, `hand`, `source` or `one`, for the prompt.
      * @param int[]      $cards
      * @param bool       $may   Whether choosing none is an answer.
      * @param array|null $then  The effect to apply to the one chosen; null when the source is entering.
@@ -196,7 +196,7 @@ trait Copies
         $cards = $choice['cards'] ?? null;
         if ($this->stage !== self::PLAYING || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id']
             || ! is_int($choice['seat'] ?? null) || ! isset($this->players[$choice['seat']]) || ! is_int($choice['object'] ?? null) || ! isset($this->objects[$choice['object']])
-            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'hand'], true) || ! is_bool($choice['may'] ?? null)
+            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'hand', 'source'], true) || ! is_bool($choice['may'] ?? null)
             || ! is_array($cards) || ! array_is_list($cards) || $cards === [] || array_filter($cards, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []
             || ($entering ? ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_array($choice['then']) || ! is_string($choice['then']['type'] ?? null) || $resume === null)
             || $resume !== null && ! is_array($resume)) {

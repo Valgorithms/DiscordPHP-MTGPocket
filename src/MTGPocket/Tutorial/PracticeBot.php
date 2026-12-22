@@ -119,6 +119,14 @@ final class PracticeBot
             case 'sacrifice':
                 $choice = $game->choiceAwaiting();
                 $cards = $choice['cards'];
+                if (($choice['why'] ?? '') === 'source') {
+                    // What an opponent is casting, or their biggest attacker; its own only when there is nothing else.
+                    $threat = fn (int $id) => [$game->objects[$id]->controller !== $seat, $game->objects[$id]->zone === GameObject::STACK, isset($game->attackers[$id]), ...$worth($id)];
+                    usort($cards, fn (int $a, int $b) => $threat($b) <=> $threat($a));
+                    $game->choosePick($seat, $choice['id'], $cards[0]);
+
+                    return true;
+                }
                 usort($cards, fn (int $a, int $b) => [! $game->objects[$a]->definition()->isToken(), $game->power($game->objects[$a]) + $game->toughness($game->objects[$a])] <=> [! $game->objects[$b]->definition()->isToken(), $game->power($game->objects[$b]) + $game->toughness($game->objects[$b])]);
                 $game->chooseSacrifice($seat, $choice['id'], array_slice($cards, 0, $choice['count']));
 

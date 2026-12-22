@@ -363,6 +363,9 @@ final class ObjectText
             return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
         }
 
+        if (preg_match('/^ with no ([+-]1\/[+-]1|[a-z]+) counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
+            return [["not:counter:{$m[1]}"], strlen($m[0]), false];
+        }
         if (preg_match('/^ with (\w+) or more (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m) && is_int($n = TextParser::amount($m[1]))) {
             return [['counter:'.(($m[2] ?? '') === '' ? 'any' : $m[2])."*{$n}"], strlen($m[0]), false];
         }

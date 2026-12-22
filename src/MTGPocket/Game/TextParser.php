@@ -62,6 +62,7 @@ final class TextParser
     use CounterText;
     use GraveyardText;
     use HappeningText;
+    use PreventText;
     use LaterText;
     use ManaText;
     use OutcomeText;
@@ -666,6 +667,9 @@ final class TextParser
                 preg_match_all('/\{([WUBRGC])\}/', $match[1], $symbols);
                 $result['keywords'][] = 'enchanted land adds '.($symbols[1] === [] ? 'any' : implode('', $symbols[1]));
 
+                continue;
+            }
+            if (! $spell && self::preventing($line, $result)) {
                 continue;
             }
             if (! $spell && ($more = self::tappingAdds($line)) !== null) {
@@ -3264,6 +3268,10 @@ final class TextParser
                 continue;
             }
             $following = isset($sentences[$index + 1]);
+            // `Whenever CARDNAME attacks, prevent all damage that would be dealt to it this turn.`: with nothing else it could be.
+            if (preg_match('/^(prevent .+ (?:to|by) )it\b(.*)$/i', $sentence, $it) && array_filter($effects, fn (array $effect) => isset($effect['target'])) === []) {
+                $sentence = "{$it[1]}CARDNAME{$it[2]}";
+            }
             // In an ability, "it" at the start means the card itself: "When CARDNAME enters, it deals 4 damage …".
             $found = self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $sentence));
             // `You may return target creature card … to the battlefield. It gains haste.`: with more about the target than the choice holds, choosing it is choosing to.
@@ -3580,6 +3588,10 @@ final class TextParser
         // `Create a 1/1 green Snake creature token, a 2/2 green Wolf creature token, and …`: before anything splits it; see TokenText.
         if (($tokens = self::createdTokens($sentence)) !== null) {
             return $tokens;
+        }
+        // `Prevent all damage that would be dealt to you this turn.`, unless one of the effects below says it; see PreventText.
+        if (preg_match('/^(?:prevent|the next time|until your next turn, prevent|(?:combat )?damage) /i', $sentence) && self::effect($sentence) === null && ($barriers = self::barriers($sentence)) !== null) {
+            return $barriers;
         }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
         if (preg_match('/^until end of turn, (?!it becomes a copy)(.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
@@ -3935,7 +3947,7 @@ final class TextParser
         if ($last === null) {
             return false;
         }
-        if (self::aboutMana($sentence, $effects)) {
+        if (self::aboutMana($sentence, $effects) || self::aboutPrevented($sentence, $effects)) {
             return true;
         }
         // Excess damage (rule 120.4a): `If excess damage was dealt this way, draw a card.`; `Excess damage is dealt to that creature's controller instead.` See Game::runSteps().
