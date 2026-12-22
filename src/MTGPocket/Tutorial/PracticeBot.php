@@ -288,6 +288,10 @@ final class PracticeBot
                 }
                 // X is as much as it can pay, or as much as gives it a target.
                 $x = $card->cost->xCount > 0 ? $game->maxX($seat, $play['id'], how: $play['how']) : 0;
+                // `As an additional cost to cast CARDNAME, sacrifice any number of creatures.`: as few as it takes.
+                if ($card->cost->xCount === 0 && Game::castLeavesX($card, $play['how'])) {
+                    $x = min($game->castXs($seat, $play['id'], $play['how']));
+                }
                 if ($x === 0 && $card->cost->xCount > 0) {
                     continue;
                 }

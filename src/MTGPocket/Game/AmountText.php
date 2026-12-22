@@ -157,7 +157,7 @@ trait AmountText
             return ($among = self::countOf($m[2])) === null || ! preg_match('/^(?:board|exile|grave|did) /', $among) ? null : 'most '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
         }
         if (preg_match('/^the total (power|toughness|mana value) of (.+)$/', $text, $m)) {
-            return ($among = self::countOf($m[2])) === null || ! preg_match('/^(?:board|exile|grave|did) /', $among) ? null : 'total '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
+            return ($among = self::countOf($m[2]) ?? self::countOfDone((string) preg_replace('/^the (\w+) (creatures|cards|permanents)$/', '$2 $1 this way', $m[2]))) === null || ! preg_match('/^(?:board|exile|grave|did) /', $among) ? null : 'total '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
         }
         // The one card in exile that is meant; see ExileText.
         if (preg_match("/^the exiled (?:card|creature|permanent)'s (power|toughness|mana value)$/", $text, $m) || preg_match('/^the (power|toughness|mana value) of the exiled (?:card|creature|permanent)$/', $text, $m)) {

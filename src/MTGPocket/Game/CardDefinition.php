@@ -875,6 +875,7 @@ final class CardDefinition
             'cycling' => $this->cycling,
             'flashback' => $this->flashback,
             'entwine' => $this->entwine,
+            'kicker' => $this->kicker,
             default => $this->altCosts[$way] ?? '',
         };
 

@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
 trait OwnChoiceText
 {
     /** Where such a phrase starts, and with whom. */
-    private const string OWN_CHOICE = '/(?<=player |opponent |controller |owner |, then | and |, )(?:sacrifices|exiles|returns|untaps|taps|puts|chooses) |(?<=\bthey )(?:sacrifice|exile|return|untap|tap|put) /';
+    private const string OWN_CHOICE = '/(?<=player |opponent |controller |owner |, then | and |, )(?:sacrifices|exiles|returns|untaps|taps|puts|chooses|blights) |(?<=\bthey )(?:sacrifice|exile|return|untap|tap|put|blight) /';
 
     /** What is said about them in other words, or of one object: `Each opponent who can't …`, `Its controller sacrifices it.` */
     private const string OWN_WORDS = '/\bwho can\'t\b|\bplayer can\'t, | sacrifices it\b/';
@@ -135,6 +135,10 @@ trait OwnChoiceText
             }
 
             return ! $theirs ? null : self::keptOfTheirs($text);
+        }
+        if ($verb === 'blight') {
+            // Blight N (Lorwyn Eclipsed): N -1/-1 counters on a creature they control.
+            return ctype_digit($words) ? ['type' => 'edict', 'do' => 'blight', 'counters' => (int) $words, 'kind' => 'creature', 'amount' => 1] : null;
         }
         [$do, $zone, $how] = match (true) {
             $verb === 'sacrifice' => ['sacrifice', null, []],
