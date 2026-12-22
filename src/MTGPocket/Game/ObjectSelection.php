@@ -63,6 +63,8 @@ trait ObjectSelection
                 'attacking' => isset($this->attackers[$object->id]),
                 'blocking' => isset($this->blockers[$object->id]),
                 'goaded' => $object->goadedBy !== null,
+                'facedown' => $object->faceDown,
+                'commander' => $this->isCommander($object),
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
                 'kw' => $this->hasKeyword($object, $value),
@@ -179,9 +181,10 @@ trait ObjectSelection
                 'you' => $object->controller === $source?->controller,
                 'opp' => $source !== null && $object->controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
+                'commander' => $this->isCommander($object),
                 'kw' => $this->hasKeyword($object, $value),
                 // How it is on the battlefield, or was as it left.
-                'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded' => $onField
+                'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'facedown' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $this->leftAs[$object->id] ?? [], true),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
                 default => match (Selector::number($term)[0] ?? null) {

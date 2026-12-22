@@ -226,7 +226,7 @@ trait LaterText
         if (preg_match("/^return CARDNAME to (?:its owner's hand|their owners?'s? hands?|your hand)$/i", $does)) {
             return ['type' => 'bounce', 'self' => true];
         }
-        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped)?(?<turned> transformed)?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
+        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped)?(?<turned> transformed)?(?<down> face down)?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
             return null;
         }
         $counters = ($m['counters'] ?? '') === '' ? [] : self::counterList($m['counters']);
@@ -234,7 +234,7 @@ trait LaterText
             return null;
         }
 
-        return ['type' => 'return_self', 'self' => true] + (($m['tapped'] ?? '') !== '' ? ['tapped' => true] : []) + (($m['turned'] ?? '') !== '' ? ['transformed' => true] : [])
+        return ['type' => 'return_self', 'self' => true] + (($m['tapped'] ?? '') !== '' ? ['tapped' => true] : []) + (($m['turned'] ?? '') !== '' ? ['transformed' => true] : []) + (($m['down'] ?? '') !== '' ? ['down' => 'face down'] : [])
             + (($m['whose'] ?? '') === 'your' ? ['yours' => true] : []) + ($counters === [] ? [] : ['counters' => array_column($counters, 0, 1)]);
     }
 

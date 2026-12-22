@@ -229,6 +229,23 @@ trait PermanentEffects
         }
     }
 
+    /** `tap_or_untap`: its controller chooses, or neither if they `may`. What helps them more is offered first. */
+    private function effectTapOrUntap(EffectContext $fx): void
+    {
+        $object = $fx->affected;
+        if ($object?->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $said = $fx->effect['said'] ?? null;
+        if ($said === null) {
+            $first = $object->controller === $fx->controller ? 'untap' : 'tap';
+            $this->askForWord($fx->controller, $fx->source, 'word', [$first, $first === 'tap' ? 'untap' : 'tap', ...$fx->effect['may'] ? ['neither'] : []], $fx->effect);
+            $this->pendingChoice['aim'] = $fx->target;
+        } elseif ($said !== 'neither') {
+            $this->setTappedByEffect($object, $said === 'tap');
+        }
+    }
+
     /** `turn_door`: a door of a Room is unlocked, or `either` that or locked; its controller chooses which. */
     private function effectTurnDoor(EffectContext $fx): void
     {

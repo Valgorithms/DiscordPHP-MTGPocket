@@ -254,7 +254,7 @@ final class FromHandTest extends GameTestCase
     {
         return array_map(fn (string $text) => [$text], [
             'You may put a tapped creature card from your hand onto the battlefield.',
-            'You may put a creature card from your hand onto the battlefield face down.',
+            'You may put a creature card from your hand onto the battlefield face down and blocking.',
             'Put a creature card from an opponent\'s hand onto the battlefield.',
             'Return all creature cards of the chosen flavor from your graveyard to the battlefield.',
             'Return all instant and sorcery cards from your graveyard to the battlefield blocking.',

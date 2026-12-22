@@ -116,8 +116,8 @@ trait GraveyardText
      */
     private static function fromHand(string $sentence): ?array
     {
-        if (! preg_match('/^(?:then )?(you may )?put (an?|up to \w+|any number of) (.+?) cards? from your hand onto the battlefield\b(.*)$/i', $sentence, $m)
-            || ($card = self::cardKind($m[3])) === null) {
+        if (! preg_match('/^(?:then )?(you may )?put (an?|up to \w+|any number of)(?: (.+?))? cards? from your hand onto the battlefield\b(.*)$/i', $sentence, $m)
+            || ($card = $m[3] === '' ? 'any' : self::cardKind($m[3])) === null) {
             return null;
         }
         $attached = str_ends_with($m[4], ' attached to CARDNAME');
@@ -195,6 +195,8 @@ trait GraveyardText
                 if (isset($m[1])) {
                     $how['attacking'] = true;
                 }
+            } elseif (preg_match('/^ face down(?: (manifest|cloak)ed)?/', $text, $m)) {
+                $how['down'] = $m[1] ?? 'face down';
             } elseif (preg_match("/^ under (your|its owner's|their owners') control/", $text, $m)) {
                 $how['under'] = $m[1] === 'your' ? 'you' : 'owner';
             } elseif (preg_match('/^ (?:with|and) (\w+) (?:additional )?([+-]1\/[+-]1|[a-z]+) counters? on (?:it|her|him|them)/', $text, $m)

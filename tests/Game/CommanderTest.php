@@ -121,4 +121,21 @@ final class CommanderTest extends GameTestCase
         $this->assertSame(18, $this->life(1));
         $this->assertSame([], $this->game->players[1]->commanderDamage);
     }
+
+    public function testCommandersAndModifiedCreaturesAreDescriptions(): void
+    {
+        $this->newGame();
+        $isamaru = $this->commander(0, 'Isamaru, Hound of Konda', GameObject::BATTLEFIELD);
+        $theirs = $this->commander(1, 'Isamaru, Hound of Konda', GameObject::BATTLEFIELD);
+        $bears = $this->battlefield(0, 'Grizzly Bears');
+        $this->made(0, 'Enchantment', "Commander creatures you control get +2/+2 and have haste.\nModified creatures you control have menace.");
+        $has = fn (int $id) => [$this->game->power($this->game->objects[$id]), $this->game->hasKeyword($this->game->objects[$id], 'haste'), $this->game->hasKeyword($this->game->objects[$id], 'menace')];
+        $this->assertSame([[4, true, false], [2, false, false], [2, false, false]], array_map($has, [$isamaru, $theirs, $bears]));
+
+        $this->game->objects[$bears]->counters['+1/+1'] = 1;
+        $this->assertSame([3, false, true], $has($bears));
+
+        $clinic = $this->made(0, 'Artifact', '{0}: Target commander gains lifelink until end of turn.');
+        $this->assertSame(["o:{$isamaru}", "o:{$theirs}"], $this->game->targetOptions(0, $this->game->abilityKinds(0, $clinic, 0)[0], null, $clinic));
+    }
 }

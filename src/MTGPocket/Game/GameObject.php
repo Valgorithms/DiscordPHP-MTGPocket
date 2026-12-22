@@ -69,6 +69,14 @@ final class GameObject
     /** Face down: a 2/2 with no name or abilities (rule 708). */
     public bool $faceDown = false;
 
+    /**
+     * How it came to be face down (see {@see FaceDown::VEILS}); null when it was cast for {3}.
+     */
+    public ?string $veil = null;
+
+    /** @var int[] Seats that looked at it while it is face down. */
+    public array $seenBy = [];
+
     /** A double-faced card showing its back face (rule 712). */
     public bool $transformed = false;
 
@@ -303,11 +311,31 @@ final class GameObject
             : array_map(fn (string $stat) => ($all = array_column($this->changes, $stat)) === [] ? null : (int) end($all), ['power', 'toughness']);
     }
 
+    /**
+     * Turns it face down.
+     *
+     * @param string|null $veil How it came to be; see {@see Game::VEILS}.
+     *
+     * @return void
+     */
+    public function hide(?string $veil): void
+    {
+        $this->faceDownDefinition = null;
+        [$this->faceDown, $this->veil, $this->seenBy] = [true, $veil, []];
+    }
+
+    /** Turns it face up. */
+    public function show(): void
+    {
+        $this->faceDownDefinition = null;
+        [$this->faceDown, $this->veil, $this->seenBy] = [false, null, []];
+    }
+
     /** What it is by itself, on the face it shows. */
     private function ownDefinition(): CardDefinition
     {
         if ($this->faceDown) {
-            return $this->faceDownDefinition ??= CardDefinition::of($this->printed()->faceDownCard());
+            return $this->faceDownDefinition ??= CardDefinition::of($this->printed()->faceDownCard($this->veil));
         }
         if ($this->mutations !== []) {
             return $this->mutatedDefinition ??= CardDefinition::of($this->mergedCard());
@@ -444,7 +472,7 @@ final class GameObject
         $this->untilEndOfTurn = [];
         $this->used = [];
         $this->activations = [];
-        $this->faceDown = false;
+        $this->show();
         $this->transformed = false;
         $this->face = null;
         $this->doors = [];
@@ -534,6 +562,8 @@ final class GameObject
             'used' => $this->used,
             'activations' => $this->activations,
             'faceDown' => $this->faceDown,
+            'veil' => $this->veil,
+            'seenBy' => $this->seenBy,
             'transformed' => $this->transformed,
             'face' => $this->face,
             'doors' => $this->doors,
@@ -653,6 +683,10 @@ final class GameObject
         }
         $object->changes = $changes;
         $object->faceDown = (bool) ($data['faceDown'] ?? false);
+        $object->seenBy = array_map(intval(...), $data['seenBy'] ?? []);
+        if (! in_array($object->veil = $data['veil'] ?? null, [null, ...Game::VEILS], true)) {
+            throw new GameException('Invalid saved face-down permanent.');
+        }
         $object->transformed = (bool) ($data['transformed'] ?? false);
         $face = $data['face'] ?? null;
         $doors = $data['doors'] ?? [];

@@ -32,10 +32,10 @@ trait DescribedText
     private const int MOST = 6;
 
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
-    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|facedown|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
 
     /** Those that a card never has, whatever is printed on it. */
-    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|enchanted|equipped|modified|counter:)/';
+    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|facedown|enchanted|equipped|modified|counter:)/';
 
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
     private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_)/';

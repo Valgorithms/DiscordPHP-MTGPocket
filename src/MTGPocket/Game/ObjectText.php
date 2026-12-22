@@ -34,6 +34,7 @@ final class ObjectText
         'colorless' => 'colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified',
         'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded',
+        'face-down' => 'facedown', 'face-up' => 'not:facedown',
     ];
 
     /** Rule 700.12: a word for several creature types. */
@@ -208,6 +209,10 @@ final class ObjectText
         if ($singular === $word && in_array($word, ['outlaw', 'outlaws'], true)) {
             return ['term' => self::OUTLAW, 'kind' => 'subtype'];
         }
+        // `Commander creatures you own have …`, `target commander`.
+        if (preg_match('/^commanders?$/', $word)) {
+            return ['term' => 'commander', 'kind' => 'subtype'];
+        }
         if (isset(self::ADJECTIVES[$word])) {
             return ['term' => self::ADJECTIVES[$word], 'kind' => 'adjective'];
         }
@@ -215,7 +220,7 @@ final class ObjectText
             return ['term' => 'not:'.self::OUTLAW, 'kind' => 'adjective'];
         }
         if (preg_match('/^non-?([A-Za-z]+)$/', $word, $m)) {
-            $is = in_array($m[1], self::NOUNS, true) && $m[1] !== 'permanent' ? $m[1] : (self::ADJECTIVES[$m[1]] ?? (ctype_upper($m[1][0]) ? "sub:{$m[1]}" : null));
+            $is = $m[1] === 'commander' || in_array($m[1], self::NOUNS, true) && $m[1] !== 'permanent' ? $m[1] : (self::ADJECTIVES[$m[1]] ?? (ctype_upper($m[1][0]) ? "sub:{$m[1]}" : null));
 
             return $is === null ? null : ['term' => (str_starts_with($is, 'sub:') && ! in_array($m[1], self::NONCREATURE_SUBTYPES, true) ? "not:{$is}|changeling" : "not:{$is}"), 'kind' => 'adjective'];
         }

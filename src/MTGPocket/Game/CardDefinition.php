@@ -40,7 +40,7 @@ final class CardDefinition
         'flying', 'reach', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
         'vigilance', 'haste', 'defender', 'menace', 'indestructible', 'hexproof', 'shroud', 'flash', 'prowess',
         'fear', 'intimidate', 'shadow', 'skulk', 'infect', 'wither', 'devoid', 'changeling',
-        'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
+        'look at face-down any time', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
         'evolve', 'improvise', 'no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponent creatures enter tapped', 'opponent artifacts and creatures enter tapped', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'exile dying opponent creatures', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
     ];
 
@@ -836,14 +836,24 @@ final class CardDefinition
 
     /**
      * Card data for this card face down: a 2/2 creature with no name or
-     * text but the cost to turn it face up, and ward {2} for disguise.
+     * text but the cost to turn it face up, and ward {2} for disguise or cloak.
+     * One that was manifested or cloaked turns up for its mana cost too, if
+     * it is a creature card (rule 701.40b).
+     *
+     * @param string|null $veil How it came to be face down; see {@see Game::VEILS}.
      *
      * @return array
      */
-    public function faceDownCard(): array
+    public function faceDownCard(?string $veil = null): array
     {
+        $costs = [
+            ...$this->morph === null ? [] : [$this->morph['cost']],
+            ...in_array($veil, ['manifest', 'cloak'], true) && $this->isCreature() && (string) ($this->card['manaCost'] ?? '') !== '' ? [$this->card['manaCost']] : [],
+        ];
+        $ward = $veil === 'cloak' || $veil === null && ($this->morph['kind'] ?? null) === 'disguise';
+
         return [
-            'uuid' => $this->key.':face-down',
+            'uuid' => $this->key.':face-down'.($veil === null ? '' : ":{$veil}"),
             'name' => 'Face-down creature',
             'type' => 'Creature',
             'types' => ['Creature'],
@@ -853,7 +863,7 @@ final class CardDefinition
             'manaCost' => null,
             'power' => '2',
             'toughness' => '2',
-            'text' => $this->morph === null ? '' : "{$this->morph['cost']}: Turn this permanent face up.".($this->morph['kind'] === 'disguise' ? "\nWard {2}" : ''),
+            'text' => implode("\n", [...array_map(fn (string $cost) => "{$cost}: Turn this permanent face up.", array_unique($costs)), ...$ward ? ['Ward {2}'] : []]),
         ];
     }
 }
