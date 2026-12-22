@@ -49,6 +49,7 @@ trait TokenEffects
         if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
             $rebel = $this->createToken(Tokens::creature(['Rebel'], ['R'], '2', '2'), $fx->controller);
             $fx->self->attachedTo = $rebel->id;
+            $this->nowAttached($fx->self);
             $this->log("{$fx->self->name()} is attached to a Rebel token.");
         }
     }
@@ -59,6 +60,7 @@ trait TokenEffects
         if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
             $germ = $this->createToken(Tokens::creature(['Phyrexian', 'Germ'], ['B'], '0', '0'), $fx->controller);
             $fx->self->attachedTo = $germ->id;
+            $this->nowAttached($fx->self);
             $this->log("{$fx->self->name()} is attached to a Germ token.");
         }
     }
@@ -167,6 +169,7 @@ trait TokenEffects
             // Dwarven Shortsword: `create a 2/2 red Dwarf creature token, then attach CARDNAME to it.`
             if (($fx->effect['attachSelf'] ?? false) && $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
                 $fx->self->attachedTo = $token->id;
+                $this->nowAttached($fx->self);
             }
         }
         $this->creatingTokens = false;
@@ -278,6 +281,7 @@ trait TokenEffects
         $hero = $this->createToken(Tokens::creature(['Hero'], [], '1', '1'), $fx->controller);
         if ($fx->self !== null) {
             $fx->self->attachedTo = $hero->id;
+            $this->nowAttached($fx->self);
             $this->log("{$this->players[$fx->controller]->name} creates a Hero token, and {$fx->self->name()} is attached to it.");
         }
     }

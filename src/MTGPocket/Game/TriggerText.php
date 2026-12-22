@@ -369,7 +369,7 @@ trait TriggerText
             $line = (string) preg_replace($from, $to, $line);
         }
 
-        return self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result) ?: ($parts && self::triggeredInParts($line, $result));
+        return self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result) ?: ($parts && self::triggeredInParts($line, $result)) || self::happening($line, $result);
     }
 
     /**
@@ -852,6 +852,10 @@ trait TriggerText
         }
         // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
         $if = null;
+        if (str_starts_with($text, 'if ') && self::effects($text) === null) {
+            [$text, $itIs] = self::ifItIs($line, $event, $text, $extra);
+            $extra += $itIs === null ? [] : ['itIs' => $itIs];
+        }
         if (self::effects($text) === null && ($found = self::interveningIf($text)) !== null) {
             if ($found[0] === false) {
                 return false;
@@ -859,6 +863,10 @@ trait TriggerText
             // `Whenever a Forest you control enters, if you control at least five other Forests, …`: other than the one that entered, not than CARDNAME.
             if (preg_match('/\bcontrols_others?\b| other \d/', $found[0]) && preg_match('/^(?:Landfall — )?When(?:ever)? (?:an?|another|one) /u', $line)) {
                 return false;
+            }
+            // `if CARDNAME isn't a creature, put a charge counter on it`, `if enchanted creature is untapped, tap it`: "it" is the one just named.
+            if (preg_match('/^if (CARDNAME(?! enter)|(?:enchanted|equipped) (?:creature|permanent|land|artifact))\b/', $text, $named) && ! str_contains($text, 'target')) {
+                $found[1] = (string) preg_replace('/\b(?:it|that (?:creature|permanent|land|artifact))\b/', $named[1], $found[1]);
             }
             [$if, $text] = $found;
         } elseif (self::effects($text) === null && preg_match("/^if (it's night|it's day|you cast it|you cast it from your hand), (.+)$/", $text, $match)
@@ -918,6 +926,10 @@ trait TriggerText
         }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
         $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage', 'counters_put', 'counter_put'], true);
+        // What an event of HappeningText is about: CARDNAME itself, the other one, or the one it names.
+        if (str_starts_with($event, 'one:')) {
+            $entering = isset($extra['about']) ? (bool) preg_match('/\bthat (?:creature|permanent)\b/', $text) : ($extra['is'] ?? null) !== 'self' && ! ($extra['batch'] ?? false);
+        }
         // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
         if ($entering) {
             $text = self::copyingThatOne($event, $text);
@@ -934,6 +946,12 @@ trait TriggerText
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
             $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
+            // `… draw a card for each counter on it.`: on that one, too.
+            if ($effects !== null && ! str_contains($text, 'CARDNAME')) {
+                array_walk_recursive($effects, function (mixed &$value, int|string $key): void {
+                    $value = in_array($key, ['times', 'xIs'], true) && is_string($value) ? str_replace('counters self ', 'counters that ', $value) : $value;
+                });
+            }
         } else {
             $effects = self::effects($text);
         }
@@ -959,7 +977,9 @@ trait TriggerText
                 $effects[0]['target'] = reset($aimed);
             }
         }
-        if ($effects === null) {
+        if ($effects === null
+            // `gain control of that creature`: only a target would be followed.
+            || str_starts_with($event, 'one:') && str_contains($json = (string) json_encode($effects), '"sameTarget":true') && ! str_contains($json, '"target":')) {
             return false;
         }
         if ($dealt) {
@@ -978,6 +998,38 @@ trait TriggerText
         }
 
         return true;
+    }
+
+    /**
+     * An intervening "if" about what the event is about: `if it was a Human, …`,
+     * `if that creature's power is greater than CARDNAME's, …`.
+     *
+     * @param string $line
+     * @param string $event
+     * @param string $text  From the `if` on.
+     * @param array  $extra
+     *
+     * @return array{0: string, 1: string|null} What is left to read, and what it must be, as a selector in braces.
+     */
+    private static function ifItIs(string $line, string $event, string $text, array $extra): array
+    {
+        $itself = (bool) preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME (?!or |and )/u', $line);
+        if (! $itself && (! str_starts_with($event, 'one:') || isset($extra['batch']) || isset($extra['crowd']) || isset($extra['about']) || isset($extra['either']))) {
+            return [$text, null];
+        }
+        for ($at = strpos($text, ', '); $at !== false; $at = strpos($text, ', ', $at + 1)) {
+            $if = substr($text, 3, $at - 3);
+            if (($itIs = self::aboutIt($if)) !== null) {
+                return [substr($text, $at + 2), $itIs];
+            }
+            // `When CARDNAME enters, if its madness cost was paid, …`: said about CARDNAME as anywhere else.
+            $named = $itself ? (string) preg_replace(["/^(?:it|he|she)'s (?!your|not your|day|night)|^they're /", '/^(?:its|his|her|their) /', '/^(?:it|he|she|they) (?:was|were) /', '/\bcast (?:it|them|him|her)\b/'], ['CARDNAME is ', "CARDNAME's ", 'CARDNAME was ', 'cast CARDNAME'], $if) : $if;
+            if ($named !== $if && ($event !== 'cast_self') && self::condition($named) !== null) {
+                return ["if {$named}".substr($text, $at), null];
+            }
+        }
+
+        return [$text, null];
     }
 
     /**

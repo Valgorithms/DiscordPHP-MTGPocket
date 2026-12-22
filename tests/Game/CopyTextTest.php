@@ -153,7 +153,7 @@ final class CopyTextTest extends GameTestCase
             ['Until end of turn, it becomes a copy of target creature.'],
             ['You may have Zorp enter as a copy of any creature that owes you money.', 'Creature'],
             ['You may have Zorp enter as a copy of any creature on the battlefield, except it has this ability.', 'Creature'],
-            ['Whenever a creature an opponent controls dies, exile it.', 'Creature'],
+            ['Whenever one or more creatures an opponent controls die, exile them.', 'Creature'],
         ];
     }
 

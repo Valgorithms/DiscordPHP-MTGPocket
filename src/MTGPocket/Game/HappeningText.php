@@ -1,0 +1,499 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads the event of a triggered ability by who does what to whom, for the
+ * lines no row of {@see TriggerText} fits: `Whenever another creature you
+ * control with flying dies, …`, `Whenever you cast your first instant or
+ * sorcery spell each turn, …`, `Whenever equipped creature blocks a creature, …`.
+ *
+ * Who is an {@see ObjectText} description or a player; what is a row of
+ * {@see DEEDS} or {@see DOINGS}. The event is then the name {@see Happenings}
+ * tells it by, `one:…` when it is about an object and `did:…` when it is only
+ * about a player, and the trigger holds what else must be so:
+ *
+ *  - `by`      whose object, or which player: `you`, `opp` or `enchanted`;
+ *  - `is`      which object: `self`, `attached` (what it is attached to), or `selfOr` with `kind`;
+ *  - `kind`    a selector for the object, and `other` when it is not the source;
+ *  - `to`      whom it was done to: `p:you`, `p:opp`, `p:any`, `self` or a selector;
+ *  - `how`     what else is said of it, such as `combat` or `from:hand`;
+ *  - `least`   an amount, `nth` the how manieth this turn, `after` more than so many;
+ *  - `about`   `to` when `that creature` is the other one.
+ *
+ * @since 0.8.0
+ */
+trait HappeningText
+{
+    /** Whether events are read this way now: only for what is unread without. */
+    private static bool $telling = false;
+
+    /** What an object does, or what is done to it: a pattern for the rest of the event, its name, and what else it asks for. */
+    private const array DEEDS = [
+        ['enters(?: the battlefield)?(?<under> under your control)?(?<tapped> tapped| untapped)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|your library))?', 'one:entered'],
+        ['dies(?<under> under your control)?', 'one:died'],
+        ['is put into a graveyard from the battlefield', 'one:buried'],
+        ['is put into your graveyard from the battlefield', 'one:buried', ['how' => ['to:your graveyard']]],
+        ['is put into an opponent\'s graveyard from the battlefield', 'one:buried', ['how' => ['to:their graveyard']]],
+        ['leaves the battlefield', 'one:left'],
+        ['leaves the battlefield without dying', 'one:left', ['how' => ['alive']]],
+        ['is exiled from the battlefield', 'one:left', ['how' => ['to:exile']]],
+        ['is returned to your hand(?: from the battlefield)?', 'one:left', ['how' => ['to:your hand']]],
+        ['is returned to (?:its owner\'s |a player\'s |their owners\' |their owner\'s )?hand(?: from the battlefield)?', 'one:left', ['how' => ['to:hand']]],
+        ['attacks', 'one:attacked'],
+        ['attacks (?<to>a player|an opponent|one of your opponents|you)', 'one:attacked'],
+        ['attacks and isn\'t blocked', 'one:unblocked'],
+        ['becomes attached to (?<to>.+)', 'one:attached', ['about' => 'to']],
+        ['attacks (?:a player )?alone', 'one:attacked', ['how' => ['alone']]],
+        ['blocks', 'one:blocked'],
+        ['blocks (?<to>.+)', 'one:pairs', ['how' => ['blocker'], 'about' => 'to']],
+        ['blocks two or more creatures', 'one:blocked', ['least' => 2]],
+        ['becomes blocked', 'one:stopped'],
+        ['becomes blocked by (?<to>.+)', 'one:pairs', ['how' => ['attacker'], 'about' => 'to']],
+        ['blocks or becomes blocked by (?<to>.+)', 'one:pairs', ['about' => 'to']],
+        ['deals (?<how>combat |noncombat )?damage', 'one:hit'],
+        ['deals (?<least>\w+) or more damage', 'one:hit'],
+        ['deals (?<how>combat |noncombat )?damage to (?<to>.+)', 'one:hit', ['about' => 'to']],
+        ['is dealt (?<least>\w+) or more damage', 'one:hurt'],
+        ['is dealt (?<how>combat |noncombat |excess |excess noncombat )?damage', 'one:hurt'],
+        ['becomes tapped', 'one:tapped'],
+        ['becomes untapped', 'one:untapped'],
+        ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls)?', 'one:targeted'],
+        ['is turned face up', 'one:shown'],
+        ['transforms', 'one:turned'],
+        ['transforms into (?:CARDNAME|an? (?<kind>.+))', 'one:turned'],
+        ['becomes renowned', 'one:renowned'],
+        ['mutates', 'one:mutated'],
+    ];
+
+    /** What a player does, with the verb as it goes with `you`. */
+    private const array DOINGS = [
+        ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> with [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['draw a card', 'did:drew'],
+        ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
+        ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
+        ['sacrifice (?<object>.+)', 'one:sacrificed'],
+        ['gain life(?<n> for the first time each turn)?', 'did:gained'],
+        ['lose life', 'did:lost'],
+        ['proliferate', 'did:proliferated'],
+        ['shuffle (?:your|their) library', 'did:shuffled'],
+        ['play a land', 'one:played'],
+        ['play an? (?<kind>.+)', 'one:played'],
+        ['activate a loyalty ability(?: of an? (?<kind>.+))?', 'one:activated', ['how' => ['loyalty']]],
+        ['activate an? (?<how>exhaust|boast) ability', 'one:activated'],
+        ['activate CARDNAME\'s (?<how>exhaust|boast) ability', 'one:activated', ['is' => 'self']],
+        ['activate an ability(?: of an? (?<kind>.+?))?(?<how> that isn\'t a mana ability)', 'one:activated'],
+        ['activate an ability of an? (?<kind>.+)', 'one:activated'],
+        ['attack with (?<crowd>.+)', 'did:attacked'],
+        ['attack a player(?: or planeswalker)? with (?<crowd>.+)', 'did:attacked'],
+        ['become the target of (?<what>a spell or ability|a spell|an ability)(?<whose> you control| an opponent controls)?', 'did:targeted'],
+        ['(?:are|is) dealt (?<how>combat |noncombat )?damage', 'did:hurt'],
+    ];
+
+    /**
+     * Reads a card again with its unread events told by {@see eventSaid()}.
+     *
+     * @param CardDefinition $card
+     * @param array          $result What was read before.
+     *
+     * @return array
+     */
+    private static function toldAgain(CardDefinition $card, array $result): array
+    {
+        if (self::$telling || ! preg_match('/\bwhen(?:ever)? /i', implode("\n", $result['unsupported']))) {
+            return $result;
+        }
+        self::$telling = true;
+        try {
+            $again = self::parse($card);
+        } finally {
+            self::$telling = false;
+        }
+
+        return count($again['unsupported']) < count($result['unsupported']) ? $again : $result;
+    }
+
+    /**
+     * Reads a triggered ability by who does what to whom.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function happening(string $line, array &$result): bool
+    {
+        $line = (string) preg_replace(self::FLAVOR, '', $line);
+        if (! self::$telling || ! preg_match('/^When(?:ever)? /', $line, $m)) {
+            return false;
+        }
+        for ($at = strpos($line, ', '); $at !== false; $at = strpos($line, ', ', $at + 1)) {
+            if (($said = self::eventSaid(substr($line, strlen($m[0]), $at - strlen($m[0])))) !== null && self::happeningDoes($line, $said, substr($line, $at + 2), $result)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * What happens then, when it is read about this event.
+     *
+     * @param string $line
+     * @param array  $said   What {@see eventSaid()} found.
+     * @param string $does
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function happeningDoes(string $line, array $said, string $does, array &$result): bool
+    {
+        [$event, $extra] = [$said['event'], $said['extra']];
+        // Which ones they were is not remembered.
+        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', $does) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
+            return false;
+        }
+        unset($extra['either']);
+        // `each other player`, `each other creature`: other than one this does not say.
+        if (preg_match('/\beach other\b/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
+            return false;
+        }
+        // `Whenever an opponent draws a card, they lose 1 life.`
+        $does = (string) preg_replace(['/^they (lose|discard|mill|sacrifice|draw|gain)\b/', "/\\bthat opponent\\b/"], ['that player $1s', 'that player'], $does);
+        // An Aura put onto what the event is about, not onto this one, is not read yet.
+        if (($extra['is'] ?? null) !== 'self' && str_contains($does, ' attached to it')) {
+            return false;
+        }
+        // Each part of the damage says how much it is.
+        if (preg_match('/\bthat (?:much|many)\b/', $does)) {
+            unset($extra['once']);
+        }
+        $told = $said['player'];
+        // `Whenever a creature dies, its controller loses 1 life.`
+        if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about']) && ! str_contains($does, 'that player')) {
+            $about = (string) preg_replace("/\\b(?:its|that (?:creature|permanent|artifact|land|enchantment|spell)'s) controller(?= (?:loses|discards|mills|sacrifices|draws|gains|may)|[.,])/", 'that player', $does);
+            [$does, $told] = $about === $does ? [$does, $told] : [$about, $extra['by'] ?? 'any'];
+            $whose = true;
+        }
+        if (! preg_match('/\bthat player\b/', $does)) {
+            return self::triggerBody($line, $event, $does, $extra, $result);
+        }
+        // Two players: when only an opponent can be meant, any wording about one serves.
+        if ($told === 'opp') {
+            $does = (string) preg_replace(
+                ['/\btarget ([^.]*?) that player controls\b/', '/\bthat player controls\b/', '/\bthat player\'s\b/', '/\bthat player\b/'],
+                ['target $1 an opponent controls', 'an opponent controls', 'an opponent\'s', 'each opponent'],
+                $does
+            );
+
+            return self::triggerBody($line, $event, $does, $extra, $result);
+        }
+        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', $does)
+            || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, $told === 'owner' ? 'owner' : (isset($whose) ? 'whose' : true))) === null) {
+            return false;
+        }
+        self::addTriggers($result, $line, [$event], $effects, $extra);
+
+        return true;
+    }
+
+    /**
+     * Effects read with `target player` for the one an event is about.
+     *
+     * @param array[]     $effects
+     * @param string|true $which   `whose` for whose object it is, `owner` for who owns it, or else whom the event names.
+     *
+     * @return array[]|null Null when one could mean someone else.
+     */
+    private static function aboutThatPlayer(array $effects, string|bool $which): ?array
+    {
+        foreach ($effects as $i => $effect) {
+            if ($effect['type'] === 'optional_cost') {
+                if (($then = self::aboutThatPlayer($effect['then'], $which)) === null || $effect['items'] !== [] || isset($effect['else'])) {
+                    return null;
+                }
+                $effect = ['then' => $then, 'text' => str_replace('target player', 'that player', $effect['text'])] + array_diff_key($effect, ['target' => true]);
+            } elseif (($effect['target'] ?? null) === 'player') {
+                // Only who does it changes hands here, not what does.
+                if (isset($effect['to'])) {
+                    return null;
+                }
+                $effect = ['thatPlayer' => $which] + array_diff_key($effect, ['target' => true]);
+            } elseif (isset($effect['target'])) {
+                return null;
+            }
+            $effects[$i] = $effect;
+        }
+
+        return $effects;
+    }
+
+    /**
+     * The event some words name, without `Whenever`.
+     *
+     * @param string $words
+     *
+     * @return array{event: string, extra: array, player: string|null}|null
+     *     Its name, what else must be so, and which player `that player` is: `you`, `opp` or `any`.
+     */
+    private static function eventSaid(string $words): ?array
+    {
+        if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
+            $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
+            $does = $m[1] !== '' ? $m[3] : (string) preg_replace('/^(cast|draw|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle)s\b/', '$1', $m[3]);
+
+            return self::doing($does, $by);
+        }
+        if (($who = self::whoActs($words)) === null) {
+            return null;
+        }
+        [$extra, $does] = $who;
+        // `Whenever two or more creatures you control attack a player, …`
+        if (isset($extra['crowd'])) {
+            return preg_match('/^attacks?(?: a player| you)?$/', $does) ? ['event' => 'did:attacked', 'extra' => (str_ends_with($does, ' you') ? ['by' => 'opp'] : []) + $extra, 'player' => null] : null;
+        }
+        foreach (self::DEEDS as $row) {
+            [$pattern, $event, $more] = $row + [2 => []];
+            if (preg_match("/^{$pattern}$/", $does, $m) && ($found = self::deed($event, $m, $more, $extra)) !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Who an event is about, when that is an object: `CARDNAME`, `equipped
+     * creature`, `another creature you control with flying`.
+     *
+     * @return array{0: array, 1: string}|null What the trigger holds about it, and what it does, as one does it.
+     */
+    private static function whoActs(string $words): ?array
+    {
+        if (preg_match('/^CARDNAME (?!or |and )(.+)$/', $words, $m)) {
+            // `Donnie & April enter`: one card, though its name says two.
+            return [['is' => 'self'], self::singly($m[1])];
+        }
+        if (preg_match('/^(?:equipped|enchanted) (?:creature|permanent|artifact|land|planeswalker) (.+)$/', $words, $m)) {
+            return [['is' => 'attached'], $m[1]];
+        }
+        if (! preg_match('/^(?:(?<self>CARDNAME or (?:another|an?)) |(?<batch>one or more) (?<others>other )?|(?<n>two|three|four|five) or more |(?<another>another) |an? )(?<rest>.+)$/', $words, $m)) {
+            return null;
+        }
+        $text = $m['rest'];
+        // `a creature you control with flying dies`: said the other way around.
+        $text = (string) preg_replace("/^([^,]+?) (you control|an opponent controls|your opponents control|you don't control) (with (?:an? |one or more )?[^,]+? (?:on (?:it|them)|less|greater|flying|toxic|defender|trample|deathtouch|haste|menace|reach|vigilance|lifelink))(?= )/", '$1 $3 $2', $text);
+        // `another creature you control of the chosen type`
+        $text = (string) preg_replace('/^(\w+) (you control|an opponent controls) of the chosen type(?= )/', '$1 of the chosen type $2', $text);
+        // `another card`, `a source`: anything.
+        $any = preg_match('/^(?:source|permanent)s?\b(?! card)/', $text, $one) ? $one[0] : null;
+        $read = $any !== null ? ['selector' => 'any', 'rest' => substr($text, strlen($any)), 'noun' => '', 'plural' => str_ends_with($any, 's')] : ObjectText::read($text, true);
+        if ($read === null || $read['noun'] === 'card' || ! preg_match("/^(?<by> you control| an opponent controls| your opponents control| you don't control| that player controls)?(?<named> named CARDNAME)? (?<does>.+)$/", $read['rest'], $rest)) {
+            return null;
+        }
+        $selector = $read['selector'];
+        if (($rest['named'] ?? '') !== '') {
+            $selector .= '&namesake';
+        }
+        $extra = match ($rest['by']) {
+            '' => [],
+            ' you control' => ['by' => 'you'],
+            default => ['by' => 'opp'],
+        };
+        $does = $read['plural'] || $m['batch'] !== '' ? self::singly($rest['does']) : $rest['does'];
+        if ($m['n'] !== '') {
+            return [$extra + ['crowd' => [self::amount($m['n']), '{'.$selector.'}']], $does];
+        }
+
+        return [$extra + ($m['self'] !== '' ? ['is' => 'selfOr'] : []) + ['kind' => '{'.$selector.'}']
+            + ($m['another'] !== '' || $m['others'] !== '' ? ['other' => true] : []) + ($m['batch'] !== '' ? ['batch' => true] : []), $does];
+    }
+
+    /** What several do, as one does it: `enter` as `enters`. */
+    private static function singly(string $does): string
+    {
+        return (string) preg_replace(['/^(enter|leave|attack|block|deal|transform|mutate|evolve)\b/', '/^die\b/', '/^are\b/', '/^become\b/'], ['$1s', 'dies', 'is', 'becomes'], $does);
+    }
+
+    /** What a row of {@see DEEDS} says, with the words it left open. */
+    private static function deed(string $event, array $m, array $more, array $extra): ?array
+    {
+        $how = $more['how'] ?? [];
+        // Whom `that player` is: the one it was done to, the one who did it, or whose it is.
+        $player = isset($extra['is']) && $extra['is'] !== 'selfOr' ? null : $extra['by'] ?? 'any';
+        if (($m['under'] ?? '') !== '') {
+            if (isset($extra['by'])) {
+                return null;
+            }
+            $extra['by'] = 'you';
+        }
+        if (trim($m['tapped'] ?? '') !== '') {
+            $how[] = trim($m['tapped']);
+        }
+        if (($m['from'] ?? '') !== '') {
+            $how[] = 'from:'.$m['from'];
+        }
+        if (trim($m['how'] ?? '') !== '') {
+            array_push($how, ...explode(' ', trim($m['how'])));
+        }
+        if (($m['least'] ?? '') !== '') {
+            if (! is_int($more['least'] = self::amount($m['least']))) {
+                return null;
+            }
+        }
+        if (($m['what'] ?? '') !== '') {
+            $how = [...$how, ...self::targetedBy($m['what'], $m['whose'] ?? '')];
+            $player = in_array('theirs', $how, true) ? 'opp' : null;
+        }
+        if (in_array('to:hand', $how, true)) {
+            $player = 'owner';
+        }
+        if (($m['kind'] ?? '') !== '') {
+            if (($kind = self::kindOf($m['kind'])) === null || isset($extra['is'])) {
+                return null;
+            }
+            $extra['kind'] = '{'.trim(substr($extra['kind'] ?? '{any}', 1, -1).'&'.substr($kind, 1), '&');
+        }
+        if (($m['to'] ?? '') !== '') {
+            if (($to = self::toWhom($m['to'])) === null) {
+                return null;
+            }
+            $more = ['to' => $to['to']] + $more;
+            if (str_starts_with($to['to'], 'p:')) {
+                // `that player` is the one it was done to.
+                [$player, $more['about']] = [$to['to'] === 'p:enchanted' ? 'any' : substr($to['to'], 2), null];
+            } elseif ($to['many'] || ! isset($extra['is'])) {
+                // Which ones is not remembered, or `that creature` could be either.
+                [$more['about'], $extra['batch']] = [null, $to['many'] ?: null];
+                $extra['either'] = true;
+            }
+        }
+
+        return ['event' => $event, 'extra' => array_filter(['how' => $how] + $more + $extra
+            // Dealing damage to several at once is dealing damage once.
+            + ($event === 'one:hit' && ! isset($more['to']) ? ['once' => true] : []), fn (mixed $value) => $value !== null && $value !== []), 'player' => $player];
+    }
+
+    /** What a player does, by the rows of {@see DOINGS}. */
+    private static function doing(string $does, ?string $by): ?array
+    {
+        $extra = $by === null ? [] : ['by' => $by];
+        foreach (self::DOINGS as $row) {
+            [$pattern, $event, $more] = $row + [2 => []];
+            if (! preg_match("/^{$pattern}$/", $does, $m)) {
+                continue;
+            }
+            $how = $more['how'] ?? [];
+            if (($m['n'] ?? '') !== '') {
+                $more['nth'] = ['second' => 2, 'third' => 3, 'fourth' => 4][$m['n']] ?? 1;
+            }
+            if (trim(($m['kind'] ?? '').($m['limit'] ?? '')) !== '') {
+                $words = $m['kind'] ?? '';
+                $kind = str_ends_with($event, 'cast') ? self::spellKind($words, $m['limit'] ?? '') : self::kindOf($words);
+                if ($kind === null) {
+                    continue;
+                }
+                $more['kind'] = $kind;
+            }
+            if (($m['object'] ?? '') !== '') {
+                if (($object = self::toWhom($m['object'])) === null || ! str_starts_with($object['to'], '{')) {
+                    continue;
+                }
+                $more += ['kind' => $object['to']] + ($object['other'] ? ['other' => true] : []) + ($object['many'] ? ['batch' => true] : []);
+            }
+            if (($m['from'] ?? '') !== '') {
+                $how[] = str_starts_with($m['from'], 'anywhere') ? 'away' : "from:{$m['from']}";
+            }
+            if (trim($m['how'] ?? '') !== '') {
+                // Mana abilities do not use the stack, so none is ever told of.
+                array_push($how, ...(str_starts_with(trim($m['how']), 'that') ? [] : [trim($m['how'])]));
+            }
+            if (($m['what'] ?? '') !== '') {
+                $how = [...$how, ...self::targetedBy($m['what'], $m['whose'] ?? '')];
+            }
+            if (($m['to'] ?? '') !== '') {
+                if (($to = self::toWhom($m['to'])) === null) {
+                    continue;
+                }
+                $more['to'] = $to['to'];
+            }
+            if (($m['crowd'] ?? '') !== '') {
+                if (! preg_match('/^(?:(one|two|three|four|five|six) or more )(.+)$/', $m['crowd'], $crowd) || ($kind = self::kindOf($crowd[2], true)) === null) {
+                    continue;
+                }
+                $more['crowd'] = [self::amount($crowd[1]), $kind];
+            }
+
+            return ['event' => $event, 'extra' => array_filter(['how' => $how] + $more + $extra, fn (mixed $value) => $value !== []), 'player' => $event === 'did:targeted' ? null : ($by === 'enchanted' ? 'any' : $by ?? 'any')];
+        }
+
+        return null;
+    }
+
+    /** `a spell`, `an instant or sorcery spell an opponent controls`, as {@see Happenings} says what targets something. */
+    private static function targetedBy(string $what, string $whose): array
+    {
+        return [...match ($what) {
+            'a spell' => ['spell'],
+            'an ability' => ['ability'],
+            'an instant or sorcery spell' => ['instant|sorcery'],
+            'an Aura spell' => ['aura'],
+            default => [],
+        }, ...match ($whose) {
+            ' you control' => ['yours'],
+            ' an opponent controls' => ['theirs'],
+            default => [],
+        }];
+    }
+
+    /**
+     * Whom something is done to: a player, CARDNAME, or a description.
+     *
+     * @return array{to: string, many: bool, other: bool}|null
+     */
+    private static function toWhom(string $words): ?array
+    {
+        $player = ['you' => 'p:you', 'an opponent' => 'p:opp', 'one of your opponents' => 'p:opp', 'a player' => 'p:any', 'enchanted player' => 'p:enchanted', 'CARDNAME' => 'self'][$words] ?? null;
+        if ($player !== null) {
+            return ['to' => $player, 'many' => false, 'other' => false];
+        }
+        if (! preg_match('/^(?:an?|(another)|(one or more)(?: (other))?) (.+)$/', $words, $m)
+            || ! preg_match("/^(.+?)( you control| an opponent controls| you don't control)?$/", $m[4], $whose) || ($kind = self::kindOf($whose[1])) === null) {
+            return null;
+        }
+
+        return ['to' => ($whose[2] ?? '') === '' ? $kind : substr($kind, 0, -1).($whose[2] === ' you control' ? '&you}' : '&opp}'), 'many' => $m[2] !== '', 'other' => $m[1] !== '' || $m[3] !== ''];
+    }
+
+    /** A description from start to end, as a selector in braces. */
+    private static function kindOf(string $words, bool $plural = false): ?string
+    {
+        if (in_array($words, ['permanent', 'permanents', 'source'], true)) {
+            return '{any}';
+        }
+        $read = ObjectText::read($words, true);
+
+        return $read === null || $read['rest'] !== '' || $read['noun'] !== '' ? null : "{{$read['selector']}}";
+    }
+
+    /** Which spells: `instant or sorcery`, `creature` and ` with power 4 or greater`. */
+    private static function spellKind(string $words, string $limit): ?string
+    {
+        $read = ObjectText::read(ltrim("{$words} spell{$limit}"), true);
+
+        return $read === null || $read['rest'] !== '' || $read['noun'] !== 'spell' || preg_match(self::MOVING, $read['selector']) ? null : "{{$read['selector']}}";
+    }
+}

@@ -34,9 +34,10 @@ final class ObjectText
         'colorless' => 'colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified',
         'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded',
-        // Rule 700.12.
-        'outlaw' => 'sub:Assassin|changeling|sub:Mercenary|sub:Pirate|sub:Rogue|sub:Warlock',
     ];
+
+    /** Rule 700.12: a word for several creature types. */
+    private const string OUTLAW = 'sub:Assassin|sub:Mercenary|sub:Pirate|sub:Rogue|sub:Warlock|changeling';
 
     /** Subtypes that are not creature types, so a changeling does not have them. */
     public const array NONCREATURE_SUBTYPES = [
@@ -194,8 +195,14 @@ final class ObjectText
         if (in_array($singular, self::NOUNS, true)) {
             return ['term' => $singular === 'permanent' ? 'permanent' : $singular, 'kind' => 'noun'];
         }
+        if ($singular === $word && in_array($word, ['outlaw', 'outlaws'], true)) {
+            return ['term' => self::OUTLAW, 'kind' => 'subtype'];
+        }
         if (isset(self::ADJECTIVES[$word])) {
             return ['term' => self::ADJECTIVES[$word], 'kind' => 'adjective'];
+        }
+        if ($word === 'non-outlaw') {
+            return ['term' => 'not:'.self::OUTLAW, 'kind' => 'adjective'];
         }
         if (preg_match('/^non-?([A-Za-z]+)$/', $word, $m)) {
             $is = in_array($m[1], self::NOUNS, true) && $m[1] !== 'permanent' ? $m[1] : (self::ADJECTIVES[$m[1]] ?? (ctype_upper($m[1][0]) ? "sub:{$m[1]}" : null));
