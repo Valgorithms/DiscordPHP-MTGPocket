@@ -453,7 +453,9 @@ trait TriggerText
                     if (($effects = self::effects(str_replace('that player', 'target player', $text))) === null) {
                         return false;
                     }
-                    self::addTriggers($result, $line, [$event], array_map(fn (array $effect) => ($effect['target'] ?? null) === 'player' ? ['thatPlayer' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects), $extra);
+                    $effects = self::aboutThatPlayer($effects, true)
+                        ?? array_map(fn (array $effect) => ($effect['target'] ?? null) === 'player' ? ['thatPlayer' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects);
+                    self::addTriggers($result, $line, [$event], $effects, $extra);
 
                     return true;
                 }

@@ -233,7 +233,14 @@ trait HappeningText
      */
     private static function aboutThatPlayer(array $effects, string|bool $which): ?array
     {
+        $named = false;
         foreach ($effects as $i => $effect) {
+            // `that player loses 2 life and draws two cards`: the same one.
+            if ($named && ($effect['sameTarget'] ?? false) && ($effect['theirs'] ?? 'player') === 'player' && ! isset($effect['toController'])) {
+                $effects[$i] = ['thatPlayer' => $which] + array_diff_key($effect, ['sameTarget' => true, 'theirs' => true]);
+
+                continue;
+            }
             if ($effect['type'] === 'optional_cost') {
                 if (($then = self::aboutThatPlayer($effect['then'], $which)) === null || $effect['items'] !== [] || isset($effect['else'])) {
                     return null;
@@ -245,6 +252,7 @@ trait HappeningText
                     return null;
                 }
                 $effect = ['thatPlayer' => $which] + array_diff_key($effect, ['target' => true]);
+                $named = true;
             } elseif (isset($effect['target'])) {
                 return null;
             }

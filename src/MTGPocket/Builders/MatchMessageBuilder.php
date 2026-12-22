@@ -676,7 +676,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
 
             case 'discard':
                 $count = $game->discardCount();
-                $message->addComponent(self::cardSelect($id('disc'), (($exiles = $game->choiceAwaiting()['exile'] ?? false) ? 'Exile' : 'Discard')." {$count}", $game->choiceAwaiting()['cards'] ?? $player->hand, $cardOption, $count, $count));
+                $upTo = $game->choiceAwaiting()['upTo'] ?? false;
+                $count = $upTo ? min($count, count($player->hand)) : $count;
+                $message->addComponent(self::cardSelect($id('disc'), (($exiles = $game->choiceAwaiting()['exile'] ?? false) ? 'Exile' : 'Discard').($upTo ? ' up to' : '')." {$count}", $game->choiceAwaiting()['cards'] ?? $player->hand, $cardOption, $upTo ? 1 : $count, $count));
                 if ($game->choiceAwaiting()['may'] ?? false) {
                     $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('nodisc'))->setLabel($exiles ? "Don't exile" : "Don't discard")));
                 }
@@ -1048,6 +1050,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'discard' => match (true) {
                 $game->choiceAwaiting() === null => 'You have more than seven cards. Choose what to discard.',
                 ($game->choiceAwaiting()['from'] ?? $seat) !== $seat => 'Choose a card for '.$game->players[$game->choiceAwaiting()['from']]->name.' to '.(($game->choiceAwaiting()['exile'] ?? false) ? 'have exiled' : 'discard').'.',
+                $game->choiceAwaiting()['upTo'] ?? false => 'Choose up to '.min($game->discardCount(), count($player->hand)).' cards to discard, or none.',
                 $game->choiceAwaiting()['may'] ?? false => 'You may discard a card'.(($game->choiceAwaiting()['draw'] ?? 0) > 0 ? ' to draw '.$game->choiceAwaiting()['draw'] : '').'.',
                 default => 'Choose '.$game->discardCount().' card'.($game->discardCount() === 1 ? '' : 's').' to '.(($game->choiceAwaiting()['exile'] ?? false) ? 'exile' : 'discard').'.',
             },

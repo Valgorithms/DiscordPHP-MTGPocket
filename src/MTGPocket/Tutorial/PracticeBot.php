@@ -229,6 +229,11 @@ final class PracticeBot
                 $choice = $game->choiceAwaiting();
                 if (($choice['from'] ?? $seat) !== $seat) {
                     $game->discard($seat, [array_reverse(self::worstFirst($game, $choice['cards']))[0]]);
+                } elseif ($choice['upTo'] ?? false) {
+                    // Lands it no longer needs.
+                    $lands = array_filter($game->players[$seat]->hand, fn (int $id) => $game->objects[$id]->printed()->isLand());
+                    $have = count(array_filter($game->permanents($seat), fn (GameObject $o) => $o->definition()->isLand()));
+                    $game->discard($seat, array_slice(array_values($lands), 0, $have >= 5 ? $game->discardCount() : 0));
                 } else {
                     $game->discard($seat, array_slice(self::worstFirst($game, $game->players[$seat]->hand), 0, $game->discardCount()));
                 }
