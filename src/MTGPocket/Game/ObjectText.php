@@ -33,7 +33,7 @@ final class ObjectText
         'white' => 'color:W', 'blue' => 'color:U', 'black' => 'color:B', 'red' => 'color:R', 'green' => 'color:G',
         'colorless' => 'colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified',
-        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded',
+        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'suspected' => 'suspected',
         'face-down' => 'facedown', 'face-up' => 'not:facedown',
     ];
 

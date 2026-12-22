@@ -62,6 +62,8 @@ final class EffectTable
         'discard' => 'effectDiscard',
         'mill' => 'effectMill',
         'reveal_hand' => 'effectRevealHand',
+        'reveal_random' => 'effectRevealRandom',
+        'suspect' => 'effectSuspect',
         'connive' => 'effectConnive',
         'scry' => 'effectScry',
         'surveil' => 'effectScry',

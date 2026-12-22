@@ -188,6 +188,9 @@ final class GameObject
     /** The seat that goaded it, until that player's next turn (rule 701.15). */
     public ?int $goadedBy = null;
 
+    /** Whether it is suspected (rule 701.60), until it leaves or something says it no longer is. */
+    public bool $suspected = false;
+
     /** The player an Aura with enchant player is attached to. */
     public ?int $enchantedPlayer = null;
 
@@ -488,6 +491,7 @@ final class GameObject
         $this->echoPaid = false;
         $this->frozen = false;
         $this->goadedBy = null;
+        $this->suspected = false;
         $this->renowned = false;
         $this->monstrous = false;
         $this->prepared = false;
@@ -619,6 +623,9 @@ final class GameObject
         if ($this->goadedBy !== null) {
             $data['goadedBy'] = $this->goadedBy;
         }
+        if ($this->suspected) {
+            $data['suspected'] = true;
+        }
 
         return $data + array_filter($state, fn ($value) => ! in_array($value, [false, null, [], 0], true));
     }
@@ -705,6 +712,7 @@ final class GameObject
         $object->echoPaid = (bool) ($data['echoPaid'] ?? false);
         $object->frozen = (bool) ($data['frozen'] ?? false);
         $object->goadedBy = isset($data['goadedBy']) ? (int) $data['goadedBy'] : null;
+        $object->suspected = (bool) ($data['suspected'] ?? false);
         $object->renowned = (bool) ($data['renowned'] ?? false);
         $object->monstrous = (bool) ($data['monstrous'] ?? false);
         $object->prepared = (bool) ($data['prepared'] ?? false);

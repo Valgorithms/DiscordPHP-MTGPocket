@@ -83,6 +83,23 @@ trait LibraryEffects
         $this->log("{$this->players[$victim]->name} reveals ".($hand === [] ? 'an empty hand' : implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $hand))).'.');
     }
 
+    /** `reveal_random`: cards at random from a hand. */
+    private function effectRevealRandom(EffectContext $fx): void
+    {
+        $seats = match (true) {
+            isset($fx->effect['target']) || ($fx->effect['sameTarget'] ?? false) => [$this->targetOwner($fx->target)],
+            isset($fx->effect['each']) => $fx->effect['each'] === 'player' ? $this->turnOrderSeats() : $fx->opponents,
+            default => [$fx->effect['player'] ?? $fx->controller],
+        };
+        foreach (array_filter($seats, is_int(...)) as $seat) {
+            $cards = array_slice($this->random()->shuffleArray($this->players[$seat]->hand), 0, max(0, $fx->amount));
+            foreach ($cards as $id) {
+                $this->happens('revealed', $seat, $this->objects[$id]);
+            }
+            $this->log("{$this->players[$seat]->name} reveals ".($cards === [] ? 'nothing' : implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $cards))).' at random.');
+        }
+    }
+
     /** `discard` */
     private function effectDiscard(EffectContext $fx): void
     {

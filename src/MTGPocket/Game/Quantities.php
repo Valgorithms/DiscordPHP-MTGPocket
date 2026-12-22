@@ -514,10 +514,10 @@ trait Quantities
             }
             $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], (string) $this->statistic($m[1], $one), $count) : null);
             $effect = array_map(fn ($value) => is_string($value) ? $known($value) : $value, $effect);
-            // `if its power is 3 or greater`: which one that is.
+            // `if its power is 3 or greater`: which one that is; but `did sacrificed {…}` counts what was done.
             foreach (['ifCondition', 'insteadIf'] as $if) {
                 if (is_string($effect[$if] ?? null)) {
-                    $effect[$if] = str_replace("{$word} {", "{$one} {", $effect[$if]);
+                    $effect[$if] = (string) preg_replace("/(?<!did )\\b{$word} \{/", "{$one} {", $effect[$if]);
                 }
             }
             foreach (['xIs', 'times'] as $count) {

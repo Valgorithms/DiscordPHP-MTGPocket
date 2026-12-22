@@ -32,10 +32,10 @@ trait DescribedText
     private const int MOST = 6;
 
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
-    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|facedown|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|facedown|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
 
     /** Those that a card never has, whatever is printed on it. */
-    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|facedown|enchanted|equipped|modified|counter:)/';
+    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|facedown|enchanted|equipped|modified|counter:)/';
 
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
     private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_)/';
@@ -431,7 +431,7 @@ trait DescribedText
         if (in_array($key, ['subtype', 'objectKind', 'spellTargets'], true)) {
             // What left the battlefield is no longer tapped, and is its owner's. Its power and counters are as they were.
             $gone = preg_match('/dies|graveyard|leaves|sacrifice/', $in['event'] ?? '') === 1;
-            $live = $gone && ! str_contains($in['event'], 'to_graveyard') && ! str_starts_with($in['event'], 'card_') ? preg_match('/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|enchanted|equipped|modified|kw:)/', $selector) === 1 : $live;
+            $live = $gone && ! str_contains($in['event'], 'to_graveyard') && ! str_starts_with($in['event'], 'card_') ? preg_match('/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|enchanted|equipped|modified|kw:)/', $selector) === 1 : $live;
 
             return $value !== $name || $gone && ($live || str_ends_with($selector, '&opp')) ? null : $type;
         }
