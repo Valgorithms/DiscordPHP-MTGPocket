@@ -138,7 +138,21 @@ trait OwnShareText
             );
         }
 
-        return $line;
+        // `Each player loses 1 life for each attacking creature they control.`
+        return (string) preg_replace_callback(
+            '/\b(?<verb>lose|gain|mill|draw|discard)(?<s>s?) (?<n>an?|\w+) (?:life|cards?) for each (?<much>[^.]+)/',
+            function (array $m): string {
+                $found = is_int($n = self::amount($m['n'])) ? self::amountUpTo("the number of {$m['much']}", fn (string $text) => preg_match('/\b(?:their|they|that player)\b/', $text) ? self::ownQuantity($text) : null) : null;
+                if ($found === null || $n > 1 && preg_match('/ [-+*] /', $found[0])) {
+                    return $m[0];
+                }
+                [$type, $what] = self::SHARED[$m['verb']];
+                $said = substr($m[0], strlen($m['verb'].$m['s']), strlen($m[0]) - strlen($m['verb'].$m['s'].$found[1]));
+
+                return "lose{$m['s']} ".self::standsFor("{$m['verb']}{$said}", ['type' => $type, 'amount' => '#own', 'ownIs' => $n === 1 ? $found[0] : "{$n} * {$found[0]}"]).' life'.$found[1];
+            },
+            $line
+        );
     }
 
     /** Whether what follows starts the sentence. */

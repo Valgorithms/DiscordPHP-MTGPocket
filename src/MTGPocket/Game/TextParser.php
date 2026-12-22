@@ -95,6 +95,7 @@ final class TextParser
     use TopText;
     use OwnChoiceText;
     use OwnShareText;
+    use SpentText;
     use TokenText;
     use TriggerText;
 
@@ -1037,26 +1038,6 @@ final class TextParser
 
                 continue;
             }
-            // Tail Swipe: `Choose target creature you control and target creature you don't control. [The creature you control gets …] Then those creatures fight each other.`
-            if (preg_match("/^Choose target creature you control and target creature you (?:don't|do not) control\\.\\s*(.*?)\\s*(?:Then )?(?:[Tt]hose creatures|[Tt]hey) fight each other\\.$/", $line, $fight)) {
-                $middle = [];
-                foreach (self::sentences($fight[1]) as $sentence) {
-                    $found = self::sentenceEffects(preg_replace('/\bthe creature you control\b/i', 'target creature you control', $sentence));
-                    if ($found === null || array_filter($found, fn (array $effect) => ($effect['target'] ?? null) !== 'creature_you_control') !== []) {
-                        $middle = null;
-                        break;
-                    }
-                    foreach ($found as $effect) {
-                        unset($effect['target']);
-                        $middle[] = $effect + ['sameTarget' => true];
-                    }
-                }
-                if ($middle !== null) {
-                    array_push($result['effects'], ['type' => 'chosen', 'target' => 'creature_you_control'], ...$middle, ...[['type' => 'fight', 'target' => 'creature_opponent', 'mutual' => true]]);
-
-                    continue;
-                }
-            }
             // Snuff Out: `If you control a Swamp, you may pay 4 life rather than pay CARDNAME's mana cost.`, and casting free if you control a Dragon.
             if (preg_match("/^(?:If you control an? ([A-Z][a-z]+), you may (?:pay (\\w+) life rather than pay CARDNAME's mana cost|cast CARDNAME without paying its mana cost)|You may cast CARDNAME without paying its mana cost if you control an? ([A-Z][a-z]+))\\.$/", $line, $pitch)
                 && (($pitch[2] ?? '') === '' || is_int(self::amount($pitch[2])))) {
@@ -1461,6 +1442,12 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
+        $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
+        $text = str_replace(' you do not control', " you don't control", $text);
+        // `put X counters on CARDNAME, where X is …. If X is 4 or more, …`: what X was said to be.
+        $text = (string) preg_replace('/(, where X is (the [^.,"\n]+)\. )(If )X( is \w+ or (?:more|less|greater), )/', '$1$3$2$4', $text);
+        // `Then if CARDNAME has seven or more ember counters on it, remove them and transform CARDNAME.`
+        $text = (string) preg_replace('/\b(if CARDNAME has (?:\w+) or more ([+\/\w-]+) counters on it, )remove (?:them|all of them|those counters)\b/i', '$1remove all $2 counters from CARDNAME', $text);
         // `untap it and all Samurai you control`, `CARDNAME can't attack during extra turns.`
         $text = (string) preg_replace(['/\b([Uu]ntap) (it|CARDNAME) and (all|each) /', '/^CARDNAME can\'t attack during extra turns\.$/m'], ['$1 $2 and untap $3 ', 'CARDNAME can\'t attack as long as it\'s an extra turn.'], $text);
         // `CARDNAME deals 2 damage to target player and each creature that player controls.`, `Return all … to their owner's hand.`
@@ -3643,6 +3630,70 @@ final class TextParser
         return [...$first, ($last['type'] === 'sacrifice' ? ['once' => 'sacrificed'] : []) + $then[0]];
     }
 
+    /**
+     * `Return target creature card … to the battlefield. If …, that creature
+     * enters with two additional +1/+1 counters on it.`: with them under the
+     * condition, without them otherwise.
+     *
+     * @param string  $sentence
+     * @param array[] $effects  What came before.
+     *
+     * @return array[]|null All of them.
+     */
+    private static function returnedWithMore(string $sentence, array $effects): ?array
+    {
+        $last = $effects[array_key_last($effects) ?? -1] ?? null;
+        if (($last['type'] ?? null) !== 'reanimate' || ! isset($last['target']) || isset($last['distinctTargets']) || isset($last['ifCondition']) || isset($last['counters']) || count(array_column($effects, 'target')) !== 1
+            || ! preg_match('/^(?:If (?<if>[^,]+), )?(?:it|that creature|that permanent) enters with (?<n>\w+) additional (?<kind>\S+) counters? on it(?: if (?<also>[^,]+))?$/i', $sentence, $m) || ! is_int($n = self::amount($m['n']))) {
+            return null;
+        }
+        $said = ($m['also'] ?? '') !== '' ? $m['also'] : $m['if'];
+        $more = ['counters' => [$m['kind'] => $n]];
+        if ($said === '') {
+            return [...array_slice($effects, 0, -1), $more + $last];
+        }
+        $if = ($m['also'] ?? '') !== '' && $m['if'] !== '' ? null : self::condition(substr(self::askingAbout("If {$said}", 'prior'), 3));
+
+        return $if === null ? null : [
+            ...array_slice($effects, 0, -1),
+            ['ifCondition' => 'ELSE '.str_replace('prior {', 'aimed {', $if)] + $last,
+            ['ifCondition' => $if, 'sameTarget' => true] + $more + array_diff_key($last, ['target' => true]),
+        ];
+    }
+
+    /**
+     * What is done to the first of two targets, `the creature you control`,
+     * after `Target creature you control fights target creature you don't
+     * control.` It has `first`; see {@see Game::resolve()}.
+     *
+     * @param string  $sentence
+     * @param array[] $effects  What came before.
+     *
+     * @return array[]|null
+     */
+    private static function aboutTheFirst(string $sentence, array $effects): ?array
+    {
+        $aims = array_column($effects, 'target');
+        // `Then those creatures fight each other.`, `Each of those creatures deals damage equal to its power to the other.`
+        if (count($aims) === 2 && array_diff($aims, self::CREATURE_KINDS) === [] && array_column($effects, 'type')[0] === 'chosen'
+            && preg_match('/^(?:Then )?(?:(?:those creatures|they) fight each other|each of those creatures deals damage equal to its power to the other)$/i', $sentence)) {
+            return [['type' => 'fight', 'with' => 'first', 'mutual' => true, 'sameTarget' => true]];
+        }
+        if (count($aims) !== 2 || $aims[0] !== 'creature_you_control' || $aims[1] === $aims[0] || ! preg_match('/\bthe creature you control\b/i', $sentence)) {
+            return null;
+        }
+        // `The creature you control deals damage equal to its power to the creature an opponent controls.`
+        if (preg_match("/^The creature you control deals damage equal to its power to the creature (?:an opponent controls|you don't control)$/", $sentence)) {
+            return [['type' => 'damage', 'amount' => 1, 'with' => 'first', 'sameTarget' => true]];
+        }
+        $found = self::effects('Choose target creature you control. '.ucfirst((string) preg_replace('/\bthe creature you control\b/i', 'that creature', $sentence)).'.');
+        if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2 || count(array_column($found, 'target')) > 1) {
+            return null;
+        }
+
+        return array_map(fn (array $effect) => ($effect['sameTarget'] ?? false) || str_contains($effect['ifCondition'] ?? '', 'prior ') ? $effect + ['first' => true] : $effect, array_slice($found, 1));
+    }
+
     /** Reads a text for {@see effects()}. */
     private static function readEffects(string $text): ?array
     {
@@ -3709,7 +3760,11 @@ final class TextParser
                 $effects = $whole;
                 continue;
             }
-            $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects);
+            if ($found === null && ($whole = self::returnedWithMore($sentence, $effects)) !== null) {
+                $effects = $whole;
+                continue;
+            }
+            $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects) ?? self::aboutTheFirst($sentence, $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`
             $found ??= self::withThatCard($sentence, $effects) ?? self::aboutThose($sentence, $effects);
             if ($found === null) {
@@ -4271,8 +4326,8 @@ final class TextParser
             return $m[2] === '' ? $found : array_map(fn (array $effect, int $i) => $i === 0 ? $effect : ['target' => "?{$effect['target']}"] + $effect, $found, array_keys($found));
         }
         // "Return up to two target creature cards from your graveyard to your hand": that many optional targets.
-        if (preg_match('/^(.*)\bup to (two|three|four|five) target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2]))
-            && ($found = self::sentenceEffects($m[1].'target '.str_replace("to their owners' hands", "to its owner's hand", preg_replace('/^((?:\w+ )*?)(\w+)s\b/', '$1$2', $m[3])))) !== null
+        if (preg_match('/^(.*)\bup to (two|three|four|five) (other )?target (.+)$/i', $sentence, $m) && is_int($n = self::amount($m[2]))
+            && ($found = self::sentenceEffects($m[1].($m[3] === '' ? 'target ' : 'another target ').str_replace("to their owners' hands", "to its owner's hand", preg_replace('/^((?:\w+ )*?)(\w+)s\b/', '$1$2', $m[4])))) !== null
             && count($withTarget = array_keys(array_filter($found, fn (array $effect) => isset($effect['target'])))) === 1) {
             $effect = $found[$withTarget[0]];
             $effect['target'] = '?'.$effect['target'];
@@ -4321,7 +4376,9 @@ final class TextParser
         if (preg_match('/^(target player|target opponent) draws (\w+) cards? and loses (\w+) life$/i', $sentence, $m) && ($draw = self::amount($m[2])) !== null && ($life = self::amount($m[3])) !== null) {
             return [['type' => 'draw', 'amount' => $draw, 'target' => self::TARGETS[strtolower($m[1])]], ['type' => 'lose_life', 'amount' => $life, 'sameTarget' => true]];
         }
-        if (preg_match('/^(.+?), then (.+)$/', $sentence, $match) && ($first = self::effect($match[1])) !== null && ($second = self::effect($match[2])) !== null) {
+        if (preg_match('/^(.+?), then (.+)$/', $sentence, $match) && ($first = self::effect($match[1])) !== null && ($second = self::effect($match[2])) !== null
+            // `…, then it fights …`: the target before it does, not CARDNAME.
+            && ! (isset($first['target']) && ($second['selfFight'] ?? false))) {
             return [$first, $second];
         }
         // Two whole effects joined by "and": "untap CARDNAME and put a +1/+1 counter on CARDNAME".

@@ -95,6 +95,7 @@ final class EffectTable
         'copy_spell' => 'effectCopySpell',
         'retarget' => 'effectRetarget',
         'counter' => 'effectCounter',
+        'enters_with' => 'effectEntersWith',
         'cascade' => 'effectCascade',
         'discover' => 'effectDiscover',
         'madness' => 'effectMadness',

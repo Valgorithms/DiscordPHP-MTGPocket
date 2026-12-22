@@ -52,6 +52,9 @@ trait Later
     /** How much had happened this turn before what resolves now; see {@see Quantities::done()}. */
     private int $happenedFirst = 0;
 
+    /** What mana was spent on the ability that is being activated or resolves; see GameObject::$spent. */
+    private string $spentOnThis = '';
+
     /** @var int[] Where in it what paid for it begins and ends, if anything did. */
     private array $happenedToPay = [];
 

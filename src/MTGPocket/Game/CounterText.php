@@ -337,13 +337,17 @@ trait CounterText
         if (str_contains($line, '. ') || str_starts_with($line, 'CARDNAME')) {
             return null;
         }
+        // `… for each Angel you already control`, `… with a number of additional +1/+1 counters on it equal to CARDNAME's power`, `Each creature you control that's a Wolf`
+        $line = (string) preg_replace(['/ you already control$/', "/ enters with a number of (additional \\S+ counter)s on it equal to (?:(the number of )|(?=CARDNAME's ))/", "/^Each (\\w+) you control that's an? /"], [' you control', ' enters with an $1 on it for each ', 'Each $1 you control that is a '], $line);
         [$does, $if] = self::underCondition($line, self::lastingCondition(...)) ?? [$line, null];
         if (! preg_match('/^(?:each )?(.+) enters? with (.+? counters?) on (?:it|them)(?: for each (.+))?$/i', $does, $m) || str_contains($m[1], 'CARDNAME') || ($kinds = self::counterList($m[2])) === null) {
             return null;
         }
         // `Other creatures you control`, `Creatures you control`: read as one of them.
         $which = self::whichPermanents(lcfirst($m[1])) ?? self::whichPermanents($m[1]);
-        $count = isset($m[3]) ? self::numberOf($m[3]) : null;
+        $count = isset($m[3]) ? self::numberOf($m[3]) ?? self::quantity($m[3]) : null;
+        // `… for each mana from a Treasure spent to cast it`: the one that enters, which is `new`.
+        $count = isset($m[3]) && preg_match('/^(.+ spent to cast) (?:it|them)$/', $m[3], $spent) ? (($of = self::spentAmount("{$spent[1]} THAT")) === null ? null : 'new'.substr($of, 4)) : $count;
         if ($which === null || isset($m[3]) && ($count === null || preg_match('/\b(?:its|that|sacrificed)\b/', $count))) {
             return null;
         }

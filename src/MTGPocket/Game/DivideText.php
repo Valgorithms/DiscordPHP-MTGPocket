@@ -43,6 +43,12 @@ trait DivideText
 
             return $then === null ? null : [...$divided, ...$then];
         }
+        // `Distribute X +1/+1 counters among any number of creatures you control`: without targets, one after another as it resolves.
+        if (preg_match('/^distribute (?<n>\w+) (?<kind>\+1\/\+1|-1\/-1|[a-z]+) counters? among any number of (?<what>(?!other target|target)[^,.]+)$/i', $sentence, $m)) {
+            $among = self::whichPermanents(str_replace(' and/or ', ' or ', $m['what'])) ?? self::whichPermanents((string) ObjectText::singular($m['what']));
+
+            return ! is_int($n = self::amount($m['n'])) || $among === null ? null : [['type' => 'counters', 'amount' => 1] + ($m['kind'] === '+1/+1' ? [] : ['kind' => $m['kind']]) + ['among' => $among, 'several' => $n, 'must' => true, 'again' => true]];
+        }
         $among = 'among (?:(?<many>any number of|one or two|one, two, or three|up to \w+|\w+) )(?<what>(?:other )?target.*)';
         if (preg_match("/^(?:CARDNAME|it) deals? (?<n>\\w+) damage divided (?<how>as you choose|evenly, rounded down,) {$among}$/i", $sentence, $m)) {
             $gives = [];

@@ -121,8 +121,10 @@ final class ManaPayer
         $made = [];
         // The type of each mana spent; convoked creatures pay without making mana.
         $spent = '';
+        $from = [];
         foreach ($used as $unit => $type) {
             $spent .= ($sources[$units[$unit]['source']]['convoke'] ?? false) ? '' : $type;
+            $from[] = $units[$unit]['source'];
             if ($units[$unit]['source'] === null) {
                 $fromPool[$type] = ($fromPool[$type] ?? 0) + 1;
             } else {
@@ -144,7 +146,7 @@ final class ManaPayer
             }
         }
 
-        return ['pool' => $fromPool, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'count' => strlen($spent)];
+        return ['pool' => $fromPool, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'from' => array_values(array_filter($from, is_int(...))), 'count' => strlen($spent)];
     }
 
     /**

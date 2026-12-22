@@ -66,7 +66,11 @@ trait CopyText
      */
     private static function whatIsCopied(string $words): ?string
     {
-        $fits = self::whatFits((string) preg_replace('/ you control$/', '', $words, 1, $yours));
+        $words = (string) preg_replace('/ you control$/', '', $words, 1, $yours);
+        $fits = self::whatFits($words);
+        // `any creature on the battlefield with mana value less than or equal to the amount of mana spent to cast CARDNAME`
+        $read = $fits === null ? ObjectText::read($words, true) : null;
+        $fits ??= $read !== null && $read['rest'] === '' && $read['noun'] === '' ? $read['selector'] : null;
 
         return $fits === null ? null : $fits.($yours === 1 ? '&you' : '');
     }
@@ -125,15 +129,15 @@ trait CopyText
     private static function entersAsCopy(string $line): ?array
     {
         $line = (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $line);
-        if (! preg_match('/^(?:If ([^,]+), )?you may have CARDNAME enter (tapped )?as a copy of (?:any|an?) ([^,]+?)( on the battlefield| in a graveyard)?(?:, except (.+?))?\.?$/i', $line, $m)) {
+        if (! preg_match('/^(?:If ([^,]+), )?you may have CARDNAME enter (tapped )?as a copy of (?:any|an?) ([^,]+?)( on the battlefield(?= with |,|\.|$)| in a graveyard)?(?<than> with mana value less than or equal to [^,]+?)?(?:, except (.+?))?\.?$/i', $line, $m)) {
             return null;
         }
         $graveyard = ($m[4] ?? '') === ' in a graveyard';
         if ($graveyard && ! str_ends_with($m[3], ' card')) {
             return null;
         }
-        $of = $graveyard ? self::whatFits(substr($m[3], 0, -5), false) : self::whatIsCopied($m[3]);
-        $except = ($m[5] ?? '') === '' ? [] : self::copyExceptions($m[5]);
+        $of = $graveyard ? self::whatFits(substr($m[3], 0, -5), false) : self::whatIsCopied($m[3].($m['than'] ?? ''));
+        $except = ($m[6] ?? '') === '' ? [] : self::copyExceptions($m[6]);
         $if = $m[1] === '' ? '' : self::condition($m[1]);
         if ($of === null || $except === null || $if === null || isset($except['this'])) {
             return null;

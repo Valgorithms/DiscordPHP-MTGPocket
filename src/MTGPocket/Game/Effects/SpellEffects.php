@@ -24,6 +24,16 @@ use MTGPocket\Game\GameObject;
  */
 trait SpellEffects
 {
+    /** `enters_with`: `Whenever you cast a creature spell, that creature enters with an additional +1/+1 counter on it.` */
+    private function effectEntersWith(EffectContext $fx): void
+    {
+        foreach ($this->stack as $at => $item) {
+            if ($item['id'] === ($fx->effect['stack'] ?? null) && $fx->effect['amount'] > 0) {
+                $this->stack[$at]['riders'][] = "with {$fx->effect['amount']} {$fx->effect['kind']}";
+            }
+        }
+    }
+
     /** `counter` */
     private function effectCounter(EffectContext $fx): void
     {
