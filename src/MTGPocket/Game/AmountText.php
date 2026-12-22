@@ -77,6 +77,8 @@ trait AmountText
         'colors? of mana spent to cast (?:CARDNAME|it)' => 'self spent_colors',
         'mana spent to cast (?:CARDNAME|it)' => 'self spent',
         'colors? of mana spent to cast that spell' => 'its:spell spent_colors',
+        'cards? you\'ve drawn this turn' => 'drawn you',
+        'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
         'times? CARDNAME has mutated' => 'mutated',
@@ -134,6 +136,9 @@ trait AmountText
         }
         if (preg_match('/^the (?:total )?(?:amount of )?damage (?:already )?dealt to (you|your opponents|that player)(?: so far)? this turn$/', $text, $m)) {
             return 'hurt '.['you' => 'you', 'your opponents' => 'opp', 'that player' => 'its:player'][$m[1]];
+        }
+        if (preg_match('/^the (?:total )?amount of noncombat damage dealt to (you|your opponents) this turn$/', $text, $m)) {
+            return 'burned '.($m[1] === 'you' ? 'you' : 'opp');
         }
         // `the discarded card's mana value`, `the toughness of the card returned this way`; the card sacrificed as a cost is said below.
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
@@ -234,7 +239,13 @@ trait AmountText
         if (preg_match('/^(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:on|among) (.+)$/', $text, $m) && ($among = self::countOf($m[2])) !== null && str_starts_with($among, 'board ')) {
             return 'countered '.($m[1] === '' ? 'any' : $m[1]).' '.substr($among, 6);
         }
-        return self::countOfDone($text) ?? self::countOf($text) ?? self::countOfHappened($text);
+        $count = self::countOfDone($text) ?? self::countOf($text) ?? self::countOfHappened($text);
+        // `for each legendary creature and planeswalker you control`: what is both is counted once.
+        if ($count === null && preg_match('/^([\w ]*?(\w+)) and (\w+) you control$/', $text, $m) && ($one = self::countOf("{$m[1]} you control")) !== null && ($other = self::countOf("non{$m[2]} {$m[3]} you control")) !== null) {
+            return "{$one} + {$other}";
+        }
+
+        return $count;
     }
 
     /** `creatures you control`, `artifacts your opponents control`, `Goblins on the battlefield`, `land cards in all graveyards`. */

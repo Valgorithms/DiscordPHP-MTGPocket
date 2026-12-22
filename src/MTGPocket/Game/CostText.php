@@ -346,6 +346,8 @@ trait CostText
 
             return true;
         }
+        // `You may pay {B} rather than pay CARDNAME's mana cost if there are thirteen or more creatures on the battlefield.`
+        $line = (string) preg_replace("/^You may (.+ rather than pay CARDNAME's mana cost) if (.+)\\.$/", 'If $2, you may $1.', $line);
         if (preg_match("/^(?:If (.+?), )?[Yy]ou may (.+) rather than pay CARDNAME's mana cost\\.$/", $line, $m) && ! isset($result['altCosts']['conditional']) && ($cost = self::costOf($m[2], true)) !== null
             && ($m[1] !== '' ? ($if = self::condition($m[1])) !== null : $cost['items'] !== [] || ! $spell)) {
             $result['altCosts']['conditional'] = $cost['mana'];
@@ -369,6 +371,23 @@ trait CostText
      */
     private static function costChange(string $line, array &$result, bool $spell): bool
     {
+        // `CARDNAME costs {1} less to cast if you control an artifact and {1} less to cast if you control an enchantment.`
+        if (preg_match('/^((?:CARDNAME|This spell) costs )(\{\w+\} (?:less|more) to cast .+?)(?: and |\. It also costs )(\{\w+\} (?:less|more) to cast .+)$/', $line, $m)) {
+            $both = $result;
+            if (! self::costChange("{$m[1]}{$m[2]}.", $both, $spell) || ! self::costChange("{$m[1]}{$m[3]}", $both, $spell)) {
+                return false;
+            }
+            $result = $both;
+
+            return true;
+        }
+        // `Each creature spell you cast costs {1} less to cast if it has mutate.`, as `with mutate`; `Dash costs you pay cost {2} less.`
+        $line = (string) preg_replace(['/^Each (.+ spell) you cast costs (\S+ (?:less|more) to cast) if it has ([a-z ]+)\.$/', '/^(Dash|Evoke|Blitz|Warp) costs you pay cost (\S+ (?:less|more))\.$/'], ['Each $1 you cast with $3 costs $2.', 'Spells you cast for their $1 cost cost $2 to cast.'], $line);
+        // `Each spell costs {3} more to cast except during its controller's turn.`
+        $line = (string) preg_replace("/ except during its controller's turn\.$/", '.', $line, 1, $offTurn);
+        // `This effect can't reduce the amount of mana CARDNAME costs by more than {5}.`
+        $most = preg_match("/^(.+\.) This effect can't reduce the amount of mana CARDNAME costs by more than \{(\d+)\}\.$/", $line, $m) ? (int) $m[2] : null;
+        $line = $most === null ? $line : $m[1];
         if (! preg_match("/^(?:(If|As long as|During) (.+?), )?(.+?) costs? ((?:\{[0-9WUBRGCX]+\})+) (less|more) to cast(?: (.+?)|(, where X is .+?))?(?:\\. (This effect reduces only the amount of colored mana you pay))?\\.$/", $line, $m)) {
             return false;
         }
@@ -376,9 +395,7 @@ trait CostText
         if (($change = self::changeBy($m[4], $m[5], $m[6] !== '' ? $m[6] : $m[7])) === null) {
             return false;
         }
-        if ($m[8] !== '') {
-            $change['only'] = true;
-        }
+        $change += ($m[8] !== '' ? ['only' => true] : []) + ($offTurn > 0 ? ['offTurn' => true] : []) + ($most !== null ? ['most' => $most] : []);
         if ($m[1] !== '') {
             $if = $m[1] === 'During' ? (['your turn' => 'your_turn', 'turns other than yours' => 'not_your_turn'][$m[2]] ?? null) : self::condition($m[2]);
             if ($if === null || isset($change['if'])) {
@@ -386,7 +403,8 @@ trait CostText
             }
             $change['if'] = $if;
         }
-        if (preg_match('/^(?:This spell|CARDNAME)$/', $m[3])) {
+        // `It also costs {1} less …`: a sentence of its own on a spell.
+        if (preg_match('/^(?:This spell|CARDNAME|It also)$/', $m[3])) {
             $result['costReductions'][] = ['kind' => 'any', 'who' => 'self'] + $change;
 
             return true;
@@ -394,10 +412,25 @@ trait CostText
         if ($spell) {
             return false;
         }
-        // `The second spell you cast each turn`
-        if (preg_match('/^the (first|second) (.*spell(?: with .+?)?) you cast each turn$/i', $m[3], $nth)) {
-            $change['nth'] = $nth[1] === 'first' ? 1 : 2;
+        // `The second spell you cast each turn`, `The first creature spell with flying you cast during each of your turns`
+        if (preg_match('/^the (first|second) (.*spell(?: with .+?)?) you cast (?:each turn|during each of your turns)$/i', $m[3], $nth)) {
+            if (str_ends_with($m[3], ' your turns')) {
+                if (isset($change['if'])) {
+                    return false;
+                }
+                $change['if'] = 'your_turn';
+            }
+            $change['nth'] = strtolower($nth[1]) === 'first' ? 1 : 2;
             $m[3] = "{$nth[2]} you cast";
+        }
+        // `Spells your opponents cast during your turn`
+        if (str_ends_with($m[3], ' cast during your turn') && ! isset($change['if'])) {
+            $change['if'] = 'your_turn';
+            $m[3] = substr($m[3], 0, -17);
+        }
+        if (preg_match('/^(.+) for their (\w+) cost$/', $m[3], $way)) {
+            $change['way'] = strtolower($way[2]);
+            $m[3] = $way[1];
         }
         // `Creature spells with flying you cast`: who casts them first.
         $m[3] = (string) preg_replace('/^(.*\bspells?)( with .+?)( you cast| your opponents cast| enchanted player casts)/i', '$1$3$2', $m[3]);
@@ -447,24 +480,42 @@ trait CostText
      */
     private static function abilitiesCost(string $line, array &$result): bool
     {
-        if (! preg_match("/^(During your turn, )?(?:activated abilities(?: of (?<of>.+?))?|(?<equip>equip) abilities you activate(?<others> of other Equipment)?)(?: that targets? (?<at>CARDNAME))? costs? ((?:\{[0-9WUBRGCX]+\})+) (less|more) to activate(?: (for each .+?)|(, where X is .+?))?(?<real> unless they're mana abilities)?\.(?<floor> This effect can't reduce the mana in that cost to less than one mana\.)?$/i", $line, $m)
-            || ($change = self::changeBy($m[6], strtolower($m[7]), ($m[8] ?? '') !== '' ? $m[8] : ($m[9] ?? ''))) === null) {
+        // `Equip costs you pay cost {1} less.`, `Abilities you activate that aren't mana abilities cost {2} less to activate.`
+        $line = (string) preg_replace([
+            '/\bequip costs you pay cost (\S+ (?:less|more))\.$/i',
+            "/^((?:During your turn, )?)Abilities (you|your opponents) activate that aren't mana abilities cost ([^.]+)\\./i",
+            '/^((?:During your turn, )?)Abilities (you|your opponents) activate (that target .+? )?cost/i',
+        ], ['equip abilities you activate cost $1 to activate.', "\$1Activated abilities of permanents \$2 control cost \$3 unless they're mana abilities.", '$1Activated abilities of permanents $2 control $3cost'], $line);
+        $sorts = '(?<sort>equip|boast|exhaust|power-up|loyalty)';
+        if (! preg_match("/^(During your turn, )?(?:(?:activated|{$sorts}) abilities(?: of (?<of>.+?))?|(?<own>CARDNAME)'s equip abilit(?:y|ies)|(?<yours>equip|boast|exhaust|power-up|loyalty) abilities you activate(?<others> of other Equipment)?)(?: that targets? (?<at>CARDNAME|an? .+?))? costs? (?<mana>(?:\{[0-9WUBRGCX]+\})+) (?<way>less|more) to activate(?: (?<when>(?:for each|if it targets) .+?)|(?<where>, where X is .+?))?(?<real> unless they're mana abilities)?\.(?<floor> This effect can't reduce the mana in that cost to less than one mana\.)?$/i", $line, $m)
+            || ($change = self::changeBy($m['mana'], strtolower($m['way']), ($m['when'] ?? '') !== '' ? $m['when'] : ($m['where'] ?? ''))) === null) {
             return false;
         }
         if ($m[1] !== '') {
             $change['if'] = 'your_turn';
         }
-        if ($m['equip'] !== '') {
-            $change += ['equip' => true, 'who' => 'yours'] + ($m['others'] !== '' ? ['other' => true] : []);
+        if ($m['own'] !== '') {
+            $change += ['sort' => 'equip', 'own' => true];
+        } elseif ($m['yours'] !== '') {
+            $change += ['sort' => strtolower($m['yours']), 'who' => 'yours'] + ($m['others'] !== '' ? ['other' => true] : []);
         } else {
-            $read = $m['of'] === '' ? ['selector' => 'permanent', 'noun' => '', 'rest' => ''] : ObjectText::read((string) preg_replace('/^sources (?=with the chosen name)/', 'permanents ', $m['of']), str_contains($m['of'], ' chosen name'));
+            // `Power-up abilities of other creatures you control`
+            if (str_starts_with($m['of'], 'other ') && ! str_starts_with($m['of'], 'other permanents')) {
+                [$m['of'], $change['other']] = [substr($m['of'], 6), true];
+            }
+            $read = $m['of'] === '' ? ['selector' => 'permanent', 'noun' => '', 'rest' => ''] : (preg_match('/^(other )?permanents( .+)$/', $m['of'], $all) && ! str_contains($m['of'], ' with ') ? ['selector' => $all[1] === '' ? 'permanent' : 'other', 'noun' => '', 'rest' => $all[2]]
+                : ObjectText::read((string) preg_replace('/^sources (?=with the chosen name)/', 'permanents ', $m['of']), str_contains($m['of'], ' chosen name')));
             $who = [' you control' => '&you', ' your opponents control' => '&opp', '' => ''][$read['rest'] ?? 'none'] ?? null;
             if ($read === null || $who === null || $read['noun'] !== '') {
                 return false;
             }
-            $change += ['of' => "{{$read['selector']}{$who}}"];
+            $change += ['of' => "{{$read['selector']}{$who}}"] + ($m['sort'] === '' ? [] : ['sort' => strtolower($m['sort'])]);
         }
-        $result['abilityCosts'][] = $change + ($m['at'] !== '' ? ['spellTargets' => 'self'] : []) + (($m['floor'] ?? '') !== '' ? ['floor' => true] : []);
+        $at = in_array($m['at'], ['', 'CARDNAME'], true) ? 'self' : self::costTarget($m['at']);
+        if ($at === null || $m['at'] !== '' && isset($change['spellTargets'])) {
+            return false;
+        }
+        $result['abilityCosts'][] = $change + ($m['at'] !== '' ? ['spellTargets' => $at] : []) + (($m['floor'] ?? '') !== '' ? ['floor' => true] : []);
 
         return true;
     }
@@ -517,6 +568,17 @@ trait CostText
         }
         if ($when === '') {
             return $change;
+        }
+        // What it targets: how many, or what there is of the one it targets; see Costs::aimedCount().
+        if (preg_match('/^for each (?:(?<beyond>target beyond the first)|(?<kind>[\w ]+) it targets|(?<colors>color) of the \w+ it targets|(?<counter>\S+) counter on the \w+ it targets)$/', $when, $m)) {
+            $of = match (true) {
+                $m['beyond'] !== '' => 'beyond',
+                ($m['colors'] ?? '') !== '' => 'colors',
+                ($m['counter'] ?? '') !== '' => "counters {$m['counter']}",
+                default => ($read = ObjectText::read($m['kind'])) === null || $read['rest'] !== '' || $read['noun'] !== '' ? null : "{{$read['selector']}}",
+            };
+
+            return $of === null ? null : $change + ['each' => "aimed {$of}"];
         }
         if (preg_match('/^for each (.+)$/', $when, $m)) {
             return $m[1] === 'target' ? $change + ['each' => 'targets'] : (($each = self::numberOf($m[1])) === null ? null : $change + ['each' => $each]);

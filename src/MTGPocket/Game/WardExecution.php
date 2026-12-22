@@ -193,7 +193,7 @@ trait WardExecution
             foreach ($this->stack as $entry) {
                 if ($entry['id'] === $choice['offending']['id'] && $entry['object'] === $choice['offending']['object']
                     && $entry['incarnation'] === $choice['offending']['incarnation'] && ($entry['kind'] ?? 'spell') === $choice['offending']['kind']) {
-                    if ($this->counterStackItem($entry['id']) === null) {
+                    if ($this->counterStackItem($entry['id'], by: $this->opponent($entry['controller'])) === null) {
                         $this->log('Ward cannot counter that entry.');
                     }
                     break;

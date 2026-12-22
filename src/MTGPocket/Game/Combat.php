@@ -166,4 +166,10 @@ trait Combat
 
         return $most;
     }
+
+    /** How much combat damage a creature assigns: `… equal to its toughness rather than its power`. */
+    private function combatPower(GameObject $creature): int
+    {
+        return $this->hasKeyword($creature, 'assigns toughness') ? $this->toughness($creature) : $this->power($creature);
+    }
 }

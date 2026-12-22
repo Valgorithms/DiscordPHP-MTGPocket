@@ -66,6 +66,7 @@ trait ObjectSelection
                 'transformed' => $object->transformed,
                 'suspected' => $object->suspected,
                 'facedown' => $object->faceDown,
+                'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
                 'commander' => $this->isCommander($object),
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
@@ -189,6 +190,7 @@ trait ObjectSelection
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'card' => Selector::cardTerm($object->printed(), $value),
                 'kw' => $this->hasKeyword($object, $value),
+                'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),

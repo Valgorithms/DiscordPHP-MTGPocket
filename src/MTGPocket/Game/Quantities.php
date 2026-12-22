@@ -216,7 +216,7 @@ trait Quantities
             'way' => $this->muchDone($first, $second, $controller),
             'library' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->library), $this->seatsOf($first, $controller, $which))),
             'drawn' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->drawnTurn === $this->turn ? $this->players[$seat]->drawn : 0, $this->seatsOf($first, $controller, $which))),
-            'lost', 'hurt' => array_sum(array_map(fn (array $fact) => $fact[0] === ($word === 'lost' ? 'lost_life' : 'hurt_player') && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
+            'lost', 'hurt', 'burned' => array_sum(array_map(fn (array $fact) => $fact[0] === ['lost' => 'lost_life', 'hurt' => 'hurt_player', 'burned' => 'burned'][$word] && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
             'countered' => array_sum(array_map(fn (GameObject $o) => $this->countersOn("o:{$o->id}", $first), $this->among('board', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which))),
             'alike' => $this->mostAlike($this->among('board', $first, $second, $controller, $source, $which)),
             'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
@@ -266,6 +266,9 @@ trait Quantities
             // `the number of times this ability has resolved this turn`; see PlayerEffects::effectCounted().
             'times' => count(array_filter($this->happened, fn (array $fact) => $fact[0] === "{$rest} ".($this->exiler[1] ?? $source->incarnation) && $fact[2] === $source->id)),
             'dungeons' => count(array_unique($player->dungeons)),
+            // Creatures that dealt damage to them this turn, and how many more of something the opponent controls.
+            'hitters' => count(array_unique(array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "hitter of {$controller}" && str_contains((string) $fact[3], 'c')), 2))),
+            'ahead' => count($this->among('board', 'opp', $rest, $controller, $source, $which)) - count($this->among('board', 'you', $rest, $controller, $source, $which)),
             'gained' => $player->gainedTurn === $this->turn ? $player->gained : 0,
             'kicked' => $source->kicks,
             'mutated' => count($source->mutations),

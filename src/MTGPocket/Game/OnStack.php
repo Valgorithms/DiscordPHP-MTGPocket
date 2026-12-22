@@ -263,7 +263,7 @@ trait OnStack
         $payment = $this->payFor($item['controller'], $mana, $life);
         if ($payment === null || $discard > count($this->players[$item['controller']]->hand)) {
             $this->log("{$this->describeStackItem($item['id'])} is countered by ward.", $item['controller']);
-            $this->counterStackItem($item['id']);
+            $this->counterStackItem($item['id'], by: $this->opponent($item['controller']));
 
             return;
         }

@@ -37,7 +37,7 @@ trait EndowText
     public const string ENDOWS = 'endows ';
 
     /** Unread lines worth a look. */
-    private const string ENDOWING = '/\b(?:spells? you (?:cast|control)|cards? (?:in your (?:hand|graveyard)|you own))\b.* ha(?:s|ve) /i';
+    private const string ENDOWING = '/^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in your (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash) ?/im';
 
     /**
      * A line that says for good what cards are given, as a made-up keyword the card has.
@@ -48,6 +48,12 @@ trait EndowText
      */
     private static function withoutEndowing(string $line): string
     {
+        // `You may pay {0} rather than pay the mana cost for Zombie creature spells you cast.`
+        if (preg_match('/^You may pay ((?:\{\w+\})+) rather than pay the mana cost for ((?:[\w ]+ )?spells) you cast\.$/', $line, $m) && ($rule = self::endows(ucfirst($m[2]).' you cast have flash')) !== null) {
+            $rule['lines'] = ["You may pay {$m[1]} rather than pay CARDNAME's mana cost."];
+
+            return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
+        }
         if (! preg_match(self::ENDOWING, $line)) {
             return $line;
         }
@@ -81,7 +87,7 @@ trait EndowText
      */
     private static function endows(string $said): ?array
     {
-        if (preg_match('/^(?:(?<which>The (?:first|next)|Each) )?(?<what>.*?) ?spells? you (?:cast|control)(?: from (?<from>your hand|exile|your graveyard))?(?<each> each turn)?(?<limit> (?:with|that) .+?)? (?<gets>(?:has|have) .+|costs? \{\w+\} less to cast|can\'t be countered|can be cast as though it had flash)$/i', $said, $m)) {
+        if (preg_match('/^(?:(?<which>The (?:first|next)|Each) )?(?<what>.*?) ?spells? you (?:cast|control)(?: from (?<from>your hand|exile|your graveyard))?(?<each> each turn)?(?<limit> (?:with|that) .+?)? (?<gets>(?:has|have) .+|costs? \{\w+\} less to cast(?: and .+)?|can\'t be countered|can be cast as though it had flash)$/i', $said, $m)) {
             $which = strtolower($m['which'] ?? '');
             $rule = match (true) {
                 $which === 'the first' => ['first' => true],
@@ -141,6 +147,10 @@ trait EndowText
     {
         if (preg_match('/^costs? (\{\w+\}) less to cast$/', $gets, $m)) {
             return ["This spell costs {$m[1]} less to cast."];
+        }
+        // `costs {2} less to cast and can be cast as though it had flash`
+        if (preg_match('/^(costs? \{\w+\} less to cast) and (.+)$/', $gets, $m)) {
+            return ($more = self::endowedLines($m[2])) === null ? null : [...self::endowedLines($m[1]), ...$more];
         }
         if ($gets === "can't be countered") {
             return ["This spell can't be countered."];

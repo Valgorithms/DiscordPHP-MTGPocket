@@ -411,17 +411,21 @@ trait Costs
      */
     private function costChange(array $change, int $seat, GameObject $asker, int $counts, ?array $targets): array
     {
-        if (isset($change['if']) && ! $this->conditionMet($change['if'], $asker, ($change['who'] ?? '') === 'self' ? $seat : $asker->controller)
+        // `you` is who casts the spell that says so of itself, and else who controls what says so.
+        $you = ($change['who'] ?? '') === 'self' ? $seat : $asker->controller;
+        if (isset($change['if']) && ! $this->conditionMet($change['if'], $asker, $you) || ($change['offTurn'] ?? false) && $seat === $this->active
             // Before the targets are chosen: as cheap as it could be.
-            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $seat, $targets))) {
+            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $you, $targets))) {
             return [0, '', ''];
         }
         $times = match (true) {
             ! isset($change['each']) => 1,
             $change['each'] === 'targets' => $targets !== null ? count(array_filter($targets, fn ($target) => $target !== '-'))
                 : ($change['amount'] < 0 ? 0 : count(self::targetKindsOf($this->objects[$counts]->printed()->effects))),
+            str_starts_with($change['each'], 'aimed ') => $this->aimedCount(substr($change['each'], 6), $asker, $seat, $targets, $change['amount'] > 0),
             default => $this->costCount($seat, $counts, $change['each'], $asker),
         };
+        $times = isset($change['most']) && $change['amount'] > 0 ? min($times, intdiv($change['most'], $change['amount'])) : $times;
         $colored = str_repeat($change['colored'] ?? '', $times);
 
         $more = $change['more'] ?? false;
@@ -471,6 +475,28 @@ trait Costs
         return false;
     }
 
+    /**
+     * How many targets there are `beyond` the first, how many of a kind, how
+     * many `colors` what is targeted has, or how many `counters …`.
+     *
+     * @param bool $less Whether it makes the cost less: before the targets are chosen, the most there could be then, and else none.
+     */
+    private function aimedCount(string $what, GameObject $asker, int $seat, ?array $targets, bool $less): int
+    {
+        if ($targets === null && ! $less) {
+            return 0;
+        }
+        if ($what === 'beyond') {
+            return max(0, count(array_filter($targets ?? [], fn ($target) => $target !== '-')) - 1);
+        }
+        $aimed = $targets === null ? $this->permanents() : array_filter(array_map(fn ($target) => $this->targetObject((string) $target), $targets));
+        if ($what[0] === '{') {
+            return count(array_filter($aimed, fn (GameObject $object) => $this->selects($object, Selector::described($what), $seat, $asker)));
+        }
+
+        return max([0, ...array_map(fn (GameObject $object) => $what === 'colors' ? count($object->definition()->colors) : $object->counter(substr($what, 9)), $aimed)]);
+    }
+
     /** How many spells of a kind a player has cast this turn. */
     private function castThisTurn(int $seat, string $kind): int
     {
@@ -498,11 +524,18 @@ trait Costs
     private function abilityTax(int $seat, GameObject $object, array $ability, string $mana, ?array $targets): array
     {
         $changes = isset($ability['less']) ? [[$ability['less'], $object]] : [];
-        $equips = str_starts_with($ability['text'] ?? '', 'Equip') && ($ability['effects'][0]['type'] ?? '') === 'attach';
+        $sort = fn (string $is): bool => match ($is) {
+            'equip' => str_starts_with($ability['text'] ?? '', 'Equip') && ($ability['effects'][0]['type'] ?? '') === 'attach',
+            'loyalty' => isset($ability['cost']['loyalty']),
+            default => $ability[$is] ?? false,
+        };
         foreach ($this->permanents() as $permanent) {
             foreach ($permanent->definition()->abilityCosts as $change) {
-                if (isset($change['of']) ? $this->selects($object, Selector::described($change['of']), $permanent->controller, $permanent)
-                    : $equips && $permanent->controller === $seat && ! (($change['other'] ?? false) && $permanent->id === $object->id)) {
+                if ((! isset($change['sort']) || $sort($change['sort'])) && ! (($change['other'] ?? false) && $permanent->id === $object->id) && match (true) {
+                    isset($change['of']) => $this->selects($object, Selector::described($change['of']), $permanent->controller, $permanent),
+                    $change['own'] ?? false => $object === $permanent,
+                    default => $permanent->controller === $seat,
+                }) {
                     $changes[] = [$change, $permanent];
                 }
             }

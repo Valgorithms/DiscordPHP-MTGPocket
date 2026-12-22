@@ -725,7 +725,7 @@ final class TextParser
 
                 continue;
             }
-            if (! $spell && ($flash = self::flashes($line)) !== null) {
+            if (($flash = self::flashes($line)) !== null && (! $spell || str_starts_with($flash, 'flash own '))) {
                 $result['keywords'][] = $flash;
 
                 continue;
@@ -1426,6 +1426,8 @@ final class TextParser
             // Awakened Skyclave: a creature that is a land, too.
             '/^As long as CARDNAME is on the battlefield, it\'s (?=an? \w+ in addition to its other types\.$)/m',
         ], ['you control it', 'battle you control', '$1 the $2 of it', 'CARDNAME is '], $text);
+        // `During your turn, spells your opponents cast cost {1} more to cast and abilities your opponents activate cost {1} more to activate …`: each on its own.
+        $text = (string) preg_replace('/^During your turn, (.+?) and ((?:equip )?abilities [^.]+ to activate)\b/m', "During your turn, $1.\nDuring your turn, $2", $text);
         // `sacrifice CARDNAME unless it attacked this turn`: nothing else can be meant.
         $text = (string) preg_replace('/\b(sacrifice CARDNAME unless) it (?=(?:attacked|entered|blocked)\b)/', '$1 CARDNAME ', $text);
         // `… if this is the first time this ability has resolved this turn. If it's the second time, …`
@@ -1501,7 +1503,7 @@ final class TextParser
             $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was|entered";
             foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
                 if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
-                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f )'.preg_quote($short, '/')." (?:{$verbs})\\b/mu", $card->text)) {
+                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f |\bX is )'.preg_quote($short, '/')."(?: (?:{$verbs})\\b|'s (?:power|toughness|mana value)\\b)/mu", $card->text)) {
                     $names[] = $short;
                     break;
                 }
@@ -2759,6 +2761,10 @@ final class TextParser
                 default => "unblockable if defender controls {$match[1]}",
             }];
         }
+        // `can attack as though it didn't have defender`, `assigns combat damage equal to its toughness rather than its power`; see Combat.
+        if (preg_match("/^(?:(can attack as though (?:it|they) didn't have defender)|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power)$/", $text, $match)) {
+            return [...$found, isset($match[1]) ? 'attacks with defender' : 'assigns toughness'];
+        }
         // The Mare cycle: `can't be blocked by black creatures`; read by Game::canBlock().
         if (preg_match('/^can\'t be blocked by (white|blue|black|red|green|artifact) creatures$/', $text, $match)) {
             return [...$found, "can't be blocked by {$match[1]} creatures"];
@@ -3299,7 +3305,7 @@ final class TextParser
         if (isset($cost['items'])) {
             $cost['items'] = self::itemsFor($cost['items'], $effects);
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($boast ? ['boast' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }
