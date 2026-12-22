@@ -570,6 +570,22 @@ final class TextParser
 
                 continue;
             }
+            // A Case (rule 719): `To solve — …` asks at its controller's end step; what follows `Solved —` it has from then on, as a Class at its second level.
+            if (! $spell && preg_match('/^To solve — (.+)\.$/u', $line, $match) && in_array('Case', $card->subtypes, true)) {
+                $before = $result;
+                if (self::triggered('At the beginning of your end step, if '.lcfirst($match[1]).', you gain 1 life.', $result) && count($result['triggered']) === count($before['triggered']) + 1) {
+                    $ability = array_pop($result['triggered']);
+                    $result['triggered'][] = ['text' => $line, 'effects' => array_map(fn (array $effect) => ['type' => 'solve', 'self' => true] + $effect, $ability['effects']), 'unsolved' => true] + $ability;
+                } else {
+                    $result = $before;
+                    $result['unsupported'][] = $line;
+                }
+
+                continue;
+            }
+            if (! $spell && preg_match('/^Solved — (.+)$/u', $line, $match) && in_array('Case', $card->subtypes, true)) {
+                [$classLevel, $line] = [2, $match[1]];
+            }
             // Spree (rule 702.172): `+ {1} — …` modes, each an additional cost; one or more of them.
             // Tiered: `• Insight — {1} — …` modes, each an additional cost; exactly one of them.
             if ($spell && preg_match('/^(Spree|Tiered)\.?$/', $line, $kind)) {
@@ -688,6 +704,12 @@ final class TextParser
             }
             if (($certain = self::uncountered($line)) !== null && (! $spell || str_contains($certain, ' own '))) {
                 $result['keywords'][] = $certain;
+
+                continue;
+            }
+            // `Cast CARDNAME only during combat.`: a spell says it of itself, too.
+            if (($only = self::ownLimit($line)) !== null) {
+                $result['keywords'][] = $only;
 
                 continue;
             }
@@ -906,9 +928,9 @@ final class TextParser
                             $result[$key][$index]['classLevel'] = $classLevel;
                         }
                     }
-                } else {
+                } elseif (! in_array('Case', $card->subtypes, true) || ! self::anthem('As long as CARDNAME is solved, '.lcfirst((string) preg_replace('/^(?=CARDNAME)/', '', $line)), $result)) {
                     $result = $before;
-                    $result['unsupported'][] = $line;
+                    $result['unsupported'][] = $lines[$i];
                 }
 
                 continue;
@@ -1338,7 +1360,7 @@ final class TextParser
         foreach (self::namesOf($card) as $name) {
             $text = str_replace($name, 'CARDNAME', $text);
         }
-        $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Rr]oom|[Tt]oken|emblem)\b/', 'CARDNAME', $text);
+        $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Rr]oom|Case|[Tt]oken|emblem)\b/', 'CARDNAME', $text);
         $text = preg_replace('/^(CARDNAME) (enters tapped) and (doesn\'t untap )/m', "$1 $2.\n$1 $3", $text);
         // `Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered.`: each on its own.
         $text = preg_replace('/\b(spells) (with \w+) (you cast)(?= cost \{| can\'t)/i', '$1 $3 $2', $text);
@@ -1356,6 +1378,31 @@ final class TextParser
         );
         // `CARDNAME deals 2 damage to each opponent and each creature they control.`
         $text = (string) preg_replace('/\b(each opponent and each (?:other )?(?:\w+ )?(?:creature|planeswalker|permanent)(?: and planeswalker)?) they control\b/', '$1 your opponents control', $text);
+        // `target creature card in your graveyard that was put there from the battlefield this turn`: said of the card first.
+        $text = (string) preg_replace_callback(
+            '/\b(cards?) ((?:in|from) (?:your|a|an opponent\'s|all|their|your opponents\'|target (?:player|opponent)\'s) graveyards?) that (?:was|were) put there(?: from (?:the (battlefield)|anywhere))? this turn\b/',
+            fn (array $m) => "{$m[1]} ".(isset($m[3]) ? 'buried' : 'binned')." this turn {$m[2]}",
+            $text
+        );
+        // `Return to your hand all creature cards in your graveyard`: as other cards say it.
+        $text = (string) preg_replace(
+            ['/\bReturn (to your hand|to the battlefield) (all (?:[^."]+ )?cards(?: (?:buried|binned) this turn)?) in your graveyard(?=\.)/', '/\breturn (to your hand|to the battlefield) (all (?:[^."]+ )?cards(?: (?:buried|binned) this turn)?) in your graveyard(?=\.)/'],
+            ['Return $2 from your graveyard $1', 'return $2 from your graveyard $1'],
+            $text
+        );
+        // `Each creature you control deals damage equal to its power to …`: its own power each time, no amount of the ability; see CompoundText::byEachOfThem().
+        $text = (string) preg_replace(['/\b([Ee]ach (?:(?! deals )[^.,"])+ deals) damage equal to its power to /', '/\b([Ee]ach (?:(?! deals )[^.,"])+ deals) damage to itself equal to its power\b/'], ['$1 power damage to ', '$1 power damage to itself'], $text);
+        // `gets +3/+3 until end of turn and must be blocked this turn if able`: with how long it lasts said last.
+        $text = (string) preg_replace([
+            '/\b(get)(s?)( [+-]\w+\/[+-]\w+) until end of turn and must be blocked this turn if able\b/',
+            '/\b(gains? [^.,"]+?) until end of turn and must be blocked this turn if able\b/',
+        ], ['$1$2$3 and gain$2 must be blocked if able until end of turn', '$1 and must be blocked if able until end of turn'], $text);
+        // `up to two target creature cards each with mana value 2 or less`
+        $text = (string) preg_replace('/\b(target [\w ]+ cards) each (?=with )/', '$1 ', $text);
+        // `As long as …, you may play the top card of your library.`
+        $text = (string) preg_replace('/\b(you may) play the top card of your library\.$/im', '$1 play lands and cast spells from the top of your library.', $text);
+        // `sacrifice CARDNAME unless it attacked this turn`: nothing else can be meant.
+        $text = (string) preg_replace('/\b(sacrifice CARDNAME unless) it (?=(?:attacked|entered|blocked)\b)/', '$1 CARDNAME ', $text);
         // `… if this is the first time this ability has resolved this turn. If it's the second time, …`
         if (str_contains($text, 'time this ability has resolved this turn')) {
             $text = (string) preg_replace("/\b([Ii]f )it's (the \w+ time)(?=, )/", '$1this is $2 this ability has resolved this turn', $text);
@@ -3662,7 +3709,23 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence);
+        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence);
+    }
+
+    /** `One or two target creatures each get +2/+1 until end of turn.`: as up to two, but the first has to be chosen. */
+    private static function oneOrTwo(string $sentence): ?array
+    {
+        if (! preg_match('/\b([Oo])ne or two (?=(?:other )?target)/', $sentence, $m) || str_contains($sentence, ' among ')) {
+            return null;
+        }
+        $found = self::sentenceEffects(str_replace($m[0], $m[1] === 'O' ? 'Up to two ' : 'up to two ', $sentence));
+        $aimed = array_filter($found ?? [], fn (array $effect) => str_starts_with($effect['target'] ?? '', '?'));
+        if (count($aimed) !== 2) {
+            return null;
+        }
+        $found[array_key_first($aimed)]['target'] = substr($aimed[array_key_first($aimed)]['target'], 1);
+
+        return $found;
     }
 
     /** Whether an effect is something its controller may do for nothing. */
@@ -4577,7 +4640,7 @@ final class TextParser
         $sentence = (string) preg_replace('/^(It|That creature) must be blocked this turn if able$/', '$1 gains must be blocked if able until end of turn', $sentence);
         if ((isset($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false))
             && preg_match('/^(?:Then )?(?:[Ii]t|[Tt]hat (?:creature|land|artifact|permanent|enchantment|planeswalker|Vehicle|token)) (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/', $sentence, $m)
-            && ($keywords = self::keywordList(($m[3] ?? '') !== '' ? $m[3] : ($m[4] ?? ''), true)) !== null) {
+            && ($keywords = self::keywordList(($m[3] ?? '') !== '' ? $m[3] : ($m[4] ?? ''))) !== null) {
             $effects[] = ['type' => 'pump', 'power' => (int) ($m[1] ?? 0), 'toughness' => (int) ($m[2] ?? 0), 'keywords' => $keywords, 'sameTarget' => true];
 
             return true;
@@ -4593,7 +4656,7 @@ final class TextParser
      *
      * @return string[]|null
      */
-    private static function keywordList(string $text, bool $untilEndOfTurn = false): ?array
+    private static function keywordList(string $text): ?array
     {
         if (trim($text) === '') {
             return [];
@@ -4602,7 +4665,7 @@ final class TextParser
         $text = (string) preg_replace('/protection from (\w+) and from (\w+)/', 'protection from $1, protection from $2', $text);
         // `haste and your choice of flying or trample`, `protection from the chosen color`; see ChoiceText.
         if (preg_match('/^(?:(.+?),? and )?(your choice of .+|protection from \w+ or from the color of your choice)$/', $text, $m)) {
-            return ($others = self::keywordList($m[1], $untilEndOfTurn)) === null || ($one = self::oneOfKeywords($m[2])) === null ? null : [...$others, $one];
+            return ($others = self::keywordList($m[1])) === null || ($one = self::oneOfKeywords($m[2])) === null ? null : [...$others, $one];
         }
         $words = array_map(fn ($word) => strtolower(trim($word)), preg_split('/,\s*(?:and\s+)?|\s+and\s+/', $text));
         $words = preg_replace_callback('/^(protection|hexproof) from (?!\{)(.+)$/', fn (array $m) => ($from = self::fromWhat($m[2])) === null || $m[1] === 'protection' && ! str_contains($from, 'chosen') ? $m[0] : "{$m[1]} from {{$from}}", $words);
@@ -4623,7 +4686,7 @@ final class TextParser
                 continue;
             }
             // `It must be blocked this turn if able.`: read as a keyword until end of turn (see TextParser::sentenceEffects() and Game::blockersAllowed()).
-            if (! in_array($word, CardDefinition::KEYWORDS, true) && ! ($untilEndOfTurn && $word === 'must be blocked if able')) {
+            if (! in_array($word, CardDefinition::KEYWORDS, true) && $word !== 'must be blocked if able') {
                 return null;
             }
         }
@@ -4908,7 +4971,7 @@ final class TextParser
             && ($keywords = self::keywordList($m[3] ?? '')) !== null) {
             return ['type' => 'pump', 'power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => $keywords, 'self' => true];
         }
-        if (preg_match('/^CARDNAME gains (.+?) until end of turn$/i', $s, $m) && ($keywords = self::keywordList($m[1], true)) !== null) {
+        if (preg_match('/^CARDNAME gains (.+?) until end of turn$/i', $s, $m) && ($keywords = self::keywordList($m[1])) !== null) {
             return ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'self' => true];
         }
         // Incubate (rule 701.53): an Incubator token with N +1/+1 counters and `{2}: Transform this artifact.`
@@ -5386,7 +5449,7 @@ final class TextParser
         }
         if (preg_match("/^({$targets}) gains (.+?) until end of turn$/i", $s, $m)
             && in_array(self::TARGETS[strtolower($m[1])], self::CREATURE_KINDS, true)
-            && ($keywords = self::keywordList($m[2], true)) !== null) {
+            && ($keywords = self::keywordList($m[2])) !== null) {
             return ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'target' => self::TARGETS[strtolower($m[1])]];
         }
 

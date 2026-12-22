@@ -54,6 +54,21 @@ final class ObjectText
 
     private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic';
 
+    /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
+    private const array THIS_TURN = [
+        '(?:that (?:was|were) )?dealt damage' => 'did:hurt',
+        'that dealt damage' => 'did:hitter',
+        'that dealt damage to you' => 'did:hitter:you',
+        'that attacked' => 'did:attacked',
+        'that blocked' => 'did:blocked',
+        'that attacked or blocked' => 'did:attacked|did:blocked',
+        'that blocked or (?:was|were) blocked' => 'did:blocked|did:was_blocked',
+        'that entered(?: the battlefield)?' => 'did:entered',
+        'that entered(?: the battlefield)? under your control' => 'did:entered:you',
+        'buried' => 'did:buried',
+        'binned' => 'did:binned',
+    ];
+
     /**
      * Reads the description at the start of a text.
      *
@@ -116,7 +131,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) both .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) both .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -166,6 +181,7 @@ final class ObjectText
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $term === 'even' => ['with', $not ? 'an odd mana value' : 'an even mana value'],
                         $term === 'x_cost' => ['with', '{X} in its mana cost'],
+                        $name === 'did' => ['who', ['hurt' => 'that was dealt damage', 'hitter' => 'that dealt damage', 'was_blocked' => 'that was blocked', 'buried' => 'that died', 'binned' => 'put there', 'entered:you' => 'that entered'][$value] ?? "that {$value}"],
                         $name === 'kw' => ['with', $value],
                         $name === 'counter' && str_contains($value, '*') => ['with', preg_replace(['/^(.+)\*(\d+)$/', '/ any /'], ['$2 or more $1 counters', ' '], $value)],
                         $name === 'counter' => ['with', $value === 'any' ? 'a counter' : "a {$value} counter"],
@@ -362,6 +378,11 @@ final class ObjectText
         if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text) ?? TextParser::chosenLimit($text)) !== null) {
             return $counted;
         }
+        foreach (self::THIS_TURN as $words => $did) {
+            if (preg_match("/^ {$words} this turn(?![\\w'-])/", $text, $m)) {
+                return [[$did], strlen($m[0]), false];
+            }
+        }
         if (preg_match('/^ (with|without) ('.self::KEYWORDS.')(?: or ('.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {
             $any = 'kw:'.$m[2].(isset($m[3]) ? "|kw:{$m[3]}" : '');
 
@@ -392,7 +413,7 @@ final class ObjectText
             return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
         }
 
-        if (preg_match('/^ with no ([+-]1\/[+-]1|[a-z]+) counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ (?:with no|without an?) ([+-]1\/[+-]1|[a-z]+) counters? on (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [["not:counter:{$m[1]}"], strlen($m[0]), false];
         }
         if (preg_match('/^ with (\w+) or more (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m) && is_int($n = TextParser::amount($m[1]))) {

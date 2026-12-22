@@ -239,7 +239,7 @@ trait ChoiceText
         }
         $keywords = self::listed($m[1]);
         foreach ($keywords as $keyword) {
-            if (count(self::keywordList($keyword, true) ?? []) !== 1 || str_contains($keyword, '|')) {
+            if (count(self::keywordList($keyword) ?? []) !== 1 || str_contains($keyword, '|')) {
                 return null;
             }
         }

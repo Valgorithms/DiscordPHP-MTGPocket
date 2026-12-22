@@ -52,6 +52,7 @@ trait DamageEffects
             ),
             // `… deals 2 damage to each creature blocking it.`
             'blocking_self' => array_map(fn (int $id) => "o:{$id}", array_values(array_filter(array_keys($this->blockers, $fx->source->id, true), fn (int $id) => ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD))),
+            'itself' => [],
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.
             'that' => ($that = $this->objects[(int) ($fx->effect['that'] ?? -1)] ?? null) !== null && $that->zone === GameObject::BATTLEFIELD ? ["o:{$that->id}"] : [],
             // `… deals 3 damage to that creature's controller.`, `Target creature deals damage equal to its power to itself.`
@@ -68,6 +69,13 @@ trait DamageEffects
             if (($fx->effect['exileIfDies'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null) {
                 $hurt->exileIfDies = $this->turn;
             }
+        }
+        // `Each creature you control deals damage equal to its power to target creature.`: all at once.
+        if (isset($fx->effect['dealers'])) {
+            $dealers = $this->selected(Selector::described($fx->effect['dealers']) ?? '', $fx->controller, $fx->source);
+            $deals = fn (GameObject $one, string $hit) => [$one, $hit, ($fx->effect['byPower'] ?? false) ? max(0, $this->power($one)) : $fx->amount, false];
+            $damage = $each === 'itself' ? array_map(fn (GameObject $one) => $deals($one, "o:{$one->id}"), array_values($dealers))
+                : array_merge(...array_map(fn (string $hit) => array_map(fn (GameObject $one) => $deals($one, $hit), array_values($dealers)), array_map('strval', array_column($damage, 1))));
         }
         $this->startDamageBatch($damage);
     }

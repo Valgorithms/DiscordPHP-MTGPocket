@@ -138,6 +138,27 @@ trait CastText
     }
 
     /**
+     * When a card may be cast at all, as a made-up keyword of its own:
+     * `Cast CARDNAME only during combat on your turn.`, as an ability says when
+     * it may be activated, and `You can't cast CARDNAME unless an opponent lost life this turn.`
+     *
+     * @param string $line
+     *
+     * @return string|null
+     */
+    private static function ownLimit(string $line): ?string
+    {
+        if (! preg_match("/^(?:(?:".self::ABILITY_WORDS.') — )?(?:(?<not>You can\'t cast CARDNAME unless)|Cast CARDNAME only) (?<then>[^.]+)\.$/u', $line, $m)) {
+            return null;
+        }
+        $limits = $m['not'] !== '' ? null : self::activationLimits($m['then']);
+        // How often it could be cast is no question of when.
+        $only = $m['not'] !== '' ? self::condition($m['then']) : ($limits === null || $limits['sorcery'] || $limits['once'] || $limits['ever'] ? null : $limits['only']);
+
+        return $only === null ? null : self::FORBIDS.json_encode(['who' => 'own', 'deed' => 'cast', 'what' => '{any}', 'unless' => $only], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
      * What a spell or ability says about this turn or the next: the effect `forbid`.
      *
      * @param string $sentence
@@ -169,9 +190,6 @@ trait CastText
      */
     private static function forbids(string $text): ?array
     {
-        if (preg_match("/^You can't cast CARDNAME unless (.+)$/", $text, $m)) {
-            return ($unless = self::condition($m[1])) === null ? null : ['rules' => [['who' => 'own', 'deed' => 'cast', 'what' => '{any}', 'unless' => $unless]], 'who' => 'own', 'whom' => '', 'lasts' => null];
-        }
         // `Activated abilities of sources with the chosen name can't be activated unless they're mana abilities`: wherever the source is.
         if (preg_match("/^Activated abilities of sources (with .+?) can't be activated( unless they're mana abilities)?$/", $text, $m)) {
             $read = ObjectText::read("permanent {$m[1]}", true);

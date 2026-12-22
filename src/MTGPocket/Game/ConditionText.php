@@ -41,6 +41,23 @@ trait ConditionText
         'before blockers are declared' => 'before_blockers',
         'during your upkeep' => 'your_upkeep',
         'during any upkeep step' => 'upkeep',
+        "during an opponent's upkeep" => 'upkeep AND opponent_turn',
+        'during your end step' => 'step end AND your_turn',
+        'during combat on your turn' => 'combat AND your_turn',
+        "during combat on an opponent's turn" => 'combat AND opponent_turn',
+        'during combat before blockers are declared' => 'step combat attackers',
+        'during combat on your turn before blockers are declared' => 'step combat attackers AND your_turn',
+        'during combat after blockers are declared' => 'step blockers first_strike damage end_combat',
+        'during the declare attackers step' => 'step attackers',
+        'during your declare attackers step' => 'step attackers AND your_turn',
+        'during the declare blockers step' => 'step blockers',
+        "during the declare blockers step on an opponent's turn" => 'step blockers AND opponent_turn',
+        'before attackers are declared' => 'step untap upkeep draw main1 combat',
+        "during an opponent's turn, before attackers are declared" => 'step untap upkeep draw main1 combat AND opponent_turn',
+        'before the combat damage step' => 'step untap upkeep draw main1 combat attackers blockers',
+        'after combat' => 'step main2 end cleanup',
+        // Two players: whoever is attacked is attacked by the other.
+        "if you've been attacked this step" => 'counts 1 board opp {attacking}',
     ];
 
     /**
@@ -65,6 +82,9 @@ trait ConditionText
         "you or a player you're attacking has the initiative" => 'initiative you OR initiative opp',
         "you've completed a dungeon" => 'counts 1 dungeons',
         "you haven't completed a dungeon" => 'NOT counts 1 dungeons',
+        'you control fewer creatures than each opponent' => 'creatures_behind',
+        "you haven't cast a spell this turn" => 'NOT spells_cast 1',
+        'a creature is attacking you' => 'counts 1 board opp {attacking}',
         'you have a card in hand' => 'hand_ge 1',
         'a player has no cards in hand' => 'any_hand_le 0',
         'you have more cards in hand than each opponent' => 'hand_lead',
@@ -162,6 +182,9 @@ trait ConditionText
         }
         $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
         $if = match (true) {
+            // A Case, see TextParser::parse().
+            $text === 'CARDNAME is solved' => 'counters class 2',
+            (bool) preg_match('/^there are (\w+) (colors among .+)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($count = self::quantity("the number of {$m[2]}")) !== null => "counts {$n} {$count}",
             (bool) preg_match('/^you have (\w+) or more cards in hand$/', $text, $m) => $with('hand_ge', $m[1]),
             (bool) preg_match('/^you have exactly (\w+) cards? in (?:your )?hand$/', $text, $m) && is_int($n = self::amount($m[1])) => "hand_ge {$n} AND hand_le {$n}",
             (bool) preg_match('/^you have (\w+) or more cards in your library$/', $text, $m) && is_int($n = self::amount($m[1])) => 'NOT library_le '.($n - 1),
@@ -183,6 +206,7 @@ trait ConditionText
             (bool) preg_match('/^X is (\w+) or (more|greater|less)$/', $text, $m) && is_int($n = self::amount($m[1])) => $m[2] === 'less' ? 'NOT counts '.($n + 1).' x' : "counts {$n} x",
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|suspected|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
+            (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked|was dealt damage|dealt damage) this turn$/', $text, $m) => 'self {'.(ObjectText::read("permanent that {$m[1]} this turn", true)['selector'] ?? '').'}',
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
             $text === 'CARDNAME is not suspected' => 'self {not:suspected}',
             $text === 'CARDNAME is enchanted or equipped' => 'self {enchanted|equipped}',
@@ -331,6 +355,8 @@ trait ConditionText
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
+            // `If that creature wasn't dealt damage this turn, …`
+            (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
             // `If you controlled it, …`
             (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1
@@ -433,6 +459,9 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) died under your control this turn$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:died|was put into a graveyard from the battlefield|were put into graveyards from the battlefield) this turn$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) attacked this turn$/', $text, $m) => ['any', 'attacked'],
+            (bool) preg_match('/^'.self::MANY.'sources? you controlled dealt damage this turn$/', $text, $m) => ['you', 'hitter'],
+            (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? (?:was|were) put into (?:a graveyard|graveyards) from anywhere this turn$/', $text, $m) => ['any', 'binned'],
             (bool) preg_match('/^you played '.self::MANY.'(?<what>lands?) this turn$/', $text, $m) => ['you', 'played'],
             (bool) preg_match('/^you sacrificed '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^you turned '.self::MANY.'(?<what>.+) face up this turn$/', $text, $m) => ['you', 'shown'],
