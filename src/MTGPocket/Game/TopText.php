@@ -51,7 +51,7 @@ trait TopText
     private const string TOP_REST = '(?:the (?:rest|others?|remaining cards|other cards?|rest of (?:the|those) (?:revealed |exiled )?cards|rest of the cards revealed this way)|all other cards revealed this way)';
 
     /** Where a card can go. */
-    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile|onto the battlefield(?: tapped(?: and attacking)?)?(?: under your control)?(?: with an? [^.,]+? counters? on it)?"
+    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with an? [^.,]+? counters? on it)?"
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
@@ -66,6 +66,7 @@ trait TopText
      */
     private static function topTogether(array $sentences): array
     {
+        $sentences = array_merge([], ...array_map(fn (string $sentence) => explode("\n", self::faceDownWords($sentence)), $sentences));
         for ($i = 0; $i < count($sentences) - 1; $i++) {
             if (! preg_match('/^(.*?)\b('.self::TOP_STARTS.'.+)$/i', $sentences[$i], $m) || str_contains($sentences[$i], '"')) {
                 continue;
@@ -105,6 +106,7 @@ trait TopText
      */
     private static function topEffects(string $sentence): ?array
     {
+        $sentence = self::faceDownWords($sentence);
         if (($found = self::topCards($sentence)) !== null) {
             return $found;
         }
@@ -468,6 +470,10 @@ trait TopText
                 }
 
                 continue;
+            }
+            // Equipment is attached to what it brought.
+            if ($where === 'battlefield' && preg_match('/^(?:Then )?attach CARDNAME to (?:it|that creature)$/i', $said)) {
+                return [['do' => [['type' => 'attach', 'sameTarget' => true]]], $end, true];
             }
             $before = self::effects($first)[0];
             $does = self::effects("{$first} {$said}.");

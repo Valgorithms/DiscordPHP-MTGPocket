@@ -627,7 +627,13 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         foreach ($game->permanents($seat) as $object) {
             if ($object->faceDown) {
-                $hand[] = '-# 🂠 Your face-down '.$object->printed()->name.' turns face up for '.$object->printed()->morph['cost'].'.';
+                $costs = array_map(fn (array $ability) => strstr($ability['text'], ':', true), array_filter($object->definition()->activated, fn (array $ability) => ($ability['effects'][0]['type'] ?? null) === 'face_up'));
+                $hand[] = '-# 🂠 Your face-down '.$object->printed()->name.($costs === [] ? '.' : ' turns face up for '.implode(' or ', $costs).'.');
+            }
+        }
+        foreach ($game->permanents() as $object) {
+            if ($object->faceDown && $object->controller !== $seat && $game->maySeeUnder($seat, $object)) {
+                $hand[] = '-# 🂠 '.$game->players[$object->controller]->name."'s face-down creature is {$object->printed()->name}.";
             }
         }
         // `You may look at the top card of your library any time.`

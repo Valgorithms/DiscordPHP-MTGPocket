@@ -134,7 +134,7 @@ trait TopCards
             $may = $act['may'] ?? false;
             if (isset($act['slots'])) {
                 $state['acts'][0]['slots'] = $act['slots'] = array_map(fn (array $slot) => $this->countedSlot($slot, $fx, $state['x']), $act['slots']);
-                $picked = array_values(array_filter($left, fn (int $id) => $this->mayGo($id, $act['to']) && array_filter($act['slots'], fn (array $slot) => $this->fitsSearch($this->objects[$id], $slot)) !== []));
+                $picked = array_values(array_filter($left, fn (int $id) => $this->mayGo($id, $act['to'], $act) && array_filter($act['slots'], fn (array $slot) => $this->fitsSearch($this->objects[$id], $slot)) !== []));
                 $most = min(count($picked), array_sum(array_map(fn (array $slot) => $slot['count'] === 'any' ? 999 : max(0, (int) $slot['count']), $act['slots'])));
                 if ($act['random'] ?? false) {
                     $picked = array_slice($this->random()->shuffleArray($picked), 0, $most);
@@ -150,7 +150,7 @@ trait TopCards
                     return;
                 }
             } else {
-                $picked = array_values(array_filter($act['all'] === 'left' ? $left : array_intersect($state[$act['all']], $left), fn (int $id) => $this->mayGo($id, $act['to'])));
+                $picked = array_values(array_filter($act['all'] === 'left' ? $left : array_intersect($state[$act['all']], $left), fn (int $id) => $this->mayGo($id, $act['to'], $act)));
                 if ($orders && count($picked) > 1) {
                     // `… back in any order`: those chosen first go on top, in that order.
                     $this->askAboutTop($state, $picked, count($picked), true, 'top', $fx->target);
@@ -213,10 +213,10 @@ trait TopCards
         return $slot;
     }
 
-    /** Only a permanent card can enter the battlefield (rule 110.4). */
-    private function mayGo(int $id, string $to): bool
+    /** Only a permanent card can enter the battlefield (rule 110.4), unless it does so face down. */
+    private function mayGo(int $id, string $to, array $act = []): bool
     {
-        return $to !== 'battlefield' || $this->objects[$id]->printed()->isPermanentCard();
+        return $to !== 'battlefield' || isset($act['down']) || $this->objects[$id]->printed()->isPermanentCard();
     }
 
     /** Asks a player which of the cards an act is about; {@see takeTop()} takes the answer. */
@@ -274,12 +274,13 @@ trait TopCards
         }
         $names = implode(', ', array_map(fn (int $id) => $this->objects[$id]->printed()->name, $ids));
         // What nobody else gets to see is not named.
-        $seen = $state['how'] !== 'look' || ($act['reveal'] ?? false) || in_array($to, ['battlefield', 'graveyard', 'exile'], true) && ! ($act['down'] ?? false);
+        $seen = $state['how'] !== 'look' || ($act['reveal'] ?? false) || in_array($to, ['battlefield', 'graveyard', 'exile'], true);
+        $seen = $seen && ! ($act['down'] ?? false);
         $what = $seen ? $names : (count($ids) === 1 ? 'a card' : count($ids).' cards');
         $player = $this->players[$state['by']]->name;
         $this->log($to === 'stay' ? ($seen ? "{$player} ".($state['how'] === 'look' ? 'reveals' : 'chooses')." {$what}." : "{$player} chooses {$what}.") : "{$player} puts {$what} ".[
             'hand' => $state['by'] === $state['of'] ? 'into their hand' : "into {$owner->name}'s hand", 'graveyard' => 'into the graveyard', 'exile' => 'into exile'.(($act['down'] ?? false) ? ' face down' : ''), 'top' => 'on top of the library', 'bottom' => 'on the bottom of the library',
-            'battlefield' => 'onto the battlefield'.(($act['tapped'] ?? false) ? ' tapped' : ''),
+            'battlefield' => 'onto the battlefield'.(($act['tapped'] ?? false) ? ' tapped' : '').(($act['down'] ?? false) ? ' face down' : ''),
         ][$to].'.', $state['by'], isset($act['slots']) ? 'took '.count($ids).'/'.count($state['seen']) : null);
         if ($to === 'bottom') {
             // The order nobody will know.
@@ -293,7 +294,7 @@ trait TopCards
                 'battlefield' => $this->putOntoBattlefield($card, $state['by'], tapped: $act['tapped'] ?? false, entryState: $this->arrival($act, $fx)),
                 default => $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]),
             };
-            if ($act['down'] ?? false) {
+            if ($to === 'exile' && ($act['down'] ?? false)) {
                 $card->exiledBy = 'face down';
             }
         }

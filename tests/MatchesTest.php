@@ -2244,6 +2244,36 @@ final class MatchesTest extends PocketTestCase
     }
 
     /** Each face is offered by its own name and cost, and played as that. */
+    public function testFaceDownCreaturesAreListedForWhoMaySeeThem(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $says = fn (MatchRecord $match, int $seat): string => json_encode(MatchMessageBuilder::actions($match, $match->game->players[$seat]->id), JSON_UNESCAPED_UNICODE);
+        $scroll = 0;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$scroll): void {
+            $game->addCard($seat, ['name' => 'Quiet Giant', 'type' => 'Creature — Giant', 'manaCost' => '{R}', 'power' => '4', 'toughness' => '4', 'text' => 'Morph {0}'], GameObject::HAND);
+            $scroll = $game->addCard($seat, ['name' => 'Quiet Scroll', 'type' => 'Artifact', 'manaCost' => '{0}', 'text' => '{0}: Manifest a card from your hand.'], GameObject::BATTLEFIELD)->id;
+        });
+        [$match] = $panel->run($match->id, $match->game->players[$seat]->id, 'ability', [], ["{$scroll}.0"]);
+        while ($match->game->stack !== []) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $match = $this->modifyGame($match, function (Game $game) use ($seat): void {
+            $giant = current(array_filter($game->objects, fn (GameObject $object) => $object->printed()->name === 'Quiet Giant'));
+            $game->choosePick($seat, $game->choiceAwaiting()['id'], $giant->id);
+        });
+
+        $this->assertStringContainsString('Your face-down Quiet Giant turns face up for {0} or {R}.', $says($match, $seat));
+        $this->assertStringNotContainsString('Quiet Giant', $says($match, 1 - $seat));
+        $match = $this->modifyGame($match, function (Game $game) use ($seat): void {
+            $game->addCard(1 - $seat, ['name' => 'Clear Lens', 'type' => 'Artifact', 'manaCost' => '{0}', 'text' => "You may look at face-down creatures you don't control any time."], GameObject::BATTLEFIELD);
+        });
+        $this->assertStringContainsString("face-down creature is Quiet Giant.", $says($match, 1 - $seat));
+    }
+
     public function testTheOtherFaceOfACardIsPlayed(): void
     {
         $match = $this->startMatch();

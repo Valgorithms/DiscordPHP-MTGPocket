@@ -68,6 +68,10 @@ trait TriggerText
         '/deals combat damage to a player(?:, planeswalker,)? or (?:planeswalker|battle)\b/' => 'deals combat damage to a player',
         // Creatures attack only opponents, so their combat damage to a player is always to an opponent.
         '/^(Whenever CARDNAME deals combat damage to) an opponent,/' => '$1 a player,',
+        '/^(Whenever an? [^,]+? you control deals combat damage to) an opponent,(?=.* that player\'s library)/' => '$1 a player,',
+        // Nobody turns up what another player controls.
+        '/^Whenever (?:you turn a permanent face up|a face-down permanent you control is turned face up), /' => 'Whenever a permanent you control is turned face up, ',
+        '/ put ([+-]1\/[+-]1) counters on (it|that creature) equal to /' => ' put a number of $1 counters on $2 equal to ',
         // `Whenever another creature you control enters, if it has power 3 or greater, …`: read as `… with power 3 or greater enters, …`.
         '/^Whenever (another|a) creature you control enters, if it has power (\d+) or greater, /' => 'Whenever $1 creature you control with power $2 or greater enters, ',
         // `Whenever another creature you control enters, if it's a Human, …`: read as `Whenever another Human you control enters, …`.
@@ -144,6 +148,8 @@ trait TriggerText
         ['/^(?:When|Whenever) CARDNAME (blocks or becomes blocked|attacks or blocks), (.+)$/', 'readTwoCombatEvents'],
         // "That player" is its controller: with two players, the opponent.
         ['/^Whenever a (nontoken )?creature an opponent controls dies, (.+)$/', 'creature_dies_any', ['reword' => ['/\bthat player\b/', 'each opponent'], 'extra' => ['nontoken' => '?$1']]],
+        // Not a trigger: it happens as that is done; see Game::turnFaceUp().
+        ['/^When CARDNAME is just turned face up, (put .+)$/', 'as_turned_up'],
         ['/^When you unlock (?:this|the (left|right)) door, (.+)$/', 'unlocked the $1'],
         ['/^When you cycle CARDNAME, (.+)$/', 'cycled'],
         ['/^Whenever you cycle (?:a|another) card, (.+)$/', 'you_cycle'],

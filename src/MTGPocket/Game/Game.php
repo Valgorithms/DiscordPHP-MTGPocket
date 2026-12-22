@@ -70,6 +70,7 @@ final class Game
     use Permissions;
     use Exiled;
     use Faces;
+    use FaceDown;
     use CastLimits;
     use OnStack;
     use OtherAbilities;
@@ -2245,6 +2246,8 @@ final class Game
         }
         // `Instant and sorcery spells you cast cost {1} less to cast.`, and Thalia's `Noncreature spells cost {1} more to cast.`
         $more = $less = '';
+        // Face down it is a creature spell without a color or a name.
+        $spell = $options['faceDown'] ? CardDefinition::of($card->faceDownCard()) : $card;
         foreach ([$this->objects[$id], ...$this->permanents()] as $permanent) {
             // Its own, `CARDNAME costs {2} less to cast if …`, from wherever it is cast.
             $own = $permanent->id === $id;
@@ -2259,15 +2262,15 @@ final class Game
                     continue;
                 }
                 $is = fn (string $kind): bool => match ($kind) {
-                    'instant_sorcery' => $card->is('Instant') || $card->is('Sorcery'),
-                    'creature' => $card->isCreature(),
-                    'noncreature' => ! $card->isCreature(),
-                    'artifact' => $card->is('Artifact'),
-                    'enchantment' => $card->is('Enchantment'),
+                    'instant_sorcery' => $spell->is('Instant') || $spell->is('Sorcery'),
+                    'creature' => $spell->isCreature(),
+                    'noncreature' => ! $spell->isCreature(),
+                    'artifact' => $spell->is('Artifact'),
+                    'enchantment' => $spell->is('Enchantment'),
                     'any' => true,
-                    default => Selector::described($kind) !== null ? $this->objectFits($this->objects[$id], $kind, null, $permanent)
-                        : (str_starts_with($kind, 'color_') ? in_array(substr($kind, 6), $card->colors, true)
-                        : in_array(substr($kind, 8), $card->subtypes, true)),
+                    default => Selector::described($kind) !== null ? ($options['faceDown'] ? Selector::fits(Selector::described($kind), fn (string $term) => $term === 'facedown' || Selector::cardTerm($spell, $term)) : $this->objectFits($this->objects[$id], $kind, null, $permanent))
+                        : (str_starts_with($kind, 'color_') ? in_array(substr($kind, 6), $spell->colors, true)
+                        : in_array(substr($kind, 8), $spell->subtypes, true)),
                 };
                 if ($is($reduction['kind']) || isset($reduction['orKind']) && $is($reduction['orKind'])) {
                     [$generic, $added, $taken] = $this->costChange($reduction, $seat, $permanent, $id, $targets);
@@ -5424,7 +5427,7 @@ final class Game
             default => $card,
         };
 
-        return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => $term === 'creature' && ! in_array($fact[0], ['milled', 'discarded', 'revealed', 'back'], true) ? str_contains($was, 'c') : Selector::cardTerm($card, $term));
+        return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => $term === 'facedown' ? str_contains($was, 'd') : ($term === 'creature' && ! in_array($fact[0], ['milled', 'discarded', 'revealed', 'back'], true) ? str_contains($was, 'c') : Selector::cardTerm($card, $term)));
     }
 
     /** Whether a player controls a creature with the greatest power or toughness, or tied for it. */
@@ -6852,7 +6855,8 @@ final class Game
                 $this->passes = 0;
                 $this->turnLock($object, $ability['effects'][0]['door'], $seat);
             } else {
-                $this->turnFaceUp($object);
+                // The first of its costs is the one it is turned up for by morph; see CardDefinition::faceDownCard().
+                $this->turnFaceUp($object, ($object->printed()->morph['kind'] ?? null) === 'megamorph' && $index === 0);
             }
             $this->settle();
 
@@ -6914,31 +6918,6 @@ final class Game
         $this->settle();
 
         return $committed;
-    }
-
-    /**
-     * Turns a face-down permanent face up (rule 708.8): it becomes the card
-     * it is, with a +1/+1 counter for megamorph, and its "is turned face up"
-     * abilities trigger.
-     *
-     * @param GameObject $object
-     *
-     * @return void
-     */
-    private function turnFaceUp(GameObject $object): void
-    {
-        $object->faceDown = false;
-        if (($object->printed()->morph['kind'] ?? null) === 'megamorph') {
-            $this->putCounters($object, '+1/+1', 1);
-        }
-        $this->passes = 0;
-        $this->log("{$this->players[$object->controller]->name} turns a face-down creature face up: it is {$object->name()}.", $object->controller, "unmorph {$object->name()}");
-        $this->trigger($object, 'turned_face_up', $object->controller);
-        $this->tell('one:shown', $object->controller, $object);
-        // `Whenever a permanent (creature) you control is turned face up, …`
-        foreach ($this->permanents($object->controller) as $permanent) {
-            $this->trigger($permanent, 'permanent_turned_face_up', $permanent->controller, null, $object->id);
-        }
     }
 
     // ----------------------------------------------------------------------
@@ -8636,6 +8615,7 @@ final class Game
         // A land's optional payment is chosen before it changes zones. Other
         // entries in this batch wait too; no entry triggers fire prematurely.
         $card = $object->printed();
+        $faceDown = $faceDown || isset($entryState['down']);
         if ($payLife === null && $this->stage === self::PLAYING &&
             (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksWord($card, $entryState) || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
@@ -8652,6 +8632,11 @@ final class Game
         $copy = $entryState['copy'] ?? [];
         if ($copy !== []) {
             $card = CardDefinition::of($copy);
+        }
+        $veil = $entryState['down'] ?? null;
+        if ($faceDown) {
+            // Nothing of what the card says happens as it enters.
+            $card = CardDefinition::of($card->faceDownCard($veil));
         }
         // `… a +1/+1 counter on it for each creature you control`: counted before it enters, so it never counts itself.
         $counted = array_map(fn (int|string $n): int => match (true) {
@@ -8679,7 +8664,9 @@ final class Game
             $entrant = $this->players[$controller];
             [$entrant->nonlandEntered, $entrant->nonlandEnteredTurn] = [$entrant->nonlandEnteredTurn === $this->turn ? $entrant->nonlandEntered + 1 : 1, $this->turn];
         }
-        $object->faceDown = $faceDown;
+        if ($faceDown) {
+            $object->hide($veil);
+        }
         $object->kicked = $kicked;
         $object->transformed = $transformed && $object->printed()->back !== null;
         // Daybound (rule 702.145): it becomes day if it is neither, and it enters transformed at night.
@@ -9244,6 +9231,10 @@ final class Game
         $departingCharacteristics = $leaves ? new DepartureCharacteristics($object->definition(), $this->isCreature($object), manaValue: $object->battlefieldManaValue()) : null;
         $departingDefinition = $departingCharacteristics?->definition;
         if ($leaves) {
+            if ($object->faceDown && ! $object->definition()->isToken()) {
+                // Everyone sees what it was (rule 708.9).
+                $this->log("The face-down creature that left was {$object->printed()->name}.");
+            }
             $this->happens('left', $controller, $object);
             if ($toGraveyard) {
                 $this->happens('buried', $controller, $object);

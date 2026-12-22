@@ -319,7 +319,7 @@ trait CounterText
     private static function othersEnterWithCounters(string $line): ?array
     {
         $line = (string) preg_replace('/\.$/', '', $line);
-        if (str_contains($line, '. ') || ! str_contains($line, ' additional ')) {
+        if (str_contains($line, '. ') || str_starts_with($line, 'CARDNAME')) {
             return null;
         }
         [$does, $if] = self::underCondition($line, self::lastingCondition(...)) ?? [$line, null];

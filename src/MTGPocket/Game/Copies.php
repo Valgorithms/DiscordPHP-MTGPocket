@@ -36,13 +36,12 @@ trait Copies
     private function copiableCard(GameObject $object, bool $token = false): array
     {
         $printed = $object->printed();
-        if ($object->faceDown && in_array($printed->morph['kind'] ?? null, ['morph', 'megamorph', 'disguise'], true)) {
+        if ($object->faceDown) {
             // Copy face-down characteristics, not our synthetic turn-up action.
-            // Disguise's ward is copiable (702.168b, 708.2).
-            return array_replace($printed->faceDownCard(), [
-                'name' => '',
-                'text' => $printed->morph['kind'] === 'disguise' ? 'Ward {2}' : '',
-            ]);
+            // The ward of disguise and cloak is copiable (702.168b, 708.2).
+            $down = $printed->faceDownCard($object->veil);
+
+            return array_replace($down, ['name' => '', 'text' => str_ends_with($down['text'], 'Ward {2}') ? 'Ward {2}' : '']);
         }
 
         if ($token) {

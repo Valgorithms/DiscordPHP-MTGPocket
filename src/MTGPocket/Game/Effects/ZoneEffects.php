@@ -144,7 +144,7 @@ trait ZoneEffects
                 ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner,
                 transformed: (bool) ($fx->effect['transformed'] ?? false),
                 tapped: (bool) ($fx->effect['tapped'] ?? false),
-                entryState: isset($fx->effect['counters']) ? ['counters' => $fx->effect['counters']] : []
+                entryState: array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
             );
         }
     }
@@ -221,7 +221,7 @@ trait ZoneEffects
     {
         return $this->endStepState($effect, $fx->source, $fx->controller, $fx->sourceIncarnation) + ['counters' => $effect['counters'] ?? [],
             'attacking' => ($effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]
-            + (($effect['haste'] ?? false) ? ['haste' => true] : []) + (($effect['attached'] ?? false) && $fx->self !== null ? ['attachedTo' => $fx->self->id] : []);
+            + (isset($effect['down']) ? ['down' => $effect['down']] : []) + (($effect['haste'] ?? false) ? ['haste' => true] : []) + (($effect['attached'] ?? false) && $fx->self !== null ? ['attachedTo' => $fx->self->id] : []);
     }
 
     /**
@@ -237,7 +237,7 @@ trait ZoneEffects
             $effect['taken'][] = $fx->affected->id;
         }
         $left = array_values(array_filter($this->players[$fx->controller]->hand, fn (int $id) => ! in_array($id, $effect['taken'], true)
-            && $this->objects[$id]->printed()->isPermanentCard() && $this->matchesFilter($this->objects[$id]->printed(), $effect['filter'])));
+            && (isset($effect['down']) || $this->objects[$id]->printed()->isPermanentCard()) && $this->matchesFilter($this->objects[$id]->printed(), $effect['filter'])));
         if ($left !== [] && ! ($effect['done'] ?? false) && ($effect['count'] === 'any' || count($effect['taken']) < $effect['count'])) {
             $this->askForOne($fx->controller, $fx->source, 'hand', $left, $effect['may'], $effect);
 

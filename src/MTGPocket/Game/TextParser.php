@@ -73,6 +73,7 @@ final class TextParser
     use SearchText;
     use PlayText;
     use ExileText;
+    use FaceDownText;
     use AbilityText;
     use CastText;
     use StackText;
@@ -619,6 +620,9 @@ final class TextParser
                 // Chromatic Lantern; read by Game::manaSources().
                 'Lands you control have "{T}: Add one mana of any color."' => 'lands tap for any color',
                 'You may look at the top card of your library any time.' => 'look at top any time',
+                // Asked by Game::maySeeUnder().
+                "You may look at face-down creatures you don't control any time." => 'look at face-down any time',
+                'You may look at face-down creatures your opponents control any time.' => 'look at face-down any time',
                 // Shown on the board; see MatchMessageBuilder::side().
                 'Play with the top card of your library revealed.' => 'top revealed',
                 // Read by Game::playableFromTop().
@@ -1298,6 +1302,12 @@ final class TextParser
         $text = (string) preg_replace(
             ['/(?<=When you do, )(?:he|she)(?= deals\b)|^When(?:ever)? CARDNAME (?!deals)[^.\n]+\. When you do, \Kit(?= deals\b)/m', '/\b(?:he|she) deals\b/', '/\b(?:He|She) deals\b/', '/\btwo times X\b/', '/^(Suspend X—\S+|[^:\n]+\.) X can\'t be 0\.$/mu', '/\bthe player or planeswalker it\'s attacking\b/'],
             ['CARDNAME', 'it deals', 'It deals', 'twice X', '$1', 'defending player'],
+            $text,
+        );
+        // Hooded Hydra: `As CARDNAME is turned face up, put five +1/+1 counters on it.`; see Game::turnFaceUp().
+        $text = (string) preg_replace(
+            ['/^You may look at the top card of your library and at face-down creatures you don\'t control any time\.$/m', '/^As CARDNAME enters or is turned face up, put (.+? counters?) on it\b(.*)$/m', '/^As CARDNAME is turned face up, (?=put )/m'],
+            ["You may look at the top card of your library any time.\nYou may look at face-down creatures you don't control any time.", "CARDNAME enters with $1 on it$2\nWhen CARDNAME is just turned face up, put $1 on it$2", 'When CARDNAME is just turned face up, '],
             $text,
         );
         if (self::$withoutAbilityWords) {
@@ -2440,7 +2450,7 @@ final class TextParser
 
     private static function subtypeOf(string $word): ?string
     {
-        if (in_array($word, ['Other', 'Source', 'Sources', 'Instant', 'Sorcery', 'Planeswalker', 'Planeswalkers', 'Battle', 'Battles', 'Permanent', 'Historic', 'Basic', 'Nonbasic', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted'], true)) {
+        if (in_array($word, ['Other', 'Source', 'Sources', 'Instant', 'Sorcery', 'Planeswalker', 'Planeswalkers', 'Battle', 'Battles', 'Permanent', 'Historic', 'Basic', 'Nonbasic', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted', 'Modified', 'Commander', 'Commanders', 'Outlaw', 'Outlaws', 'Nonlegendary', 'Face-down', 'Face-up'], true)) {
             return null;
         }
 
@@ -4849,6 +4859,10 @@ final class TextParser
         if (preg_match('/^(tap|untap) enchanted (?:creature|permanent|artifact|land)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'enchanted' => true];
         }
+        // Twiddle: which of the two, or neither, is its controller's choice.
+        if (preg_match("/^(you may )?tap or untap ({$targets}|equipped creature|enchanted creature)$/i", $s, $m) && (! isset(self::TARGETS[strtolower($m[2])]) || self::isPermanentTarget($m[2]))) {
+            return ['type' => 'tap_or_untap', 'may' => $m[1] !== ''] + (isset(self::TARGETS[strtolower($m[2])]) ? ['target' => self::TARGETS[strtolower($m[2])]] : ['enchanted' => true]);
+        }
         // A Room's locked door; see CardDefinition::withDoors().
         if (preg_match('/^unlock the (left|right) door$/i', $s, $m)) {
             return ['type' => 'open_door', 'door' => strtolower($m[1]), 'self' => true];
@@ -4862,6 +4876,9 @@ final class TextParser
         }
         if (preg_match('/^turn CARDNAME face up$/i', $s)) {
             return ['type' => 'face_up', 'self' => true];
+        }
+        if (($turned = self::turnedOver($s, $targets)) !== null) {
+            return $turned;
         }
         if (($tokens = self::createdTokens($s)) !== null && count($tokens) === 1) {
             return $tokens[0];

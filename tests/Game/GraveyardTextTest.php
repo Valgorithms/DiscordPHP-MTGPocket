@@ -209,7 +209,7 @@ final class GraveyardTextTest extends GameTestCase
             'any card' => ['Return target card from your graveyard to the battlefield.'],
             'another\'s card to your hand' => ['Put target card from a graveyard into your hand.'],
             'something about a permanent' => ['Return target tapped creature card from your graveyard to your hand.'],
-            'something else' => ['Return target creature card from your graveyard to the battlefield face down.'],
+            'something else' => ['Return target creature card from your graveyard to the battlefield face down and blocking.'],
         ];
     }
 }

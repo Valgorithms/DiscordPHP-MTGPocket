@@ -315,8 +315,8 @@ trait ConditionText
     private static function turnCondition(string $text): ?string
     {
         $text = (string) preg_replace(
-            ["/^you've /", '/^you had (.+) enter the battlefield under your control this turn$/', '/^an opponent had (.+) enter the battlefield under their control this turn$/', '/^a permanent you controlled left the battlefield this turn$/'],
-            ['you ', '$1 entered the battlefield under your control this turn', '$1 entered the battlefield under an opponent\'s control this turn', 'a permanent left the battlefield under your control this turn'],
+            ['/^(an?|\w+ or more) (\w+) entered the battlefield face down under your control this turn$/', "/^you've /", '/^you had (.+) enter the battlefield under your control this turn$/', '/^an opponent had (.+) enter the battlefield under their control this turn$/', '/^a permanent you controlled left the battlefield this turn$/'],
+            ['$1 face-down $2 entered the battlefield under your control this turn', 'you ', '$1 entered the battlefield under your control this turn', '$1 entered the battlefield under an opponent\'s control this turn', 'a permanent left the battlefield under your control this turn'],
             $text
         );
         [$who, $did] = match (true) {
@@ -327,6 +327,7 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
             (bool) preg_match('/^you played '.self::MANY.'(?<what>lands?) this turn$/', $text, $m) => ['you', 'played'],
             (bool) preg_match('/^you sacrificed '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'sacrificed'],
+            (bool) preg_match('/^you turned '.self::MANY.'(?<what>.+) face up this turn$/', $text, $m) => ['you', 'shown'],
             (bool) preg_match('/^you discarded '.self::MANY.'(?:(?<what>.+) )?cards? this turn$/', $text, $m) => ['you', 'discarded'],
             (bool) preg_match('/^you attacked with '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'attacked'],
             (bool) preg_match("/^".self::MANY."(?<what>.+) was (?:returned to|put into) your hand from the battlefield this turn$/", $text, $m) => ['you', 'returned'],
@@ -340,7 +341,7 @@ trait ConditionText
         if ($who === null || ($many = self::many($m['many'])) === null
             || ($what = ($m['with'] ?? '') !== '' ? (ObjectText::read(ltrim("{$m['what']} card {$m['with']}"), true)['selector'] ?? null) : null) === null && ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], in_array(explode(':', $did)[0], ['entered', 'left', 'buried', 'sacrificed', 'countered'], true))) === null
             // What it was then is not kept: only what its card says.
-            || preg_match(self::LIVE, $what)) {
+            || preg_match(self::LIVE, str_replace('facedown', '', $what))) {
             return null;
         }
 
