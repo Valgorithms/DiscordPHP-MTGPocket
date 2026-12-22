@@ -73,6 +73,7 @@ final class Game
     use FaceDown;
     use CastLimits;
     use CommandZone;
+    use Dungeons;
     use Endowing;
     use Unless;
     use OnStack;
@@ -353,6 +354,9 @@ final class Game
 
     /** The cards the last mill put into a graveyard, for `You may put a land card from among them into your hand.` */
     private array $lastMilled = [];
+
+    /** The cards the last player to draw drew, for `You may cast one of them without paying its mana cost.` */
+    private array $lastDrawn = [];
 
     /**
      * @param string $id
@@ -5312,6 +5316,10 @@ final class Game
         if (str_starts_with($condition, 'chosen ')) {
             return $source->chosen === substr($condition, 7);
         }
+        // `if you haven't completed Tomb of Annihilation`; see Dungeons.
+        if (str_starts_with($condition, 'completed ')) {
+            return in_array(substr($condition, 10), $this->players[$controller]->dungeons, true);
+        }
         // What was so of the turn before: `before happened you lost_life - 1 {any}`.
         if (str_starts_with($condition, 'before ')) {
             $now = [$this->happened, $this->happenedBefore];
@@ -5464,6 +5472,7 @@ final class Game
             'sorcery' => $this->sorcerySpeed($controller),
             'blessed' => $you->blessed,
             'monarch' => ($n === 'none') === (($monarch = $this->monarch()) === null) && ($n === 'none' || ($n === 'you') === ($monarch === $controller)),
+            'initiative' => ($first = $this->initiative()) !== null && ($n === 'you') === ($first === $controller),
             'speed' => $you->speed >= (int) $n,
             'drawn' => $you->drawnTurn === $this->turn && $you->drawn >= (int) $n,
             'lost_life' => $you->lostLifeOnTurn === $this->turn,
@@ -8761,6 +8770,7 @@ final class Game
     private function draw(int $seat, int $count): void
     {
         $player = $this->players[$seat];
+        $this->lastDrawn = [];
         for ($i = 0; $i < $count; $i++) {
             if ($this->stage === self::PLAYING && $this->dredge($seat)) {
                 continue;
@@ -8772,7 +8782,7 @@ final class Game
                 return;
             }
             $this->objects[$id]->moveTo(GameObject::HAND);
-            $player->hand[] = $id;
+            $this->lastDrawn[] = $player->hand[] = $id;
             if ($this->stage === self::PLAYING) {
                 if ($player->drawnTurn !== $this->turn) {
                     [$player->drawn, $player->drawnTurn] = [0, $this->turn];
@@ -9868,6 +9878,7 @@ final class Game
             $toGraveyard = [];
             $legends = [];
             $roles = [];
+            $this->finishDungeons();
             // Nothing leaves the battlefield or changes its text during this look, except in moveTo().
             $this->bonusSources = $this->bonusSources();
             foreach ($this->battlefield as $id) {

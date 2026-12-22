@@ -262,6 +262,7 @@ trait Quantities
             'party' => $this->partySize($controller),
             'life' => $player->life,
             'speed' => $player->speed,
+            'dungeons' => count(array_unique($player->dungeons)),
             'gained' => $player->gainedTurn === $this->turn ? $player->gained : 0,
             'kicked' => $source->kicks,
             'mutated' => count($source->mutations),

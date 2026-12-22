@@ -39,7 +39,7 @@ trait AbilityText
     /** What a keyword starts with that lets its controller spend any mana; `all`, `own abilities`, `abilities {selector}` or `spells {selector}` follows. */
     public const string ANY_MANA = 'any mana for ';
 
-    private const string ABOUT_ABILITIES = '/\btriggers an additional time\b|\bactivated abilities\b|\bdetains? |\bdon\'t cause abilities\b/i';
+    private const string ABOUT_ABILITIES = '/\btriggers? an additional time\b|\bactivated abilities\b|\bdetains? |\bdon\'t cause abilities\b/i';
 
     /** How a card says what has an ability trigger, after what it is about. */
     private const array CAUSES = [
@@ -84,6 +84,8 @@ trait AbilityText
             },
             $line
         );
+        // Of dungeons in the command zone; see Dungeons.
+        $line = (string) preg_replace_callback('/^Room abilities of dungeons you own trigger an additional time\.$/', fn (array $m): string => 'CARDNAME has '.self::swapRule([self::TRIGGERS_AGAIN.'{"of":"dungeon"}'], fn (string $name) => $name, $m[0]).'.', $line);
         // `Creatures entering or dying don't cause abilities to trigger.`
         $line = (string) preg_replace_callback(
             "/^(?<what>.+?) (?<on>entering|dying|attacking|entering or dying)(?: the battlefield)? don't cause abilities(?<opp> of permanents your opponents control)? to trigger\\.$/",

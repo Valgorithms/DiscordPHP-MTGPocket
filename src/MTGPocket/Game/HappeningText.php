@@ -95,6 +95,8 @@ trait HappeningText
         ['lose life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
         ['become the monarch', 'did:crowned'],
+        ['take the initiative', 'did:led'],
+        ['complete a dungeon', 'did:completed'],
         ['(?:are|is) tempted by the Ring', 'did:tempted'],
         ['(?<how>fully) unlock an? (?<kind>.+)', 'one:unlocked'],
         ['shuffle (?:your|their) library', 'did:shuffled'],

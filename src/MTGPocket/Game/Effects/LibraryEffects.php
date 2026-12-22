@@ -42,6 +42,9 @@ trait LibraryEffects
             return;
         }
         $this->draw($fx->target !== null ? (int) substr($fx->target, 2) : (isset($fx->effect['opponent']) ? $this->opponent($fx->controller) : $fx->controller), $fx->amount);
+        if (($fx->effect['shows'] ?? false) && $this->lastDrawn !== []) {
+            $this->log("{$this->players[$fx->controller]->name} reveals ".implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $this->lastDrawn)).'.');
+        }
     }
 
     /** `draw_next_upkeep` */

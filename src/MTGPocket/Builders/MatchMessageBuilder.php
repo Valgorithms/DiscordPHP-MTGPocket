@@ -89,6 +89,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
         'share' => ['status' => 'divide what is dealt or put by', 'select' => 'How much…', 'prompt' => 'divide it among its targets.'],
         'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
+        'dungeon' => ['status' => 'choose a dungeon for', 'select' => 'Venture into…', 'prompt' => 'choose which dungeon to go into.'],
+        'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
         'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],
     ];
 
@@ -479,9 +481,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $tax = $game->commanderTax($id);
             $line .= "\n👑 Command zone: {$game->objects[$id]->name()}".($tax > 0 ? " (tax {{$tax}})" : '');
         }
-        // Emblems, the monarch, and what a spell says for a while.
+        if ($player->dungeons !== []) {
+            $line .= "\n🗺️ Completed: ".implode(', ', $player->dungeons);
+        }
+        // Emblems, the monarch, the dungeon they are in, and what a spell says for a while.
         foreach ($game->emblems($seat) as $emblem) {
-            $line .= "\n📜 {$emblem->name()}: ".Text::clip(str_replace("\n", ' ', (string) $emblem->card['text']), 160).match ($emblem->card['lasts'] ?? null) {
+            $line .= "\n📜 {$emblem->name()}: ".Text::clip(isset(Game::DUNGEONS[$emblem->name()]) ? Game::roomText($emblem) : str_replace("\n", ' ', (string) $emblem->card['text']), 160).match ($emblem->card['lasts'] ?? null) {
                 null => '',
                 'turn' => ' (this turn)',
                 'next turn' => ' (until their next turn)',
