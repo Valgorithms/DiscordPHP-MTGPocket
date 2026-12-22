@@ -2122,6 +2122,40 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame([true, true], array_map(fn (int $id) => $match->game->objects[$id]->tapped, $theirs));
     }
 
+    /** `No more` once is enough, and then each one's share is asked for. */
+    public function testDamageIsDividedInSteps(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $spell = 0;
+        $theirs = [];
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$spell, &$theirs): void {
+            for ($i = 0; $i < 2; $i++) {
+                $theirs[] = $game->addCard(1 - $seat, ['name' => "Clay Giant {$i}", 'type' => 'Creature — Giant', 'manaCost' => '{0}', 'power' => '2', 'toughness' => '9'], GameObject::BATTLEFIELD)->id;
+            }
+            $spell = $game->addCard($seat, ['name' => 'Many Sparks', 'type' => 'Instant', 'text' => 'Many Sparks deals 5 damage divided as you choose among any number of target creatures.', 'manaCost' => '{0}'], GameObject::HAND)->id;
+        });
+        [$match, $changed] = $panel->run($match->id, $player, 'play', [], [(string) $spell]);
+        $this->assertFalse($changed);
+        foreach ([...array_map(fn (int $id) => "o:{$id}", $theirs), '-'] as $target) {
+            $this->assertFalse($changed);
+            [$match, $changed] = $panel->run($match->id, $player, 'tgt', [], [$target]);
+        }
+        $this->assertTrue($changed, 'The other three places are left empty.');
+        $offered = json_encode(MatchMessageBuilder::board($match), JSON_UNESCAPED_UNICODE).json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('5 left to divide', $offered);
+        $this->assertStringContainsString('Clay Giant 0', $offered);
+        [$match] = $panel->run($match->id, $player, 'word', [(string) $match->game->choiceAwaiting()['id']], ['4']);
+        while ($match->game->stack !== []) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $this->assertSame([4, 1], array_map(fn (int $id) => $match->game->objects[$id]->damage, $theirs));
+    }
+
     /** @dataProvider recoverOptions */
     public function testFixedWardPanelPersistsOptionalPaymentAndRejectsStaleAnswers(string $option, bool $payable): void
     {

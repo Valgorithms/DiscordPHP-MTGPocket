@@ -462,6 +462,10 @@ trait AmountText
      */
     private static function pointed(array $effects): ?array
     {
+        // What is paid for first is aimed at one target only.
+        if (array_filter($effects, fn (array $effect) => count(array_keys(array_column($effect['then'] ?? [], 'type'), 'divided', true)) > 1) !== []) {
+            return null;
+        }
         if (($effects = self::sameX($effects)) === null) {
             return null;
         }

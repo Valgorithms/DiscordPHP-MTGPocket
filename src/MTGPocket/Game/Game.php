@@ -65,6 +65,7 @@ final class Game
     use ManaSources;
     use Copies;
     use WordChoices;
+    use Dividing;
     use Permissions;
     use Exiled;
     use CastLimits;
@@ -704,7 +705,7 @@ final class Game
                 return;
             }
             $this->checkStateTriggers();
-            if ($this->flushTriggers() || ! $this->shouldAutoPass($this->priority)) {
+            if ($this->flushTriggers() || $this->askToDivide() || ! $this->shouldAutoPass($this->priority)) {
                 return;
             }
             $this->passPriority();
@@ -2015,10 +2016,35 @@ final class Game
             $options['faceDown'], $options['alt'] === 'overload' => [],
             $options['bestowed'] => [$card->bestow['enchant']],
             $options['alt'] === 'mutate' => ['mutate_host'],
-            default => [...($card->aura !== null ? [$card->aura['enchant']] : self::targetKindsOf(self::forX($card->spellEffects($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)), $x ?? 0))), ...($game === null ? [] : self::targetKindsOf($game->splicedEffects($options['splice'])))],
+            default => [...($card->aura !== null ? [$card->aura['enchant']] : self::targetKindsOf(self::effectsCast($card, $options, $x))), ...($game === null ? [] : self::targetKindsOf($game->splicedEffects($options['splice'])))],
         };
 
         return $x === null ? $kinds : self::kindsForX($kinds, $x);
+    }
+
+    /**
+     * The targets picked so far for a spell; see {@see withoutMore()}.
+     *
+     * @param CardDefinition $card
+     * @param string|array   $how
+     * @param int            $x
+     * @param string[]       $targets
+     *
+     * @return string[]
+     */
+    public static function castWithoutMore(CardDefinition $card, string|array $how, int $x, array $targets): array
+    {
+        $options = self::castOptions($how);
+
+        return $options['faceDown'] || $options['bestowed'] || $card->aura !== null || in_array($options['alt'], ['overload', 'mutate'], true)
+            ? $targets
+            : self::withoutMore(self::effectsCast($card, $options, $x), $targets);
+    }
+
+    /** @return array[] What a spell does, cast this way, with one effect for each target. */
+    private static function effectsCast(CardDefinition $card, array $options, ?int $x): array
+    {
+        return self::forX($card->spellEffects($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)), $x ?? 0);
     }
 
     /**
@@ -4092,8 +4118,6 @@ final class Game
         if ($permanent !== null && ($permanent->zone !== GameObject::BATTLEFIELD || $permanent->incarnation !== $self[1])) {
             $permanent = null;
         }
-        // Divided damage: how many targets share it.
-        $sharing = count(array_filter($steps, fn (array $step) => $step[0]['type'] === 'divided' && $step[1] !== null && $step[1] !== '-'));
         $exiled = null;
         while ($steps !== []) {
             [$effect, $target] = array_shift($steps);
@@ -4105,12 +4129,16 @@ final class Game
                     [$part, $hit] = array_shift($steps);
                     $group[] = [$settle($part, $hit), $hit];
                 }
+                $shares = $this->sharesOf($group, $item);
+                if (isset($effect['gives'])) {
+                    array_unshift($steps, ...array_map(fn (array $share) => [['amount' => $share[1]] + $effect['gives'], $share[0]], $shares));
+
+                    continue;
+                }
                 $damage = [];
-                foreach ($group as [$part, $hit]) {
-                    if ($hit !== null && $hit !== '-') {
-                        $this->handleNext('divided', $this->targetObject($hit));
-                        $damage[] = [$source, $hit, intdiv($part['total'], max(1, $sharing)) + ($part['slot'] === 0 ? $part['total'] % max(1, $sharing) : 0), false, $item['controller'], $item['incarnation']];
-                    }
+                foreach ($shares as [$hit, $share]) {
+                    $this->handleNext('divided', $this->targetObject($hit));
+                    $damage[] = [$source, $hit, $share, false, $item['controller'], $item['incarnation']];
                 }
                 if ($this->startDamageBatch($damage)) {
                     $this->pendingChoice['resume'] = ['item' => $item, 'steps' => $steps, 'self' => $self, 'followed' => $this->followed];
@@ -4970,7 +4998,16 @@ final class Game
     public static function forX(array $effects, int $x, ?\Closure $count = null): array
     {
         $all = [];
+        $divided = 0;
         foreach ($effects as $effect) {
+            // `X damage divided … among any number of targets`: no more of them than there is to divide.
+            if ($effect['type'] === 'divided' && ($most = self::plainly($effect, $x)) !== null) {
+                if ($divided++ < $most) {
+                    $all[] = (isset($effect['distinctTargets']) && is_int($effect['distinctTargets']) ? ['distinctTargets' => min($most, $effect['distinctTargets'])] : []) + $effect;
+                }
+
+                continue;
+            }
             if (($effect['distinctTargets'] ?? null) !== 'X') {
                 $all[] = $effect;
 
@@ -5011,6 +5048,25 @@ final class Game
         }
 
         return $groups;
+    }
+
+    /**
+     * The targets picked so far, with `-` for every other place of `up to three target creatures` once one was left empty.
+     *
+     * @param array[]  $effects What the targets are for.
+     * @param string[] $targets
+     *
+     * @return string[]
+     */
+    public static function withoutMore(array $effects, array $targets): array
+    {
+        $kinds = self::targetKindsOf($effects);
+        $groups = self::targetGroups($effects);
+        for ($slot = count($targets); $slot > 0 && $targets[$slot - 1] === '-' && $slot < count($kinds) && $groups[$slot] === $groups[$slot - 1] && $kinds[$slot][0] === '?'; $slot++) {
+            $targets[] = '-';
+        }
+
+        return $targets;
     }
 
     /**
@@ -10692,7 +10748,7 @@ final class Game
             'effects' => array_values((array) $item['effects']),
             'kinds' => array_values(array_map('strval', (array) $item['kinds'])),
             'label' => (string) $item['label'],
-        ] + (array_key_exists('uncounterable', $item) ? ['uncounterable' => $item['uncounterable']] : []) + (isset($item['if']) ? ['if' => (string) $item['if']] : []) + (isset($item['exiled']) ? ['exiled' => array_values(array_map('intval', (array) $item['exiled']))] : []) + (isset($item['paid']) ? ['paid' => array_values(array_map('intval', (array) $item['paid']))] : []) + (isset($item['how']) ? ['how' => array_values(array_map('strval', (array) $item['how']))] : []) : array_filter([
+        ] + (array_key_exists('uncounterable', $item) ? ['uncounterable' => $item['uncounterable']] : []) + (isset($item['if']) ? ['if' => (string) $item['if']] : []) + (isset($item['exiled']) ? ['exiled' => array_values(array_map('intval', (array) $item['exiled']))] : []) + (isset($item['paid']) ? ['paid' => array_values(array_map('intval', (array) $item['paid']))] : []) + (isset($item['shares']) ? ['shares' => array_values(array_map('intval', (array) $item['shares']))] : []) + (isset($item['how']) ? ['how' => array_values(array_map('strval', (array) $item['how']))] : []) : array_filter([
             'modes' => array_values(array_map('intval', (array) ($item['modes'] ?? []))),
             'kicked' => (bool) ($item['kicked'] ?? false),
             'kicks' => (int) ($item['kicks'] ?? 0),
@@ -10710,6 +10766,7 @@ final class Game
             'sacrificed' => (string) ($item['sacrificed'] ?? ''),
             'exiled' => array_values(array_map('intval', (array) ($item['exiled'] ?? []))),
             'paid' => array_values(array_map('intval', (array) ($item['paid'] ?? []))),
+            'shares' => isset($item['shares']) ? array_values(array_map('intval', (array) $item['shares'])) : null,
             'escaped' => (bool) ($item['escaped'] ?? false),
             'disturbed' => (bool) ($item['disturbed'] ?? false),
             'buyback' => (bool) ($item['buyback'] ?? false),

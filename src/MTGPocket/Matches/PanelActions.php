@@ -271,8 +271,12 @@ final class PanelActions
      */
     private function castStep(string $matchId, string $playerId, callable $change): array
     {
-        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($change) {
-            $choice['cast'] = $change((array) ($choice['cast'] ?? []));
+        $game = $this->matches->find($matchId)?->game;
+        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($change, $game) {
+            $choice['cast'] = $cast = $change((array) ($choice['cast'] ?? []));
+            if (isset($cast['id'], $cast['x'], $game->objects[(int) $cast['id']])) {
+                $choice['cast']['targets'] = Game::castWithoutMore($game->objects[(int) $cast['id']]->printed(), (string) ($cast['how'] ?? ''), (int) $cast['x'], array_values($cast['targets'] ?? []));
+            }
 
             return $choice;
         });
@@ -340,10 +344,14 @@ final class PanelActions
      */
     private function activateStep(string $matchId, string $playerId, ?string $target, ?array $start = null): array
     {
-        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($target, $start) {
+        $game = $this->matches->find($matchId)?->game;
+        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($target, $start, $game) {
             $activate = $start ?? (array) ($choice['activate'] ?? []);
             if ($target !== null) {
-                $activate['targets'] = [...(array) ($activate['targets'] ?? []), $target];
+                $activate['targets'] = Game::withoutMore(
+                    isset($activate['id'], $game->objects[(int) $activate['id']]) ? $game->objects[(int) $activate['id']]->definition()->activated[(int) $activate['index']]['effects'] ?? [] : [],
+                    [...(array) ($activate['targets'] ?? []), $target],
+                );
             }
             $choice['activate'] = $activate;
 
@@ -374,8 +382,9 @@ final class PanelActions
      */
     private function triggerStep(string $matchId, string $playerId, string $target): array
     {
-        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($target) {
-            $choice['trigger'] = [...(array) ($choice['trigger'] ?? []), $target];
+        $game = $this->matches->find($matchId)?->game;
+        $match = $this->matches->choose($matchId, $playerId, function (array $choice) use ($target, $game) {
+            $choice['trigger'] = Game::withoutMore($game?->triggerAwaitingTargets()['effects'] ?? [], [...(array) ($choice['trigger'] ?? []), $target]);
 
             return $choice;
         });

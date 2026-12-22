@@ -987,7 +987,7 @@ trait TriggerText
             $effects = [['type' => 'pay', 'cost' => $pay, 'then' => $effects] + ($pay === 'exile self' ? ['self' => true] : [])];
             // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
             $aimed = array_unique(array_column($effects[0]['then'], 'target'));
-            if (count($aimed) > 1) {
+            if (count($aimed) > 1 || count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1) {
                 return false;
             }
             if ($aimed !== []) {

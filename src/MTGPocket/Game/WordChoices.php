@@ -36,6 +36,8 @@ trait WordChoices
         'card type' => ['Artifact' => 'Artifact', 'Battle' => 'Battle', 'Creature' => 'Creature', 'Enchantment' => 'Enchantment', 'Instant' => 'Instant', 'Land' => 'Land', 'Planeswalker' => 'Planeswalker', 'Sorcery' => 'Sorcery'],
         // One of the words, numbers or abilities the card names.
         'word' => [], 'number' => [], 'ability' => [],
+        // How much of what is divided one target gets; see Dividing.
+        'share' => [],
     ];
 
     /** Subtypes a card can have that are no creature types. */
@@ -378,13 +380,17 @@ trait WordChoices
         } elseif (! in_array($word, $choice['options'], true)) {
             $word = ($choice['any'] ?? false) ? self::typeSaid($word) : throw new GameException('Choose one of what is offered.');
         }
-        if (! in_array($choice['why'], ['name', 'mana'], true)) {
+        if ($choice['why'] === 'share') {
+            $this->log("{$this->players[$seat]->name} gives {$word} of {$choice['left']} to {$this->describeTarget($choice['aim'])} with {$choice['label']}.");
+        } elseif (! in_array($choice['why'], ['name', 'mana'], true)) {
             $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : $word)." for {$choice['label']}.");
         }
         $resume = $choice['resume'] ?? null;
         $this->followed = $resume['followed'] ?? [];
         $this->pendingChoice = null;
-        if ($choice['then'] === null) {
+        if ($choice['why'] === 'share') {
+            $this->shareChosen($choice, (int) $word);
+        } elseif ($choice['then'] === null) {
             $this->pendingEntries[0]['entryState']['chosen'] = $word;
             $this->advanceEntries();
         } else {
@@ -421,8 +427,11 @@ trait WordChoices
             || ! is_array($options) || ! array_is_list($options) || $options === [] && ! $names || array_filter($options, fn (mixed $word) => ! is_string($word) || $known !== [] && ! isset($known[$word])) !== []
             || $names && ! is_string($choice['filter'] ?? null) || ! is_bool($choice['any'] ?? false) || ! is_string($choice['aim'] ?? '')
             || ($choice['why'] === 'ability') !== is_string($choice['oneOf'] ?? null)
-            || ($entering ? $choice['why'] === 'mana' || ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
+            || ($entering ? $choice['why'] === 'mana' || $choice['why'] !== 'share' && ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
             throw new GameException('Invalid saved choice of a word.');
+        }
+        if ($choice['why'] === 'share') {
+            $this->assertSavedShare($choice);
         }
         if (isset($choice['resume'])) {
             $this->assertSavedResume($choice['resume'], 'Invalid saved choice of a word.');
