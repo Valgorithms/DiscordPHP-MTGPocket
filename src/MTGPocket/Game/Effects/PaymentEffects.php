@@ -75,9 +75,15 @@ trait PaymentEffects
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             $fx->affected->addCounters('age', 1);
             $cost = str_repeat($fx->affected->definition()->altCosts['cumulative'], $fx->affected->counter('age'));
-            if (($payment = $this->payFor($fx->controller, $cost)) !== null) {
+            // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
+            $items = array_map(fn (array $item) => ['n' => $item['n'] * $fx->affected->counter('age')] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);
+            if ($this->costPlan($fx->controller, $fx->affected, $items) !== null
+                && ($payment = $this->payFor($fx->controller, $cost, 0, $this->costReserved($fx->controller, $fx->affected, $items))) !== null) {
                 $this->pay($fx->controller, $payment, ['kind' => 'resolution']);
-                $this->log("{$this->players[$fx->controller]->name} pays {$cost} for {$fx->affected->name()}'s cumulative upkeep.");
+                $this->log("{$this->players[$fx->controller]->name} pays {$fx->affected->name()}'s cumulative upkeep".($cost === '' ? '' : " of {$cost}").'.');
+                if ($items !== []) {
+                    $this->payItems($fx->controller, $fx->affected, $items, $fx->affected->name());
+                }
             } else {
                 $this->log("{$this->players[$fx->controller]->name} sacrifices {$fx->affected->name()} (cumulative upkeep).");
                 $this->sacrifice($fx->affected);
@@ -91,8 +97,9 @@ trait PaymentEffects
         // Echo: paid when its controller can, otherwise sacrificed (rule 702.30a).
         if ($fx->affected !== null && ! $fx->affected->echoPaid && $fx->affected->zone === GameObject::BATTLEFIELD) {
             $fx->affected->echoPaid = true;
-            if (($payment = $this->payFor($fx->controller, $fx->affected->definition()->altCosts['echo'])) !== null) {
+            if (($payment = $this->wayPayment($fx->controller, $fx->affected, 'echo', $fx->affected->definition()->altCosts['echo'])) !== null) {
                 $this->pay($fx->controller, $payment, ['kind' => 'resolution']);
+                $this->payWay($fx->controller, $fx->affected, 'echo');
                 $this->log("{$this->players[$fx->controller]->name} pays echo for {$fx->affected->name()}.");
             } else {
                 $this->log("{$this->players[$fx->controller]->name} sacrifices {$fx->affected->name()} (echo).");

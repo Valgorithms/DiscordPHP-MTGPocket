@@ -98,6 +98,15 @@ final class OptionalChoices
             'prompt' => '**:label**: you may draw a card. This does not target a player; declining does not draw.',
             'accept' => 'Draw a card', 'decline' => 'Decline',
         ],
+        // Any cost {@see CostText} reads; what it asks for, and what follows, are in the choice.
+        'optional_cost' => [
+            'action' => 'maypay', 'since' => 22, 'name' => 'cost', 'targeted' => false, 'cost' => '', 'sourceOnly' => false, 'steps' => [],
+            'unavailable' => 'That optional cost is no longer available to you.',
+            'unpayable' => 'You cannot pay that.',
+            'status' => 'choose whether to pay for :label',
+            'prompt' => '**:label**: :text.',
+            'accept' => 'Pay', 'decline' => 'Decline',
+        ],
         'optional_basic_land_search' => [
             'action' => 'maysearch', 'since' => 14, 'name' => 'basic-land-search', 'targeted' => false, 'cost' => null, 'sourceOnly' => false,
             'unavailable' => 'That optional basic-land search is no longer available to you.',
@@ -153,6 +162,7 @@ final class OptionalChoices
             ':label' => (string) ($choice['label'] ?? ''),
             ':counter' => (string) ($choice['counterKind'] ?? '+1/+1'),
             ':target' => $target,
+            ':text' => str_replace('CARDNAME', (string) ($choice['label'] ?? ''), (string) ($choice['text'] ?? '')),
         ]);
     }
 
@@ -165,6 +175,10 @@ final class OptionalChoices
      */
     public static function effects(array $choice): array
     {
+        if ($choice['type'] === 'optional_cost') {
+            return $choice['then'];
+        }
+
         return array_map(
             fn (array $effect) => array_map(fn (mixed $value) => $value === ':counter' ? ($choice['counterKind'] ?? '+1/+1') : $value, $effect),
             self::KINDS[$choice['type']]['effects'] ?? []

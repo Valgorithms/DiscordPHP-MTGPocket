@@ -334,7 +334,7 @@ final class ObjectText
             return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
         }
         if (preg_match('/^ with (?:an?|one or more) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
-            || preg_match('/^ with (?:([+-]1\/[+-]1|[a-z]+) )?counters on them(?![\w\'-])/', $text, $m)) {
+            || preg_match('/^ with (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
         }
 

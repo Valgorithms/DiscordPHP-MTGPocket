@@ -143,6 +143,12 @@ final class CardDefinition
     /** @var array<int, array{kind: string, amount: int}> Spells its controller casts cost less (`Instant and sorcery spells you cast cost {1} less to cast.`). */
     public readonly array $costReductions;
 
+    /** @var array<int, array> What makes abilities cost less or more; see {@see CostText::abilitiesCost()}. */
+    public readonly array $abilityCosts;
+
+    /** @var array<string, array[]> What it asks for besides mana, by the way it is cast or used (`additional`, `flashback`, `cycling` …); see {@see CostText}. */
+    public readonly array $costItems;
+
     /** @var array<string, int> Other counters it enters with (`This artifact enters with three oil counters on it.`). */
     public readonly array $entersWithOther;
 
@@ -304,6 +310,8 @@ final class CardDefinition
         $this->yourTurnKeywords = $parsed['yourTurnKeywords'];
         $this->entersWithOther = $parsed['otherCounters'];
         $this->costReductions = $parsed['costReductions'];
+        $this->abilityCosts = $parsed['abilityCosts'];
+        $this->costItems = $parsed['costItems'];
         $this->altCosts = $parsed['altCosts'];
         $this->entersWithMinusCounters = $parsed['minusCounters'];
         $this->entersTappedUnless = $parsed['tappedUnless'];
@@ -615,6 +623,25 @@ final class CardDefinition
         }
 
         return null;
+    }
+
+    /**
+     * What using this card some way costs, in words: `{1}{U}, Pay 3 life`.
+     *
+     * @param string $way Such as `cycling`, `flashback`, `evoke`; see {@see $costItems}.
+     *
+     * @return string
+     */
+    public function costText(string $way): string
+    {
+        $mana = match ($way) {
+            'cycling' => $this->cycling,
+            'flashback' => $this->flashback,
+            'entwine' => $this->entwine,
+            default => $this->altCosts[$way] ?? '',
+        };
+
+        return implode(', ', array_filter([(string) $mana, ...array_map(fn (array $item) => ucfirst($item['text']), $this->costItems[$way] ?? [])]));
     }
 
     /**

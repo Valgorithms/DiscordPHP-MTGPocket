@@ -94,7 +94,10 @@ final class PracticeBot
             // (harmless if the old source is gone), but never draw from an empty library.
             $choice = $game->choiceAwaiting();
             $draws = in_array('draw', array_column(OptionalChoices::effects($choice), 'type'), true);
-            $game->chooseOptional($seat, $choice['type'], $choice['id'], $game->canPayOptional($seat, $choice['type']) && ! ($draws && $game->players[$seat]->library === []) ? 'accept' : 'decline');
+            // Nor pay life it needs.
+            $life = array_sum(array_column(array_filter($choice['items'] ?? [], fn (array $item) => $item['do'] === 'life'), 'n'));
+            $accept = $game->canPayOptional($seat, $choice['type']) && ! ($draws && $game->players[$seat]->library === []) && ($life === 0 || $game->players[$seat]->life > $life + 5);
+            $game->chooseOptional($seat, $choice['type'], $choice['id'], $accept ? 'accept' : 'decline');
 
             return true;
         }
@@ -269,7 +272,12 @@ final class PracticeBot
                     continue;
                 }
                 if ($game->isLegalTarget($card->targetKinds()[0], "o:{$fighting[0]}", $seat)) {
-                    $game->cast($seat, $play['id'], 0, ["o:{$fighting[0]}"]);
+                    try {
+                        $game->cast($seat, $play['id'], 0, ["o:{$fighting[0]}"]);
+                    } catch (GameException) {
+                        // Aimed at this one it costs more than the bot has.
+                        continue;
+                    }
 
                     return true;
                 }

@@ -583,7 +583,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         foreach ($player->graveyard as $id) {
             if (in_array($id, $playable, true)) {
-                $hand[] = '✅ 🪦 '.self::cardLabel($game->objects[$id]).' · graveyard · flashback '.$game->objects[$id]->printed()->flashback;
+                $hand[] = '✅ 🪦 '.self::cardLabel($game->objects[$id]).' · graveyard · flashback '.$game->objects[$id]->printed()->costText('flashback');
             }
         }
         $container->addComponent(TextDisplay::new($hand === [] ? '*Your hand is empty.*' : Text::clip(implode("\n", $hand), 2500)));
@@ -1043,12 +1043,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $card = $object->printed();
         $options = in_array($how, Game::SPECIAL_PLAYS, true) ? null : Game::castOptions($how);
         $way = $options === null ? match ($how) {
-            'cycle' => "cycle {$card->cycling}",
+            'cycle' => "cycle {$card->costText('cycling')}",
             'unearth' => "unearth {$card->unearth}",
-            'regrow' => (isset($card->altCosts['regrowTo']) ? 'return to the battlefield' : 'return to hand')." for {$card->altCosts['regrow']}",
+            'regrow' => (isset($card->altCosts['regrowTo']) ? 'return to the battlefield' : 'return to hand')." for {$card->costText('regrow')}",
             'foretell' => 'foretell for {2}',
             'bloodrush' => "bloodrush {$card->altCosts['bloodrush']}",
-            default => "{$how} {$card->altCosts[$how]}",
+            default => "{$how} {$card->costText($how)}",
         } : implode(', ', array_filter([
             $options['exiled'] === 'plot' ? 'plotted, free' : '',
             $options['exiled'] === 'suspended' ? 'suspended, free' : '',
@@ -1057,10 +1057,10 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $options['exiled'] === 'madness' ? "madness {$card->altCosts['madness']}" : '',
             $options['exiled'] === 'foretell' ? "foretold, {$card->altCosts['foretell']}" : '',
             $options['exiled'] === 'airbend' ? 'airbent, {2}' : '',
-            $options['entwined'] ? (isset($card->altCosts['teamwork']) ? "teamwork {$card->altCosts['teamwork']}, both modes" : "entwined +{$card->entwine}") : '',
-            $options['alt'] === '' ? '' : "{$options['alt']} {$card->altCosts[$options['alt']]}",
+            $options['entwined'] ? (isset($card->altCosts['teamwork']) ? "teamwork {$card->altCosts['teamwork']}, both modes" : "entwined +{$card->costText('entwine')}") : '',
+            $options['alt'] === '' ? '' : "{$options['alt']} {$card->costText($options['alt'])}",
             $options['faceDown'] ? 'face down for {3}' : '',
-            $options['flashback'] ? "flashback {$card->flashback}" : '',
+            $options['flashback'] ? "flashback {$card->costText('flashback')}" : '',
             $options['rebound'] ? 'rebound, free' : '',
             $options['bestowed'] ? "bestow {$card->bestow['cost']}" : '',
             $options['grave'] === 'escape' ? "escape {$card->altCosts['escape']}" : '',
@@ -1070,7 +1070,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $options['gifted'] ? 'gift promised to an opponent' : '',
             $options['casualty'] ? 'casualty, copied' : '',
             $options['conspire'] ? 'conspire, copied' : '',
-            $options['buyback'] ? "buyback +{$card->altCosts['buyback']}" : '',
+            $options['buyback'] ? "buyback +{$card->costText('buyback')}" : '',
             $options['kicked'] && ! $options['bargained'] && ! $options['gifted'] ? (in_array('offspring', $card->keywords, true) ? "offspring +{$card->kicker}" : (in_array('replicate', $card->keywords, true) ? 'replicated '.max(1, $options['kicks']).'× +'.str_repeat((string) $card->kicker, max(1, $options['kicks'])) : ($options['kicks'] > 1 ? "kicked {$options['kicks']}× +".str_repeat((string) $card->kicker, $options['kicks']) : "kicked +{$card->kicker}"))) : '',
             $options['modes'] === [] ? '' : 'mode '.implode(' + ', array_map(fn (int $mode) => $mode + 1, $options['modes'])),
             $options['splice'] === [] ? '' : 'splicing '.implode(' and ', array_map(fn (int $splicer) => $game->objects[$splicer]->name().' +'.($game->objects[$splicer]->printed()->altCosts['splice'] ?? ''), $options['splice'])),

@@ -820,6 +820,10 @@ trait TriggerText
             $text = (string) preg_replace('/\bthat (?:many|much)\b/', '1', $text);
         }
         $text = self::aboutEvent($event, $text);
+        // `Whenever CARDNAME attacks, you may remove an oil counter from it. …`: from CARDNAME; see CostText.
+        if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME /u', $line)) {
+            $text = (string) preg_replace('/^(you may (?:remove [^.]+ from|tap)) (?:it|him|her)(?=(?: and [^.]+)?\.)/', '$1 CARDNAME', $text);
+        }
         // `Whenever CARDNAME deals combat damage to a player, destroy target artifact that player controls.`: with two players, the opponent's.
         if (in_array($event, ['combat_damage', 'attached_combat_damage'], true) && self::effects($text) === null && preg_match('/\btarget [a-z ,]+ that player controls\b/', $text)) {
             $text = (string) preg_replace('/\b(target [a-z ,]+) that player controls\b/', '$1 an opponent controls', $text);
@@ -876,7 +880,7 @@ trait TriggerText
             // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME.
             $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
         }
-        if ($effects !== null && self::asksFor($effects, 'sacrificed') && ! $sacrifices) {
+        if ($effects !== null && self::asksFor($effects, 'sacrificed') && ! $sacrifices && array_filter($effects, fn (array $effect) => $effect['type'] === 'optional_cost' && self::sacrificesOne($effect['items'])) === []) {
             return false;
         }
         if ($effects !== null && $pay !== null) {

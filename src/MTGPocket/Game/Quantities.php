@@ -113,6 +113,7 @@ trait Quantities
                 fn (GameObject $o) => $o->definition()->name === $source->printed()->name
             )),
             'most' => max([0, ...$this->statistics($first, $second, $controller, $source, $which)]),
+            'total' => array_sum($this->statistics($first, $second, $controller, $source, $which)),
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],

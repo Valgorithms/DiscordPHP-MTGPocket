@@ -1,0 +1,512 @@
+<?php
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@valgorithms.com>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+declare(strict_types=1);
+
+namespace MTGPocket\Game;
+
+/**
+ * Paying what {@see CostText} reads: everything a cost asks for besides mana,
+ * for abilities, spells and choices alike, and what makes them cost more or less.
+ *
+ * What is given up is what is worth least, as for every cost here.
+ *
+ * @since 0.8.0
+ */
+trait Costs
+{
+    /** Everything an item of a cost can have a player do. */
+    private const array COST_DOES = [
+        'sacrifice', 'exile', 'tap', 'untap', 'return', 'discard', 'discard_hand', 'exile_hand', 'put_back', 'reveal', 'exile_graveyard', 'bury',
+        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process',
+    ];
+
+    /** Whether something saved is a list of cost items. */
+    private static function areCostItems(mixed $items): bool
+    {
+        return is_array($items) && array_is_list($items) && array_filter($items, fn (mixed $item) => ! is_array($item) || ! is_string($item['text'] ?? null) || ! match (true) {
+            ($item['do'] ?? null) === 'either' => is_array($item['ways'] ?? null) && $item['ways'] !== [] && array_filter($item['ways'], fn (mixed $way) => ! self::areCostItems($way)) === [],
+            default => in_array($item['do'] ?? null, self::COST_DOES, true) && is_int($item['n'] ?? null) && $item['n'] >= 0,
+        }) === [];
+    }
+
+    /**
+     * What each item of a cost would take, all of them at once.
+     *
+     * @param int        $seat
+     * @param GameObject $source What asks for it: never itself discarded, and itself given up last.
+     * @param array[]    $items
+     * @param bool       $gone   Whether the source is given up already, by another part of the cost.
+     *
+     * @return array<int, array{0: array, 1: GameObject[]}>|null Each item and its objects; null when it cannot be paid.
+     */
+    private function costPlan(int $seat, GameObject $source, array $items, bool $gone = false): ?array
+    {
+        // `sacrifice an artifact or discard a card`: the first that can be paid with the rest.
+        foreach ($items as $i => $item) {
+            if ($item['do'] === 'either') {
+                foreach ($item['ways'] as $way) {
+                    if (($plan = $this->costPlan($seat, $source, [...array_slice($items, 0, $i), ...$way, ...array_slice($items, $i + 1)], $gone)) !== null) {
+                        return $plan;
+                    }
+                }
+
+                return null;
+            }
+        }
+        $player = $this->players[$seat];
+        $plan = [];
+        $taken = $gone ? [$source->id] : [];
+        [$life, $energy, $library] = [$player->life, $player->energy, count($player->library)];
+        foreach ($items as $item) {
+            $n = $item['n'];
+            $picks = [];
+            if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert'], true)) {
+                if (match ($item['do']) {
+                    'life' => ($life -= $n) < 0,
+                    'energy' => ($energy -= $n) < 0,
+                    'evidence' => $this->evidence($seat, $source->id, $n) === null,
+                    'exert' => $source->zone !== GameObject::BATTLEFIELD,
+                    default => ($library -= $n) < 0,
+                }) {
+                    return null;
+                }
+            } else {
+                $picks = array_values(array_filter($this->costCandidates($seat, $source, $item), fn (GameObject $o) => ! in_array($o->id, $taken, true)));
+                if ($item['do'] === 'remove') {
+                    // `from among creatures you control`: from those with the most.
+                    $counters = fn (GameObject $o) => isset($item['kind']) ? $o->counter($item['kind']) : array_sum($o->counters);
+                    usort($picks, fn (GameObject $a, GameObject $b) => $counters($b) <=> $counters($a));
+                    if (array_sum(array_map($counters, $picks)) < $n) {
+                        return null;
+                    }
+                } else {
+                    $n = $item['do'] === 'discard_hand' ? count($picks) : $n;
+                    if (count($picks) < $n) {
+                        return null;
+                    }
+                    $picks = array_slice($picks, 0, $n);
+                    array_push($taken, ...array_map(fn (GameObject $o) => $o->id, $picks));
+                }
+            }
+            $plan[] = [$item, $picks];
+        }
+
+        return $plan;
+    }
+
+    /**
+     * What an item could take, what is worth least first.
+     *
+     * @return GameObject[]
+     */
+    private function costCandidates(int $seat, GameObject $source, array $item): array
+    {
+        $player = $this->players[$seat];
+        $fits = fn (GameObject $o) => ! isset($item['what']) || $this->objectFits($o, $item['what'], null, $source);
+        $cards = fn (array $ids) => array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => $o->id !== $source->id && $fits($o)));
+        $cheapest = function (array $found, bool $lands): array {
+            usort($found, fn (GameObject $a, GameObject $b) => [$lands && ! $a->definition()->isLand(), $a->definition()->cost->manaValue()] <=> [$lands && ! $b->definition()->isLand(), $b->definition()->cost->manaValue()]);
+
+            return $found;
+        };
+        switch ($item['do']) {
+            case 'discard':
+            case 'discard_hand':
+            case 'exile_hand':
+            case 'put_back':
+            case 'reveal':
+                return $cheapest($cards($player->hand), false);
+            case 'exile_graveyard':
+            case 'bury':
+                return $cheapest($cards($player->graveyard), true);
+            case 'process':
+                return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $this->exile), fn (GameObject $o) => $o->owner !== $seat && ! $o->faceDown));
+        }
+        if ($item['self'] ?? false) {
+            return $source->zone === GameObject::BATTLEFIELD && ! $source->tapped ? [$source] : [];
+        }
+        if (in_array($item['do'], ['remove', 'put'], true) && ! isset($item['what'])) {
+            return $source->zone === GameObject::BATTLEFIELD ? [$source] : [];
+        }
+        $found = array_filter($this->permanents($seat), fn (GameObject $o) => $fits($o) && match ($item['do']) {
+            'tap' => ! $o->tapped,
+            'untap' => $o->tapped,
+            'return' => ! isset($item['tapped']) || $o->tapped === $item['tapped'],
+            default => true,
+        } && ($o->id !== $source->id || ! ($item['other'] ?? false)));
+        $worth = fn (GameObject $o) => [
+            $o->id === $source->id,
+            // The most of what is counted.
+            isset($item['most']) ? -$this->statistic($item['most'], "o:{$o->id}") : 0,
+            // A land that has given its mana already.
+            $item['do'] === 'return' && ! $o->tapped,
+            ! $o->definition()->isToken(),
+            // A counter that would not kill it, then the weakest.
+            $item['do'] === 'put' && $this->toughness($o) <= $item['n'],
+            $this->isCreature($o) ? $this->power($o) + $this->toughness($o) : 0,
+        ];
+        if ($item['do'] === 'put') {
+            $worth = fn (GameObject $o) => [$this->toughness($o) <= $item['n'], $this->power($o) + $this->toughness($o)];
+        }
+        usort($found, fn (GameObject $a, GameObject $b) => $worth($a) <=> $worth($b));
+
+        return $found;
+    }
+
+    /**
+     * What a cost takes that must not pay for its mana: what is tapped for it,
+     * and what making mana would sacrifice.
+     *
+     * @return int[]
+     */
+    private function costReserved(int $seat, GameObject $source, array $items, bool $gone = false): array
+    {
+        $kept = [];
+        foreach ($this->costPlan($seat, $source, $items, $gone) ?? [] as [$item, $picks]) {
+            foreach ($picks as $object) {
+                if ($object->zone === GameObject::BATTLEFIELD && ($item['do'] === 'tap' || ($object->definition()->manaAbility['sacrifice'] ?? false))) {
+                    $kept[] = $object->id;
+                }
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * Pays the items of a cost, which {@see costPlan()} said it can.
+     *
+     * @param int        $seat
+     * @param GameObject $source
+     * @param array[]    $items
+     * @param string     $for    What it is paid for, for the log.
+     * @param bool       $gone   See {@see costPlan()}.
+     *
+     * @return string|null The one permanent it sacrificed, pinned, if it was one.
+     */
+    private function payItems(int $seat, GameObject $source, array $items, string $for, bool $gone = false): ?string
+    {
+        $plan = $this->costPlan($seat, $source, $items, $gone) ?? throw new GameException("You cannot pay for {$for}.");
+        $player = $this->players[$seat];
+        $sacrificed = [];
+        foreach ($plan as [$item, $picks]) {
+            $names = implode(' and ', array_map(fn (GameObject $o) => $o->name(), $picks));
+            $say = fn (string $what) => $this->log("{$player->name} {$what} for {$for}.");
+            $each = fn (string $zone) => array_walk($picks, fn (GameObject $o) => $this->moveTo($o, $zone));
+            switch ($item['do']) {
+                case 'sacrifice':
+                    $say("sacrifices {$names}");
+                    foreach ($picks as $object) {
+                        $sacrificed[] = $this->pinTarget("o:{$object->id}");
+                        $this->sacrifice($object);
+                    }
+                    break;
+                case 'exile':
+                case 'exile_hand':
+                case 'exile_graveyard':
+                    $say("exiles {$names}");
+                    $each(GameObject::EXILE);
+                    break;
+                case 'return':
+                    $say("returns {$names} to hand");
+                    $each(GameObject::HAND);
+                    break;
+                case 'tap':
+                case 'untap':
+                    $say("{$item['do']}s {$names}");
+                    foreach ($picks as $object) {
+                        $object->tapped = $item['do'] === 'tap';
+                    }
+                    break;
+                case 'discard':
+                case 'discard_hand':
+                    $ids = array_map(fn (GameObject $o) => $o->id, $picks);
+                    if ($item['random'] ?? false) {
+                        $ids = array_map(fn (GameObject $o) => $o->id, $this->costCandidates($seat, $source, $item));
+                        $ids = array_slice($this->random()->shuffleArray($ids), 0, $item['n']);
+                    }
+                    if ($ids !== []) {
+                        $this->discardCards($seat, $ids);
+                    }
+                    break;
+                case 'put_back':
+                case 'bury':
+                    $say($item['do'] === 'bury' ? "puts {$names} on the bottom of their library" : 'puts '.count($picks).' from hand on top of their library');
+                    foreach ($picks as $object) {
+                        $this->moveTo($object, GameObject::LIBRARY);
+                        // The top is the end; see GameObject::LIBRARY.
+                        $rest = array_values(array_diff($player->library, [$object->id]));
+                        $player->library = $item['do'] === 'bury' ? [$object->id, ...$rest] : [...$rest, $object->id];
+                    }
+                    break;
+                case 'reveal':
+                    $say("reveals {$names}");
+                    break;
+                case 'process':
+                    $say("puts {$names} into its owner's graveyard");
+                    $each(GameObject::GRAVEYARD);
+                    break;
+                case 'exile_library':
+                    foreach (array_slice(array_reverse($player->library), 0, $item['n']) as $id) {
+                        $this->moveTo($this->objects[$id], GameObject::EXILE);
+                    }
+                    $say("exiles the top {$item['n']} of their library");
+                    break;
+                case 'mill':
+                    $this->mill($seat, $item['n']);
+                    break;
+                case 'life':
+                    $player->life -= $item['n'];
+                    $this->lostLife($seat, $item['n']);
+                    $say("pays {$item['n']} life");
+                    break;
+                case 'energy':
+                    $player->energy -= $item['n'];
+                    $say("pays {$item['n']} energy");
+                    break;
+                case 'evidence':
+                    foreach ((array) $this->evidence($seat, $source->id, $item['n']) as $id) {
+                        $this->moveTo($this->objects[$id], GameObject::EXILE);
+                    }
+                    $say("collects evidence {$item['n']}");
+                    break;
+                case 'exert':
+                    $source->frozen = true;
+                    $say("exerts {$source->name()}");
+                    break;
+                case 'put':
+                    $picks[0]->addCounters($item['kind'], $item['n']);
+                    $say("puts {$item['n']} {$item['kind']} on {$names}");
+                    break;
+                case 'remove':
+                    $left = $item['n'];
+                    foreach ($picks as $object) {
+                        foreach (isset($item['kind']) ? [$item['kind']] : array_keys($object->counters) as $kind) {
+                            $take = min($left, $object->counter($kind));
+                            if ($take > 0) {
+                                $object->addCounters($kind, -$take);
+                                $left -= $take;
+                                $this->log("{$player->name} removes {$take} {$kind} counter".($take === 1 ? '' : 's')." from {$object->name()}.");
+                            }
+                        }
+                    }
+                    break;
+            }
+        }
+
+        return count($sacrificed) === 1 ? $sacrificed[0] : null;
+    }
+
+    /**
+     * What casting a card a given way asks for besides mana.
+     *
+     * @param int        $seat
+     * @param GameObject $spell
+     * @param array      $options See {@see castOptions()}.
+     *
+     * @return array[]
+     */
+    private function castItems(int $seat, GameObject $spell, array $options): array
+    {
+        $card = $spell->printed();
+        $owed = [];
+        foreach ($options['faceDown'] ? [] : $card->costItems as $way => $items) {
+            if (match ($way) {
+                // With `or pay {2}`, that instead when it cannot.
+                'additional' => $this->orPay($seat, $spell->id, $card) === '',
+                'conditional', 'evoke' => $options['alt'] === $way,
+                'entwine' => $options['entwined'],
+                'flashback', 'buyback' => $options[$way],
+                default => false,
+            }) {
+                array_push($owed, ...$items);
+            }
+        }
+
+        return $owed;
+    }
+
+    /**
+     * How a player would pay to use a card some way, such as cycling it, what
+     * it asks for besides mana included, or null when they cannot.
+     */
+    private function wayPayment(int $seat, GameObject $object, string $way, string $mana): ?array
+    {
+        $items = $object->printed()->costItems[$way] ?? [];
+
+        return $this->costPlan($seat, $object, $items) === null ? null : $this->payFor($seat, $mana, 0, $this->costReserved($seat, $object, $items));
+    }
+
+    /** Pays what using a card some way asks for besides mana. */
+    private function payWay(int $seat, GameObject $object, string $way): void
+    {
+        if (isset($object->printed()->costItems[$way])) {
+            $this->payItems($seat, $object, $object->printed()->costItems[$way], $object->printed()->name);
+        }
+    }
+
+    /**
+     * What an ability or spell asks for, said to a player who cannot pay it.
+     *
+     * @param array[] $items
+     */
+    private static function sayItems(array $items): string
+    {
+        return implode(' and ', array_map(fn (array $item) => $item['text'], $items));
+    }
+
+    /**
+     * How much a change to a cost comes to now: generic mana more (or less, below 0), and colored mana.
+     *
+     * @param array      $change  See {@see CostText::costChange()}.
+     * @param int        $seat    Who pays.
+     * @param GameObject $asker   What says so.
+     * @param int        $counts  The spell, for what is counted of its caster.
+     * @param array|null $targets Those chosen, or null before they are: then whatever could be is.
+     *
+     * @return array{0: int, 1: string, 2: string} Generic, colored more, and colored less: in lower case, only from mana of that color.
+     */
+    private function costChange(array $change, int $seat, GameObject $asker, int $counts, ?array $targets): array
+    {
+        if (isset($change['if']) && ! $this->conditionMet($change['if'], $asker, ($change['who'] ?? '') === 'self' ? $seat : $asker->controller)
+            // Before the targets are chosen: as cheap as it could be.
+            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $seat, $targets))) {
+            return [0, '', ''];
+        }
+        $times = match (true) {
+            ! isset($change['each']) => 1,
+            $change['each'] === 'targets' => $targets !== null ? count(array_filter($targets, fn ($target) => $target !== '-'))
+                : ($change['amount'] < 0 ? 0 : count(self::targetKindsOf($this->objects[$counts]->printed()->effects))),
+            default => $this->costCount($seat, $counts, $change['each'], $asker),
+        };
+        $colored = str_repeat($change['colored'] ?? '', $times);
+
+        $more = $change['more'] ?? false;
+
+        return [-$change['amount'] * $times, $more ? $colored : '', $more ? '' : (($change['only'] ?? false) ? strtolower($colored) : $colored)];
+    }
+
+    /**
+     * Whether a spell or ability aims at something of a kind. Before its
+     * targets are chosen, whether it could.
+     *
+     * @param string        $kind    `self`, a selector, or `spell:{…}` and `card:{…}`.
+     * @param GameObject    $asker
+     * @param int           $seat
+     * @param string[]|null $targets
+     */
+    private function aimedAt(string $kind, GameObject $asker, int $seat, ?array $targets): bool
+    {
+        [$where, $what] = preg_match('/^(spell|card):(.+)$/', $kind, $m) ? [$m[1], $m[2]] : ['', $kind];
+        $aimed = [];
+        foreach ($targets ?? [] as $target) {
+            if (str_starts_with((string) $target, 'o:')) {
+                $aimed[] = $this->targetObject((string) $target);
+            }
+            foreach (str_starts_with((string) $target, 's:') ? $this->stack : [] as $item) {
+                if ("s:{$item['id']}" === $target && ! self::isAbility($item)) {
+                    $aimed[] = $this->objects[$item['object']];
+                }
+            }
+        }
+        if ($targets === null) {
+            $aimed = match ($where) {
+                'spell' => array_map(fn (array $item) => $this->objects[$item['object']], array_filter($this->stack, fn (array $item) => ! self::isAbility($item))),
+                'card' => array_map(fn (int $id) => $this->objects[$id], array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players))),
+                default => $this->permanents(),
+            };
+        }
+        $zone = ['spell' => GameObject::STACK, 'card' => GameObject::GRAVEYARD, '' => GameObject::BATTLEFIELD][$where];
+        foreach ($aimed as $object) {
+            if ($object?->zone === $zone && ($what === 'self' ? $object->id === $asker->id
+                // `a creature you control`: its caster's.
+                : ($zone !== GameObject::BATTLEFIELD ? $this->objectFits($object, $what, null, $asker) : $this->selects($object, Selector::described($what), $seat, $asker)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** How many spells of a kind a player has cast this turn. */
+    private function castThisTurn(int $seat, string $kind): int
+    {
+        return $this->timesHappened('cast', 'you', $kind === 'any' ? '{any}' : $kind, null, $seat);
+    }
+
+    /** Whether an ability's cost gives up its own source, which then pays for nothing else. */
+    private static function givesUpItself(array $cost): bool
+    {
+        return ($cost['sacrifice'] ?? false) || ($cost['exileBattlefield'] ?? false);
+    }
+
+    /**
+     * How much more generic mana (less, below 0) an ability costs now, and its
+     * mana cost with the colored mana added or taken off.
+     *
+     * @param int           $seat
+     * @param GameObject    $object
+     * @param array         $ability
+     * @param string        $mana
+     * @param string[]|null $targets Null before they are chosen.
+     *
+     * @return array{0: int, 1: string, 2: bool} The last: whether it cannot be brought below one mana.
+     */
+    private function abilityTax(int $seat, GameObject $object, array $ability, string $mana, ?array $targets): array
+    {
+        $changes = isset($ability['less']) ? [[$ability['less'], $object]] : [];
+        $equips = str_starts_with($ability['text'] ?? '', 'Equip') && ($ability['effects'][0]['type'] ?? '') === 'attach';
+        foreach ($this->permanents() as $permanent) {
+            foreach ($permanent->definition()->abilityCosts as $change) {
+                if (isset($change['of']) ? $this->selects($object, Selector::described($change['of']), $permanent->controller, $permanent)
+                    : $equips && $permanent->controller === $seat && ! (($change['other'] ?? false) && $permanent->id === $object->id)) {
+                    $changes[] = [$change, $permanent];
+                }
+            }
+        }
+        [$tax, $floor] = [0, false];
+        foreach ($changes as [$change, $asker]) {
+            [$generic, $more, $less] = $this->costChange($change, $seat, $asker, $object->id, $targets);
+            $tax += $generic;
+            $mana = self::lessColored($mana, $less, $tax).$more;
+            $floor = $floor || ($change['floor'] ?? false) && $generic < 0;
+        }
+
+        return [$tax, $mana, $floor];
+    }
+
+    /** What is left of a reduction that cannot bring a cost below one mana. */
+    private static function flooredTax(string $mana, int $tax, bool $floor): int
+    {
+        preg_match_all('/\{([^}]+)\}/', $mana, $symbols);
+        $generic = array_sum(array_map('intval', array_filter($symbols[1], 'ctype_digit')));
+
+        return $floor && $generic > 0 && array_filter($symbols[1], fn (string $symbol) => ! ctype_digit($symbol)) === [] ? max($tax, 1 - $generic) : $tax;
+    }
+
+    /** Takes colored mana off a cost: what it does not have in it is generic mana less (rule 118.7c). */
+    private static function lessColored(string $cost, string $colored, int &$tax): string
+    {
+        preg_match_all('/\{\w+\}/', $colored, $symbols);
+        foreach ($symbols[0] as $symbol) {
+            $at = strpos($cost, strtoupper($symbol));
+            if ($at === false) {
+                // `This effect reduces only the amount of colored mana you pay.`: not then.
+                $tax -= $symbol === strtoupper($symbol) ? 1 : 0;
+            } else {
+                $cost = substr_replace($cost, '', $at, strlen($symbol));
+            }
+        }
+
+        return $cost;
+    }
+}

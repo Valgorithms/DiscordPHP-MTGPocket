@@ -228,8 +228,6 @@ final class ControllerDamageTest extends GameTestCase
     public function testUnimplementedVariantsStayVisible(): void
     {
         foreach ([
-            'At the beginning of your upkeep, this creature deals 2 damage to you unless you pay {B}{B}.',
-            'At the beginning of your upkeep, if your opponents control no creatures, this creature deals 4 damage to you.',
             'This creature deals X damage to you.',
             'This creature deals damage to you equal to the number of cards in your hand.',
             'This creature deals 1 damage to you and each creature you control.',
