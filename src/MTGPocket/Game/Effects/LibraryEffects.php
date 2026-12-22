@@ -190,9 +190,12 @@ trait LibraryEffects
                 default => [$fx->target === null ? $fx->controller : (int) substr($fx->target, 2)],
             },
         };
+        $milled = [];
         foreach ($seats as $seat) {
             $this->mill($seat, $fx->amount);
+            array_push($milled, ...$this->lastMilled);
         }
+        $this->lastMilled = $milled;
     }
 
     /** `search` */

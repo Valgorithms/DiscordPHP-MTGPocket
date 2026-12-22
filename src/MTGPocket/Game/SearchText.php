@@ -279,6 +279,8 @@ trait SearchText
         $what = (string) preg_replace('/ that each have (?=mana value )/', ' with ', $what);
         if ($different > 0) {
             $found['different'] = true;
+        } elseif (preg_match('/^(.+?) with different (mana value|power)s$/', $what, $m)) {
+            [$what, $found['different']] = [$m[1], $m[2]];
         }
         if (preg_match('/^(.+) with total (mana value) (\d+) or less$/', $what, $m)) {
             [$what, $found['total']] = [$m[1], (int) $m[3]];
@@ -389,7 +391,15 @@ trait SearchText
         if (! preg_match('/^cards?$/', $words)) {
             $filter = preg_match('/^([A-Z][a-z]+) cards?$/', $words, $m) && ($type = self::subtypeOf($m[1])) !== null ? self::typeSelector($type) : null;
             if ($filter === null) {
-                $read = ObjectText::read($words, str_contains($words, ' the chosen '));
+                // `card with an odd mana value`, `legendary and/or enchantment cards`
+                $any = preg_match('/^cards? with /', $words) === 1;
+                $read = ObjectText::read($any ? "creature {$words}" : $words, str_contains($words, ' the chosen '));
+                if ($any && $read !== null) {
+                    $read['selector'] = (string) preg_replace('/^creature&/', '', $read['selector']);
+                } elseif ($read === null && preg_match('/^([a-z]+) (?:and\/or|or) ([a-z]+) (cards?)$/', $words, $m)) {
+                    $either = array_map(self::searchedKind(...), ["{$m[1]} {$m[3]}", "{$m[2]} {$m[3]}"]);
+                    $read = in_array(null, $either, true) || preg_grep('/&/', $either) !== [] ? null : ['selector' => implode('|', $either), 'rest' => '', 'noun' => 'card'];
+                }
                 $filter = $read === null || $read['rest'] !== '' || $read['noun'] !== 'card' || preg_match(self::MOVING, $read['selector']) || preg_match('/&(?:you|opp)$/', $read['selector']) ? null : $read['selector'];
             }
             if ($filter === null) {

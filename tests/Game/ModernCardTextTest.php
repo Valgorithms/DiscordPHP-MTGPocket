@@ -8482,7 +8482,9 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame($giant->id, end($game->players[0]->library), 'On top.');
         $game->cast(0, $this->put(0, 'Salvage Mill Lite', GameObject::HAND));
         $this->resolve();
-        $this->assertSame([GameObject::GRAVEYARD, GameObject::HAND], [$bears->zone, $giant->zone], 'The milled Hill Giant has the higher mana value.');
+        $this->assertEqualsCanonicalizing([$bears->id, $giant->id], $game->choiceAwaiting()['eligible'], 'Their choice, of what was there and what was milled.');
+        $game->take(0, [$giant->id]);
+        $this->assertSame([GameObject::GRAVEYARD, GameObject::HAND], [$bears->zone, $giant->zone]);
     }
 
     public function testXPumpsCountedAndAttackingCreatures(): void
@@ -9310,6 +9312,9 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame([], $game->players[0]->hand);
         $game->cast(0, $this->put(0, 'Dig Up Lite', GameObject::HAND));
         $this->resolve();
+        $forests = $game->choiceAwaiting()['eligible'];
+        $this->assertNotContains($plains, $forests);
+        $game->take(0, [$forests[0]]);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($plains));
         $this->assertSame(['Forest'], array_map(fn (int $id) => $game->objects[$id]->name(), $game->players[0]->hand), 'One of the milled Forests.');
     }

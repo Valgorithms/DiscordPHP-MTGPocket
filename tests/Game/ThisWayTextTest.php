@@ -321,6 +321,10 @@ final class ThisWayTextTest extends GameTestCase
             $this->onTop($one);
             $other = $this->onTop($two);
             $id = $this->casts($text, [], 'Creature', 0, ['power' => '1', 'toughness' => '1']);
+            if ($counters === 0) {
+                $this->game->take(0, [$other]);
+                $this->settle();
+            }
             $this->assertSame([$counters, $counters === 1 ? GameObject::GRAVEYARD : GameObject::HAND], [$this->counters($id), $this->zone($other)]);
         }
     }

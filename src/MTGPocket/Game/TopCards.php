@@ -51,6 +51,9 @@ trait TopCards
         // `… with mana value X or less`: the X it says, or the one that was paid.
         $x = is_array($effect['until']['count'] ?? $effect['count']) ? $count : $fx->x;
         $library = array_reverse($this->players[$owner]->library);
+        // `If you sacrificed a permanent this way, return another permanent card …`
+        $others = ($effect['other'] ?? false) ? [$fx->source->id, ...array_map(fn (GameObject $one) => $one->id, $this->done('sacrificed', '{any}', $fx->controller))] : [];
+        $grave = $effect['how'] === 'grave' ? array_values(array_filter(($effect['milled'] ?? false) || ($effect['any'] ?? false) ? array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players))) : $this->players[$owner]->graveyard, fn (int $id) => ! in_array($id, $others, true) && (! ($effect['milled'] ?? false) || in_array($id, $this->lastMilled, true)))) : null;
         $hits = [];
         if (isset($effect['until'])) {
             $cards = [];
@@ -64,13 +67,13 @@ trait TopCards
                 }
             }
         } else {
-            $cards = array_slice($library, 0, $count);
+            $cards = $grave ?? array_slice($library, 0, $count);
         }
         // `… until you reveal a nonland card. … that card's mana value`: that one's; else the first there is.
         $about = isset($effect['until']) ? $hits : $cards;
         $names = implode(', ', array_map(fn (int $id) => $this->objects[$id]->printed()->name, $cards));
         $whose = $seat === $owner ? 'their library' : "{$this->players[$owner]->name}'s library";
-        if ($cards !== []) {
+        if ($cards !== [] && $grave === null) {
             $many = count($cards) === 1 ? 'the top card' : 'the top '.count($cards).' cards';
             $this->log(match ($effect['how']) {
                 'look' => "{$this->players[$seat]->name} looks at {$many} of {$whose}.",
@@ -136,6 +139,7 @@ trait TopCards
                 $state['acts'][0]['slots'] = $act['slots'] = array_map(fn (array $slot) => $this->countedSlot($slot, $fx, $state['x']), $act['slots']);
                 $picked = array_values(array_filter($left, fn (int $id) => $this->mayGo($id, $act['to'], $act) && array_filter($act['slots'], fn (array $slot) => $this->fitsSearch($this->objects[$id], $slot)) !== []));
                 $most = min(count($picked), array_sum(array_map(fn (array $slot) => $slot['count'] === 'any' ? 999 : max(0, (int) $slot['count']), $act['slots'])));
+                $most = count($act['slots']) > 1 ? min($most, $this->slotsFilled($picked, $act['slots'])) : $most;
                 if ($act['random'] ?? false) {
                     $picked = array_slice($this->random()->shuffleArray($picked), 0, $most);
                 } elseif (! ($act['every'] ?? false) && $most > 0 && ($may || $most < count($picked) || $act['to'] === 'top' && $most > 1)) {
@@ -350,7 +354,7 @@ trait TopCards
         $message = 'Invalid saved choice of top cards.';
         $state = $choice['top'];
         $ids = fn (mixed $list) => is_array($list) && array_is_list($list) && array_filter($list, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) === [];
-        if ($this->stage !== self::PLAYING || ! is_array($state) || ($state['type'] ?? null) !== 'top_cards' || ! in_array($state['how'] ?? null, ['look', 'reveal', 'exile'], true)
+        if ($this->stage !== self::PLAYING || ! is_array($state) || ($state['type'] ?? null) !== 'top_cards' || ! in_array($state['how'] ?? null, ['look', 'reveal', 'exile', 'grave'], true)
             || ! isset($this->players[$state['by'] ?? -1], $this->players[$state['of'] ?? -1]) || ($choice['seat'] ?? null) !== $state['by']
             || ! $ids($state['cards'] ?? null) || ! $ids($state['seen'] ?? null) || ! $ids($state['hits'] ?? null) || ! $ids($state['took'] ?? null) || ! is_array($state['acts'] ?? null) || ! array_is_list($state['acts'])
             || ($choice['cards'] ?? null) !== $state['cards'] || $state['cards'] === [] || array_diff($state['cards'], $state['seen']) !== []
@@ -360,7 +364,11 @@ trait TopCards
             throw new GameException($message);
         }
         foreach ($state['cards'] as $id) {
-            if ($this->objects[$id]->owner !== $state['of'] || $this->objects[$id]->zone !== ($state['how'] === 'exile' ? GameObject::EXILE : GameObject::LIBRARY)) {
+            if ($this->objects[$id]->owner !== $state['of'] && $state['how'] !== 'grave' || $this->objects[$id]->zone !== match ($state['how']) {
+                'exile' => GameObject::EXILE,
+                'grave' => GameObject::GRAVEYARD,
+                default => GameObject::LIBRARY,
+            }) {
                 throw new GameException($message);
             }
         }

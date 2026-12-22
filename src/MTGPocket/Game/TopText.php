@@ -55,7 +55,7 @@ trait TopText
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of )";
+    private const string TOP_STARTS = "(?:look at (?:your graveyard|a graveyard|other cards in your graveyard|the milled cards)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))";
 
     /**
      * Several sentences about the same cards as the one they are.
@@ -67,6 +67,13 @@ trait TopText
     private static function topTogether(array $sentences): array
     {
         $sentences = array_merge([], ...array_map(fn (string $sentence) => explode("\n", self::faceDownWords($sentence)), $sentences));
+        foreach ($sentences as $i => $sentence) {
+            // Only what follows makes one of what is taken from a graveyard and what is said about it; see topEffects().
+            $said = self::graveyardWords($sentence, $sentences[$i - 1] ?? '');
+            if ($said !== $sentence && isset($sentences[$i + 1]) && preg_match('/^(?:then |it |that |if you (?:do|don\'t|can\'t)\\b|they |sacrifice it|exile it)/i', $sentences[$i + 1]) || $said !== $sentence && str_contains($said, 'milled cards')) {
+                $sentences[$i] = $said;
+            }
+        }
         for ($i = 0; $i < count($sentences) - 1; $i++) {
             if (! preg_match('/^(.*?)\b('.self::TOP_STARTS.'.+)$/i', $sentences[$i], $m) || str_contains($sentences[$i], '"')) {
                 continue;
@@ -82,6 +89,35 @@ trait TopText
         }
 
         return $sentences;
+    }
+
+    /**
+     * `Mill three cards, then return a creature card from your graveyard to
+     * the battlefield.`: nothing is a target, so the card is chosen as that
+     * happens, among all there are, as cards from the top of a library are.
+     *
+     * @param string $sentence
+     * @param string $before   The sentence before, which `them` can be about.
+     *
+     * @return string
+     */
+    private static function graveyardWords(string $sentence, string $before = ''): string
+    {
+        $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
+        $where = '(?:from (?<whose>your|a) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way))';
+        if (! preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?(?:you )?(?:return|put) {$what} {$where} (?:to|onto|into|on) (?<to>.+)$/is", $sentence, $m)) {
+            return $sentence;
+        }
+        // Whatever is in the graveyard of someone else is theirs, but on the battlefield.
+        if ($m['whose'] === 'a' && ! preg_match('/^the battlefield\b.* under your control\b/', $m['to'])) {
+            return $sentence;
+        }
+        if (($m['milled'] ?? '') !== '' && ! preg_match('/\bmills? /i', str_contains($m['milled'], 'mill') ? 'mill ' : $m['start'].$before)) {
+            return $sentence;
+        }
+        $to = preg_match('/^(?:your hand|the battlefield)\b/', $m['to'], $goes) ? ($goes[0] === 'your hand' ? 'into ' : 'onto ').$m['to'] : (str_starts_with($m['to'], 'top') || str_starts_with($m['to'], 'the') ? "on {$m['to']}" : null);
+
+        return $to === null ? $sentence : $m['start'].'look at '.(($m['milled'] ?? '') === '' ? (stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '')."{$m['whose']} graveyard" : 'the milled cards').'. '.($m['may'] === '' ? 'Put' : 'You may put')." ".preg_replace('/^another /', 'a ', $m['what'])." from among them {$to}";
     }
 
     /**
@@ -106,7 +142,7 @@ trait TopText
      */
     private static function topEffects(string $sentence): ?array
     {
-        $sentence = self::faceDownWords($sentence);
+        $sentence = self::graveyardWords(self::faceDownWords($sentence));
         if (($found = self::topCards($sentence)) !== null) {
             return $found;
         }
@@ -155,6 +191,10 @@ trait TopText
                 return null;
             }
             $top = ['type' => 'top', 'how' => strtolower($m['how']), 'until' => $kind + ['count' => $count]];
+        } elseif (preg_match('/^look at (your graveyard|a graveyard|other cards in your graveyard|the milled cards)(\..+)$/i', $text, $m)) {
+            // See graveyardWords().
+            $m = ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $m[2], 'grave' => explode(' ', strtolower($m[1]))[0]];
+            $top = ['type' => 'top', 'how' => 'grave', 'count' => 0] + ['your' => [], 'a' => ['any' => true], 'the' => ['milled' => true], 'other' => ['other' => true]][$m['grave']];
         } else {
             return null;
         }
@@ -228,7 +268,7 @@ trait TopText
                     $waits = $fits = $m[1] === '' ? ['kin' => true] : self::topKind($m[1]);
                 } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card)s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
                     $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && $acts[$last]['to'] === 'stay' ? ['when' => 'took'] : []);
-                } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not)(?: (?:put|reveal|exile|play) .+?)?, /i', $then, $m)) {
+                } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not|can\'t)(?: (?:put|reveal|exile|play) .+?)?, |^if you put no cards into your hand this way, /i', $then, $m)) {
                     $waits = ['when' => 'none'];
                 } elseif ($chosen && ($acts[$last]['may'] ?? false) && preg_match('/^if (?:you|they) do, /i', $then, $m)) {
                     $waits = ['when' => 'took'];
