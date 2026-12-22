@@ -90,6 +90,7 @@ trait HappeningText
         ['is dealt (?<how>combat |noncombat |excess |excess noncombat )?damage', 'one:hurt'],
         ['becomes tapped', 'one:tapped'],
         ['becomes untapped', 'one:untapped'],
+        ['is tapped for mana', 'one:produced'],
         ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls)?', 'one:targeted'],
         ['has an ability activated', 'one:activated'],
         ['is turned face up', 'one:shown'],
@@ -121,6 +122,8 @@ trait HappeningText
         ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
+        ['tap CARDNAME for mana', 'one:produced', ['is' => 'self']],
+        ['tap (?<object>.+) for mana', 'one:produced'],
         ['draw a card', 'did:drew'],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
@@ -199,6 +202,12 @@ trait HappeningText
         }
         for ($at = strpos($line, ', '); $at !== false; $at = strpos($line, ', ', $at + 1)) {
             if (($said = self::eventSaid(substr($line, strlen($m[0]), $at - strlen($m[0])))) !== null && self::happeningDoes($line, $said, substr($line, $at + 2), $result)) {
+                return true;
+            }
+            // `that land doesn't untap during its controller's next untap step`: what is done to a creature is done to any permanent.
+            if ($said !== null && str_starts_with($said['event'], 'one:') && ! preg_match('/^one:(?:cast|activated)$/', $said['event'])
+                && ($does = (string) preg_replace("/\\bthat (?:land|artifact|enchantment|permanent)\\b(?!'s)/", 'that creature', substr($line, $at + 2), count: $times)) !== '' && $times > 0 && ! str_contains($does, 'target')
+                && self::happeningDoes($line, $said, $does, $result)) {
                 return true;
             }
         }
@@ -370,7 +379,7 @@ trait HappeningText
         }
         if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
             $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
-            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^(cast|draw|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', '$1'], $m[3]);
+            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', '$1'], $m[3]);
 
             return self::doing($does, $by);
         }

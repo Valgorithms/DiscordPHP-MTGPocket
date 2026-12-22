@@ -119,9 +119,9 @@ trait ManaSources
      * @param bool   $convoke   Untapped creatures can be tapped for {1} or one mana of their color (rule 702.51).
      * @param bool   $improvise Untapped artifacts can be tapped for {1} (rule 702.126).
      *
-     * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, ways: array<int, array>, limited: array<int, int>, riders: string[]}|null
+     * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, ways: array<int, array>, limited: array<int, int>, riders: string[], mana: int[]}|null
      *         `ways` are those of {@see ManaText} its sources are used in, `limited` how much is taken from which limited
-     *         mana in the pool, and `riders` what the mana does to the spell.
+     *         mana in the pool, `riders` what the mana does to the spell, and `mana` what is tapped for mana.
      */
     private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false): ?array
     {
@@ -188,13 +188,15 @@ trait ManaSources
                         }
                     }
                 }
+                // Convoking with a creature is not tapping it for mana.
+                $mana = array_keys(array_filter($chosen, fn (array $way) => ! ($way['convoke'] ?? false) && ! ($way['noTap'] ?? false)));
                 $ways = array_filter($chosen, fn (array $way, int $id) => isset($this->objects[$id]->definition()->manaAbility['ways']) && ! ($way['convoke'] ?? false), ARRAY_FILTER_USE_BOTH);
 
                 $from = implode('', array_map(fn (int $id) => ($chosen[$id]['convoke'] ?? false) ? '' : self::makesManaAs($this->objects[$id]), $plan['from']));
                 unset($plan['from']);
                 $plan['spent'] .= $from === '' ? '' : ":{$from}";
 
-                return $plan + ['life' => $total, 'ways' => $ways, 'riders' => $riders];
+                return $plan + ['life' => $total, 'ways' => $ways, 'riders' => $riders, 'mana' => $mana];
             }
         }
 
@@ -375,13 +377,7 @@ trait ManaSources
         $lantern = array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands tap for any color')) !== [];
         // `{T}, Tap an untapped creature you control: Add …`: one creature without a mana ability for each.
         $helpers = null;
-        // `Whenever you tap a land for mana, add {G}.`, with who says it.
-        $tapping = [];
-        foreach ($this->permanents($seat) as $object) {
-            foreach (preg_grep('/^tapping /', $this->keywords($object)) as $keyword) {
-                $tapping[] = [$keyword, $object];
-            }
-        }
+        $tapping = $this->whatTappingDoes($seat);
         foreach ($this->permanents($seat) as $object) {
             $ability = $this->manaOf($object);
             if ($lantern && $object->definition()->isLand() && ($ability === null || (($ability['count'] ?? 0) === 1 && ! isset($ability['fixed']) && ! ($ability['filter'] ?? false) && ! ($ability['noTap'] ?? false) && ! ($ability['sacrifice'] ?? false)))) {
@@ -434,7 +430,7 @@ trait ManaSources
             return [];
         }
         if (isset($ability['filterAs'])) {
-            return array_map(fn (array $made) => ['filterAs' => $made] + $ability, $this->readyWays($ability['filterAs'], $object, $seat, $tapping, $helpers));
+            return array_map(fn (array $made) => ['filterAs' => $made] + $ability, $this->readyWays($ability['filterAs'], $object, $seat, ($ability['noTap'] ?? false) ? [] : $tapping, $helpers));
         }
         if (($ability['chosen'] ?? false) && $object->chosen !== null) {
             $ability['colors'] = [$object->chosen];
@@ -474,10 +470,7 @@ trait ManaSources
             }
             unset($ability['withCreature']);
         }
-        $extra = ($ability['noTap'] ?? false) || $ability['count'] === 0 ? [] : $this->extraMana($object, $tapping);
-        if ($extra !== []) {
-            return $this->withExtra($ability, $extra);
-        }
+        $ways = [$ability];
         // `Add two mana of different colors.`: each two of them.
         if ($ability['different'] ?? false) {
             unset($ability['different']);
@@ -487,78 +480,165 @@ trait ManaSources
                     $ways[] = ['fixed' => [[$one], [$other]], 'colors' => [$one, $other]] + $ability;
                 }
             }
-
+        }
+        if (($ability['noTap'] ?? false) || $ability['count'] === 0) {
             return $ways;
         }
+        $taps = $this->tappedFor($object, $tapping);
 
-        return [$ability];
+        return $taps === self::ONLY_TAPPED ? $ways : array_merge(...array_map(fn (array $way) => self::asTapped($way, $taps), $ways));
+    }
+
+    /** Nothing, for {@see tappedFor()}. */
+    private const array ONLY_TAPPED = ['makes' => null, 'one' => false, 'times' => 1, 'adds' => []];
+
+    /**
+     * What is said of permanents a player taps for mana, and who says it; see {@see ManaText::tappingMakes()}.
+     *
+     * @param int $seat
+     *
+     * @return array<int, array{0: string, 1: GameObject}>
+     */
+    private function whatTappingDoes(int $seat): array
+    {
+        $tapping = [];
+        foreach ($this->rulers() as $ruler) {
+            foreach (preg_grep('/^tapping /', $this->keywords($ruler)) ?: [] as $keyword) {
+                if ($ruler->controller === $seat || str_starts_with($keyword, 'tapping each ')) {
+                    $tapping[] = [$keyword, $ruler];
+                }
+            }
+        }
+
+        return $tapping;
     }
 
     /**
-     * What other permanents add when one is tapped for mana, each with the colors it can be:
-     * `Whenever enchanted land is tapped for mana, its controller adds an additional {G}.`
+     * The effects of a mana ability that is activated by itself, for its {T}: what tapping its permanent does goes with them.
+     *
+     * @param array[]    $effects
+     * @param GameObject $object
+     *
+     * @return array[]
+     */
+    private function tappedByHand(array $effects, GameObject $object): array
+    {
+        $taps = $this->tappedFor($object, $this->whatTappingDoes($object->controller));
+
+        return $taps === self::ONLY_TAPPED ? $effects : array_map(fn (array $effect) => in_array($effect['type'], ['mana', 'add_mana'], true) ? ['tapped' => $taps + ['made' => []]] + $effect : $effect, $effects);
+    }
+
+    /**
+     * What becomes of the mana of a permanent that is tapped for it, by what others say:
+     * `Whenever enchanted land is tapped for mana, its controller adds an additional {G}.`,
+     * `If you tap a permanent for mana, it produces twice as much of that mana instead.`
      *
      * @param GameObject $object
      * @param array[]    $tapping See {@see readyWays()}.
      *
-     * @return array<int, string[]|string> `same` for one of a type the tapped permanent makes, `C if C` for {C} when it makes some.
+     * @return array{makes: string[]|null, one: bool, times: int, adds: array<int, array{if: string|null, adds: string[]|string}>}
+     *     `makes` are the colors it makes instead, `one` of them alone; `adds` is what is added, each with the colors it can be,
+     *     or `same` for one of a type it makes, `if` it makes some of that color.
      */
-    private function extraMana(GameObject $object, array $tapping): array
+    private function tappedFor(GameObject $object, array $tapping): array
     {
-        $extra = [];
-        foreach ($tapping as [$keyword, $permanent]) {
-            preg_match('/^tapping (\{.+\}) (for C )?adds (\w+)$/', $keyword, $m);
-            if ($this->objectFits($object, $m[1], null, $permanent)) {
-                array_push($extra, ...match (true) {
-                    $m[2] !== '' => ['C if C'],
-                    $m[3] === 'same' => ['same'],
-                    default => array_map(fn (string $color) => [$color], str_split($m[3])),
-                });
+        $taps = self::ONLY_TAPPED;
+        $colors = fn (string $word, GameObject $from): array => match ($word) {
+            'any' => ColorIdentity::ORDER,
+            'chosen' => [$from->chosen ?? 'C'],
+            default => [$word],
+        };
+        foreach ($tapping as [$keyword, $from]) {
+            if (! preg_match('/^tapping (?:each )?(?<what>\{[^{}]+\}) (?:if \{(?<if>.+)\} )?(?:for (?<for>C|chosen) )?(?<does>adds|times|makes) (?<made>.+)$/', $keyword, $m)
+                || ! $this->objectFits($object, $m['what'], null, $from) || $m['if'] !== '' && ! $this->conditionMet($m['if'], $from, $from->controller)) {
+                continue;
+            }
+            if ($m['does'] === 'times') {
+                $taps['times'] *= (int) $m['made'];
+            } elseif ($m['does'] === 'makes') {
+                [$made, $one] = explode(' ', $m['made']) + [1 => null];
+                [$taps['makes'], $taps['one']] = [$colors($made, $from), $taps['one'] || $one !== null];
+            } else {
+                foreach (explode(' ', $m['made']) as $word) {
+                    $taps['adds'][] = ['if' => $m['for'] === '' ? null : $colors($m['for'], $from)[0], 'adds' => $word === 'same' ? 'same' : $colors($word, $from)];
+                }
             }
         }
         foreach ($object->definition()->isLand() ? $this->battlefield : [] as $id) {
             if ($this->objects[$id]->attachedTo === $object->id) {
-                foreach ($this->keywords($this->objects[$id]) as $keyword) {
-                    if (preg_match('/^enchanted land adds (\w+)$/', $keyword, $m)) {
-                        array_push($extra, ...($m[1] === 'any' ? [['W', 'U', 'B', 'R', 'G']] : array_map(fn (string $color) => [$color], str_split($m[1] === 'chosen' ? $this->objects[$id]->chosen ?? 'C' : $m[1]))));
+                foreach (preg_grep('/^enchanted land adds /', $this->keywords($this->objects[$id])) ?: [] as $keyword) {
+                    foreach (explode(' ', substr($keyword, strlen('enchanted land adds '))) as $word) {
+                        $taps['adds'][] = ['if' => null, 'adds' => $word === 'same' ? 'same' : $colors($word, $this->objects[$id])];
                     }
                 }
             }
         }
 
-        return $extra;
+        return $taps;
     }
 
     /**
-     * The ways to use a mana ability with what tapping its permanent adds.
+     * The ways to use a mana ability with what tapping its permanent does.
      *
-     * @param array                       $ability
-     * @param array<int, string[]|string> $extra See {@see extraMana()}.
+     * @param array $ability
+     * @param array $taps    See {@see tappedFor()}.
      *
      * @return array[]
      */
-    private function withExtra(array $ability, array $extra): array
+    private static function asTapped(array $ability, array $taps): array
     {
-        $asks = array_filter($extra, is_string(...)) !== [];
-        // One of any color is a way for each of them when the rest depends on it.
-        $colors = ($ability['same'] ?? false) || $asks && ! isset($ability['fixed']) ? $ability['colors'] : [null];
+        if ($taps['makes'] !== null) {
+            $count = $taps['one'] ? 1 : max($ability['count'], count($ability['fixed'] ?? []));
+            $ability = ['count' => $count, 'colors' => $taps['makes']] + ($count > 1 && count($taps['makes']) > 1 ? ['same' => true] : []) + array_diff_key($ability, ['fixed' => 1, 'same' => 1, 'pain' => 1]);
+        }
+        $made = $ability['fixed'] ?? array_fill(0, $ability['count'], $ability['colors']);
+        $asks = $taps['times'] > 1 || array_filter($taps['adds'], fn (array $more) => $more['if'] !== null || $more['adds'] === 'same') !== [];
+        $all = match (true) {
+            // One of any color is a way for each of them when the rest depends on it.
+            $ability['same'] ?? false => array_map(fn (string $color) => array_fill(0, count($made), [$color]), $ability['colors']),
+            $asks => self::eachColor($made),
+            default => [$made],
+        };
         $ways = [];
-        foreach ($colors as $color) {
-            $fixed = $color === null ? $ability['fixed'] ?? array_fill(0, $ability['count'], $ability['colors']) : array_fill(0, $ability['count'], [$color]);
-            $made = array_values(array_unique(array_merge(...$fixed)));
-            foreach ($extra as $more) {
-                if (is_array($more) || $more === 'same' || in_array('C', $made, true)) {
-                    $fixed[] = match ($more) {
-                        'same' => $made,
-                        'C if C' => ['C'],
-                        default => $more,
-                    };
+        foreach ($all as $fixed) {
+            $types = array_values(array_unique(array_merge(...$fixed)));
+            // Each as often as it is made: that is what is tapped for, before anything else adds to it.
+            $fixed = array_merge(...array_fill(0, $taps['times'], $fixed));
+            foreach ($taps['adds'] as ['if' => $if, 'adds' => $more]) {
+                if ($if === null || in_array($if, $types, true)) {
+                    $fixed[] = $more === 'same' ? $types : $more;
                 }
             }
             $ways[] = ['fixed' => $fixed, 'count' => count($fixed), 'colors' => array_values(array_unique(array_merge(...$fixed)))] + array_diff_key($ability, ['same' => true]);
         }
 
         return $ways;
+    }
+
+    /**
+     * Mana that can be of several colors, as each it can be; which comes first does not matter.
+     *
+     * @param string[][] $mana The colors each of it can be.
+     *
+     * @return string[][][]
+     */
+    private static function eachColor(array $mana): array
+    {
+        $all = ['' => []];
+        foreach ($mana as $colors) {
+            $next = [];
+            foreach ($all as $made) {
+                foreach ($colors as $color) {
+                    $with = [...$made, [$color]];
+                    $key = array_merge(...$with);
+                    sort($key);
+                    $next[implode('', $key)] = $with;
+                }
+            }
+            $all = $next;
+        }
+
+        return array_values($all);
     }
 
     /**

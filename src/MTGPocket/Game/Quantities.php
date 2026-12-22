@@ -220,6 +220,10 @@ trait Quantities
         if (preg_match('/^(.+) less (.+)$/', $count, $m)) {
             return $of($m[1]) - $of($m[2]);
         }
+        // `the difference between its power and toughness`
+        if (preg_match('/^(.+) versus (.+)$/', $count, $m)) {
+            return abs($of($m[1]) - $of($m[2]));
+        }
         if (preg_match('/^(\d+) \* (.+)$/', $count, $m)) {
             return (int) $m[1] * $of($m[2]);
         }

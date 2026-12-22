@@ -59,6 +59,7 @@ final class TextParser
     use ConditionText;
     use CostText;
     use DescribedText;
+    use DifferenceText;
     use QuotedText;
     use CombatText;
     use CopyText;
@@ -483,6 +484,8 @@ final class TextParser
         ], ['Choose $2. CARDNAME $1 to its controller$3its $4.', 'Choose $2. CARDNAME $1 to its controller.', '$1 it was under your control', "$1 it was under an opponent's control"], $lines);
         // A flip card that comes back `flipped`, and `that graveyard` of the only opponent.
         $lines = preg_replace(['/\b(return it to the battlefield) flipped\b/', '/(?<=from an opponent\'s graveyard\. If )no cards are in that graveyard/'], ["$1 transformed under its owner's control", "there are no cards in your opponents' graveyards"], $lines);
+        // `they exile cards from their hand equal to …`
+        $lines = preg_replace('/\b(exiles?) cards from (your|their) hand equal to ([^.]+)\./', '$1 X cards from $2 hand, where X is $3.', array_map(self::withDifference(...), $lines));
         // `Kicker {G} and/or {1}{U}`: read as one kicker paying both, so either kicker's `if it was kicked with its {G} kicker` happens.
         foreach ($lines as $index => $line) {
             if (preg_match('/^Kicker '.self::COST.' and\/or '.self::COST.'$/', $line, $both)) {
@@ -780,16 +783,10 @@ final class TextParser
 
                 continue;
             }
-            // Wild Growth / Fertile Ground: `Whenever enchanted land is tapped for mana, its controller adds an additional {G}.`; see Game::manaSources().
-            if (! $spell && ($result['aura']['enchant'] ?? null) !== null && preg_match('/^Whenever enchanted land is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+|one mana of any colou?r)\.$/', $line, $match)) {
-                preg_match_all('/\{([WUBRGC])\}/', $match[1], $symbols);
-                $result['keywords'][] = 'enchanted land adds '.($symbols[1] === [] ? 'any' : implode('', $symbols[1]));
-
-                continue;
-            }
-            // Utopia Sprawl: `…, its controller adds an additional one mana of the chosen color.`
-            if (! $spell && str_starts_with((string) $result['chooses'], 'color') && preg_match('/^Whenever enchanted (?:land|Plains|Island|Swamp|Mountain|Forest) is tapped for mana, its controller adds an additional one mana of the chosen color\.$/', $line)) {
-                $result['keywords'][] = 'enchanted land adds chosen';
+            // Wild Growth, Utopia Sprawl: `Whenever enchanted land is tapped for mana, its controller adds an additional {G}.`; see ManaSources::extraMana().
+            if (! $spell && ($result['aura']['enchant'] ?? null) !== null && preg_match('/^Whenever enchanted (?:land|Plains|Island|Swamp|Mountain|Forest) is tapped for mana, its controller adds (an additional .+)\.$/', $line, $match)
+                && ($more = self::moreMana($match[1])) !== null && (! str_contains($more, 'chosen') || str_starts_with((string) $result['chooses'], 'color'))) {
+                $result['keywords'][] = "enchanted land adds {$more}";
 
                 continue;
             }
@@ -799,8 +796,8 @@ final class TextParser
             if (! $spell && self::goingElsewhere($line, $result)) {
                 continue;
             }
-            if (! $spell && ($more = self::tappingAdds($line)) !== null) {
-                $result['keywords'][] = $more;
+            if (! $spell && ($more = self::tappingMakes($line)) !== null) {
+                array_push($result['keywords'], ...$more);
 
                 continue;
             }

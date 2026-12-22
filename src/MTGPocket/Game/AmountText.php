@@ -111,14 +111,17 @@ trait AmountText
         if (($much = self::amountDone($text)) !== null) {
             return $much;
         }
+        if (($apart = self::apart($text)) !== null) {
+            return $apart;
+        }
         if (isset(self::QUANTITIES[$text])) {
             return self::QUANTITIES[$text];
         }
         if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
             return $spent;
         }
-        if (preg_match('/^(.+) minus (one|two)$/', $text, $m)) {
-            return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - ".($m[2] === 'one' ? 1 : 2);
+        if (preg_match('/^(.+) minus (\w+)$/', $text, $m) && is_int($n = self::amount($m[2]))) {
+            return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - {$n}";
         }
         // `your starting life total minus your life total`
         if (preg_match('/^(.+) minus (.+)$/', $text, $m) && ($of = self::quantity($m[1])) !== null && ($less = self::quantity($m[2])) !== null && ! preg_match('/ [-+*] | less /', $of.$less)) {
@@ -592,7 +595,7 @@ trait AmountText
             $text = (string) preg_replace("/\\bthat (?:creature|permanent|artifact|enchantment|land|card|token)'s (power|toughness|mana value)\\b/", "THAT's \$1", $text);
             // `… put X +1/+1 counters on it, where X is its power.`: with nothing else named, "it" is the other one.
             if (! str_contains($text, 'CARDNAME')) {
-                $text = (string) preg_replace('/(?<=where X is |equal to )its (power|toughness|mana value)\b/', "THAT's \$1", $text);
+                $text = (string) preg_replace('/(?<=where X is |equal to |the difference between )its (power|toughness|mana value)\b/', "THAT's \$1", $text);
             }
         }
         if (preg_match(self::ABOUT_ONE, $event) || preg_match(self::ABOUT_SPELL, $event)) {

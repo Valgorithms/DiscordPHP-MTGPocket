@@ -207,10 +207,10 @@ trait PlayerEffects
 
             return;
         }
-        $this->addsMana(array_fill(0, $how === 'one' ? $fx->amount : 1, $said ?? $colors[0]), $fx);
         $left = $how === 'one' ? 0 : $fx->amount - 1;
+        $made = $this->addsMana(array_fill(0, $how === 'one' ? $fx->amount : 1, $said ?? $colors[0]), $fx, $left <= 0);
         if ($left > 0) {
-            $then = ['amount' => $left, 'colors' => $how === 'other' ? array_values(array_diff($colors, [$said])) : $colors] + array_diff_key($fx->effect, ['said' => true, 'among' => true]);
+            $then = ($made === [] ? [] : ['tapped' => ['made' => $made] + $fx->effect['tapped']]) + ['amount' => $left, 'colors' => $how === 'other' ? array_values(array_diff($colors, [$said])) : $colors] + array_diff_key($fx->effect, ['said' => true, 'among' => true]);
             $this->nextSteps[] = [$then, null];
         }
     }
@@ -220,18 +220,34 @@ trait PlayerEffects
      *
      * @param string[]      $mana
      * @param EffectContext $fx
+     * @param bool          $all  Whether that is the last of it.
      *
-     * @return void
+     * @return string[] What was tapped for so far, when others say something of that; see ManaSources::tappedByHand().
      */
-    private function addsMana(array $mana, EffectContext $fx): void
+    private function addsMana(array $mana, EffectContext $fx, bool $all = true): array
     {
         $player = $this->players[$fx->controller];
+        $made = [];
+        if (($taps = $fx->effect['tapped'] ?? null) !== null && $mana !== []) {
+            // `it produces {B} instead of any other type and amount`; one of any color stays what was chosen.
+            $mana = count($taps['makes'] ?? []) === 1 ? array_fill(0, count($mana), $taps['makes'][0]) : $mana;
+            $mana = $taps['one'] ? array_slice($mana, 0, $taps['made'] === [] ? 1 : 0) : $mana;
+            $made = [...$taps['made'], ...$mana];
+            $mana = array_merge(...array_fill(0, $taps['times'], $mana));
+            foreach ($all ? $taps['adds'] : [] as ['if' => $if, 'adds' => $more]) {
+                if ($if === null || in_array($if, $made, true)) {
+                    $this->nextSteps[] = [['type' => 'mana', 'amount' => 1, 'colors' => $more === 'same' ? array_values(array_unique($made)) : $more, 'how' => 'one'], null];
+                }
+            }
+        }
         ['only' => $only, 'riders' => $riders, 'stays' => $stays] = $fx->effect + ['only' => null, 'riders' => [], 'stays' => false];
         foreach (array_count_values($mana) as $type => $amount) {
             $only === null && $riders === [] && ! $stays ? $player->manaPool->add((string) $type, $amount)
                 : $player->manaPool->addLimited((string) $type, $amount, $fx->source->id, $only, $riders, $stays);
         }
         $this->log("{$player->name} adds ".implode('', array_map(fn (string $type) => "{{$type}}", $mana)).'.');
+
+        return $made;
     }
 
     /** `double_mana`: `Double the amount of each type of unspent mana you have.` */

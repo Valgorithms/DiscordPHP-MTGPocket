@@ -2427,6 +2427,10 @@ final class Game
                 $this->objects[$source]->used[-1] = $this->turn;
             }
         }
+        // `Whenever a player taps a land for mana, …`
+        foreach ($payment['mana'] ?? [] as $source) {
+            $this->tell('one:produced', $seat, $this->objects[$source]);
+        }
         // A Treasure is sacrificed for its mana.
         foreach ($payment['tap'] as $source) {
             $ability = $used($source);
@@ -7161,6 +7165,12 @@ final class Game
             $this->tookOff($cost['remove'][0], $cost['remove'][1], $seat);
         }
 
+        $mana = self::isManaAbility($ability);
+        if ($mana && ($cost['tap'] ?? false)) {
+            $effects = $this->tappedByHand($effects, $object);
+            $this->tell('one:produced', $seat, $object);
+        }
+
         if (self::isSpecialAction($ability)) {
             if ($ability['effects'][0]['type'] === 'open_door') {
                 $this->passes = 0;
@@ -7194,7 +7204,6 @@ final class Game
             'spent' => $this->spentOnThis,
             'how' => ['activated', ...$how = [...(isset($cost['loyalty']) ? ['loyalty'] : []), ...($ability['exhaust'] ?? false ? ['exhaust'] : []), ...($ability['boast'] ?? false ? ['boast'] : []), ...(str_starts_with($ability['text'], 'Outlast') ? ['outlast'] : [])]],
         ], $targets, 'is activated', $object->name().'*'.($crew === [] ? '' : ' (crew '.implode(', ', array_map(fn (int $c) => $this->objects[$c]->name(), $crew)).')'), frozenTargets: $targets);
-        $mana = self::isManaAbility($ability);
         $this->whileCaused($committed, function () use ($targets, $seat, $object, $how, $mana): void {
             $this->targetedTriggers($targets, $seat);
             if ($mana) {
