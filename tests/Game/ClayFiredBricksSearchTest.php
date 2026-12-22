@@ -304,7 +304,7 @@ final class ClayFiredBricksSearchTest extends GameTestCase
         $card['text'] = str_replace('basic Plains', $wording, $card['text']);
         $definition = new CardDefinition($card);
         $this->assertSame([], $definition->unsupported);
-        $this->assertContains($filter, array_column($definition->triggersOn('enters')[0]['effects'], 'filter'));
+        $this->assertContains($filter, array_map(fn (array $effect) => $effect['slots'][0]['filter'] ?? null, $definition->triggersOn('enters')[0]['effects']));
     }
 
     public static function nearbyWording(): array

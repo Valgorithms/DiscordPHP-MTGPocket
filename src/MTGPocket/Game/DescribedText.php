@@ -385,7 +385,7 @@ trait DescribedText
                 default => null,
             };
         }
-        if ($key === 'filter') {
+        if ($key === 'filter' || $key === 'or') {
             // `return a green creature you control to its owner's hand` picks a permanent; the other filters are for cards.
             return ($in['type'] ?? '') === 'return_own' ? self::inSelector($value, $name, $selector, $live) : (preg_match(self::MOVING, $selector) ? null : self::inSelector($value, $name, $selector, $live));
         }

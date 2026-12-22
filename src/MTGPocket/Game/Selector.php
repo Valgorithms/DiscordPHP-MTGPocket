@@ -431,6 +431,13 @@ final class Selector
             'historic' => $card->is('Artifact') || $card->isLegendary() || in_array('Saga', $card->subtypes, true),
             'x_cost' => $card->cost->xCount > 0,
             'color' => in_array($value, $card->colors, true),
+            'named' => $card->name === $value,
+            // What only a search asks for; see SearchText.
+            'basic_type' => $card->isLand() && array_intersect($card->subtypes, ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest']) !== [],
+            'vanilla' => trim($card->text) === '',
+            'makes_mana' => $card->manaAbility !== null,
+            'enchants_creature' => $card->isAura() && preg_match('/^Enchant creature$/m', $card->text) === 1,
+            'cast_again' => $card->flashback !== null || isset($card->altCosts['disturb']),
             'sub' => in_array($value, $card->subtypes, true),
             'changeling' => in_array('changeling', $card->keywords, true),
             // A creature card's printed power or toughness.

@@ -2053,6 +2053,8 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Island', 3);
         $game->cast(0, $this->put(0, 'Bribery Lite', GameObject::HAND), 0, ['p:1']);
         $this->resolve();
+        $this->assertSame('look', $game->decision(0), 'The caster chooses among the opponent\'s creatures.');
+        $game->take(0, [$game->choiceAwaiting()['eligible'][0]]);
         $stolen = array_values(array_filter($game->permanents(0), fn (GameObject $o) => $o->owner === 1));
         $this->assertCount(1, $stolen);
         $this->assertTrue($stolen[0]->definition()->isCreature());

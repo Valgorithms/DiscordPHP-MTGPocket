@@ -210,7 +210,10 @@ final class PracticeBot
                 return true;
             case 'look':
                 $choice = $game->choiceAwaiting();
-                $game->take($seat, array_slice(array_reverse(self::worstFirst($game, $choice['eligible'])), 0, $choice['take']));
+                // The best of them that can be taken together: what costs the most when nothing is paid for it.
+                $order = self::worstFirst($game, $choice['eligible']);
+                $order = ($choice['to'] ?? null) === 'battlefield' ? $order : array_reverse($order);
+                $game->take($seat, array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []));
 
                 return true;
             case 'word':

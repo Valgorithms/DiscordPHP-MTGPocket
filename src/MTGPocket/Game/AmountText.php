@@ -388,6 +388,7 @@ trait AmountText
     private static function pointed(array $effects): ?array
     {
         $before = null;
+        $finds = false;
         foreach ($effects as &$effect) {
             $own = $effect['target'] ?? null;
             foreach (['xIs', 'times'] as $key) {
@@ -408,7 +409,8 @@ trait AmountText
                     $fits($own) => 'target',
                     $fits($before) => 'prior',
                     $m[2] === 'player' && ($effect['each'] ?? null) === 'opponent' => 'opp',
-                    $m[2] === '' => 'self',
+                    // `Search … for a card and exile it. You gain life equal to its mana value.`: that card's.
+                    $m[2] === '' => $finds ? null : 'self',
                     default => null,
                 };
                 if ($which === null) {
@@ -416,6 +418,7 @@ trait AmountText
                 }
                 $effect[$key] = str_replace($m[0], $which, $effect[$key]);
             }
+            $finds = $finds || $effect['type'] === 'find';
             $before = $effect['target'] ?? $before;
         }
 
