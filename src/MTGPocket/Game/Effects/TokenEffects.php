@@ -86,6 +86,10 @@ trait TokenEffects
         for ($i = 0; $i < $fx->amount; $i++) {
             $token = $this->createToken((array) $fx->effect['token'], $for);
             $created[] = $token;
+            if (isset($fx->effect['counters'])) {
+                $counters = is_array($fx->effect['counters']) ? $this->settled(['type' => 'counter'] + $fx->effect['counters'], $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
+                $token->addCounters('+1/+1', $counters === 'X' ? $fx->x : (int) $counters);
+            }
             if ($fx->effect['haste'] ?? false) {
                 $token->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']];
             }
@@ -109,6 +113,7 @@ trait TokenEffects
         }
         $this->creatingTokens = false;
         foreach ($fx->amount > 0 ? $this->permanents($for) : [] as $permanent) {
+            $this->eventAmount = $fx->amount;
             $this->trigger($permanent, 'you_create_tokens', $for);
             if (array_filter($created, fn (GameObject $token) => $token->id !== $permanent->id && $token->zone === GameObject::BATTLEFIELD && $this->isCreature($token)) !== []) {
                 $this->trigger($permanent, 'creatures_enter_other', $for);
