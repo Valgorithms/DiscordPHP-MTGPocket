@@ -57,12 +57,12 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::CHANGING, $unread)) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread)) {
             return $result;
         }
         $swaps = [];
         foreach (self::lines($card) as $line) {
-            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges($line)))) !== $line) {
+            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities($line))))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }
@@ -250,7 +250,7 @@ trait CombatText
                 }
             } elseif (is_string($value) && preg_match_all('/'.self::RULED.'/', $value, $m)) {
                 if ($list && $value === $m[0][0]) {
-                    $keywords = self::$rules[$value]['keywords'];
+                    $keywords = self::ruledKeywords($value);
                     // How many of something it costs is asked of what says so; see Game::anthems().
                     if ($part !== 'anthem' && preg_grep('/ costs #/', $keywords) !== []) {
                         return null;
@@ -259,9 +259,12 @@ trait CombatText
 
                     continue;
                 }
-                foreach (array_unique($m[0]) as $rule) {
-                    ['swapped' => $swapped, 'words' => $words] = self::$rules[$rule];
-                    $value = str_replace([$swapped, ucfirst($swapped)], [$words, ucfirst($words)], $value);
+                // The words of one can have another in them.
+                for ($round = 0; $round < 3 && preg_match_all('/'.self::RULED.'/', $value, $m); $round++) {
+                    foreach (array_unique($m[0]) as $rule) {
+                        ['swapped' => $swapped, 'words' => $words] = self::$rules[$rule];
+                        $value = str_replace([$swapped, ucfirst($swapped)], [$words, ucfirst($words)], $value);
+                    }
                 }
                 if (preg_match('/'.self::RULED.'/', $value)) {
                     return null;
@@ -275,6 +278,12 @@ trait CombatText
         }
 
         return $whole;
+    }
+
+    /** @return string[] What a made-up keyword stands for, with those among them worked out. */
+    private static function ruledKeywords(string $rule): array
+    {
+        return array_merge(...array_map(fn (string $keyword) => preg_match('/^'.self::RULED.'$/', $keyword) ? self::ruledKeywords($keyword) : [$keyword], self::$rules[$rule]['keywords']));
     }
 
     /**

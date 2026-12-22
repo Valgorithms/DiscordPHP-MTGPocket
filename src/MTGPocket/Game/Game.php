@@ -68,6 +68,7 @@ final class Game
     use Permissions;
     use Exiled;
     use OnStack;
+    use OtherAbilities;
     use Searches;
     use TopCards;
     use Control;
@@ -5451,7 +5452,10 @@ final class Game
                 && $pending['text'] === str_replace('CARDNAME', $definition->name, $ability['text'])) !== []) {
                 continue;
             }
-            $this->pendingTriggers[] = [
+            if ($this->neverTriggers($source, $event, $controller, $subject, $contextCharacteristics)) {
+                continue;
+            }
+            $pending = [
                 'source' => $source->id,
                 'incarnation' => $incarnation ?? $source->incarnation,
                 'controller' => $controller,
@@ -5461,6 +5465,8 @@ final class Game
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
             ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
                 + (isset($ability['if']) && ! preg_match(self::ABOUT_SOURCE, $ability['if']) ? ['if' => $ability['if']] : (isset($ability['itIs']) ? ['if' => $again] : []));
+            // `… triggers an additional time.`
+            array_push($this->pendingTriggers, ...array_fill(0, 1 + $this->timesMore($source, $event, $controller, $subject, $contextCharacteristics), $pending));
         }
     }
 
@@ -6398,7 +6404,7 @@ final class Game
         // A Pilot token `crews Vehicles as though its power were 2 greater`.
         $does = in_array('Mount', $vehicle->definition()->subtypes, true) ? 'saddles' : 'crews';
         $counts = fn (GameObject $o): int => $this->power($o) + ($this->hasKeyword($o, "{$does} with 2 more power") ? 2 : 0);
-        $crew = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $vehicle->id && $this->isCreature($o) && ! $o->tapped && $counts($o) > 0));
+        $crew = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $vehicle->id && $this->isCreature($o) && ! $o->tapped && $counts($o) > 0 && ! $this->hasKeyword($o, "can't crew")));
         usort($crew, fn (GameObject $a, GameObject $b) => [! ($a->sick && ! $this->hasKeyword($a, 'haste')), $counts($a)] <=> [! ($b->sick && ! $this->hasKeyword($b, 'haste')), $counts($b)]);
         $chosen = [];
         $total = 0;
@@ -8556,6 +8562,7 @@ final class Game
             foreach ($object->counters as $kind => $count) {
                 $this->countersWerePut($object, (string) $kind, $count, $controller);
             }
+            $this->entering = $object->id;
             $this->trigger($object, 'enters', $controller);
             $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped']]);
             if ($x >= 5) {

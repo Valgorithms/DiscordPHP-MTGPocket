@@ -284,6 +284,13 @@ trait StackText
 
             return true;
         }
+        // `If a permanent's ability is countered this way, that permanent loses all abilities …`: what the countered ability was of; see effectCounter().
+        if ($effects[$last]['type'] === 'counter' && preg_match("/^(?:If (?:a permanent's ability|an ability of an? (?<of>.+)) is countered this way, )?that permanent gains? (?<rule>".self::RULED.') until end of turn$/i', $sentence, $m)) {
+            $of = ($m['of'] ?? '') === '' ? null : self::permanentsNamed($m['of']);
+            $effects[] = ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => [$m['rule']], 'those' => true] + ($of === null ? [] : ['subtype' => $of]);
+
+            return ($m['of'] ?? '') === '' || $of !== null;
+        }
         $copy = &$effects[$last];
         // `you may pay {2}. If you do, copy that spell. You may choose new targets for the copy.`
         while (in_array($copy['type'], ['optional_cost', 'reflexive'], true) && ($copy['then'] ?? []) !== []) {
