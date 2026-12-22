@@ -148,6 +148,7 @@ final class EffectTable
         'untap' => 'effectTap',
         'freeze' => 'effectFreeze',
         'hold' => 'effectHold',
+        'phase_out' => 'effectPhaseOut',
         'goad' => 'effectGoad',
         'attach' => 'effectAttach',
         'control' => 'effectControl',

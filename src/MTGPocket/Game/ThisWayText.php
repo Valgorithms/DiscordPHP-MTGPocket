@@ -63,6 +63,7 @@ trait ThisWayText
         $text = (string) preg_replace("/\\breturned\\K to (?:your hand|(?:its|their) owners?'s? hands?)(?= this way$)/", '', $text);
         // `creature cards put into your graveyard this way`: from anywhere, but no tokens.
         $text = (string) preg_replace('/(?:^| )cards? \Kput into (?:your|their|a|that player\'s) graveyards?(?= this way$)/', 'binned', $text);
+        $text = str_replace(' that phased out this way', ' phased out this way', $text);
         if (preg_match('/^(.+?) (you|your opponents|that player) controlled (?:that were )?((?:destroyed|sacrificed|returned) this way)$/', $text, $m) && ($did = self::countOfDone("{$m[1]} {$m[3]}")) !== null) {
             return preg_replace('/^did \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
         }

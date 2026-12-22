@@ -33,6 +33,9 @@ final class GameObject
     public const string STACK = 'stack';
     public const string EXILE = 'exile';
 
+    /** Not a zone (rule 702.26d), but nothing finds what is phased out on the battlefield; see {@see Phasing}. */
+    public const string PHASED = 'phased';
+
     /** Where commanders start and return to (rule 903.6). */
     public const string COMMAND = 'command';
 
@@ -178,6 +181,9 @@ final class GameObject
 
     /** Soulbond (rule 702.95): the creature it is paired with; see Game::partner(). */
     public ?int $pairedWith = null;
+
+    /** @var array{seat: int, host: int|null, worn: int|null, until?: string|null, by?: int[], who?: int, turn?: int}|null How it phased out, while it is; see {@see Phasing}. */
+    public ?array $phased = null;
 
     /** Monstrosity (rule 701.37) has made it monstrous. */
     public bool $monstrous = false;
@@ -548,6 +554,7 @@ final class GameObject
         $this->castAs = '';
         $this->miracle = '';
         $this->pairedWith = null;
+        $this->phased = null;
         $this->holding = [];
         $this->hidden = null;
         $this->encoded = [];
@@ -642,6 +649,7 @@ final class GameObject
             'endowedNow' => $this->endowedNow,
             'miracle' => $this->miracle,
             'pairedWith' => $this->pairedWith,
+            'phased' => $this->phased,
             'hidden' => $this->hidden,
             'holding' => $this->holding,
             'encoded' => $this->encoded,
@@ -781,6 +789,7 @@ final class GameObject
         $object->endowedNow = array_values((array) ($data['endowedNow'] ?? []));
         $object->miracle = (string) ($data['miracle'] ?? '');
         $object->pairedWith = isset($data['pairedWith']) ? (int) $data['pairedWith'] : null;
+        $object->phased = isset($data['phased']) ? (array) $data['phased'] : null;
         $object->hidden = isset($data['hidden']) ? (int) $data['hidden'] : null;
         $object->holding = array_map('intval', (array) ($data['holding'] ?? []));
         $object->encoded = array_map('intval', (array) ($data['encoded'] ?? []));

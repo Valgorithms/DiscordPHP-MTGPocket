@@ -503,6 +503,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 default => ' (until the end of their next turn)',
             };
         }
+        if (($phased = $game->phasedOut($seat)) !== []) {
+            $line .= "\n🌫️ Phased out: ".Text::clip(implode(', ', array_map(fn (GameObject $object) => $object->name(), $phased)), 160);
+        }
         foreach ($player->commanderDamage as $id => $damage) {
             $line .= "\n⚔️ {$damage}/".Game::COMMANDER_DAMAGE." commander damage from {$game->objects[$id]->name()}";
         }

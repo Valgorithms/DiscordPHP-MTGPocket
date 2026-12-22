@@ -118,7 +118,7 @@ trait Control
     /** `… until end of turn`, in the cleanup step. */
     private function endControlThisTurn(): void
     {
-        foreach ($this->permanents() as $object) {
+        foreach ([...$this->permanents(), ...$this->phasedOut()] as $object) {
             $kept = array_values(array_filter($object->controls, fn (array $effect) => $effect['until'] !== 'turn'));
             if ($kept === $object->controls) {
                 continue;

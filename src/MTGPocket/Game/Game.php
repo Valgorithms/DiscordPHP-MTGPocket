@@ -85,6 +85,7 @@ final class Game
     use Control;
     use Combat;
     use Battles;
+    use Phasing;
     use Happenings;
     use Later;
     use Counters;
@@ -835,12 +836,13 @@ final class Game
 
                     return;
                 }
+                $this->phases();
                 $this->updateControl();
                 foreach ($this->players as $player) {
                     $player->lifeMark = $player->life;
                 }
                 // Goad lasts until the goading player's next turn.
-                foreach ($this->battlefield as $id) {
+                foreach ($this->phasedToo() as $id) {
                     if ($this->objects[$id]->goadedBy === $this->active) {
                         $this->objects[$id]->goadedBy = null;
                     }
@@ -1090,7 +1092,8 @@ final class Game
         $this->damageEffects = [];
         $this->prevent = [];
         $this->preventGain = [];
-        foreach ($this->battlefield as $id) {
+        $this->cleanupPhasedOut();
+        foreach ($this->phasedToo() as $id) {
             $object = $this->objects[$id];
             $object->damage = 0;
             $object->deathtouched = false;
@@ -6428,7 +6431,7 @@ final class Game
         if (($ability['prepare'] ?? false) && ! $object->prepared) {
             return "{$card->name} is not prepared.";
         }
-        if ($ability['sorcery'] && ! $this->sorcerySpeed($seat)) {
+        if ($ability['sorcery'] && ! $this->sorcerySpeed($seat) && ! (isset($ability['cost']['loyalty']) && $this->loyaltyRules($object, 'any') > 0)) {
             return "That ability of {$card->name} can be activated only in your own main phase, when the stack is empty.";
         }
         // `Activate only if you control an artifact.`, `Activate only during your turn.`
@@ -6448,7 +6451,8 @@ final class Game
         if (($ability['cost']['station'] ?? false) && $this->stationCrew($object) === null) {
             return "{$card->name} needs another untapped creature you control to station it.";
         }
-        if ($ability['once'] && ($object->used[$index] ?? 0) === $this->turn) {
+        // How often loyalty abilities may be activated is asked below.
+        if ($ability['once'] && ! isset($ability['cost']['loyalty']) && ($object->used[$index] ?? 0) === $this->turn) {
             return "You have already activated that ability of {$card->name} this turn.";
         }
         if (isset($ability['perTurn']) && ($object->used[$index] ?? 0) === $this->turn && ($object->activations[$index] ?? 0) >= $ability['perTurn']) {
@@ -6465,11 +6469,13 @@ final class Game
             $cost = $x === null ? ['items' => []] + (($cost['loyalty'] ?? null) === '-X' ? ['loyalty' => 0] : []) + $cost : self::costWithX($cost, $x);
         }
         if (isset($cost['loyalty'])) {
-            // One loyalty ability per planeswalker per turn (rule 606.3).
+            // One loyalty ability per planeswalker per turn (rule 606.3), unless something says otherwise.
+            $times = 0;
             foreach ($object->used as $used => $turn) {
-                if ($turn === $this->turn && isset($card->activated[$used]['cost']['loyalty'])) {
-                    return "You have already activated a loyalty ability of {$card->name} this turn.";
-                }
+                $times += $turn === $this->turn && isset($card->activated[$used]['cost']['loyalty']) ? $object->activations[$used] ?? 1 : 0;
+            }
+            if ($times > 0 && $times >= ($this->loyaltyRules($object, 'twice') > 0 ? 2 : 1) + $this->loyaltyRules($object, 'again')) {
+                return "You have already activated a loyalty ability of {$card->name} this turn.";
             }
             if ($cost['loyalty'] < 0 && $object->counter('loyalty') < -$cost['loyalty']) {
                 return "{$card->name} does not have enough loyalty.";
@@ -9725,7 +9731,10 @@ final class Game
                 $this->trigger($object, 'to_graveyard_from_library', $object->owner);
             }
         }
-        // What it exiled "until this leaves the battlefield" returns.
+        // What was phased out, or exiled, "until this leaves the battlefield" returns.
+        if ($leaves) {
+            $this->phaseInWithout($object, $incarnation);
+        }
         foreach ($held as $id) {
             if (isset($this->objects[$id]) && $this->objects[$id]->zone === GameObject::EXILE && $this->objects[$id]->exiledBy === 'held:hand') {
                 $this->moveTo($this->objects[$id], GameObject::HAND);
@@ -11104,6 +11113,7 @@ final class Game
             'players' => array_map(fn (GamePlayer $player) => $player->toArray(), $this->players),
             'objects' => array_values(array_map(fn (GameObject $object) => $object->toArray(), $this->objects)),
             'battlefield' => $this->battlefield,
+            'phasedOut' => $this->phasedOut,
             'stack' => $this->stack,
             'pendingTriggers' => $this->pendingTriggers,
             'retargets' => $this->retargets,
@@ -11198,6 +11208,7 @@ final class Game
             }
         }
         $game->battlefield = array_map('intval', (array) $data['battlefield']);
+        $game->phasedOut = array_map('intval', (array) ($data['phasedOut'] ?? []));
         // Do not coerce an unknown Madness source incarnation into a new identity.
         foreach (['stack' => 'object', 'pendingTriggers' => 'source'] as $list => $idKey) {
             foreach ((array) ($data[$list] ?? []) as $item) {

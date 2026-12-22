@@ -34,6 +34,9 @@ trait UntapText
     /** The counter that stands for its controller sacrificing it; see {@see OwnChoiceText}. */
     private const string FORFEIT = 'forfeit';
 
+    /** What the names of made-up counters start with. */
+    private const string MADE_UP = '(?:hoar|forfeit|limbo)';
+
     /** @var array<string, string> What the card says, by what it was swapped for. */
     private static array $held = [];
 
@@ -69,7 +72,7 @@ trait UntapText
         }
         [$group, $whose] = [...preg_split('/(?= (?:you|target \w+|that player|they|your opponents) controls?\b)/', $who, 2), ''];
 
-        return 'each '.preg_replace(['/^all /', '/\b(creature|land|artifact|permanent|planeswalker|enchantment)s\b/'], ['', '$1'], lcfirst($group)).$whose;
+        return 'each '.preg_replace(['/^(?:all|each) /', '/\b(creature|land|artifact|permanent|planeswalker|enchantment)s\b/'], ['', '$1'], lcfirst($group)).$whose;
     }
 
     /** What was read, with what the made-up counters stand for. */
@@ -81,10 +84,11 @@ trait UntapText
         if (($read['type'] ?? null) === 'counters' && ($read['kind'] ?? null) === self::FORFEIT) {
             $read = ['type' => 'sacrifice'] + array_diff_key($read, ['amount' => true, 'kind' => true]);
         }
+        $read = self::phasing($read) ?? $read;
         foreach ($read as $key => $value) {
             $read[$key] = match (true) {
                 is_array($value) => self::withUntapping($value),
-                is_string($value) && (str_contains($value, self::HOAR.' counter') || str_contains($value, self::FORFEIT.' counter')) => strtr($value, self::$held),
+                is_string($value) && preg_match('/\b'.self::MADE_UP.'\w* counter/', $value) === 1 => strtr($value, self::$held),
                 default => $value,
             };
         }

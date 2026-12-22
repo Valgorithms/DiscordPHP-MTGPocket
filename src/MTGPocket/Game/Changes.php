@@ -196,7 +196,7 @@ trait Changes
         if ($ends === 'turn') {
             $this->endEndowing();
         }
-        foreach ($this->battlefield as $id) {
+        foreach ($this->phasedToo() as $id) {
             $object = $this->objects[$id];
             if ($object->untilEndOfTurn === []) {
                 continue;

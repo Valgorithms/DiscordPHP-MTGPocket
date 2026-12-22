@@ -57,12 +57,12 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::OWN_CHOICE, $unread) && ! preg_match(self::OWN_WORDS, $unread) && ! preg_match(self::TURNS, $unread) && ! preg_match(self::HELD, $unread) && ! preg_match(self::OF_OPPONENT, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread) && ! preg_match(self::ENDOWING, $unread)) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::OWN_CHOICE, $unread) && ! preg_match(self::OWN_WORDS, $unread) && ! preg_match(self::TURNS, $unread) && ! preg_match(self::HELD, $unread) && ! preg_match(self::PHASES, $unread) && ! preg_match(self::OF_OPPONENT, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread) && ! preg_match(self::ENDOWING, $unread)) {
             return $result;
         }
         [$swaps, self::$held] = [[], []];
         foreach (self::lines($card) as $line) {
-            if (self::isUnread($line, $result['unsupported']) && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans(self::withoutEndowing(self::withoutUntapping(self::ofOneOpponent($line))))))))) !== $line) {
+            if (self::isUnread($line, $result['unsupported']) && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans(self::withoutEndowing(self::withoutPhasing(self::withoutUntapping(self::ofOneOpponent($line)))))))))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }
@@ -77,7 +77,13 @@ trait CombatText
             self::$ruled = null;
         }
 
-        return count($again['unsupported']) < count($result['unsupported']) ? self::withUntapping(self::withOutcomes(self::withRules($again) ?? $result) ?? $result) : $result;
+        if (count($again['unsupported']) >= count($result['unsupported'])) {
+            return $result;
+        }
+        $again = self::withUntapping(self::withOutcomes(self::withRules($again) ?? $result) ?? $result);
+
+        // A made-up counter that something else has made its own, such as a token that would enter with it, was not understood.
+        return self::$held !== [] && preg_match('/"kind":"'.self::MADE_UP.'/', (string) json_encode($again)) ? $result : $again;
     }
 
     /**
