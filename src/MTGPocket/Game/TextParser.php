@@ -61,6 +61,7 @@ final class TextParser
     use CounterText;
     use GraveyardText;
     use HappeningText;
+    use LaterText;
     use TokenText;
     use TriggerText;
 
@@ -976,7 +977,12 @@ final class TextParser
             if (($reveal = self::revealDiscard($line)) !== null) {
                 [$result['effects'][], $line] = $reveal;
             }
-            foreach (self::sentences($line) as $sentence) {
+            $sentences = self::sentences($line);
+            $skipTo = 0;
+            foreach ($sentences as $at => $sentence) {
+                if ($at < $skipTo) {
+                    continue;
+                }
                 $before = $result['effects'];
                 if ($sentence === "CARDNAME can't be countered") {
                     $result['keywords'][] = "can't be countered";
@@ -988,6 +994,11 @@ final class TextParser
                     $result['effects'][] = ['type' => 'exile_spell'];
                 } elseif (! self::kickedSentence($sentence, $result) && ! self::modifies($sentence, $result['effects'])) {
                     $effects = self::sentenceEffects($sentence);
+                    // `Return those cards to the battlefield … at the beginning of the next end step.`, after what an earlier line exiled.
+                    if ($effects === null && ($later = self::laterAmong($sentences, $at)) !== null && ! (end($later[0])['self'] ?? false)
+                        && ($whole = self::withLater($result['effects'], $later[0], $sentence)) !== null) {
+                        [$result['effects'], $effects, $skipTo] = [$whole, [], $later[1]];
+                    }
                     if ($effects === null) {
                         $result['unsupported'][] = $sentence.'.';
                     } else {
@@ -3139,7 +3150,7 @@ final class TextParser
     private static function remembered(string $as, string $text): ?array
     {
         if (! array_key_exists($text, self::$known[$as])) {
-            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text);
+            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
                 self::$known[$as] = [];
@@ -3530,7 +3541,7 @@ final class TextParser
         if (preg_match('/^have (.+?) (deal|gain|lose|draw|get|fight|discard|mill|become|explore|connive)\b(.*)$/', $m[1], $have)) {
             // `Target creature gets …`, or `Creatures you control get …`.
             $who = ucfirst($have[1]);
-            $then = self::plainSentence("{$who} {$have[2]}s{$have[3]}") ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
+            $then = self::plainSentence("{$who} {$have[2]}s".str_replace(' and gain ', ' and gains ', $have[3])) ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
         } elseif (! preg_match('/^(?:have|pay|cast|play|search|choose|look) /', $m[1])) {
             $then = self::plainSentence(ucfirst($m[1]));
         }
@@ -4533,8 +4544,8 @@ final class TextParser
             return ['type' => 'shuffle_self', 'self' => true];
         }
         // `When CARDNAME dies, return it to the battlefield tapped under its owner's control.`: see Game::trigger().
-        if (preg_match("/^return CARDNAME to the battlefield( tapped)?(?: under (?:its owner's|your) control)?$/i", $s, $m)) {
-            return ['type' => 'return_self', 'self' => true] + (($m[1] ?? '') !== '' ? ['tapped' => true] : []);
+        if (($returned = self::returned($s) ?? self::chooses($s)) !== null) {
+            return $returned;
         }
         if (preg_match("/^put CARDNAME on the bottom of its owner's library$/i", $s)) {
             return ['type' => 'bottom_self', 'self' => true];

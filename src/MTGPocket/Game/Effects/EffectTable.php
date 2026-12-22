@@ -150,6 +150,7 @@ final class EffectTable
         'sacrifice_end_combat' => 'effectSacrificeEndCombat',
         'destroy_end_combat' => 'effectDestroyEndCombat',
         'bounce' => 'effectBounce',
+        'later' => 'effectLater',
         'return_self' => 'effectReturnSelf',
         'bottom_self' => 'effectBottomSelf',
         'reanimate' => 'effectReanimate',

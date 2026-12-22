@@ -220,7 +220,9 @@ trait CostText
                 $then = (string) preg_replace("/\\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\\b/", "the sacrificed creature's \$1", $then);
             }
             $before = $m[1] === '' ? [] : self::effects($m[1]);
-            if ($before === null || ($then = self::effects($then)) === null || self::asksFor($then, 'sacrificed') && ! self::sacrificesOne($cost['items'])
+            // `you may exile CARDNAME. If you do, return it … at the beginning of the next end step.`
+            $itself = str_contains($m[2], 'CARDNAME') && ! str_contains($then, 'target') ? (string) preg_replace('/\bit\b/', 'CARDNAME', $then) : $then;
+            if ($before === null || ($then = self::effects($then) ?? self::effects($itself)) === null || self::asksFor($then, 'sacrificed') && ! self::sacrificesOne($cost['items'])
                 || array_filter($then, fn (array $effect) => $effect['sameTarget'] ?? false) !== [] && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
                 return null;
             }
