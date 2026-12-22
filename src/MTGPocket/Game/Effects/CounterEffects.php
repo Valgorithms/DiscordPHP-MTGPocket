@@ -360,4 +360,18 @@ trait CounterEffects
             $this->trigger($fx->self, "class_level_{$fx->amount}", $fx->self->controller);
         }
     }
+
+    /** `solve`: a Case is solved, once and for as long as it stays (rule 719.3). */
+    private function effectSolve(EffectContext $fx): void
+    {
+        if ($fx->self === null || $this->classLevel($fx->self) > 1) {
+            return;
+        }
+        $fx->self->counters['class'] = 2;
+        $this->bonusSources = $this->bonuses = null;
+        $this->log("{$fx->self->name()} is solved.");
+        foreach ($this->watchers($fx->self->controller) as $object) {
+            $this->trigger($object, 'you_solve', $object->controller);
+        }
+    }
 }

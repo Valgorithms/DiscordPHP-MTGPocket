@@ -132,6 +132,9 @@ trait AmountText
         if (preg_match('/^the (?:total )?(?:amount of )?life (?:lost by )?(you|your opponents|that player)(?: lost| have lost|\'ve lost)? this turn$/', $text, $m)) {
             return 'lost '.['you' => 'you', 'your opponents' => 'opp', 'that player' => 'its:player'][$m[1]];
         }
+        if (preg_match('/^the (?:total )?(?:amount of )?damage (?:already )?dealt to (you|your opponents|that player)(?: so far)? this turn$/', $text, $m)) {
+            return 'hurt '.['you' => 'you', 'your opponents' => 'opp', 'that player' => 'its:player'][$m[1]];
+        }
         // `the discarded card's mana value`, `the toughness of the card returned this way`; the card sacrificed as a cost is said below.
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
         if (preg_match("/^the (?<deed>{$deeds}) (?:card|creature|permanent|artifact)'s (?<stat>power|toughness|mana value)$/", $text, $m) && $m['deed'] !== 'sacrificed'
@@ -290,7 +293,7 @@ trait AmountText
         [$who, $did] = match (true) {
             (bool) preg_match('/^(?<what>.+) that entered(?: the battlefield)? under your control$/', $text, $m) => ['you', 'entered'],
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
-            (bool) preg_match('/^(?<what>.+) that died$/', $text, $m) => ['any', 'buried'],
+            (bool) preg_match('/^(?<what>.+) (?:that died|that were put into graveyards from the battlefield)$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) you attacked with$/', $text, $m) => ['you', 'attacked'],

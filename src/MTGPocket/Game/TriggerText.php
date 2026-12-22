@@ -161,6 +161,7 @@ trait TriggerText
      */
     private const array TRIGGERS = [
         ['/^When CARDNAME becomes level (\d+), (.+)$/', 'class_level_$1'],
+        ['/^Whenever you solve a Case, (.+)$/', 'you_solve'],
         ['/^(?:When|Whenever) CARDNAME ([^,]+?)( while saddled)?, (.+)$/', [1, self::OWN_EVENTS], ['extra' => ['saddled' => '?$2']]],
         ['/^(?:When|Whenever) CARDNAME (blocks or becomes blocked|attacks or blocks), (.+)$/', 'readTwoCombatEvents'],
         // "That player" is its controller: with two players, the opponent.
@@ -1121,7 +1122,7 @@ trait TriggerText
         }
         // `Whenever a creature attacks you, CARDNAME deals 1 damage to it.`
         if (($entering || in_array($event, ['blocks_creature', 'blocked_by_creature'], true)) && ! str_contains($text, 'target')) {
-            $text = (string) preg_replace('/^((?:CARDNAME|it) deals (?:\w+ damage|damage equal to [^.]+?) to )'.($entering ? '(?:it|that (?:creature|permanent))' : 'that creature').'(?=[.,]|$| and )/', '$1THATONE', $text);
+            $text = (string) preg_replace('/^((?:CARDNAME|it|each [^.,]+) deals (?:\w+ damage|damage equal to [^.]+?) to )'.($entering ? '(?:it|that (?:creature|permanent))' : 'that creature').'(?=[.,]|$| and )/', '$1THATONE', $text);
         }
         if (str_contains($text, 'THATONE') && ($effects = self::effects($text)) !== null) {
             $effects = self::aboutThatOne($effects);

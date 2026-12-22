@@ -426,7 +426,7 @@ final class CardDefinition
     /** Whether it says what can't be cast, played or activated; see {@see CastText}. */
     public function forbids(): bool
     {
-        return $this->forbids ??= str_contains($this->text, "can't") && str_contains((string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->anthem]), '"'.TextParser::FORBIDS);
+        return $this->forbids ??= preg_match("/can't|cast this spell only/i", $this->text) === 1 && str_contains((string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->anthem]), '"'.TextParser::FORBIDS);
     }
 
     /**

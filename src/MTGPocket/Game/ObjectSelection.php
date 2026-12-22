@@ -68,6 +68,7 @@ trait ObjectSelection
                 'commander' => $this->isCommander($object),
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
+                'did' => $this->didThisTurn($object, $value, $controller),
                 'kw' => $this->hasKeyword($object, $value),
                 'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),
                 'changeling' => $this->isCreature($object) && Selector::cardTerm($object->definition(), $term),
@@ -184,6 +185,7 @@ trait ObjectSelection
                 'opp' => $source !== null && $object->controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),
+                'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'card' => Selector::cardTerm($object->printed(), $value),
                 'kw' => $this->hasKeyword($object, $value),
                 // How it is on the battlefield, or was as it left.

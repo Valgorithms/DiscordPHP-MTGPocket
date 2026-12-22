@@ -400,7 +400,7 @@ trait SearchText
                     $either = array_map(self::searchedKind(...), ["{$m[1]} {$m[3]}", "{$m[2]} {$m[3]}"]);
                     $read = in_array(null, $either, true) || preg_grep('/&/', $either) !== [] ? null : ['selector' => implode('|', $either), 'rest' => '', 'noun' => 'card'];
                 }
-                $filter = $read === null || $read['rest'] !== '' || $read['noun'] !== 'card' || preg_match(self::MOVING, $read['selector']) || preg_match('/&(?:you|opp)$/', $read['selector']) ? null : $read['selector'];
+                $filter = $read === null || $read['rest'] !== '' || $read['noun'] !== 'card' || preg_match(self::MOVING, $read['selector']) || str_contains($read['selector'], 'did:') || preg_match('/&(?:you|opp)$/', $read['selector']) ? null : $read['selector'];
             }
             if ($filter === null) {
                 return null;

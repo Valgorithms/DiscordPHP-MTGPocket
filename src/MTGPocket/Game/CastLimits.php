@@ -77,7 +77,7 @@ trait CastLimits
             }
         }
         // `You can't cast CARDNAME unless an opponent lost life this turn.`
-        foreach ($deed === 'cast' && $object->printed()->forbids() ? preg_grep('/^'.TextParser::FORBIDS.'/', array_merge(...array_column($object->printed()->anthem, 'keywords'))) : [] as $keyword) {
+        foreach ($deed === 'cast' && $object->printed()->forbids() ? preg_grep('/^'.TextParser::FORBIDS.'/', $object->printed()->keywords) : [] as $keyword) {
             $rule = json_decode(substr($keyword, strlen(TextParser::FORBIDS)), true);
             if ($rule['who'] === 'own' && ! $this->conditionMet($rule['unless'], $object, $seat)) {
                 return $object->printed()->name;

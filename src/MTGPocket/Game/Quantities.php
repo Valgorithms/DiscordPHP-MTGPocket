@@ -216,7 +216,7 @@ trait Quantities
             'way' => $this->muchDone($first, $second, $controller),
             'library' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->library), $this->seatsOf($first, $controller, $which))),
             'drawn' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->drawnTurn === $this->turn ? $this->players[$seat]->drawn : 0, $this->seatsOf($first, $controller, $which))),
-            'lost' => array_sum(array_map(fn (array $fact) => $fact[0] === 'lost_life' && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
+            'lost', 'hurt' => array_sum(array_map(fn (array $fact) => $fact[0] === ($word === 'lost' ? 'lost_life' : 'hurt_player') && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
             'countered' => array_sum(array_map(fn (GameObject $o) => $this->countersOn("o:{$o->id}", $first), $this->among('board', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which))),
             'alike' => $this->mostAlike($this->among('board', $first, $second, $controller, $source, $which)),
             'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),

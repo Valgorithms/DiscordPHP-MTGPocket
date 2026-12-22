@@ -5356,6 +5356,8 @@ final class Game
             'opponent_turn' => $this->active !== $controller,
             'your_upkeep' => $this->active === $controller && $this->step === Step::Upkeep,
             'upkeep' => $this->step === Step::Upkeep,
+            // `step attackers blockers`: any of them.
+            'step' => in_array($this->step->value, explode(' ', $condition), true),
             'combat' => $this->step->isCombat(),
             // Of the turn, not of each player; see Turns.
             'first_combat' => $this->combats === 1 && $this->step->isCombat(),
@@ -5470,11 +5472,43 @@ final class Game
     {
         $last = $before === null ? [] : array_filter($this->happened, fn (array $fact) => $fact[0] === $what && $fact[2] === $before);
 
-        return count(array_filter($last === [] ? $this->happened : array_slice($this->happened, 0, array_key_last($last)), function (array $fact) use ($what, $who, $kind, $except, $controller): bool {
+        $found = array_filter($last === [] ? $this->happened : array_slice($this->happened, 0, array_key_last($last)), function (array $fact) use ($what, $who, $kind, $except, $controller): bool {
             [$did, $seat, $id] = $fact;
 
             return $did === $what && $id !== $except && ($who === 'any' || ($seat === $controller) === ($who === 'you')) && $this->isAFact($fact, $kind);
-        }));
+        });
+
+        // `Three or more creatures attacked this turn`: one that attacks or deals damage again is no other one.
+        return count(in_array($what, ['attacked', 'hitter'], true) ? array_unique(array_column($found, 2)) : $found);
+    }
+
+    /**
+     * Whether something happened to an object this turn, or it did something, and it is still the same object:
+     * `creature that was dealt damage this turn`, `card in your graveyard that was put there this turn`.
+     *
+     * @param GameObject $object
+     * @param string     $what       See {@see happens()}; `entered:you` when it was under their control.
+     * @param int        $controller Who `you` is.
+     */
+    private function didThisTurn(GameObject $object, string $what, int $controller): bool
+    {
+        [$what, $whose] = explode(':', $what) + [1 => 'any'];
+        if ($what === 'hitter' && $whose === 'you') {
+            [$what, $whose] = ["hitter of {$controller}", 'any'];
+        }
+        $gone = in_array($what, ['buried', 'binned'], true) ? 'left_graveyard' : 'left';
+        // Asked of what it was, once it has left: `If it was dealt damage this turn, …`
+        $left = $gone === 'left' && $object->zone !== GameObject::BATTLEFIELD ? 0 : 1;
+        foreach (array_reverse($this->happened) as [$did, $seat, $id]) {
+            if ($did === $what && $id === $object->id) {
+                return $whose === 'any' || $seat === $controller;
+            }
+            if ($did === $gone && $id === $object->id && ++$left > 1) {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -7987,6 +8021,12 @@ final class Game
             }
         }
         $this->log($lines === [] ? "{$this->players[$seat]->name} does not block." : implode('; ', $lines).'.', $seat, $moves === [] ? null : 'blk '.implode(', ', $moves));
+        foreach (array_keys($blocks) as $id) {
+            $this->happens('blocked', $seat, $this->objects[(int) $id]);
+        }
+        foreach (array_unique([...array_values($blocks), ...array_merge(...array_values($extra))]) as $id) {
+            $this->happens('was_blocked', $this->objects[(int) $id]->controller, $this->objects[(int) $id]);
+        }
         // Flanking (rule 702.25): a blocker without flanking gets -1/-1 for each instance.
         foreach ($this->blockers as $blocker => $attacker) {
             if ($this->hasKeyword($this->objects[$attacker], 'flanking') && ! $this->hasKeyword($this->objects[$blocker], 'flanking')) {
@@ -8365,6 +8405,9 @@ final class Game
                 $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $amount);
                 $this->lostLife((int) $parts[1], $lost);
             }
+            $this->happens('hitter', $source->controller, $source);
+            // `target creature that dealt damage to you this turn`
+            $this->happens("hitter of {$parts[1]}", $source->controller, $source);
             array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
             // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
             $this->eventAmount = $amount;
@@ -8421,6 +8464,7 @@ final class Game
             $excess = $this->excessOf($object, $amount, in_array('deathtouch', $damageKeywords, true));
             $how = [$combat ? 'combat' : 'noncombat', ...(in_array($source->id, $this->hitters, true) ? ['again'] : []), ...($excess > 0 ? ['excess'] : [])];
             $this->happens('hurt', $object->controller, $object);
+            $this->happens('hitter', $source->controller, $source);
             array_push($this->happened, ['dealt', $object->controller, $amount, ''], ['excess', $object->controller, $excess, '']);
             if ($planeswalker) {
                 $object->addCounters('loyalty', -$amount);
@@ -10173,7 +10217,7 @@ final class Game
     }
 
     /**
-     * Whether a permanent has an ability yet: a Class at its level, a
+     * Whether a permanent has an ability yet: a Class at its level, a Case that is solved, a
      * Spacecraft with enough charge counters.
      *
      * @param GameObject $object
@@ -10184,6 +10228,7 @@ final class Game
     private function gained(GameObject $object, array $ability): bool
     {
         return ($ability['classLevel'] ?? 1) <= $this->classLevel($object) && ($ability['charge'] ?? 0) <= $object->counter('charge')
+            && (! ($ability['unsolved'] ?? false) || $this->classLevel($object) === 1)
             && (! ($ability['maxSpeed'] ?? false) || $this->players[$object->controller]->speed >= 4);
     }
 
@@ -10205,7 +10250,7 @@ final class Game
     }
 
     /**
-     * A Class's level (rule 716.3): 1 until it gains another.
+     * A Class's level (rule 716.3): 1 until it gains another. A Case is at the second once it is solved (rule 719).
      *
      * @param GameObject $object
      *

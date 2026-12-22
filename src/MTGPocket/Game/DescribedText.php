@@ -32,10 +32,10 @@ trait DescribedText
     private const int MOST = 6;
 
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
-    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|facedown|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|facedown|enchanted|equipped|modified|counter:|did:(?!buried|binned)|kw:|pow_|tou_)/';
 
     /** Those that a card never has, whatever is printed on it. */
-    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|facedown|enchanted|equipped|modified|counter:)/';
+    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|suspected|facedown|enchanted|equipped|modified|counter:|did:(?!buried|binned))/';
 
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
     private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_)/';
@@ -171,7 +171,8 @@ trait DescribedText
             $described[$name] = ['selector' => $selector, 'creatures' => $one['creatures'], 'swapped' => $swapped, 'words' => $words];
         }
 
-        return [$line, $described];
+        // `Return each creature … to its owner's hand`: as other cards say it.
+        return [(string) preg_replace('/\b([Rr]eturn) each (other )?(Zz[a-z])( you control| you don\'t control)? to its owner\'s hand\b/', '$1 all $2$3s$4 to their owners\' hands', $line), $described];
     }
 
     /**
@@ -419,7 +420,7 @@ trait DescribedText
         }
         if ($key === 'filter' || $key === 'or') {
             // `return a green creature you control to its owner's hand` picks a permanent; the other filters are for cards.
-            return ($in['type'] ?? '') === 'return_own' ? self::inSelector($value, $name, $selector, $live) : (preg_match(self::MOVING, $selector) ? null : self::inSelector($value, $name, $selector, $live));
+            return ($in['type'] ?? '') === 'return_own' ? self::inSelector($value, $name, $selector, $live) : (preg_match(self::MOVING, $selector) || str_contains($selector, 'did:') ? null : self::inSelector($value, $name, $selector, $live));
         }
         // `Each other Zza gets +1/+1 until end of turn.`
         if ($key === 'all' && preg_match("/^((?:other )?\\{)(sub:{$name}\\|changeling(?:&(?:you|opp))?)(\\})$/", $value, $m)) {

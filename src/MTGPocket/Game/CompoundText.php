@@ -195,7 +195,7 @@ trait CompoundText
         $does = strtolower($m['who']) === 'they' ? (string) preg_replace('/^(draw|discard|lose|gain|mill|sacrifice|create|shuffle|reveal|scry|get)(?= )/', '$1s', $m['does']) : $m['does'];
         $does = self::thatManyDone($does, $before) ?? $does;
         // What else it is about would be the player, too.
-        if ($whose === null || preg_match('/\\b(?:it|its|that|those|them)\\b/', $does) || ($found = self::sentenceEffects("Target player {$does}")) === null) {
+        if ($whose === null || preg_match('/\\b(?:it|its|that(?! (?:died|entered|attacked)\\b)|those|them)\\b/', $does) || ($found = self::sentenceEffects("Target player {$does}")) === null) {
             return null;
         }
         foreach ($found as $i => $effect) {
@@ -242,6 +242,32 @@ trait CompoundText
         }
 
         return $found;
+    }
+
+    /**
+     * Damage that is dealt by each of several creatures: `Each creature you
+     * control deals 1 damage to that creature`, `Each Dragon you control deals
+     * power damage to target player`, as {@see lines()} says its own power. The damage effect it would
+     * be for CARDNAME, with `dealers` for who deals it, and `byPower` when
+     * each deals as much as its power.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function byEachOfThem(string $sentence): ?array
+    {
+        if (! preg_match('/^each (?<other>other )?(?<who>.+?) deals (?<n>\w+) damage to (?<whom>.+)$/i', $sentence, $m) || ($who = ObjectText::read($m['who'], true)) === null
+            || ($whose = ['' => '', ' you control' => '&you', ' an opponent controls' => '&opp'][$who['rest']] ?? null) === null || $who['noun'] !== '') {
+            return null;
+        }
+        $itself = $m['whom'] === 'itself';
+        $found = self::sentenceEffects('CARDNAME deals '.($m['n'] === 'power' ? 'one' : $m['n']).' damage to '.($itself ? 'each opponent' : $m['whom']));
+        if ($found === null || count($found) !== 1 || $found[0]['type'] !== 'damage' || ! is_int($found[0]['amount'] ?? null)) {
+            return null;
+        }
+
+        return [['dealers' => '{'.$who['selector'].$whose.($m['other'] !== '' ? '&other' : '').'}'] + ($m['n'] === 'power' ? ['byPower' => true] : []) + ($itself ? ['each' => 'itself'] : []) + $found[0]];
     }
 
     /**

@@ -133,6 +133,7 @@ final class EffectTable
         'level' => 'effectLevel',
         'charge' => 'effectCharge',
         'class_level' => 'effectClassLevel',
+        'solve' => 'effectSolve',
         'earthbend' => 'effectEarthbend',
 
         // {@see PermanentEffects}

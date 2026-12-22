@@ -71,7 +71,7 @@ final class DescribedTextTest extends GameTestCase
     {
         return [
             ['Destroy target tapped artifact or creature.'],
-            ['Destroy target artifact or creature that was dealt damage this turn.'],
+            ['Destroy target artifact or creature that was sung about this turn.'],
             ['Destroy all creatures and lands with the greatest mana value.'],
             ['Destroy target wingding creature with mana value 3 or less.'],
             // A card in a graveyard is not tapped.
