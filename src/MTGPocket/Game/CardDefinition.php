@@ -286,7 +286,7 @@ final class CardDefinition
         $this->loyalty = self::stat($card['loyalty'] ?? null);
         $this->text = (string) ($card['text'] ?? '');
 
-        $parsed = TextParser::parse($this);
+        $parsed = TextParser::withTokenNames($this, TextParser::parse($this));
         $this->keywords = $parsed['keywords'];
         $this->manaAbility = $parsed['mana'] ?? self::basicLandMana($this->subtypes);
         $this->entersTapped = $parsed['entersTapped'];

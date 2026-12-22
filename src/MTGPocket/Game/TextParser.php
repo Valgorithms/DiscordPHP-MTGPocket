@@ -55,6 +55,7 @@ final class TextParser
     use CostText;
     use DescribedText;
     use QuotedText;
+    use TokenText;
     use TriggerText;
 
     /** The count after `where X is the number of `; see per(). */
@@ -63,6 +64,7 @@ final class TextParser
     private const array NUMBERS = [
         'a' => 1, 'an' => 1, 'one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5,
         'six' => 6, 'seven' => 7, 'eight' => 8, 'nine' => 9, 'ten' => 10,
+        'eleven' => 11, 'twelve' => 12, 'thirteen' => 13, 'fourteen' => 14, 'fifteen' => 15, 'twenty' => 20,
     ];
 
     /**
@@ -371,17 +373,6 @@ final class TextParser
      */
     private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strange new worlds|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Vivid|Void|Will of the council';
 
-    /** Predefined artifact tokens (rule 111.10). */
-    private const array ARTIFACT_TOKENS = [
-        'Food' => ['name' => 'Food', 'type' => 'Token Artifact — Food', 'types' => ['Artifact'], 'subtypes' => ['Food'], 'colors' => [], 'text' => '{2}, {T}, Sacrifice this token: You gain 3 life.', 'manaCost' => null],
-        'Clue' => ['name' => 'Clue', 'type' => 'Token Artifact — Clue', 'types' => ['Artifact'], 'subtypes' => ['Clue'], 'colors' => [], 'text' => '{2}, Sacrifice this token: Draw a card.', 'manaCost' => null],
-        'Treasure' => ['name' => 'Treasure', 'type' => 'Token Artifact — Treasure', 'types' => ['Artifact'], 'subtypes' => ['Treasure'], 'colors' => [], 'text' => '{T}, Sacrifice this token: Add one mana of any color.', 'manaCost' => null],
-        'Blood' => ['name' => 'Blood', 'type' => 'Token Artifact — Blood', 'types' => ['Artifact'], 'subtypes' => ['Blood'], 'colors' => [], 'text' => '{1}, {T}, Discard a card, Sacrifice this token: Draw a card.', 'manaCost' => null],
-        'Lander' => ['name' => 'Lander', 'type' => 'Token Artifact — Lander', 'types' => ['Artifact'], 'subtypes' => ['Lander'], 'colors' => [], 'text' => '{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 'manaCost' => null],
-        'Map' => ['name' => 'Map', 'type' => 'Token Artifact — Map', 'types' => ['Artifact'], 'subtypes' => ['Map'], 'colors' => [], 'text' => '{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.', 'manaCost' => null],
-        'Junk' => ['name' => 'Junk', 'type' => 'Token Artifact — Junk', 'types' => ['Artifact'], 'subtypes' => ['Junk'], 'colors' => [], 'text' => '{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.', 'manaCost' => null],
-    ];
-
     /** Target kinds that are always a creature. */
     private const array CREATURE_KINDS = [
         'creature', 'creature_other', 'creature_you_control', 'creature_you_control_other', 'creature_opponent', 'attacking_or_blocking', 'attacking', 'attacking_flying', 'attacking_no_flying', 'blocking',
@@ -407,18 +398,6 @@ final class TextParser
 
     /** A mana cost, e.g. `{2}{G/U}`. */
     private const string COST = '((?:\{[0-9WUBRGCSX\/P]+\})+)';
-
-    /**
-     * A predefined artifact token: `Food`, `Clue` or `Treasure`.
-     *
-     * @param string $name
-     *
-     * @return array
-     */
-    public static function artifactToken(string $name): array
-    {
-        return self::ARTIFACT_TOKENS[$name];
-    }
 
     /**
      * @param CardDefinition $card With its name, types and text set.
@@ -1178,6 +1157,13 @@ final class TextParser
             && (! in_array('bargain', $result['keywords'], true) || ! preg_match('/^If CARDNAME was bargained, (.+)$/', $sentence, $match))
             && (! isset($result['altCosts']['evidence']) || ! preg_match('/^If evidence was collected, (.+)$/', $sentence, $match))) {
             return false;
+        }
+        if (! $unkicked && ($more = self::moreTokens($match[1], $result['effects'])) !== null) {
+            $last = array_key_last($result['effects']);
+            $result['effects'][] = ['amount' => $more, 'kicked' => true] + $result['effects'][$last];
+            $result['effects'][$last]['unkicked'] = true;
+
+            return true;
         }
         if (preg_match('/^(?:it|CARDNAME) deals (\w+) damage(?: to (?:that|this) [\w ]+)? instead$/', $match[1], $instead)) {
             $last = array_key_last($result['effects']);
@@ -2468,6 +2454,10 @@ final class TextParser
         if (preg_match('/^can\'t be blocked (except )?by creatures with (flying|reach|defender|flying or reach|horsemanship)$/', $text, $match)) {
             return [...$found, ($match[1] !== '' ? 'blockable only by kw:' : "can't be blocked by kw:").str_replace(' or ', '|', $match[2])];
         }
+        // `can't block or be blocked by non-Spirit creatures`.
+        if (preg_match('/^can\'t block or be blocked by non-([A-Z][a-z]+) creatures$/', $text, $match)) {
+            return [...$found, "blockable only by sub:{$match[1]}", "can block only sub:{$match[1]}"];
+        }
         // `can't be blocked except by Walls`.
         if (preg_match('/^can\'t be blocked except by ([A-Z][a-z]+s)$/', $text, $match) && ($type = self::subtypeOf($match[1])) !== null) {
             return [...$found, "blockable only by sub:{$type}"];
@@ -2486,6 +2476,9 @@ final class TextParser
         }
         $found = [...$found, ...match ($text) {
             'can block only creatures with flying' => ['can block only creatures with flying'],
+            // Read by Game::crew().
+            'crews Vehicles as though its power were 2 greater' => ['crews with 2 more power'],
+            'saddles Mounts and crews Vehicles as though its power were 2 greater' => ['crews with 2 more power', 'saddles with 2 more power'],
             "can't attack" => ["can't attack"],
             "can't block" => ["can't block"],
             "can't attack or block", "can't attack, block, or crew Vehicles" => ["can't attack", "can't block"],
@@ -2647,6 +2640,12 @@ final class TextParser
             $per += ['keywords' => []];
             $per['keywords'] = array_values(array_unique([...$result['aura']['keywords'] ?? [], ...$per['keywords']]));
             $result['aura'] = $per + ($result['aura'] ?? ['enchant' => 'creature', 'power' => 0, 'toughness' => 0, 'keywords' => []]);
+
+            return true;
+        }
+        // `Enchanted creature has base power and toughness 1/1.`; see Game::baseFromAuras().
+        if (preg_match('/^Enchanted creature has base power and toughness (\d+)\/(\d+)\.?$/', $line, $match)) {
+            $result['aura'] = ['base' => [(int) $match[1], (int) $match[2]]] + ($result['aura'] ?? ['enchant' => 'creature', 'power' => 0, 'toughness' => 0, 'keywords' => []]);
 
             return true;
         }
@@ -3158,6 +3157,10 @@ final class TextParser
             if (($found === null || $following && self::isFreeChoice($found[0]) && isset($found[0]['target'])) && preg_match('/^you may ((?:return|exile|tap|untap|destroy) (?:up to one )?(?:another )?target .+)$/i', $sentence, $may)) {
                 $found = self::sentenceEffects(ucfirst($may[1]));
             }
+            // `Then create a Food token.`: after what the sentence before does, as always.
+            if ($found === null && $effects !== [] && str_starts_with($sentence, 'Then ')) {
+                $found = self::sentenceEffects(ucfirst(substr($sentence, 5)));
+            }
             if ($found === null) {
                 return null;
             }
@@ -3457,6 +3460,10 @@ final class TextParser
      */
     private static function plainSentence(string $sentence): ?array
     {
+        // `Create a 1/1 green Snake creature token, a 2/2 green Wolf creature token, and …`: before anything splits it; see TokenText.
+        if (($tokens = self::createdTokens($sentence)) !== null) {
+            return $tokens;
+        }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
         if (preg_match('/^until end of turn, (.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
             return $found;
@@ -3607,6 +3614,10 @@ final class TextParser
         if (preg_match('/^for each (other )?creature you control, put (\w+) \+1\/\+1 counters? on (?:it|that creature)$/i', $sentence, $m)) {
             return self::sentenceEffects("Put {$m[2]} +1/+1 counter".($m[2] === 'a' ? '' : 's')." on each {$m[1]}creature you control");
         }
+        // `For each Shrine you control, create a 1/1 red Monk creature token.`
+        if (preg_match('/^for each ([^,]+), (?:you )?(create .+)$/i', $sentence, $m)) {
+            return self::countedEffects("{$m[2]} for each {$m[1]}");
+        }
         // Support N (rule 701.41): a +1/+1 counter on each of up to N other target creatures.
         if (preg_match('/^support (\w+)$/i', $sentence, $m) && is_int($n = self::amount($m[1])) && $n >= 1 && $n <= 5) {
             return self::repeatedTargets(['type' => 'counters', 'amount' => 1, 'target' => '?creature_other'], $n);
@@ -3624,7 +3635,7 @@ final class TextParser
             return [['type' => 'return_own', 'filter' => 'creature', 'color' => self::COLOR_WORDS[strtolower($m[1])]]];
         }
         // Dwarven Shortsword: `create a 2/2 red Dwarf creature token, then attach CARDNAME to it` (an Equipment carried in).
-        if (preg_match('/^(create an? .+ creature token), then attach CARDNAME to it$/i', $sentence, $m) && ($found = self::sentenceEffects($m[1])) !== null
+        if (preg_match('/^(create an? .+ creature token\b.*?)(?:, then| and) attach CARDNAME to it$/i', $sentence, $m) && ($found = self::sentenceEffects($m[1])) !== null
             && count($found) === 1 && $found[0]['type'] === 'token' && ($found[0]['amount'] ?? 1) === 1) {
             return [$found[0] + ['attachSelf' => true]];
         }
@@ -3706,7 +3717,32 @@ final class TextParser
             }
         }
 
-        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence);
+        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::joinedEffects($sentence);
+    }
+
+    /**
+     * Two sentences in one, `Create a Food token and exile up to one target
+     * card from a graveyard`, when the second says nothing about the first.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function joinedEffects(string $sentence): ?array
+    {
+        preg_match_all('/, then |,? and /', $sentence, $found, PREG_OFFSET_CAPTURE);
+        foreach ($found[0] as [$joint, $at]) {
+            $second = substr($sentence, $at + strlen($joint));
+            if (preg_match('/\b(?:it|its|they|them|their|that|those|this way)\b/', $second) || ($then = self::sentenceEffects($second)) === null || ($first = self::sentenceEffects(substr($sentence, 0, $at))) === null) {
+                continue;
+            }
+            // Which of two targets something is about would be unclear.
+            if (count(array_column([...$first, ...$then], 'target')) < 2) {
+                return [...$first, ...$then];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -3881,8 +3917,8 @@ final class TextParser
         }
         // Beast Within: `Destroy target permanent. Its controller creates a 3/3 green Beast creature token.`
         if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'player', 'opponent', 'player_or_planeswalker'], true)
-            && preg_match('/^Its controller creates (.+)$/', $sentence, $m) && ($token = self::token('create '.$m[1])) !== null) {
-            $effects[] = $token + ['sameTarget' => true, 'toController' => true];
+            && preg_match("/^(?:Its|That \w+'s) controller creates (.+)$/", $sentence, $m) && ($tokens = self::createdTokens('create '.$m[1])) !== null && array_column($tokens, 'target') === []) {
+            array_push($effects, ...array_map(fn (array $token) => $token + ['sameTarget' => true, 'toController' => true], $tokens));
 
             return true;
         }
@@ -4005,8 +4041,28 @@ final class TextParser
 
             return true;
         }
-        if (preg_match('/^(?:It|They) gains? haste until end of turn$/', $sentence) && $effects[$last]['type'] === 'token') {
+        if (preg_match('/^(?:It|They|That token|Those tokens) gains? haste until end of turn$/', $sentence) && $effects[$last]['type'] === 'token') {
             $effects[$last]['haste'] = true;
+
+            return true;
+        }
+        // `… Create a Monster Role token attached to it.`: to the target before.
+        if ((isset($effects[$last]['target']) && ! self::isAboutPlayer($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && preg_match('/^(Create .+) attached to (?:it|that creature)$/', $sentence, $m)
+            && ($role = self::createdTokens("{$m[1]} attached to CARDNAME")) !== null) {
+            $effects[] = ['sameTarget' => true] + array_diff_key($role[0], ['self' => true]);
+
+            return true;
+        }
+        // `Create two 1/1 … tokens. If you control a Forest, create three of those tokens instead.`
+        if (preg_match('/^If (.+?), ((?:instead )?create .+)$/', $sentence, $m) && ! isset($effects[$last]['insteadIf']) && ($more = self::moreTokens($m[2], $effects)) !== null
+            && ($if = self::staticCondition($m[1])) !== null && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)) {
+            $effects[$last] += ['insteadIf' => $if, 'insteadAmount' => $more];
+
+            return true;
+        }
+        // `… that's tapped and attacking. Exile that token at end of combat.`
+        if ($effects[$last]['type'] === 'token' && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?) at end of combat$/', $sentence, $m)) {
+            $effects[$last]['endCombat'] = strtolower($m[1]);
 
             return true;
         }
@@ -4343,6 +4399,9 @@ final class TextParser
                 + ($m[1] === 'CARDNAME' ? ['self' => true] : ['target' => self::TARGETS[strtolower($m[1])]]);
         }
         // `Target creature has base power and toughness 0/1 until end of turn.` (rule 613.4b); see Game::power().
+        if (preg_match('/^CARDNAME has base power and toughness (\d+)\/(\d+) until end of turn$/', $s, $m)) {
+            return ['type' => 'base_pt', 'power' => 0, 'toughness' => 0, 'keywords' => [], 'base' => [(int) $m[1], (int) $m[2]], 'self' => true];
+        }
         if (preg_match("/^({$targets}) has base power and toughness (\\d+)\\/(\\d+) until end of turn$/i", $s, $m)
             && in_array(self::TARGETS[strtolower($m[1])], self::CREATURE_KINDS, true)) {
             return ['type' => 'base_pt', 'power' => 0, 'toughness' => 0, 'keywords' => [], 'base' => [(int) $m[2], (int) $m[3]], 'target' => self::TARGETS[strtolower($m[1])]];
@@ -4500,12 +4559,8 @@ final class TextParser
         if (preg_match('/^turn CARDNAME face up$/i', $s)) {
             return ['type' => 'face_up', 'self' => true];
         }
-        // `create a tapped Treasure token`, `create two tapped 1/1 white Soldier creature tokens`.
-        if (preg_match('/^create (\w+) tapped (.+)$/i', $s, $m) && ($token = self::effect("create {$m[1]} {$m[2]}")) !== null && $token['type'] === 'token' && ! isset($token['attacking'])) {
-            return $token + ['tapped' => true];
-        }
-        if (($token = self::token($s)) !== null) {
-            return $token;
+        if (($tokens = self::createdTokens($s)) !== null && count($tokens) === 1) {
+            return $tokens[0];
         }
         if (preg_match('/^counter (target spell|target creature spell|target noncreature spell) unless its controller pays \{(\d+|X)\}$/i', $s, $m)) {
             return ['type' => 'counter', 'target' => self::TARGETS[strtolower($m[1])], 'unless' => '{'.$m[2].'}'];
@@ -4635,10 +4690,7 @@ final class TextParser
         if (preg_match('/^investigate(?: (twice|three times|(\w+) times))?$/i', $s, $m) && is_int($n = match ($m[1] ?? '') {
             '' => 1, 'twice' => 2, 'three times' => 3, default => self::amount($m[2])
         })) {
-            return ['type' => 'token', 'amount' => $n, 'token' => self::ARTIFACT_TOKENS['Clue']];
-        }
-        if (preg_match('/^create (\w+) (Food|Clue|Treasure|Blood|Lander|Map|Junk) tokens?$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
-            return ['type' => 'token', 'amount' => $n, 'token' => self::ARTIFACT_TOKENS[ucfirst(strtolower($m[2]))]];
+            return ['type' => 'token', 'amount' => $n, 'token' => self::artifactToken('Clue')];
         }
         if (preg_match("/^gain control of ({$targets}) until end of turn$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])], ['artifact', ...self::CREATURE_KINDS], true)) {
             return ['type' => 'control', 'target' => self::TARGETS[strtolower($m[1])]];
@@ -4827,37 +4879,6 @@ final class TextParser
         }
 
         return null;
-    }
-
-    /**
-     * `Create two 1/1 white Soldier creature tokens with flying` as an effect.
-     *
-     * @param string $sentence
-     *
-     * @return array|null
-     */
-    private static function token(string $sentence): ?array
-    {
-        $colors = ['white' => 'W', 'blue' => 'U', 'black' => 'B', 'red' => 'R', 'green' => 'G', 'colorless' => null];
-        $color = implode('|', array_keys($colors));
-        if (! preg_match("/^create (\\w+) (\\d+)\\/(\\d+) ((?:{$color})(?:(?:, | and )(?:{$color}))*) ([A-Z][A-Za-z' ]*?) (artifact )?creature tokens?(?: with (.+?))?( that's tapped and attacking| that are tapped and attacking| tapped and attacking)?$/i", $sentence, $m)
-            || ($count = self::amount($m[1])) === null) {
-            return null;
-        }
-        $keywords = self::keywordList($m[7] ?? '');
-        if ($keywords === null) {
-            return null;
-        }
-        $tokenColors = array_values(array_filter(array_map(fn ($word) => $colors[strtolower($word)] ?? null, preg_split('/, | and /', $m[4]))));
-        $subtypes = preg_split('/\s+/', trim($m[5]));
-        // `a 2/2 blue Bird enchantment creature token`: a card type, not a subtype.
-        $kind = count($subtypes) > 1 && end($subtypes) === 'enchantment' ? ucfirst((string) array_pop($subtypes)) : (($m[6] ?? '') !== '' ? 'Artifact' : null);
-
-        return [
-            'type' => 'token',
-            'amount' => $count,
-            'token' => Tokens::creature($subtypes, $tokenColors, $m[2], $m[3], $kind, self::tokenText($keywords)),
-        ] + (($m[8] ?? '') !== '' ? ['attacking' => true] : []);
     }
 
     /**

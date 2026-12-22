@@ -821,6 +821,10 @@ trait TriggerText
         if ($event === 'enters') {
             $text = (string) preg_replace(['/^if (.+?) spent to cast it, /', '/^if you cast it from your hand and /'], ['if $1 spent to cast CARDNAME, ', 'if you cast CARDNAME from your hand and '], $text);
         }
+        // `Whenever CARDNAME attacks, if its toughness is 3 or less, …`
+        if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME (?!dies)/u', $line)) {
+            $text = (string) preg_replace('/^if its (power|toughness) is /', "if CARDNAME's $1 is ", $text);
+        }
         // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
         $if = null;
         if (self::effects($text) === null && ($found = self::interveningIf($text)) !== null) {
@@ -888,7 +892,7 @@ trait TriggerText
             $text = (string) preg_replace("/\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\b/", "the sacrificed creature's \$1", $text);
         }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
-        $entering = in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage'], true);
+        $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage'], true);
         // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
         if (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
             $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));
@@ -897,7 +901,7 @@ trait TriggerText
             $effects = [['type' => 'attach', 'entering' => true]];
         } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
-            $effects = self::effects(preg_replace('/\b(?:it|that creature)\b/', 'CARDNAME', $does).substr($text, strlen($does)));
+            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
         } else {
             $effects = self::effects($text);
