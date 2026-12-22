@@ -443,7 +443,7 @@ trait SearchText
                 (bool) preg_match("/^puts? {$card} into (?:your|their) hand or graveyard/i", $then, $m) => $goes('either'),
                 (bool) preg_match("/^puts? {$card} into (?:your|their|its owner's) (hand|graveyard)/i", $then, $m) => $goes($m[1]),
                 (bool) preg_match('/^puts? one (?:of them )?onto the battlefield tapped and the other into (?:your|their) hand/i', $then, $m) => $goes('split'),
-                (bool) preg_match("/^exiles? {$card}/i", $then, $m) => $goes('exile'),
+                (bool) preg_match("/^exiles? {$card}( face down)?/i", $then, $m) => $goes('exile') && (($m[1] ?? '') === '' || ($found['down'] = true)),
                 (bool) preg_match('/^attach it to a creature you control/i', $then, $m) && ($found['to'] ?? null) === 'battlefield' => $found['attach'] = 'creature&you',
                 (bool) preg_match("/^puts? {$card} onto the battlefield( tapped)? if (?:it's an? (.+?) card|its (mana value is \\d+ or less))\\. Otherwise, put {$card} into your hand/i", $then, $m) => self::searchedPlace($m, $found),
                 (bool) preg_match("/^puts? {$card} onto the battlefield\\b([^,.]*)/i", $then, $m) => $goes('battlefield') && self::searchedEntry($m[1], $found),

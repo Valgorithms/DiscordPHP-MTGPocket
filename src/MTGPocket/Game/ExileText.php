@@ -198,6 +198,8 @@ trait ExileText
                 $found[$last] .= '. '.$sentence;
             } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|(?:that|those|the exiled) cards?|each card exiled with CARDNAME)$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
                 $found[$last] .= '. '.$sentence;
+            } elseif ($last !== null && preg_match('/^If you (?:do|don\'t), /', $sentence) && preg_match('/\bcopy .*\byou may cast the cop(?:y|ies)\b[^.]*$/i', $found[$last]) && self::castCopies("{$found[$last]}. {$sentence}") !== null) {
+                $found[$last] .= '. '.$sentence;
             } else {
                 $found[] = $sentence;
             }

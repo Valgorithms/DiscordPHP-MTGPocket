@@ -143,6 +143,9 @@ trait Quantities
             if ($source === null || $x === null && preg_match('/\bx\b/', $count)) {
                 return null;
             }
+            if (str_starts_with($count, 'types ')) {
+                return (string) array_reduce($this->among('exile', 'with', '{any}', $controller, $source, fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target), fn (int $all, GameObject $card) => $all | Selector::typesNumber($card->printed()), 0);
+            }
             if (str_starts_with($count, 'names ')) {
                 return $this->namesAmong(substr($count, 6), $source, $controller, $incarnation, $target, $asked);
             }
@@ -511,6 +514,8 @@ trait Quantities
                 default => $object->definition()->cost->manaValue(),
             },
             'colors' => count($object->definition()->colors),
+            // For `that shares a card type with it`.
+            'types' => Selector::typesNumber($object->definition()),
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,

@@ -95,7 +95,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name)/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -136,7 +136,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+| that (?:has|have) .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+| that (?:has|have) .+| that shares? a card type with .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -289,6 +289,13 @@ final class ObjectText
         $alternatives = [];
         $shared = [];
         $or = [];
+        // `noncreature or Otter spell`, `legendary or Rat card`: either, as neither word is what it is.
+        if ($noun !== '' && count($items) > 1 && self::every($items, fn (array $item) => count($item) === 1) && array_diff($joins, [', ', ' or ', ', or ']) === []
+            && count(array_unique(array_map(fn (array $item) => $item[0]['kind'] === 'adjective', $items))) === 2) {
+            $lists = array_map(fn (array $item) => [$item[0]['term']], $items);
+
+            return [array_slice($lists, 0, -1), end($lists), false];
+        }
         foreach ($items as $i => $item) {
             $terms = array_column($item, 'term');
             $named = array_filter($item, fn (array $word) => $word['kind'] !== 'adjective') !== [];
@@ -522,6 +529,8 @@ final class ObjectText
         }
         $parts = [];
         foreach ($clauses as $clause) {
+            // `non-Elf` is two terms, and what is no Elf can still be a changeling.
+            $mixed = preg_grep('/^not:.*\\|/', $clause) !== [];
             $clause = array_values(array_unique(explode('|', implode('|', array_unique($clause)))));
             if (in_array('permanent', $clause, true)) {
                 $parts[] = 'permanent';
@@ -531,7 +540,7 @@ final class ObjectText
             if (count($lists) > 1) {
                 // A negated term may stand in an `or`, but not first: `not:` there covers all of it.
                 usort($clause, fn (string $a, string $b) => str_starts_with($a, 'not:') <=> str_starts_with($b, 'not:'));
-                if (str_starts_with($clause[0], 'not:') && count($clause) > 1 || count(array_filter($clause, fn (string $term) => str_starts_with($term, 'not:'))) > 0 && in_array('changeling', $clause, true)) {
+                if (str_starts_with($clause[0], 'not:') && count($clause) > 1 || count(array_filter($clause, fn (string $term) => str_starts_with($term, 'not:'))) > 0 && $mixed) {
                     return null;
                 }
             }

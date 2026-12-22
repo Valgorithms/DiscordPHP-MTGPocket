@@ -402,10 +402,13 @@ trait ZoneEffects
     /** `exile_transformed` */
     private function effectExileTransformed(EffectContext $fx): void
     {
-        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && $fx->self->printed()->back !== null) {
+        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && (($front = $fx->effect['front'] ?? false) || $fx->self->printed()->back !== null)) {
             $this->moveTo($fx->self, GameObject::EXILE);
-            $this->putOntoBattlefield($fx->self, $fx->controller, transformed: true);
-            $this->log("{$fx->self->printed()->name} returns to the battlefield transformed into {$fx->self->name()}.");
+            if ($fx->self->zone !== GameObject::EXILE) {
+                return;
+            }
+            $this->putOntoBattlefield($fx->self, $front ? $fx->self->owner : $fx->controller, transformed: ! $front);
+            $this->log("{$fx->self->printed()->name} returns to the battlefield".($front ? '.' : " transformed into {$fx->self->name()}."));
         }
     }
 

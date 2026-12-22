@@ -38,8 +38,13 @@ trait Permissions
         if ($fx->effect['exiled'] ?? false) {
             // `When you do, copy it.`: exiled by the ability before.
             $cards = array_values(array_unique($this->exiledNow === [] && ($fx->effect['copy'] ?? false) ? $this->exiledBefore : $this->exiledNow));
+        } elseif ($fx->effect['itself'] ?? false) {
+            // Where the ability left it: exiled to pay for it, or in the graveyard.
+            $cards = in_array($fx->source->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) ? [$fx->source->id] : [];
         } elseif (isset($fx->effect['of'])) {
             $cards = array_map(fn (GameObject $card) => $card->id, $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation));
+        } elseif ($fx->effect['discarded'] ?? false) {
+            $cards = array_map(fn (GameObject $card) => $card->id, array_slice($this->done('discarded', '{any}', $fx->controller), -1));
         } elseif ($fx->effect['milled'] ?? false) {
             $cards = $this->lastMilled;
         } elseif ($fx->effect['drawn'] ?? false) {
@@ -56,8 +61,11 @@ trait Permissions
                 }
                 $cards = array_intersect($cards, [$fx->affected->id]);
             }
-        } elseif ($fx->effect['grave'] ?? false) {
-            $cards = $this->players[$fx->controller]->graveyard;
+        } elseif (isset($fx->effect['graves'])) {
+            $cards = array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players));
+        } elseif (isset($fx->effect['grave']) || isset($fx->effect['hand']) || isset($fx->effect['theirs'])) {
+            $player = $this->players[isset($fx->effect['theirs']) ? $this->opponent($fx->controller) : $fx->controller];
+            $cards = isset($fx->effect['hand']) ? $player->hand : $player->graveyard;
         } else {
             $cards = $fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD ? [$fx->affected->id] : [];
         }
@@ -93,7 +101,7 @@ trait Permissions
         foreach ($cards as $card) {
             $by = $owner ? $card->owner : $fx->controller;
             $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, $by)
-                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'turned' => true]) + $group;
+                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'energyValue' => true, 'items' => true, 'turned' => true]) + $group;
         }
         if ($lasts === 'now') {
             $this->offer($cards, $rule, $fx, $ids);
@@ -112,7 +120,7 @@ trait Permissions
     /** What everyone may call a card: not by its name when it is face down, or perhaps only looked at. */
     private static function openName(GameObject $card): string
     {
-        return $card->exiledBy === 'face down' ? 'a face-down card' : ($card->zone === GameObject::LIBRARY ? 'a card' : $card->name());
+        return $card->exiledBy === 'face down' ? 'a face-down card' : (in_array($card->zone, [GameObject::LIBRARY, GameObject::HAND], true) ? 'a card' : $card->name());
     }
 
     /** The turns in which a rule holds, as far as they are known now. */
@@ -151,13 +159,16 @@ trait Permissions
             $this->notPlayed($this->objects[$id], $else);
         }
         if ($cards === []) {
+            $this->afterPaying($rule['undone'] ?? [], $fx->target);
+
             return;
         }
-        $names = implode(', ', array_map(self::openName(...), $cards));
+        // Nor how many cards in a hand could be cast.
+        $names = isset($rule['hand']) ? 'a card from their hand' : implode(', ', array_map(self::openName(...), $cards));
         $this->log("{$this->players[$fx->controller]->name} may cast {$names}".(($rule['free'] ?? false) ? ' without paying its mana cost.' : '.'));
         $this->pendingTriggers[] = [
             'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller,
-            'effects' => [['type' => 'offered', 'cards' => array_map(fn (GameObject $card) => [$card->id, $card->incarnation], $cards)] + ($else === null ? [] : ['else' => $else])], 'kinds' => [],
+            'effects' => [['type' => 'offered', 'cards' => array_map(fn (GameObject $card) => [$card->id, $card->incarnation], $cards)] + ($else === null ? [] : ['else' => $else]) + array_intersect_key($rule, ['done' => true, 'undone' => true])], 'kinds' => [],
             'label' => "{$fx->source->name()}'s offer", 'text' => "Cast {$names} now, or pass.",
         ];
     }
@@ -175,6 +186,8 @@ trait Permissions
                 $this->notPlayed($card, $fx->effect['else']);
             }
         }
+        // `If you don't, scry 1.`
+        $this->afterPaying($fx->effect[($fx->effect['used'] ?? false) ? 'done' : 'undone'] ?? [], $fx->target);
     }
 
     /** Where a card goes that was not played: `If you don't, put it into your hand.` */
@@ -270,6 +283,7 @@ trait Permissions
             'hand' => $card->zone === GameObject::HAND && $card->owner === $seat,
             'top' => $card->zone === GameObject::LIBRARY && end($this->players[$seat]->library) === $card->id,
             'graveyard' => $card->zone === GameObject::GRAVEYARD && $card->owner === $seat,
+            'graveyards' => $card->zone === GameObject::GRAVEYARD,
             'exile' => $card->zone === GameObject::EXILE,
             'linked' => $this->isLinked($card, $holder) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
             default => false,
@@ -345,7 +359,9 @@ trait Permissions
         // `Pay life equal to its mana value rather than pay its mana cost.`
         $life = ($rule['lifeValue'] ?? false) ? $card->printed()->cost->manaValue() : 0;
 
-        return [...($rule['items'] ?? []), ...($life > 0 ? [['do' => 'life', 'text' => "pay {$life} life", 'n' => $life]] : [])];
+        $energy = ($rule['energyValue'] ?? false) ? $card->printed()->cost->manaValue() : 0;
+
+        return [...($rule['items'] ?? []), ...($energy > 0 ? [['do' => 'energy', 'text' => "pay {$energy} {E}", 'n' => $energy]] : []), ...($life > 0 ? [['do' => 'life', 'text' => "pay {$life} life", 'n' => $life]] : [])];
     }
 
     /**
@@ -359,7 +375,7 @@ trait Permissions
     {
         $found = [];
         $standing = ($rules = $this->standingRules($seat)) !== [];
-        $hand = in_array('hand', array_column(array_column($rules, 0), 'from'), true) ? $this->players[$seat]->hand : [];
+        $hand = preg_grep('/^hand/', array_column(array_column($rules, 0), 'from')) !== [] ? $this->players[$seat]->hand : [];
         // What may be cast while something resolves can be in a library or a hand, too.
         $offered = array_merge(...array_map(fn (array $item) => ($item['effects'][0]['type'] ?? null) === 'offered' ? array_column($item['effects'][0]['cards'], 0) : [], $this->stack));
         foreach ([$offered, $hand, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
@@ -388,6 +404,11 @@ trait Permissions
         $rule = $this->permission($seat, $id, $how);
         if ($rule['once'] ?? false) {
             $this->objects[$rule['holder']]->playedWith = $this->turn;
+        }
+        foreach (($rule['lasts'] ?? null) === 'now' ? $this->stack : [] as $index => $item) {
+            if (($item['effects'][0]['type'] ?? null) === 'offered' && in_array($id, array_column($item['effects'][0]['cards'], 0), true)) {
+                $this->stack[$index]['effects'][0]['used'] = true;
+            }
         }
         if (! isset($rule['group'])) {
             return $rule;
