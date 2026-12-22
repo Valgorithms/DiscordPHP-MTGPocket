@@ -825,6 +825,21 @@ final class CardDefinition
      */
     public static function choices(int $count, array $choose): array
     {
+        // `Choose up to five {P} worth of modes. You may choose the same mode more than once.`
+        if (isset($choose['worth'])) {
+            $choices = [];
+            $add = function (array $choice, int $left) use (&$add, &$choices, $choose, $count): void {
+                for ($mode = $choice === [] ? 0 : end($choice); $mode < $count; $mode++) {
+                    if ($choose['worth'][$mode] <= $left) {
+                        $choices[] = [...$choice, $mode];
+                        $add([...$choice, $mode], $left - $choose['worth'][$mode]);
+                    }
+                }
+            };
+            $add([], $choose['max']);
+
+            return $choices;
+        }
         // `You may choose the same mode more than once.`: every multiset of that size, modes in order.
         if ($choose['repeat'] ?? false) {
             $choices = [[]];

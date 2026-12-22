@@ -674,13 +674,13 @@ trait ConditionText
      *
      * @param string $limits After `Activate only`.
      *
-     * @return array{sorcery: bool, once: bool, ever: bool, only: string|null}|null
+     * @return array{sorcery: bool, once: bool, ever: bool, together: bool, only: string|null}|null
      */
     private static function activationLimits(string $limits): ?array
     {
-        $found = ['sorcery' => false, 'once' => false, 'ever' => false, 'only' => null];
+        $found = ['sorcery' => false, 'once' => false, 'ever' => false, 'together' => false, 'only' => null];
         foreach (explode(' and only ', $limits) as $limit) {
-            $flag = ['as a sorcery' => 'sorcery', 'once each turn' => 'once', 'once' => 'ever'][$limit] ?? null;
+            $flag = ['as a sorcery' => 'sorcery', 'once each turn' => 'once', 'once' => 'ever', 'one of them' => 'together'][$limit] ?? null;
             if ($flag !== null) {
                 $found[$flag] = true;
 

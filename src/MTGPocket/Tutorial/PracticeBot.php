@@ -238,7 +238,9 @@ final class PracticeBot
 
                 return true;
             case 'mode':
-                $game->chooseMode($seat, 0);
+                // One, or all that it may when it may choose none.
+                $options = $game->choiceAwaiting()['options'];
+                $game->chooseMode($seat, $options[0] === [] ? count($options) - 1 : 0);
 
                 return true;
             case 'discard':

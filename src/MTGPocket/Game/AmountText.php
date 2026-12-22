@@ -341,6 +341,7 @@ trait AmountText
         [$who, $did] = match (true) {
             (bool) preg_match('/^(?<what>.+) that entered(?: the battlefield)? under your control$/', $text, $m) => ['you', 'entered'],
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
+            (bool) preg_match('/^(?<what>.+) that left the battlefield under your control$/', $text, $m) => ['you', 'left'],
             (bool) preg_match('/^(?<what>.+) (?:that died|that were put into graveyards from the battlefield)$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
