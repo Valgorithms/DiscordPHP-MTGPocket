@@ -3146,20 +3146,29 @@ final class TextParser
                 return $effects;
             }
         }
-        foreach (self::sentences($text) as $sentence) {
+        $sentences = self::sentences($text);
+        foreach ($sentences as $index => $sentence) {
             if (self::modifies($sentence, $effects)) {
                 continue;
             }
+            $following = isset($sentences[$index + 1]);
             // In an ability, "it" at the start means the card itself: "When CARDNAME enters, it deals 4 damage …".
             $found = self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $sentence));
-            // `You may return target artifact card from your graveyard to your hand.`: choosing the target is choosing to.
-            if ($found === null && preg_match('/^you may ((?:return|exile|tap|untap|destroy) (?:up to one )?(?:another )?target .+)$/i', $sentence, $may)) {
+            // `You may return target creature card … to the battlefield. It gains haste.`: with more about the target than the choice holds, choosing it is choosing to.
+            if (($found === null || $following && self::isFreeChoice($found[0]) && isset($found[0]['target'])) && preg_match('/^you may ((?:return|exile|tap|untap|destroy) (?:up to one )?(?:another )?target .+)$/i', $sentence, $may)) {
                 $found = self::sentenceEffects(ucfirst($may[1]));
             }
             if ($found === null) {
                 return null;
             }
             array_push($effects, ...$found);
+        }
+
+        foreach ($effects as $index => $effect) {
+            // What follows a choice about its target would happen without it, too.
+            if (self::isFreeChoice($effect) && array_filter(array_slice($effects, $index + 1), fn (array $after) => $after['sameTarget'] ?? false) !== []) {
+                return null;
+            }
         }
 
         return $effects === [] ? null : self::pointed($effects);
@@ -3384,6 +3393,61 @@ final class TextParser
     }
 
     /**
+     * What one sentence does: as it is, or as something its controller may do.
+     *
+     * @param string $sentence Without its period.
+     *
+     * @return array[]|null
+     */
+    private static function sentenceEffects(string $sentence): ?array
+    {
+        // `You may return up to two target creatures …`: one choice, not one for each.
+        $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
+
+        return ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence);
+    }
+
+    /** Whether an effect is something its controller may do for nothing. */
+    private static function isFreeChoice(array $effect): bool
+    {
+        return $effect['type'] === 'optional_cost' && $effect['items'] === [] && $effect['mana'] === '';
+    }
+
+    /**
+     * `You may untap CARDNAME.`, `You may have target creature get -1/-1 until
+     * end of turn.`: a choice as it resolves, with nothing to pay.
+     */
+    private static function optionalSentence(string $sentence): ?array
+    {
+        if (! preg_match('/^you may (.+)$/i', $sentence, $m)) {
+            return null;
+        }
+        // `You may return up to two target creatures to their owners' hands.`: choosing no target is choosing not to.
+        if (preg_match('/\bup to \w+ (?:other )?target /', $m[1]) && ! str_starts_with($m[1], 'have ')) {
+            return self::plainSentence(ucfirst($m[1]));
+        }
+        // Which one "it" is depends on what the ability is about; see TriggerText::triggerBody().
+        // `You may draw a card at the beginning of the next turn's upkeep.`: chosen then, not now.
+        if (preg_match('/^\w+ (?:it|that creature)\b| at the beginning of /', $m[1])) {
+            return null;
+        }
+        $then = null;
+        if (preg_match('/^have (.+?) (deal|gain|lose|draw|get|fight|discard|mill|become|explore|connive)\b(.*)$/', $m[1], $have)) {
+            // `Target creature gets …`, or `Creatures you control get …`.
+            $who = ucfirst($have[1]);
+            $then = self::plainSentence("{$who} {$have[2]}s{$have[3]}") ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
+        } elseif (! preg_match('/^(?:have|pay|cast|play|search|choose|look) /', $m[1])) {
+            $then = self::plainSentence(ucfirst($m[1]));
+        }
+        $aimed = array_column($then ?? [], 'target');
+        if ($then === null || count($aimed) > 1 || in_array('optional_cost', array_column($then, 'type'), true)) {
+            return null;
+        }
+
+        return [['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'then' => $then] + ($aimed === [] ? [] : ['target' => $aimed[0]])];
+    }
+
+    /**
      * One sentence as effects: one, or two joined by `, then` (`Draw two
      * cards, then discard a card`).
      *
@@ -3391,7 +3455,7 @@ final class TextParser
      *
      * @return array[]|null
      */
-    private static function sentenceEffects(string $sentence): ?array
+    private static function plainSentence(string $sentence): ?array
     {
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
         if (preg_match('/^until end of turn, (.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {

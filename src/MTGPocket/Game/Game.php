@@ -5291,7 +5291,7 @@ final class Game
             $about = function (array $effect) use (&$about, $event, $source, $context, $contextCharacteristics, $controller): array {
                 return match (true) {
                     // `you may sacrifice a creature. If you do, …`: what follows is about the event too.
-                    $effect['type'] === 'optional_cost' => ['then' => array_map($about, $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
+                    $effect['type'] === 'optional_cost' => ['then' => array_map(fn (array $then) => $about(($effect['thatPlayer'] ?? false ? ['thatPlayer' => true] : []) + $then), $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
                         + (isset($effect['target']) ? ['target' => $about(['type' => '', 'target' => $effect['target']])['target']] : []) + $effect,
                     // `Whenever another creature you control enters, put a +1/+1 counter on it.`: the creature that entered.
                     ($effect['entering'] ?? false) => ['thatObject' => $context] + $effect,

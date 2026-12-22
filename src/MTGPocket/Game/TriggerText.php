@@ -603,8 +603,17 @@ trait TriggerText
         if (preg_match("/^When CARDNAME leaves the battlefield, return the exiled (?:card|creature|permanent) to (the battlefield under its owner's control|its owner's hand)\\.$/", $line, $back)) {
             foreach ($result['triggered'] as $i => $ability) {
                 $last = count($ability['effects']) - 1;
-                if ($ability['event'] === 'enters' && $last >= 0 && $ability['effects'][$last]['type'] === 'exile' && isset($ability['effects'][$last]['target']) && ! isset($ability['effects'][$last]['until'])) {
-                    $result['triggered'][$i]['effects'][$last]['until'] = $back[1] === "its owner's hand" ? 'hand' : true;
+                $exile = $ability['effects'][$last] ?? null;
+                // `You may exile …`: what follows the choice.
+                $chosen = ($exile['type'] ?? null) === 'optional_cost' && count($exile['then']) === 1;
+                $exile = $chosen ? $exile['then'][0] : $exile;
+                if ($ability['event'] === 'enters' && $exile !== null && $exile['type'] === 'exile' && isset($exile['target']) && ! isset($exile['until'])) {
+                    $exile['until'] = $back[1] === "its owner's hand" ? 'hand' : true;
+                    if ($chosen) {
+                        $result['triggered'][$i]['effects'][$last]['then'] = [$exile];
+                    } else {
+                        $result['triggered'][$i]['effects'][$last] = $exile;
+                    }
 
                     return true;
                 }
@@ -769,6 +778,23 @@ trait TriggerText
     }
 
     /**
+     * Effects read with CARDNAME for the object a trigger is about: they are
+     * about that object, also once its controller chooses to.
+     *
+     * @param array[] $effects
+     *
+     * @return array[]
+     */
+    private static function aboutThatOne(array $effects): array
+    {
+        return array_map(fn (array $effect) => match (true) {
+            $effect['type'] === 'optional_cost' => ['text' => str_replace('CARDNAME', 'it', $effect['text']), 'then' => self::aboutThatOne($effect['then'])] + $effect,
+            $effect['self'] ?? false => ['entering' => true] + array_diff_key($effect, ['self' => true]),
+            default => $effect,
+        }, $effects);
+    }
+
+    /**
      * What a triggered ability does, once its event is known: its intervening
      * "if", what it may pay, and its effects.
      *
@@ -866,19 +892,23 @@ trait TriggerText
         // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
         if (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
             $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));
-            $effects = $effects === null ? null : array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
+            $effects = $effects === null ? null : self::aboutThatOne($effects);
         } elseif ($entering && preg_match('/^you may attach CARDNAME to (?:it|that creature)\.?$/', $text)) {
             $effects = [['type' => 'attach', 'entering' => true]];
         } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
             $effects = self::effects(preg_replace('/\b(?:it|that creature)\b/', 'CARDNAME', $does).substr($text, strlen($does)));
-            $effects = $effects === null ? null : array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
+            $effects = $effects === null ? null : self::aboutThatOne($effects);
         } else {
             $effects = self::effects($text);
         }
         if ($effects === null && ! $entering && ! str_contains($text, 'target')) {
             // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME.
             $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
+        }
+        if ($effects === null && preg_match('/^(?:[^—]+ — )?When(?:ever)? (?:CARDNAME|you cycle CARDNAME)\b/u', $line)) {
+            // `When CARDNAME enters, you may have it deal 2 damage to target creature.`
+            $effects = self::effects((string) preg_replace('/^you may have it /', 'you may have CARDNAME ', $text));
         }
         if ($effects !== null && self::asksFor($effects, 'sacrificed') && ! $sacrifices && array_filter($effects, fn (array $effect) => $effect['type'] === 'optional_cost' && self::sacrificesOne($effect['items'])) === []) {
             return false;

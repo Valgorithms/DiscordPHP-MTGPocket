@@ -20,7 +20,7 @@ Continue card functionality through coherent ability families. Small wording fix
 ## Rules for engine work
 
 - Player decisions go through `pendingChoice`, `decision()` and the resolution resume path. The engine validates answers (responsible player, legal options, choice identity) and persists them; Discord panels and the practice bot use the same API. Automated selection belongs in bot policy, not in the engine.
-- A "you may …" decision at resolution is an entry in [OptionalChoices](../src/MTGPocket/Game/OptionalChoices.php) plus the parser wording that emits it. The engine, save validator, panel and practice bot read that table; do not add per-card choose methods, panel actions or prompts.
+- A "you may …" decision at resolution is an entry in [OptionalChoices](../src/MTGPocket/Game/OptionalChoices.php) plus the parser wording that emits it. The engine, save validator, panel and practice bot read that table; do not add per-card choose methods, panel actions or prompts. `You may <effect>` with nothing to pay is read by `TextParser::optionalSentence()` for every effect that is read on its own.
 - Prefer a general mechanism over a card-specific one: a new wording should reuse an existing effect, choice or selector before adding a new string discriminator.
 - A new effect type is a method in its family's trait under `Game/Effects/` plus one line in `EffectTable`; `EffectTableTest` fails when the parser writes a type the engine does not apply.
 - "Which objects?" is a [Selector](../src/MTGPocket/Game/Selector.php), such as `creature&opp&tapped`: targets, filters, `each`, `all` and trigger watches all read the same terms. Write a composed selector in the parser instead of adding a kind; add a term only for a new property.
