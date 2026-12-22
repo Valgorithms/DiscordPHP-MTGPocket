@@ -66,7 +66,7 @@ trait DamageEffects
                 $hurt->shields = 0;
             }
             $damage[] = $dealer !== $fx->source ? [$dealer, (string) $hit, $fx->amount, false] : [$fx->source, (string) $hit, $fx->amount, false, $fx->source->zone === GameObject::BATTLEFIELD ? $fx->source->controller : $fx->controller, $fx->sourceIncarnation ?? $fx->source->incarnation];
-            if (($fx->effect['exileIfDies'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null) {
+            if (($fx->effect['exileIfDies'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null && ($fx->effect['exileIfDies'] === true || $this->isCreature($hurt))) {
                 $hurt->exileIfDies = $this->turn;
             }
         }

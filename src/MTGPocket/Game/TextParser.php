@@ -72,6 +72,7 @@ final class TextParser
     use OtherwiseText;
     use InsteadText;
     use UnlessText;
+    use ElsewhereText;
     use EndowText;
     use ThisWayText;
     use ThoseText;
@@ -694,8 +695,6 @@ final class TextParser
                 'Fuse' => 'fuse', 'Fuse.' => 'fuse',
                 // Converge: counters for each color spent, as sunburst does for a creature.
                 'Converge — CARDNAME enters with a +1/+1 counter on it for each color of mana spent to cast it.' => 'sunburst',
-                // Read by Game::moveTo().
-                'If a creature an opponent controls would die, exile it instead.' => 'exile dying opponent creatures',
                 'CARDNAME escapes with a +1/+1 counter on it.' => 'escapes with 1',
                 'CARDNAME escapes with two +1/+1 counters on it.' => 'escapes with 2',
                 'CARDNAME escapes with three +1/+1 counters on it.' => 'escapes with 3',
@@ -783,6 +782,9 @@ final class TextParser
                 continue;
             }
             if (! $spell && self::preventing($line, $result)) {
+                continue;
+            }
+            if (! $spell && self::goingElsewhere($line, $result)) {
                 continue;
             }
             if (! $spell && ($more = self::tappingAdds($line)) !== null) {
@@ -1578,6 +1580,9 @@ final class TextParser
         $text = (string) preg_replace('/^(Whenever one or more [^,.]+ you control deal combat damage to a player, (?:(?!that player)[^"])*?\bexile the top (?:\w+ )?cards? of )that player\'s library\b(?![^"]*\bthat player\b)/m', '$1an opponent\'s library', $text);
         // `Cast any number of red instant and/or sorcery cards from your graveyard without paying their mana costs.`
         $text = (string) preg_replace('/\bCast (any number of (?:[a-z]+ )*?instant and\/or sorcery) cards( from your graveyard without paying their mana costs)\./', 'You may cast $1 spells$2.', $text);
+        // `…, and if it would die this turn, exile it instead.`, `…, and if a card would be put into your graveyard …, exile it instead.`: said on its own.
+        $text = (string) preg_replace(['/ can\'t be regenerated this turn, and if it would die this turn,/', '/, and if (a card would be put into your graveyard from anywhere this turn, )/'], [' can\'t be regenerated this turn. If that creature would die this turn,', '. If $1'], $text);
+        $text = (string) preg_replace('/\bUntil end of turn, you may cast (target [^.]+? card from your graveyard)( without paying its mana cost)?\./', 'You may cast $1 this turn$2.', $text);
         // `Choose target artifact card in your graveyard. You may cast that card this turn.`
         $text = (string) preg_replace('/\bChoose (target [^.]+? card) in (your graveyard)\. (If [^.,]+, )?you may (cast|play) that card\b/i', '$3you may $4 $1 from $2', $text);
         $text = (string) preg_replace('/(?<=: )(if|you) /', '$1 ', $text);
@@ -4613,14 +4618,18 @@ final class TextParser
             }
         }
         // "If that creature would die this turn, exile it instead." after damage.
-        if (preg_match('/^If (?:that creature(?: or planeswalker)?|that permanent|a (?:creature|permanent)(?: or planeswalker)? dealt damage this way|it) would die this turn, exile it instead$/', $sentence)) {
+        if (preg_match('/^If (?<who>that creature(?: or planeswalker)?|that permanent|the creature (?:an opponent controls|you don\'t control)|an? (?:creature|permanent)(?: or planeswalker)? dealt damage (?:this way|by CARDNAME)|it) would die this turn, exile it instead$/', $sentence, $m)) {
             // Or after a targeted -N/-N: `Target creature gets -3/-3 until end of turn. If that creature would die this turn, exile it instead.`
             $damages = array_keys(array_filter($effects, fn (array $effect) => $effect['type'] === 'damage' || ($effect['type'] === 'pump' && isset($effect['target']) && ($effect['toughness'] ?? 0) < 0)));
             foreach ($damages as $i) {
-                $effects[$i]['exileIfDies'] = true;
+                // `If it's a creature, it can't be regenerated this turn, and if it would die this turn, …`
+                $effects[$i]['exileIfDies'] = $m['who'] === 'that creature' && ($effects[$i]['target'] ?? '') === 'any' ? 'creature' : true;
             }
-
-            return $damages !== [];
+            if ($damages !== []) {
+                return true;
+            }
+            // After anything else, such as a fight.
+            $sentence = (str_contains($m['who'], ' damage ') ? ucfirst($m['who']) : ($m['who'] === 'it' ? 'It' : 'That creature')).' gains exiled if it dies until end of turn';
         }
         if (self::aboutStackCopy($sentence, $effects)) {
             return true;
@@ -4662,6 +4671,12 @@ final class TextParser
         // `Return target creature card from your graveyard to the battlefield. It gains haste.`
         if ($effects[$last]['type'] === 'reanimate' && preg_match('/^(?:It|That creature) gains haste$/', $sentence)) {
             $effects[] = ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => ['haste'], 'sameTarget' => true];
+
+            return true;
+        }
+        // `… It gains "If CARDNAME would die, exile it instead."`: for as long as it is there.
+        if ($effects[$last]['type'] === 'reanimate' && preg_match('/^(?:It|That creature) gains ((?:(?! until |"$).)+"?)$/', $sentence, $m) && ($keywords = self::keywordList($m[1])) !== null) {
+            $effects[] = ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => [self::LASTS.'always', ...$keywords], 'sameTarget' => true];
 
             return true;
         }
@@ -4807,7 +4822,7 @@ final class TextParser
 
             return true;
         }
-        if (preg_match("/^(?:It|They|CARDNAME) can't be regenerated$/", $sentence) && in_array($effects[$last]['type'], ['destroy', 'damage'], true)) {
+        if (preg_match("/^(?:(?:It|They|CARDNAME) can't be regenerated|(?:If it's a creature, it|It|That creature) can't be regenerated this turn)$/", $sentence) && in_array($effects[$last]['type'], ['destroy', 'damage'], true)) {
             $effects[$last]['noRegen'] = true;
 
             return true;

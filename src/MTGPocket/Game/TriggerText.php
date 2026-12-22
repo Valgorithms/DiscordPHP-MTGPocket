@@ -62,6 +62,10 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        // With two players, one is all of them.
+        '/^Whenever one or more (?:of your )?opponents lose life, /' => 'Whenever an opponent loses life, ',
+        '/^(Whenever [^,]+, you may cast target .+\.) If you cast a spell this way, (?=put |draw |create )/' => '$1 If you do, ',
+        '/^(Whenever CARDNAME [^,]+, you may cast target [^.]+? card with mana value less than or equal to )its (?=power from your graveyard\b)/' => '$1CARDNAME\'s ',
         // `When you draw your third card in a turn, …`, `Whenever you cast your third spell in a turn, …`
         '/^(When(?:ever)? you (?:draw|cast) your \w+ [^,]+) in a turn, /' => '$1 each turn, ',
         '/^When(?:ever)? the Ring tempts you, /' => 'Whenever you are tempted by the Ring, ',
@@ -410,11 +414,13 @@ trait TriggerText
             }
             for ($i = $before; $i < count($found['triggered']); $i++) {
                 $effects = $found['triggered'][$i]['effects'];
-                $asks = array_keys(array_filter($effects, fn (array $effect) => $effect['type'] === 'optional_cost' && ! isset($effect['ifCondition'])));
+                $asks = array_keys(array_filter($effects, fn (array $effect) => ($effect['type'] === 'optional_cost' || $effect['type'] === 'may_play' && $effect['lasts'] === 'now') && ! isset($effect['ifCondition'])));
                 if (count($asks) !== 1) {
                     return false;
                 }
-                $effects[$asks[0]] = ['ifCondition' => 'NOT counts 1 times once @', 'then' => [['type' => 'counted', 'deed' => 'once @'], ...$effects[$asks[0]]['then']]] + $effects[$asks[0]];
+                // `…, you may cast that card. Do this only once each turn.`
+                $then = $effects[$asks[0]]['type'] === 'may_play' ? 'done' : 'then';
+                $effects[$asks[0]] = ['ifCondition' => 'NOT counts 1 times once @', $then => [['type' => 'counted', 'deed' => 'once @'], ...($effects[$asks[0]][$then] ?? [])]] + $effects[$asks[0]];
                 $found['triggered'][$i] = ['text' => $line, 'effects' => $effects] + $found['triggered'][$i];
             }
             $result = $found;

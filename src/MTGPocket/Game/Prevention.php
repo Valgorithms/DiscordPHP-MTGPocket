@@ -362,28 +362,47 @@ trait Prevention
             };
             $hurt = $target[0] === 'o' ? $this->targetObject($target) : null;
             $made = $this->objects[$entry['source']];
-            [$told, $waiting] = [$this->told, $this->pendingTriggers];
-            $this->pendingTriggers = [];
-            $this->told = ['seat' => $source->controller, 'to' => $source, 'amount' => $amount, 'how' => []];
-            $this->trigger($made, $then['event'], $entry['controller'], $entry['incarnation'], $hurt->id ?? (int) substr($target, 2), null, null, [$then]);
-            $follows = $this->pendingTriggers;
-            [$this->told, $this->pendingTriggers] = [$told, $waiting];
-            $before = [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid];
-            $this->lastDid = null;
-            foreach ($follows as $ability) {
-                if ($ability['kinds'] !== [] || ($then['waits'] ?? false) || $this->damageEffects !== [] && in_array('damage', array_column($ability['effects'], 'type'), true)) {
-                    // `When damage is prevented this way, …`: an ability of its own, with its targets.
-                    $this->pendingTriggers[] = $ability + ['x' => $amount];
-
-                    continue;
-                }
-                $self = $made->zone === GameObject::BATTLEFIELD && $made->incarnation === $entry['incarnation'] ? $made : null;
-                foreach ($ability['effects'] as $effect) {
-                    $this->applyEffect($effect, $made, $self, $entry['controller'], $amount, null, $entry['incarnation']);
-                }
-            }
-            [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid] = $before;
+            $this->followAtOnce($then, $made, $entry['controller'], $entry['incarnation'], $hurt->id ?? (int) substr($target, 2), ['seat' => $source->controller, 'to' => $source, 'amount' => $amount, 'how' => []], $amount);
         }
+    }
+
+    /**
+     * Does what follows from something that happened instead of something else
+     * (rule 614.6): at once, unless that is an ability of its own.
+     *
+     * @param array                         $then        With `event`, `effects` and perhaps `waits`.
+     * @param GameObject                    $made        What says so.
+     * @param int                           $controller
+     * @param int                           $incarnation The one of `$made`.
+     * @param int                           $context     What it is about.
+     * @param array                         $says        See {@see Happenings::whileTold()}.
+     * @param int                           $amount
+     * @param DepartureCharacteristics|null $was         What `$context` was, when it has left.
+     *
+     * @return void
+     */
+    private function followAtOnce(array $then, GameObject $made, int $controller, int $incarnation, int $context, array $says, int $amount, ?DepartureCharacteristics $was = null): void
+    {
+        [$told, $waiting] = [$this->told, $this->pendingTriggers];
+        [$this->pendingTriggers, $this->told] = [[], $says];
+        $this->trigger($made, $then['event'], $controller, $incarnation, $context, $was, null, [$then]);
+        $follows = $this->pendingTriggers;
+        [$this->told, $this->pendingTriggers] = [$told, $waiting];
+        $before = [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid];
+        $this->lastDid = null;
+        foreach ($follows as $ability) {
+            if ($ability['kinds'] !== [] || ($then['waits'] ?? false) || $this->damageEffects !== [] && in_array('damage', array_column($ability['effects'], 'type'), true)) {
+                // `When damage is prevented this way, …`: an ability of its own, with its targets.
+                $this->pendingTriggers[] = $ability + ['x' => $amount];
+
+                continue;
+            }
+            $self = $made->zone === GameObject::BATTLEFIELD && $made->incarnation === $incarnation ? $made : null;
+            foreach ($ability['effects'] as $effect) {
+                $this->applyEffect($effect, $made, $self, $controller, $amount, null, $incarnation);
+            }
+        }
+        [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid] = $before;
     }
 
     /**
