@@ -54,6 +54,9 @@ final class ObjectText
 
     private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic';
 
+    /** Keyword abilities that are looked for in the text of a card. */
+    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend';
+
     /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
     private const array THIS_TURN = [
         '(?:that (?:was|were) )?dealt damage' => 'did:hurt',
@@ -92,7 +95,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name)| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name)/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name)/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -133,7 +136,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) both .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+| that (?:has|have) .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+| that (?:has|have) .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -380,6 +383,10 @@ final class ObjectText
         if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text) ?? TextParser::chosenLimit($text)) !== null) {
             return $counted;
         }
+        // `a creature that entered or was cast from a graveyard`: asked as it enters, or right after.
+        if (preg_match('/^ that (?:entered or was cast from (?<whose>a|your) (?<zone>graveyard|exile))(?![\w\'-])/', $text, $m)) {
+            return [["did:entered_{$m['zone']}".($m['whose'] === 'your' ? ':you' : '')], strlen($m[0]), false];
+        }
         foreach (self::THIS_TURN as $words => $did) {
             if (preg_match("/^ {$words} this turn(?![\\w'-])/", $text, $m)) {
                 return [[$did], strlen($m[0]), false];
@@ -390,6 +397,9 @@ final class ObjectText
 
             return [[$m[1] === 'with' ? $any : "not:{$any}"], strlen($m[0]), true];
         }
+        if (preg_match('/^ that(?:\'s| is|\'re| are) one or more colors(?![\w\'-])/', $text, $m)) {
+            return [['not:colorless'], strlen($m[0]), false];
+        }
         if (preg_match('/^ that(?:\'s| is|\'re| are) both (white|blue|black|red|green) and (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
             return [[self::ADJECTIVES[$m[1]], self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
         }
@@ -397,7 +407,7 @@ final class ObjectText
             return [['bulky'], strlen($m[0]), false];
         }
         // `creature card with mutate`, `cards with cycling`: said on the card.
-        if (preg_match('/^ with (mutate|cycling|flashback|disguise|cascade|foretell|morph|madness|kicker|escape|suspend)(?: abilities)?(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ with (?:an? )?('.self::SAID.')(?: abilit(?:y|ies))?(?![\w\'-])/', $text, $m)) {
             return [["says:{$m[1]}"], strlen($m[0]), false];
         }
         // `a card that has an Adventure`, `a creature that has a -1/-1 counter on it`

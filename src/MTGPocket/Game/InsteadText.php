@@ -56,16 +56,19 @@ trait InsteadText
             [$does, $if] = self::underCondition($asks, self::condition(...), 'if') ?? ['', ''];
         }
         [$from, $then] = ($does = self::withoutInstead($does)) === null ? [0, null] : self::insteadOf($does, $said, $effects) ?? [0, null];
-        if ($then === null || array_column($then, 'target') !== [] || self::onlyUnder([...array_slice($effects, $from), ...$then])) {
+        $asked = array_column([...array_slice($effects, $from), ...$then ?? []], 'ifCondition');
+        if ($then === null || array_column($then, 'target') !== [] || self::onlyUnder([...array_slice($effects, $from), ...$then])
+            // `Destroy target creature if it has mana value 2 or less.`: both are asked, when that can be said.
+            || $asked !== [] && preg_grep('/ (?:AND|OR) |^ELSE /', [...$asked, $if]) !== []) {
             return null;
         }
         foreach ($effects as $index => &$effect) {
             if ($index >= $from) {
-                $effect['ifCondition'] = 'ELSE '.(isset($effect['target']) ? str_replace('prior {', 'aimed {', $if) : $if);
+                $effect['ifCondition'] = (isset($effect['ifCondition']) ? "{$effect['ifCondition']} AND " : '').'ELSE '.(isset($effect['target']) ? str_replace('prior {', 'aimed {', $if) : $if);
             }
         }
 
-        return [...$effects, ...array_map(fn (array $effect) => $effect + ['ifCondition' => $if], $then)];
+        return [...$effects, ...array_map(fn (array $effect) => array_diff_key($effect, ['ifCondition' => true]) + ['ifCondition' => $if.(isset($effect['ifCondition']) ? " AND {$effect['ifCondition']}" : '')], $then)];
     }
 
     /**
@@ -89,6 +92,9 @@ trait InsteadText
             if ($aims !== [] && ($effect['sameTarget'] ?? false)) {
                 unset($effect['sameTarget']);
                 $effect['target'] = $aims[0];
+                if (isset($effect['ifCondition'])) {
+                    $effect['ifCondition'] = str_replace('prior {', 'aimed {', $effect['ifCondition']);
+                }
                 break;
             }
             if (isset($effect['target'])) {
@@ -107,7 +113,7 @@ trait InsteadText
     /** Whether something waits for a condition of its own. */
     private static function onlyUnder(array $effects): bool
     {
-        return array_filter($effects, fn (array $effect) => array_intersect_key($effect, ['ifCondition' => 1, 'insteadIf' => 1, 'kicked' => 1, 'unkicked' => 1, 'kickedAmount' => 1, 'kickedPT' => 1]) !== []) !== [];
+        return array_filter($effects, fn (array $effect) => array_intersect_key($effect, ['insteadIf' => 1, 'kicked' => 1, 'unkicked' => 1, 'kickedAmount' => 1, 'kickedPT' => 1]) !== []) !== [];
     }
 
     private static function withoutInstead(string $does): ?string
@@ -146,6 +152,9 @@ trait InsteadText
                     }
                     unset($effect['target']);
                     $effect['sameTarget'] = true;
+                    if (isset($effect['ifCondition'])) {
+                        $effect['ifCondition'] = str_replace('aimed {', 'prior {', $effect['ifCondition']);
+                    }
                     break;
                 }
             }
@@ -162,6 +171,11 @@ trait InsteadText
         }
         foreach ($then === null ? self::withItsTarget($does, $prior) : [] as $text) {
             $then ??= $same(self::effects(ucfirst($text).'.'));
+        }
+        // `Return target creature card … to your hand. … put that card onto the battlefield instead.`
+        if ($then === null && preg_match('/^Return (target .+? card from [\w\' ]+?) to (?!.*\btarget\b)/', $prior, $m)) {
+            $chosen = self::effects('Choose '.str_replace(' card from your ', ' card in your ', $m[1]).'. '.ucfirst($does).'.');
+            $then = count($chosen ?? []) > 1 && $chosen[0]['type'] === 'chosen' && ($aims[0] ?? null) === $chosen[0]['target'] ? array_slice($chosen, 1) : null;
         }
         // `… on that creature`, of the one that an event is about, as the sentence before said it.
         $whom = $aims === [] && preg_match('/\b(?:that (?:creature|permanent|player|land|artifact)|it)\b/', $does, $m) && preg_match("/\\b{$m[0]}\\b/", $prior) ? $m[0] : null;
@@ -204,6 +218,10 @@ trait InsteadText
         }
         if (preg_match('/^put (?<n>.+? counters?) on (?:it|them|CARDNAME|that \w+|those \w+)$/', $does, $m) && preg_match('/^(.*\b[Pp]ut )(?:an?|\w+) \S+ counters? on (.+)$/', $prior, $was)) {
             $said[] = "{$was[1]}{$m['n']} on {$was[2]}";
+        }
+        // `Destroy target creature if …`, `destroy that creature if … instead`
+        if (preg_match('/^(?<does>\w+) that \w+(?<if> if .+)?$/', $does, $m) && preg_match('/^\w+ (target .+?) if .+$/', $prior, $was)) {
+            $said[] = "{$m['does']} {$was[1]}".($m['if'] ?? '');
         }
         // `that player mills twice that many cards`
         if (preg_match('/ twice that many (?<of>\w+)$/', $does, $m) && preg_match("/^(.+ )(\\w+) ((?i:".preg_quote(rtrim($m['of'], 's'), '/').')s?)$/', $prior, $was) && (is_int($once = self::amount($was[2])) || $was[2] === 'X')) {

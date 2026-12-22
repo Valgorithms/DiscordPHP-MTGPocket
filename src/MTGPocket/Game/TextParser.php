@@ -74,6 +74,7 @@ final class TextParser
     use UnlessText;
     use EndowText;
     use ThisWayText;
+    use ThoseText;
     use RandomText;
     use InGraveyardText;
     use SuspectText;
@@ -475,8 +476,14 @@ final class TextParser
             }
         }
 
+        $modesToo = null;
         for ($i = 0; $i < count($lines); $i++) {
             $line = $lines[$i];
+            self::chooseMore($modesToo, $result);
+            // `Choose one. If CARDNAME was kicked, choose any number instead.`: see chooseMore().
+            if (str_starts_with($lines[$i + 1] ?? '', '•') && ! str_contains($line, ' using teamwork, ') && ($modesToo = self::otherModes($line, count(array_filter($lines, fn (string $other) => str_starts_with($other, '•'))), $spell ? $result['modes'] : $result['triggered'])) !== null) {
+                $line = $modesToo['line'];
+            }
 
             // Any other triggered ability with modes: `Landfall — Whenever a land you control enters, choose one —`.
             if (! $spell && preg_match('/^(.+), choose (one|two|three|one or both|one or more) —$/u', $line, $match)
@@ -489,14 +496,16 @@ final class TextParser
                 $modes = array_map(fn (string $bullet) => ['text' => $bullet, 'effects' => self::effects($bullet)], $bullets);
                 [$min, $max] = self::CHOOSE[$match[2]];
                 if (count($bullets) >= 2 && ! in_array(null, array_column($modes, 'effects'), true) && $min <= count($modes)
-                    && self::triggered($match[1].', you gain 1 life.', $probe) && count($probe['triggered']) === count($result['triggered']) + 1) {
-                    $ability = end($probe['triggered']);
-                    $result['triggered'][] = [
-                        'text' => implode("\n", [$line, ...array_map(fn ($bullet) => "• {$bullet}", $bullets)]),
-                        'effects' => [],
-                        'modes' => $modes,
-                        'choose' => ['min' => $min, 'max' => min($max ?? count($modes), count($modes))],
-                    ] + $ability;
+                    && self::triggered($match[1].', you gain 1 life.', $probe) && count($probe['triggered']) > count($result['triggered'])) {
+                    // `Whenever CARDNAME enters or attacks, choose one —`: one for each event.
+                    foreach (array_slice($probe['triggered'], count($result['triggered'])) as $ability) {
+                        $result['triggered'][] = [
+                            'text' => implode("\n", [$line, ...array_map(fn ($bullet) => "• {$bullet}", $bullets)]),
+                            'effects' => [],
+                            'modes' => $modes,
+                            'choose' => ['min' => $min, 'max' => min($max ?? count($modes), count($modes))],
+                        ] + $ability;
+                    }
                 } else {
                     $unread = array_values(array_filter($bullets, fn (string $bullet) => self::effects($bullet) === null));
                     $result['unsupported'] = [...$result['unsupported'], ...($unread === [] ? [$line] : array_map(fn ($bullet) => "• {$bullet}", $unread))];
@@ -982,7 +991,7 @@ final class TextParser
                 || ($card->isEquipment() && self::equipment($line, $result))
                 || ($card->isPlaneswalker() && self::loyalty($line, $result))
                 || (in_array('Saga', $card->subtypes, true) && self::chapter($line, $result))
-                || (! $spell && self::triggered($line, $result))
+                || ((! $spell || preg_match('/^(?:[A-Z][\w ]* — )?When you cast CARDNAME\b/u', $line)) && self::triggered($line, $result))
                 || ((! $spell || str_contains($line, 'Discard CARDNAME:') || str_starts_with($line, 'Reinforce ')) && self::activated($line, $result))) {
                 continue;
             }
@@ -1107,6 +1116,9 @@ final class TextParser
                     if ($effects === null && ($whole = self::insteadUnder($sentence, $said, $result['effects'])) !== null) {
                         [$result['effects'], $effects] = [$whole, []];
                     }
+                    // `If CARDNAME was kicked, those creatures gain trample until end of turn.`
+                    $effects ??= self::underPrior((string) preg_replace('/^(If CARDNAME was kicked)(?=, )/', '$1 at all', $sentence), array_column($said, 0), $result['effects'])
+                        ?? self::aboutThose($sentence, $result['effects']);
                     if ($effects === null) {
                         $result['unsupported'][] = $sentence.'.';
                     } else {
@@ -1126,6 +1138,7 @@ final class TextParser
             }
         }
 
+        self::chooseMore($modesToo, $result);
         if ($card->isAura() && $result['aura'] === null) {
             $result['unsupported'][] = 'Enchant …';
         }
@@ -1229,6 +1242,50 @@ final class TextParser
         $result['choose'] = ['min' => $min, 'max' => min($max ?? count($modes), count($modes))];
 
         return true;
+    }
+
+    /**
+     * How many modes are chosen when something is true: `Choose one. If
+     * CARDNAME was kicked, choose any number instead.`, `… If you control a
+     * Wizard as you cast CARDNAME, you may choose two instead.`
+     *
+     * @param string  $line
+     * @param int     $count  How many modes there are.
+     * @param array[] $before The modes, or the triggered abilities, that were read before it.
+     *
+     * @return array{line: string, before: array[], if: string, min: int, max: int, may: bool}|null `line` is what is left to read.
+     */
+    private static function otherModes(string $line, int $count, array $before): ?array
+    {
+        if (! preg_match('/^(?<line>(?:.+, )?[Cc]hoose one)\. If (?<if>[^.]+?)(?: as you cast CARDNAME)?, (?<may>you may )?choose (?<how>both|two|any number|one or more) instead\.?$/', $line, $m)) {
+            return null;
+        }
+        $if = match ($m['if']) {
+            // Of the spell, that is how it is cast.
+            'CARDNAME was kicked' => 'kicked',
+            'it was kicked' => 'was_kicked',
+            default => self::condition($m['if']),
+        };
+
+        return $if === null ? null : ['line' => "{$m['line']} —", 'before' => $before, 'if' => $if, 'may' => $m['may'] !== '']
+            + ['min' => in_array($m['how'], ['both', 'two'], true) ? 2 : 1, 'max' => in_array($m['how'], ['both', 'two'], true) ? 2 : $count];
+    }
+
+    /** Adds to the modes that were read right before how many of them there are otherwise; see {@see otherModes()}. */
+    private static function chooseMore(?array &$more, array &$result): void
+    {
+        if ($more === null) {
+            return;
+        }
+        $choose = array_diff_key($more, ['line' => true, 'before' => true]);
+        // The modes of a spell; a permanent has them only in its abilities.
+        if ($result['choose'] !== null && $result['modes'] !== []) {
+            $result['choose']['more'] = $choose;
+        }
+        for ($i = count($more['before']); isset($result['triggered'][$i]['choose']); $i++) {
+            $result['triggered'][$i]['choose']['more'] = $choose;
+        }
+        $more = null;
     }
 
     /**
@@ -1438,6 +1495,34 @@ final class TextParser
         ], ['$1$2$3 and gain$2 must be blocked if able until end of turn', '$1 and must be blocked if able until end of turn'], $text);
         // `If CARDNAME was kicked, it also deals 4 damage to target player.`
         $text = (string) preg_replace('/\b(If CARDNAME was kicked, (?:it|CARDNAME)) also (?=deals\b)/', '$1 ', $text);
+        // `If CARDNAME was kicked, it enters with two +1/+1 counters on it and with haste.`: for as long as it is there.
+        $text = (string) preg_replace(
+            ['/^(If CARDNAME was kicked, it enters with .+? on it) and with ([^.]+?)(?:\.|\.(?="$)|(?<=\.)(?="))$/m', '/^(If CARDNAME was kicked, it enters with .+? on it) and with (".+")$/m', '/\bas long as it was kicked\b/'],
+            ["$1.\nAs long as CARDNAME was kicked at all, CARDNAME has $2.", "$1.\nAs long as CARDNAME was kicked at all, CARDNAME has $2.", 'as long as CARDNAME was kicked at all'],
+            $text
+        );
+        // `If CARDNAME was kicked, it enters with three additional time counters on it.`: anything but +1/+1 counters, or for each of something.
+        $text = (string) preg_replace_callback('/^If CARDNAME was kicked, it (enters with [^.]+)\.$/m', fn (array $m) => preg_match('/^enters with \w+ (?:additional )?\+1\/\+1 counters? on it$/', $m[1]) ? $m[0]
+            : 'CARDNAME '.preg_replace('/ additional (?=[a-z]+ counters?\b)/', ' ', $m[1]).' if CARDNAME was kicked at all.', $text);
+        // `return all creatures to their owners' hands except for Merfolk, Krakens, and Serpents`: all that are none of them.
+        $text = (string) preg_replace_callback("/\b([Rr]eturn|[Dd]estroy|[Ee]xile|[Tt]ap) all (creatures|permanents)( to their owners' hands)? except for ((?:[\w]+, )*(?:and )?\w+)(?=\.)/", function (array $m): string {
+            $kinds = array_map(fn (string $kind) => $kind === 'lands' ? 'nonland' : (($one = self::subtypeOf($kind) ?? self::subtypeOf(rtrim($kind, 's'))) === null ? null : "non-{$one}"), preg_split('/,? and |, /', $m[4]));
+
+            return in_array(null, $kinds, true) ? $m[0] : "{$m[1]} all ".implode(', ', $kinds)." {$m[2]}{$m[3]}";
+        }, $text);
+        $text = (string) preg_replace('/^(Until end of turn, target [^.]+? gets [^ ]+ and gains [\w ]+), and all creatures able to block it this turn do so\b/m', '$1 and all creatures able to block it do so', $text);
+        // Lure: `All creatures able to block target creature this turn do so.`: something that creature has; see Game::declareBlockers().
+        $text = (string) preg_replace([
+            '/\b[Aa]ll creatures able to block (target creature|that creature|it) this turn do so\b/',
+            '/^All creatures able to block e(nchanted|quipped) creature do so\b/m',
+            '/\ball creatures able to block (enchanted|equipped) creature do so\b/',
+            '/(?<=[Cc]reature gets |it gets )([^.,]+),? and all creatures able to block it do so\b/',
+        ], ['$1 gains all creatures able to block it do so until end of turn', 'E$1 creature has all creatures able to block it do so', '$1 creature has all creatures able to block it do so', '$1 and has all creatures able to block it do so'], $text);
+        // `When CARDNAME enters, if you revealed a Dragon card or controlled a Dragon as you cast CARDNAME, …`: beholding one, in all but name.
+        if (preg_match('/^As an additional cost to cast CARDNAME, you may reveal an? (\w+) card from your hand\.$/m', $text, $of)
+            && ($told = (string) preg_replace("/(^When CARDNAME enters, if |\bon it if |^If )you revealed an? {$of[1]} card or controlled an? {$of[1]} as you cast CARDNAME(?=\.$|, (?!.*\binstead\b))/m", '$1CARDNAME was kicked at all', $text)) !== $text) {
+            $text = (string) preg_replace('/^(As an additional cost to cast CARDNAME, you may) reveal (an? \w+) card from your hand\.$/m', '$1 behold $2.', $told);
+        }
         // What an additional cost was paid with, and whether it was; see optionalCost().
         if (str_contains($text, 'additional cost to cast CARDNAME')) {
             $text = (string) preg_replace([
@@ -3611,7 +3696,7 @@ final class TextParser
             }
             $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`
-            $found ??= self::withThatCard($sentence, $effects);
+            $found ??= self::withThatCard($sentence, $effects) ?? self::aboutThose($sentence, $effects);
             if ($found === null) {
                 // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
                 foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
@@ -4233,7 +4318,7 @@ final class TextParser
         $said = self::bonusFirst($sentence);
 
         return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
-            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence);
+            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence);
     }
 
     /**
@@ -4818,7 +4903,7 @@ final class TextParser
                 continue;
             }
             // `It must be blocked this turn if able.`: read as a keyword until end of turn (see TextParser::sentenceEffects() and Game::blockersAllowed()).
-            if (! in_array($word, CardDefinition::KEYWORDS, true) && $word !== 'must be blocked if able') {
+            if (! in_array($word, CardDefinition::KEYWORDS, true) && ! in_array($word, ['must be blocked if able', 'all creatures able to block it do so'], true)) {
                 return null;
             }
         }

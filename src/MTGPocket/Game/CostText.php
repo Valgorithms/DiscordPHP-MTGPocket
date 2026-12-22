@@ -551,6 +551,9 @@ trait CostText
                 $change['if'] = 'your_turn';
             }
             $change['nth'] = strtolower($nth[1]) === 'first' ? 1 : 2;
+            if (str_starts_with($nth[2], 'kicked ')) {
+                [$change['way'], $nth[2]] = ['kicked', substr($nth[2], 7)];
+            }
             $m[3] = "{$nth[2]} you cast";
         }
         // `Spells your opponents cast during your turn`

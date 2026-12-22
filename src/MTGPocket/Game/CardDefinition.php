@@ -95,7 +95,7 @@ final class CardDefinition
     /** @var array<int, array{text: string, effects: array[]}> A modal spell's modes. */
     public readonly array $modes;
 
-    /** @var array{min: int, max: int}|null How many modes are chosen. */
+    /** @var array{min: int, max: int, repeat?: bool, more?: array{if: string, may: bool, min: int, max: int}}|null How many modes are chosen, and how many `more` when something is true. */
     public readonly ?array $choose;
 
     /** @var array{mana?: string, life?: int}|null What an opponent pays to target it (rule 702.21). */
@@ -780,7 +780,12 @@ final class CardDefinition
      */
     public function modeChoices(): array
     {
-        return $this->choose === null ? [[]] : self::choices(count($this->modes), $this->choose);
+        if ($this->choose === null) {
+            return [[]];
+        }
+
+        // With what is chosen only under a condition, too; see Game::whyNotModes().
+        return array_values(array_unique([...self::choices(count($this->modes), $this->choose), ...isset($this->choose['more']) ? self::choices(count($this->modes), $this->choose['more']) : []], SORT_REGULAR));
     }
 
     /**

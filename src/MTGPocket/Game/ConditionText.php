@@ -248,6 +248,9 @@ trait ConditionText
             // See InsteadText::insteadUnder().
             (bool) preg_match('/^poisoned (\w+) prior$/', $text, $m) => $with('poisoned', $m[1]).' prior {any}',
             $text === 'CARDNAME was kicked at all' => 'was_kicked',
+            $text === 'CARDNAME was the second spell you cast this turn' => 'cast_nth 2',
+            $text === 'CARDNAME was cast from your hand' => 'cast_as hand',
+            (bool) preg_match("/^you didn't cast CARDNAME(?<hand> from your hand)?$/", $text, $m) => isset($m['hand']) ? 'NOT cast_hand' : 'NOT cast_it',
             // Known as it is cast; see Game::cast().
             (bool) preg_match('/^you controlled an? (.+) as you cast CARDNAME$/', $text, $m) => ($what = self::whatFits($m[1])) === null ? null : "cast_had {{$what}}",
             // `THAT` is the spell that was cast, `AIMED` the target; see InsteadText and AmountText::aboutThatOne().
@@ -395,6 +398,9 @@ trait ConditionText
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
+            // `… if it entered from your graveyard or you cast it from your graveyard`
+            (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?<of>a|your) (?<there>graveyard|exile))$/", $text, $m)
+                => ['permanent that entered or was cast from '.($m['of'] ?? $m['whose']).' '.($m['there'] ?? $m['zone']), false],
             // `If you controlled it, …`
             (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1

@@ -54,6 +54,13 @@ trait HappeningText
         ['enters(?: the battlefield)?(?<under> under your control)?(?<tapped> tapped| untapped)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|your library))?', 'one:entered'],
         // Prized Amalgam: onto the battlefield from there, or cast from there.
         ['enters or was cast from your graveyard', 'one:entered', ['how' => ['came:your graveyard']]],
+        ['enters or was cast from a graveyard', 'one:entered', ['how' => ['came:a graveyard']]],
+        ['enters or was cast from exile', 'one:entered', ['how' => ['came:exile']]],
+        // `Whenever a creature you control enters, if you cast it from your hand, …`
+        ['enters once it was cast', 'one:entered', ['how' => ['cast']]],
+        ['enters once you cast it', 'one:entered', ['how' => ['cast by you']]],
+        ['enters once you cast it from your hand', 'one:entered', ['how' => ['cast by you from hand']]],
+        ["enters though you didn't cast it from your hand", 'one:entered', ['how' => ['not cast by you from hand']]],
         ['dies(?<under> under your control)?', 'one:died'],
         ['is put into a graveyard(?: from the battlefield)?', 'one:buried'],
         ['is put into (?:a graveyard|exile) from the battlefield or is put into (?:a graveyard|exile) from the battlefield', 'one:left', ['how' => ['to:graveyard|to:exile']]],

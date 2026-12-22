@@ -40,6 +40,9 @@ trait Later
     /** @var int[] What those steps before the last were about, so that both of `up to two target creatures` are `those`. */
     private array $handledBefore = [];
 
+    /** @var int[] All of what the last step that did something to a group did it to: `each of those creatures`. */
+    private array $group = [];
+
     /** @var int[] Everything the spell or ability has exiled so far. */
     private array $exiledNow = [];
 
@@ -106,6 +109,12 @@ trait Later
         if ($affected !== null) {
             $this->handled = [...$this->handledBefore, $affected->id];
         }
+    }
+
+    /** Before something is done to a group: each of them is added to it. */
+    private function doneToGroup(): void
+    {
+        $this->group = [];
     }
 
     /** @return int[] What the last step made, moved or was done to. */

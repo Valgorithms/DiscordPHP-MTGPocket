@@ -76,6 +76,7 @@ trait PermanentEffects
                 default => $this->permanents(),
             });
         $subtype = $fx->effect['subtype'] ?? null;
+        $this->doneToGroup();
         foreach ($pumped as $object) {
             if (isset($fx->effect['each']) && ! $this->isCreature($object) && Selector::described($subtype) === null || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
                 continue;
@@ -96,17 +97,20 @@ trait PermanentEffects
                 $effect['keywords'] = preg_replace('/^(untargetable \w+) opp /', '$1 seat:'.$this->opponent($fx->controller).' ', $effect['keywords']);
                 $object->untilEndOfTurn[] = $effect;
             }
+            $this->group[] = $object->id;
         }
     }
 
     /** `tap`, `untap` */
     private function effectTap(EffectContext $fx): void
     {
+        $this->doneToGroup();
         // `Untap all Merfolk you control.`
         if (isset($fx->effect['all'])) {
             foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
                 $this->setTappedByEffect($object, $fx->effect['type'] === 'tap');
                 $object->frozen = $object->frozen || ($fx->effect['freeze'] ?? false);
+                $this->group[] = $object->id;
             }
 
             return;
@@ -116,6 +120,7 @@ trait PermanentEffects
             foreach ($this->permanents() as $object) {
                 if ($this->isCreature($object) && ($object->controller === $fx->controller) === ($fx->effect['each'] === 'yours') && ! (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
                     $this->setTappedByEffect($object, $fx->effect['type'] === 'tap');
+                    $this->group[] = $object->id;
                 }
             }
 
@@ -268,8 +273,14 @@ trait PermanentEffects
     /** `each_done`: `For each creature destroyed this way, its controller …`, about each of them as it was. */
     private function effectEachDone(EffectContext $fx): void
     {
-        [, $deed, $kind] = explode(' ', $fx->effect['did'], 3);
-        foreach (array_reverse($this->done($deed, $kind, $fx->controller)) as $object) {
+        // `Those creatures gain trample …`: what the step before was done to; see ThoseText.
+        [$who, $deed, $kind] = [...explode(' ', $fx->effect['did'], 3), '', ''];
+        $done = match ($who) {
+            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? $this->group : $this->handledLast()), fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD
+                && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
+            default => $this->done($deed, $kind, $fx->controller),
+        };
+        foreach (array_reverse($done) as $object) {
             $was = $object->zone === GameObject::BATTLEFIELD ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
             array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, "o:{$object->id}:{$was}"], $fx->effect['effects']));
         }
