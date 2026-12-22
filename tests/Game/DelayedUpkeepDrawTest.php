@@ -479,7 +479,6 @@ final class DelayedUpkeepDrawTest extends GameTestCase
     {
         foreach ([
             "Draw up to one card at the beginning of the next turn's upkeep.",
-            "Target player draws a card at the beginning of the next turn's upkeep.",
             'Draw a card at the beginning of each upkeep.',
         ] as $text) {
             $card = new CardDefinition(['uuid' => 'unsupported-delayed-draw', 'name' => 'Unsupported Delayed Draw', 'type' => 'Instant', 'manaCost' => '{U}', 'text' => $text]);

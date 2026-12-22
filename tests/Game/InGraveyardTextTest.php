@@ -107,7 +107,6 @@ final class InGraveyardTextTest extends GameTestCase
             'face up or face down' => ['Creature', 'Whenever a permanent you control is turned face up, you may return this card from your graveyard to the battlefield face up or face down.'],
             'two places in one sentence' => ['Creature', 'At the beginning of your upkeep, this creature deals 2 damage to each opponent. This ability triggers only if this creature is on the battlefield or if this creature is in your graveyard and you control a Giant.'],
             'not the creature that died' => ['Enchantment — Aura', "Enchant creature\nWhen enchanted creature dies, return it to the battlefield under your control, then return this card to the battlefield transformed under your control."],
-            'an additional cost per counter' => ['Sorcery', 'Sacrifice a creature for each card in your hand.'],
         ];
     }
 

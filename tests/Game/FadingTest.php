@@ -103,9 +103,9 @@ final class FadingTest extends GameTestCase
 
     public function testAdditionalAbilitiesAreNotBlanketRecognized(): void
     {
-        // Actual unresolved clauses on Tangle Wire and Parallax Wave.
+        // Actual unresolved clauses, such as on Parallax Wave.
         foreach ([
-            "At the beginning of each player's upkeep, that player taps an untapped artifact, creature, or land they control for each fade counter on this artifact.",
+            "At the beginning of each player's upkeep, that player hides an untapped artifact, creature, or land they control for each fade counter on this artifact.",
             'When this enchantment leaves the battlefield, each player returns to the battlefield all cards they own exiled with it.',
         ] as $extra) {
             $card = new CardDefinition(self::fixture("Fading 3\n{$extra}"));

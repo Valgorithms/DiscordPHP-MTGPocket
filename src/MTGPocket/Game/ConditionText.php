@@ -432,6 +432,7 @@ trait ConditionText
             (bool) preg_match("/^(?:it's|{$it} (?:is|was)) ((?:white|blue|black|red|green) (?:and\\/)?or (?:white|blue|black|red|green))$/", $text, $m) => [str_replace('and/or', 'or', $m[1]).' permanent', false],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
+            (bool) preg_match("/^{$it} (?:isn't|wasn't) (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green)$/", $text, $m) => ["{$m[1]} permanent", true],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],

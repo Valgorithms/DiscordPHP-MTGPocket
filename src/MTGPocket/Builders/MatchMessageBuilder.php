@@ -83,6 +83,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
     private const array OWN_DEEDS = [
         'sacrifice' => 'sacrifice', 'keep' => 'keep', 'exile' => 'exile', 'hand' => 'return to hand', 'battlefield' => 'put onto the battlefield',
         'tap' => 'tap', 'untap' => 'untap', 'top' => 'put on top of your library', 'bottom' => 'put on the bottom of your library',
+        'library' => 'shuffle into your library', 'discard' => 'discard', 'destroy' => 'destroy', 'blight' => 'put -1/-1 counters on',
     ];
 
     /** What is said when a word is to be chosen; the reasons are those of {@see Game::WORDS}. */
@@ -1214,7 +1215,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $group = $pending['groups'][$pending['group']];
         $does = $pending['does'] ?? ['do' => 'sacrifice'];
         $how = $pending['min'] === $pending['count'] ? "exactly {$pending['count']}" : "from {$pending['min']} to {$pending['count']}";
-        $rest = $does['do'] === 'destroy' ? 'Everything else it names is destroyed.' : 'You sacrifice the rest.';
+        $rest = match ($does['do']) {
+            'destroy' => 'Everything else it names is destroyed.',
+            'library' => 'You shuffle the rest into your library.',
+            default => "You {$does['do']} the rest.",
+        };
         $lines = ["Choose {$how} to ".self::OWN_DEEDS[($does['keep'] ?? false) ? 'keep' : $does['do']].'.'.(($does['keep'] ?? false) ? " {$rest}" : '')
             .(isset($group['kinds']) ? ' One of each kind it names.' : '').(isset($group['total']) ? " Their total power can be at most {$group['total']}." : '').' All selections wait until every player has chosen.',
             'Selected: '.(($choice['sacrifice']['selected'] ?? []) === [] ? 'none' : $names($choice['sacrifice']['selected']))];

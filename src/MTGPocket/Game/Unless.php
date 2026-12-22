@@ -103,13 +103,15 @@ trait Unless
      */
     private function unlessOneOf(array $seats, array $effect, ?string $aim, int $x): array
     {
-        $then = $effect['else'];
+        // What is about the player who was asked, by itself or in what it leads to.
+        $about = fn (array $effects, int $seat): array => array_map(fn (array $done) => isset($done['thatPlayer']) ? ['player' => $seat] + $done : $done, $effects);
+        $then = count($seats) === 1 ? $about($effect['else'], $seats[0]) : $effect['else'];
         foreach (array_reverse($seats) as $seat) {
             foreach (array_reverse($effect['ways']) as $way) {
                 $then = [[
                     'type' => 'optional_cost', 'payer' => $seat, 'sameTarget' => true, 'text' => "You may {$way['text']}. {$effect['text']}",
                     'mana' => str_replace('{X}', "{{$x}}", $way['mana']), 'items' => array_map(fn (array $item) => $item['n'] === 'X' ? ['n' => $x, 'text' => str_replace('X', (string) $x, $item['text'])] + $item : $item, $way['items']),
-                    'then' => array_map(fn (array $done) => ['player' => $seat] + $done, $way['then'] ?? []), 'else' => $then,
+                    'then' => [...array_map(fn (array $done) => ['player' => $seat] + $done, $way['then'] ?? []), ...$about([...$way['done'] ?? [], ...$effect['paid'] ?? []], $seat)], 'else' => $then,
                 ]];
             }
         }

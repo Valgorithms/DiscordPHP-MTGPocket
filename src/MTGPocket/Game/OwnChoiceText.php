@@ -123,6 +123,58 @@ trait OwnChoiceText
     }
 
     /**
+     * The same, said to you: `Exile a creature you control.`, `Put two cards
+     * from your hand on top of your library in any order.`, `Reveal your hand
+     * and discard all nonland cards.` The line says `doing` before it once nothing
+     * else reads it, so an effect of its own keeps it; see {@see DoneByText::waysOfDoing()}.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function ownDeed(string $sentence): ?array
+    {
+        $sentence = (string) preg_replace('/(?<!^)\bdoing (?=\w)/', '', $sentence);
+        if (! preg_match('/^doing (?:(?<shows>reveal your hand)(?: and |$))?(?:(?<verb>sacrifice|exile|return|put|tap|untap|choose|discard) (?<what>.+))?$/i', rtrim($sentence, '.'), $m) || ($m['shows'] ?? '') === '' && ! isset($m['verb'])) {
+            return null;
+        }
+        $shows = ($m['shows'] ?? '') === '' ? [] : [['type' => 'reveal_hand', 'you' => true]];
+        if (! isset($m['verb'])) {
+            return $shows;
+        }
+        $verb = strtolower($m['verb']);
+        // Chosen in the order they go there.
+        $what = (string) preg_replace(
+            ['/ in any order$/', '/^(?:all (?:of )?)?the cards (?:in|from) your hand\b/', '/^all cards in your hand\b/', '/^your (hand|graveyard)\b/', '/ and your graveyard$/', '/\byou control\b/', '/\byour\b/'],
+            ['', 'all cards from your hand', 'all cards from your hand', 'all cards from your $1', '', 'they control', 'their'],
+            $m['what']
+        );
+        $more = str_ends_with($m['what'], ' and your graveyard') && $verb === 'exile' ? [['type' => 'edict', 'do' => 'exile', 'zone' => 'graveyard', 'kind' => 'any', 'amount' => self::ANY_NUMBER, 'you' => true]] : [];
+        if (preg_match('/\b(?:you|target|opponents?|players?)\b/', $what)) {
+            return null;
+        }
+        $does = match (true) {
+            // `Discard all the cards in your hand.`
+            $verb === 'discard' && $what === 'all cards from their hand' => ['type' => 'discard', 'amount' => 0, 'all' => true],
+            $verb === 'discard' => preg_match('/^all (.+)$/', $what, $n) && ($kind = self::kindOfTheirs($n[1], true)) !== null ? ['type' => 'edict', 'do' => 'discard', 'zone' => 'hand', 'kind' => $kind, 'amount' => self::ANY_NUMBER, 'you' => true] : null,
+            // `Choose a card in your hand and discard the rest.`, `Choose up to seven cards in your hand, then shuffle the rest into your library.`
+            $verb === 'choose' && preg_match('/^(.+) in their (hand|graveyard),? (?:and|then) (?:(discard)|(exile)|(shuffle)) the rest(?(5) into their library)$/', $what, $n) === 1 => ($kept = self::howManyOfTheirs($n[1], true)) === null || $n[3] !== '' && $n[2] !== 'hand' ? null
+                : ['type' => 'edict', 'do' => $n[3] !== '' ? 'discard' : (($n[4] ?? '') !== '' ? 'exile' : 'library'), 'zone' => $n[2], 'rest' => 'any', 'you' => true] + $kept,
+            // `Choose a permanent you control and return it to its owner's hand.`: the verbs as they are said of someone else.
+            $verb === 'choose' => self::ownChoice('choose', (string) preg_replace('/ and (exile|sacrifice|return) (?=it\b|them\b)/', ' and $1s ', $what)),
+            default => self::ownChoice($verb, (string) preg_replace('/ face down$/', '', $what)),
+        };
+        if ($does === null) {
+            return null;
+        }
+        if (str_ends_with($what, ' face down')) {
+            $does = $verb === 'exile' && isset($does['zone']) ? ['down' => true] + $does : null;
+        }
+
+        return $does === null ? null : [...$shows, ['you' => true] + $does, ...$more];
+    }
+
+    /**
      * What one phrase does.
      *
      * @param string $verb  Such as `sacrifice`.

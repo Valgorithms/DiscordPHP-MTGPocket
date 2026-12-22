@@ -48,23 +48,42 @@ trait DescribedText
      *
      * @param CardDefinition $card
      * @param array          $result What was read the first time.
+     * @param bool           $doing  Whether to have players do what is said to them; see {@see DoneByText}.
      *
      * @return array What was read then, when that is more.
      */
-    private static function describedAgain(CardDefinition $card, array $result): array
+    private static function describedAgain(CardDefinition $card, array $result, bool $doing = false): array
     {
         $lines = array_filter(self::lines($card), fn (string $line) => self::isUnread($line, $result['unsupported']));
         [$swaps, $described, $names] = [[], [], 0];
+        $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
+        // The modes of one ability are read together or not at all.
+        if ($doing && count($all = array_filter(array_map(fn (string $line) => [$line, self::waysOfDoing($line, [])[0][0] ?? $line], $lines), fn (array $way) => $way[0] !== $way[1])) > 1) {
+            foreach ($all as [$line, $swapped]) {
+                $swaps += [$line => $swapped, $words($line) => $words($swapped)];
+            }
+            self::$swapped = $swaps;
+            try {
+                $again = self::withoutDoing(self::parse($card));
+            } finally {
+                self::$swapped = null;
+            }
+            if (count($again['unsupported']) < count($result['unsupported'])) {
+                [$result, $lines] = [$again, array_filter($lines, fn (string $line) => self::isUnread($line, $again['unsupported']))];
+            } else {
+                $swaps = [];
+            }
+        }
         foreach ($lines as $line) {
-            foreach (self::standIns($line, $names, $card) as [$swapped, $standIns]) {
-                $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
+            $ways = self::standIns($line, $names, $card);
+            foreach ($doing ? self::waysOfDoing($line, $ways) : $ways as [$swapped, $standIns]) {
                 self::$swapped = [$line => $swapped, $words($line) => $words($swapped)] + $swaps;
                 try {
                     $again = self::parse($card);
                 } finally {
                     self::$swapped = null;
                 }
-                if (count($again['unsupported']) < count($result['unsupported']) && ($again = self::described($again, $standIns + $described, $card)) !== null) {
+                if (count($again['unsupported']) < count($result['unsupported']) && ($again = self::described(self::withoutDoing($again), $standIns + $described, $card)) !== null) {
                     $result = $again;
                     $swaps = [$line => $swapped, $words($line) => $words($swapped)] + $swaps;
                     $described += $standIns;

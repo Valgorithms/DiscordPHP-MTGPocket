@@ -136,6 +136,8 @@ trait TriggerText
         // Battalion: an intervening if on how many attacked.
         '/^Whenever CARDNAME and at least one other creature attack, /' => 'Whenever CARDNAME attacks, if you attacked with two or more creatures this combat, ',
         '/^Whenever CARDNAME and at least two other creatures attack, /' => 'Whenever CARDNAME attacks, if you attacked with three or more creatures this combat, ',
+        // Two players: whose source it is can only be the opponent.
+        '/^(Whenever a source an opponent controls deals (?:combat )?damage to you, )that player (?=\w+s\b)/' => '$1each opponent ',
         "/^At the beginning of each player's end step, (?!.*\\bthat player\\b)/" => 'At the beginning of each end step, ',
         '/^(Whenever one or more \\+1\\/\\+1 counters are put on CARDNAME, )it /' => '$1CARDNAME ',
         '/^(Whenever [^,]+ attack) a player, /' => '$1, ',
@@ -368,6 +370,7 @@ trait TriggerText
         ['/^Whenever you cast ([^,]+), (.+)$/', [1, self::CASTS]],
         // `When you cast this spell, draw a card.` (rule 603.2): it triggers from the stack and resolves even if the spell is countered.
         ['/^When you cast CARDNAME, ((?:if [^.]+?, )?(?:you may )?copy it\b.*)$/', 'cast_self'],
+        ['/^When you cast CARDNAME, (any player may [^.]+\. If a player does, counter CARDNAME\.)$/', 'cast_self', ['reword' => ['/\bCARDNAME(?=\.$)/', 'that spell']]],
         ['/^When you cast CARDNAME, if it was kicked, (.+)$/', 'cast_self', ['not' => self::THE_SPELL, 'extra' => ['kicked' => true]]],
         ['/^When you cast CARDNAME, (if [^.,]+ spent to cast it, (?:(?!\bcopy\b|\bit\b).)+)$/', 'cast_self'],
         ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => self::THE_SPELL]],
@@ -1377,11 +1380,6 @@ trait TriggerText
         // Sarkhan, Dragon Ascendant: `you may behold a Dragon. If you do, …`; see Game's `pay` effect.
         if (preg_match('/^you may behold an? ([A-Z][a-z]+)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ["behold {$match[1]}", $match[2]];
-        }
-        // `you may put a +1/+1 counter on target creature. If you do, that creature gains trample …`: done whenever it can be.
-        if (preg_match('/^you may ([^.]*\btarget\b[^.]*)\. If you do, (.+)$/u', $text, $match) && self::effects($text) === null
-            && self::effects(ucfirst($match[1]).'. '.ucfirst($match[2])) !== null) {
-            $text = ucfirst($match[1]).'. '.ucfirst($match[2]);
         }
         // `When CARDNAME dies, you may exile it. If you do, …`: the card it became in the graveyard; see Game's `pay` effect.
         if ((self::$there || in_array($event, ['dies', 'to_graveyard'], true)) && preg_match('/^you may exile (?:it|CARDNAME)\. If you do, (.+)$/u', $text, $match)) {
