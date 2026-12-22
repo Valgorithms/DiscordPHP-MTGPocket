@@ -179,14 +179,41 @@ final class ManaPool
     /**
      * Empties the pool, as a step ends.
      *
-     * @param bool $turn Whether the turn ends, and with it mana that stays.
+     * @param bool        $turn    Whether the turn ends, and with it mana that stays.
+     * @param string[]    $stays   Types of mana that stay even so.
+     * @param string|null $becomes What the rest becomes instead of going away.
      *
      * @return void
      */
-    public function empty(bool $turn = true): void
+    public function empty(bool $turn = true, array $stays = [], ?string $becomes = null): void
     {
-        $this->mana = array_fill_keys(ManaCost::TYPES, 0);
-        $this->limited = $turn ? [] : array_values(array_filter($this->limited, fn (array $mana) => $mana['stays']));
+        foreach (array_diff(ManaCost::TYPES, $stays) as $type) {
+            $amount = $this->mana[$type];
+            $this->mana[$type] = 0;
+            if ($becomes !== null) {
+                $this->mana[$becomes] += $amount;
+            }
+        }
+        $left = [];
+        foreach ($this->limited as $mana) {
+            if (in_array($mana['type'], $stays, true) || $mana['stays'] && ! $turn) {
+                $left[] = $mana;
+            } elseif ($becomes !== null) {
+                $left[] = ['type' => $becomes] + $mana;
+            }
+        }
+        $this->limited = $left;
+    }
+
+    /** @return array<string, int> How much there is of each type. */
+    public function amounts(): array
+    {
+        $amounts = $this->mana;
+        foreach ($this->limited as $mana) {
+            $amounts[$mana['type']] += $mana['amount'];
+        }
+
+        return $amounts;
     }
 
     /**

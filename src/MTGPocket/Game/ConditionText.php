@@ -170,6 +170,7 @@ trait ConditionText
             (bool) preg_match('/^(?:defending player|an opponent) has (\w+) or (fewer|more) cards in hand$/', $text, $m) => $with($m[2] === 'fewer' ? 'opp_hand_le' : 'opp_hand_ge', $m[1]),
             in_array($text, ['defending player has no cards in hand', 'an opponent has no cards in hand'], true) => 'opp_hand_le 0',
             (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
+            (bool) preg_match('/^you have (\w+) or more unspent mana$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} pool any",
             (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
             (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
             (bool) preg_match("/^you(?:'ve)? gained (\w+) or more life this turn$/", $text, $m) => $with('gained', $m[1]),

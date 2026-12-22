@@ -178,6 +178,17 @@ trait PlayerEffects
         $this->log("{$player->name} adds ".implode('', array_map(fn (string $type) => "{{$type}}", $mana)).'.');
     }
 
+    /** `double_mana`: `Double the amount of each type of unspent mana you have.` */
+    private function effectDoubleMana(EffectContext $fx): void
+    {
+        $pool = $this->players[$fx->controller]->manaPool;
+        foreach ($pool->amounts() as $type => $amount) {
+            // What is added is like any other mana, whatever the mana that was there can be spent on.
+            $pool->add($type, $amount);
+        }
+        $this->log("{$this->players[$fx->controller]->name} now has {$pool->total()} unspent mana.");
+    }
+
     /** `end_turn` */
     private function effectEndTurn(EffectContext $fx): void
     {

@@ -261,6 +261,7 @@ trait Quantities
             )),
             'party' => $this->partySize($controller),
             'life' => $player->life,
+            'pool' => $first === 'any' ? $player->manaPool->total() : $player->manaPool->amounts()[$first],
             'speed' => $player->speed,
             // `the number of times this ability has resolved this turn`; see PlayerEffects::effectCounted().
             'times' => count(array_filter($this->happened, fn (array $fact) => $fact[0] === "{$rest} ".($this->exiler[1] ?? $source->incarnation) && $fact[2] === $source->id)),

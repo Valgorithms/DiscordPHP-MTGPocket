@@ -32,11 +32,16 @@ trait BecomeText
     /** What a keyword that changes what its permanent is starts with; the change follows, as JSON. */
     public const string BECOMES = 'becomes: ';
 
+    /** What a keyword that takes others starts with, with a `|` between them: those it had by then, and those it can't have. */
+    public const string LOSES = 'loses: ';
+
+    public const string NEVER_HAS = 'never has: ';
+
     /** What a keyword that says how long the others with it last starts with. */
     public const string LASTS = 'lasts: ';
 
     /** Phrases {@see withoutChanges()} may swap. */
-    private const string CHANGING = '/\b(?:becomes?|(?:is|are) the chosen (?:type|color)|loses? all|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+    private const string CHANGING = '/\b(?:becomes?|(?:is|are) the chosen (?:type|color)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
 
     private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
 
@@ -164,7 +169,7 @@ trait BecomeText
         // Said once as it resolves, or always so.
         $effect = $lasts !== null || $happens || $bare || preg_match('/\btarget\b|^(?:it|they|that .+|those .+|the .+)$/i', $who) && $depends === '' && ! $found['is'];
         $effect = $effect || $depends === '' && preg_match('/^(?:it|they|(?:that|those|the) \w+)$/i', $who) === 1;
-        if ($effect && $depends !== '' || $change === [] && ($lasts === null || $lasts === 'until end of turn')) {
+        if ($effect && $depends !== '' || $change === [] && ($lasts === null || $lasts === 'until end of turn') && preg_grep('/^'.self::LOSES.'/', $keywords) === []) {
             return null;
         }
         if ($effect && ($until = self::lastsUntil($lasts)) !== null) {
@@ -221,6 +226,19 @@ trait BecomeText
                 $found['gets'] = $m[1];
             } elseif (preg_match('/^loses? all (?:other )?abilities$/', $clause)) {
                 $found['change']['loses'] = true;
+            } elseif (preg_match('/^loses? all other (?:card types|creature types|colors)(?:,? and (?:card types|creature types|colors))*( and abilities)?$/', $clause, $m) && isset($found['change']['types'])) {
+                // What it becomes says so already; see becomesA().
+                if (isset($m[1])) {
+                    $found['change']['loses'] = true;
+                }
+            } elseif (preg_match('/^loses? all creature types$/', $clause)) {
+                $found['change']['creatureTypes'] = false;
+            } elseif (preg_match('/^(loses?|can\'t have or gain) ((?:[a-z ]+(?:,? and |, )?)+)$/', $clause, $m)) {
+                $lost = preg_split('/,? and |, /', $m[2]);
+                if (array_diff($lost, CardDefinition::KEYWORDS) !== []) {
+                    return null;
+                }
+                $found['keywords'][] = ($m[1][0] === 'l' ? self::LOSES : self::NEVER_HAS).implode('|', $lost);
             } elseif (preg_match('/^(?:has|have|gains?) (.+)$/', $clause, $m)) {
                 if (! self::hadToo($m[1], $found, $where)) {
                     return null;
@@ -274,7 +292,10 @@ trait BecomeText
             }
             $text = implode(', ', array_filter([rtrim($m[1], ', '), $m[4] ?? ''], fn (string $part) => $part !== ''));
         }
-        $text = (string) preg_replace('/\ball creature types\b/', 'changeling', $text);
+        $text = (string) preg_replace('/(?:,? and |, )?\ball creature types\b/', '', $text, -1, $all);
+        if ($all > 0) {
+            $found['change']['creatureTypes'] = true;
+        }
         if (($keywords = self::keywordList($text)) === null) {
             return false;
         }
@@ -351,7 +372,7 @@ trait BecomeText
                 'the chosen color' => $change['colors'] = ['#chosen'],
                 'all colors' => $change['colors'] = ['W', 'U', 'B', 'R', 'G'],
                 'every basic land type' => $change['subtypes'] = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
-                'every creature type' => $found['keywords'][] = 'changeling',
+                'every creature type' => $change['creatureTypes'] = true,
             };
 
             return true;
