@@ -53,6 +53,8 @@ trait TurnText
         if (! preg_match(self::TURNS, $line) || str_contains($line, '"')) {
             return $line;
         }
+        // `For each five counters removed this way, take an extra turn after this one.`
+        $line = (string) preg_replace('/\bFor each ([^,.]+), take (an extra turn after this one)(?=\.)/', 'Take $2 for each $1', $line);
         // Who does it: `you skip`, `Take`, `target player takes`, `, then take`.
         $says = fn (string $you, string $verb, string $s, int $n): string => $s !== '' ? "loses {$n} life" : (ctype_upper($verb[0]) || $you === 'You ' ? "You lose {$n} life" : "you lose {$n} life");
         $line = (string) preg_replace_callback('/\b([Yy]ou )?([Tt]ake)(s?) (?:an extra turn|(\w+) extra turns) after this one\b(?! for each )/', function (array $m) use ($says): string {

@@ -9781,7 +9781,7 @@ final class Game
         // Keep this selected group's registry before record() consumes its death entry.
         $selectedCharacteristics = $this->deathObserverBatch?->characteristicsOf($object);
         $departureObservers = $selectedCharacteristics !== null ? $this->deathObserverBatch->observers : null;
-        if ($object->unearthed && $object->zone === GameObject::BATTLEFIELD && $zone !== GameObject::BATTLEFIELD) {
+        if ($object->zone === GameObject::BATTLEFIELD && $zone !== GameObject::BATTLEFIELD && $zone !== GameObject::EXILE && ($object->unearthed || $this->hasKeyword($object, 'exiled as it leaves'))) {
             $zone = GameObject::EXILE;
         }
         if ($object->exileIfDies === $this->turn && $object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && ($this->isCreature($object) || $object->definition()->is('Planeswalker'))) {
@@ -10954,6 +10954,17 @@ final class Game
         return $times % 2 === 1;
     }
 
+    /** What the counters on an object add to its power (1) or toughness (2). */
+    private static function fromCounters(GameObject $object, int $which): int
+    {
+        $sum = 0;
+        foreach ($object->counters as $kind => $n) {
+            $sum += preg_match('/^([+-]\d)\/([+-]\d)$/', (string) $kind, $m) ? (int) $m[$which] * $n : 0;
+        }
+
+        return $sum;
+    }
+
     /** Its power, whether or not that is switched with its toughness. */
     private function ownPower(GameObject $object): int
     {
@@ -10963,7 +10974,7 @@ final class Game
             // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
             $power = $effect['base'][0] ?? $power;
         }
-        $power += $object->counter('+1/+1') - $object->counter('-1/-1');
+        $power += self::fromCounters($object, 1);
         $power += $this->maxSpeedBonus($object)['power'] ?? 0;
         $power += $this->scaling($object)[0];
         foreach ($this->attachments($object) as $attached) {
@@ -10988,7 +10999,7 @@ final class Game
             // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
             $toughness = $effect['base'][1] ?? $toughness;
         }
-        $toughness += $object->counter('+1/+1') - $object->counter('-1/-1');
+        $toughness += self::fromCounters($object, 2);
         $toughness += $this->maxSpeedBonus($object)['toughness'] ?? 0;
         $toughness += $this->scaling($object)[1];
         foreach ($this->attachments($object) as $attached) {

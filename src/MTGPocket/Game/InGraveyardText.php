@@ -43,6 +43,10 @@ trait InGraveyardText
      */
     private static function thereAsHere(string $line): ?array
     {
+        // A cost that takes the card from there says so itself; see activated().
+        if (preg_match('/^[^:"]*\bPut CARDNAME from your graveyard on the bottom of your library: /', $line)) {
+            return null;
+        }
         if (self::$there || str_contains($line, '"') || ! str_contains($line, 'graveyard') || preg_match('/(?:^|— )When(?:ever)? (?:CARDNAME|enchanted|equipped) |^Exile CARDNAME|, Exile CARDNAME/u', $line)) {
             return null;
         }

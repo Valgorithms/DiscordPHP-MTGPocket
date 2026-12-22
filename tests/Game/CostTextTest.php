@@ -134,7 +134,7 @@ final class CostTextTest extends GameTestCase
             'Discard a card from an opponent\'s hand: Draw a card.',
             'Exile a card from an opponent\'s hand: Draw a card.',
             'Remove a loyalty counter from Zorp: Draw a card.',
-            'Put a -0/-1 counter on Zorp: Draw a card.',
+            'Put a -0/-1 counter on each opponent: Draw a card.',
             'Whenever Zorp attacks, you may sacrifice a creature you dislike. If you do, draw a card.',
             'Whenever Zorp attacks, you may discard a land card. If you do, do a dance.',
             'At the beginning of your upkeep, sacrifice Zorp unless you do a dance.',

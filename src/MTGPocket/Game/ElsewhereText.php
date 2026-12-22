@@ -46,6 +46,11 @@ trait ElsewhereText
      */
     private static function goingElsewhere(string $line, array &$result): bool
     {
+        if ($line === 'If CARDNAME would leave the battlefield, exile it instead of putting it anywhere else.') {
+            $result['keywords'][] = 'exiled as it leaves';
+
+            return true;
+        }
         if (! preg_match('/^If (?<what>[^.]+ '.self::WOULD_GO.'(?: or [^.]+? '.self::WOULD_GO.')?), (?<does>[^.]+)\.(?<more> When you do, .+)?$/', $line, $m)) {
             return false;
         }
@@ -71,6 +76,19 @@ trait ElsewhereText
         $result['triggered'][] = ['text' => $line, 'event' => 'elsewhere', 'effects' => [], 'would' => $would] + $rule;
 
         return true;
+    }
+
+    /**
+     * `If that creature would leave the battlefield, exile it instead of
+     * putting it anywhere else.`, after what put it there: as an ability it has.
+     */
+    private static function exiledAsItLeaves(string $text): string
+    {
+        return (string) preg_replace(
+            '/^([^"\n]*\.) If (?:it|(?:that|the) (?:creature|permanent|card)) would leave the battlefield, exile it instead of putting it anywhere else\./m',
+            '$1 It gains "If this permanent would leave the battlefield, exile it instead of putting it anywhere else."',
+            $text
+        );
     }
 
     /**
