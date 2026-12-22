@@ -1,0 +1,124 @@
+<?php
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@valgorithms.com>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+declare(strict_types=1);
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads a sentence about what the one before it was done to, when that is
+ * more than one target: `Those creatures gain trample until end of turn`,
+ * `Put a +1/+1 counter on each of them`, `That token gets +7/+0 …`.
+ *
+ * It is read as said of the one target of a spell, and done for each of them
+ * as the effect `each_done`: `those` is what the last step made, moved or was
+ * aimed at ({@see Game::handledLast()}), `group` all of what it was done to
+ * at once ({@see Game::doneToGroup()}).
+ *
+ * @since 0.8.0
+ */
+trait ThoseText
+{
+    /** What the engine writes down each object of, when it does it to a group. */
+    private const array GROUPED = ['pump', 'counters', 'tap', 'untap'];
+
+    /** What puts something onto the battlefield without aiming at a permanent. */
+    private const array MADE = ['token', 'copy_token', 'reanimate', 'from_hand', 'populate'];
+
+    /** Several things, as a sentence says them. */
+    private const string EACH_OF_THEM = '(?:each of )?(?:them|those (?:other )?(?:creatures|tokens|permanents|artifacts|lands|[A-Z][a-z]+s))';
+
+    /**
+     * @param string  $sentence
+     * @param array[] $effects  What came before.
+     *
+     * @return array[]|null What follows it.
+     */
+    private static function aboutThose(string $sentence, array $effects): ?array
+    {
+        // `Untap all Forests put onto the battlefield this way.`
+        if (preg_match('/^(?<does>Tap|Untap|Put .+ counters? on) (?:all|each) (?:of the )?(?<what>\w+(?: \w+)?) (?:put|returned) onto the battlefield this way$/', str_replace('returned to the', 'returned onto the', $sentence), $m)) {
+            $found = ObjectText::read($m['what']);
+
+            return $found === null || $found['rest'] !== '' || $found['noun'] !== '' || $effects === [] || ($does = self::doneToOne("{$m['does']} that creature")) === null ? null
+                : [['type' => 'each_done', 'did' => "those {$found['selector']}", 'effects' => $does]];
+        }
+        $did = self::doneToThose($effects);
+        if ($did === null || ! preg_match('/\b(?:[Tt]hose|[Tt]hey|them|[Ii]t|[Tt]hat (?:creature|token|permanent))\b/', $sentence) || str_contains($sentence, 'CARDNAME')) {
+            return null;
+        }
+        $sentence = ucfirst((string) preg_replace('/^Then /', '', $sentence));
+        // `… and they gain vigilance until end of turn`: said of them, too.
+        $said = [];
+        foreach (preg_split('/ and (?=(?:they|those creatures) )/', $sentence) as $part) {
+            $part = self::saidOfOne(ucfirst($part), in_array(end($effects)['type'], self::MADE, true));
+            if ($part === null) {
+                return null;
+            }
+            $said[] = $part;
+        }
+        $found = self::doneToOne(implode('. ', $said));
+
+        return $found === null || array_filter($found, fn (array $effect) => isset($effect['ifCondition'])) !== [] ? null : [['type' => 'each_done', 'did' => $did, 'effects' => $found]];
+    }
+
+    /** `those` or `group`, when the last of these effects is about more than one target. */
+    private static function doneToThose(array $effects): ?string
+    {
+        $last = $effects[array_key_last($effects) ?? -1] ?? null;
+        if ($last === null) {
+            return null;
+        }
+        if ($last['type'] === 'each_done') {
+            return in_array($last['did'], ['those', 'group'], true) ? $last['did'] : null;
+        }
+        if (in_array($last['type'], self::MADE, true)) {
+            return ($last['to'] ?? 'battlefield') === 'battlefield' ? 'those' : null;
+        }
+        if (in_array($last['type'], self::GROUPED, true) && (isset($last['all']) || isset($last['each']))) {
+            return 'group';
+        }
+        // `Up to two target creatures …`: the same done to each.
+        $before = $effects[array_key_last($effects) - 1] ?? null;
+
+        return isset($last['target']) && self::isObjectTarget($last['target']) && ! str_contains($last['target'], 'card') && (isset($last['distinctTargets']) || $before !== null && isset($before['target']) && $before['type'] === $last['type'])
+            ? 'those' : null;
+    }
+
+    /**
+     * `Those creatures gain trample` => `That creature gains trample`.
+     *
+     * @param string $sentence
+     * @param bool   $made     Whether it can be one thing that was made, too: `Put a counter on it`.
+     *
+     * @return string|null
+     */
+    private static function saidOfOne(string $sentence, bool $made): ?string
+    {
+        $one = $made ? '|it|that (?:creature|token|permanent)' : '';
+        if (preg_match('/^(?<does>(?:Put|Remove) .+ counters? (?:on|from)|Tap|Untap|Destroy|Exile|Goad|Suspect|Regenerate) (?:'.self::EACH_OF_THEM.$one.')$/', $sentence, $m)) {
+            return "{$m['does']} that creature";
+        }
+        if ($made && preg_match('/^(?:It|That (?:creature|token|permanent)) (?<does>(?:gains|gets|becomes) .+)$/', $sentence, $m)) {
+            return "That creature {$m['does']}";
+        }
+        if (! preg_match('/^(?:They|'.ucfirst(self::EACH_OF_THEM).'|Those (?:other )?(?:creatures|tokens|permanents|artifacts|lands|[A-Z][a-z]+s)|Each of (?:them|those \w+)) (?:each |also )*(?<does>.+)$/', $sentence, $m)) {
+            return null;
+        }
+        $does = (string) preg_replace_callback(
+            "/^(?:gain|get|have|become|lose|don't|phase|attack|block)\\b(?=.)|(?<= and )(?:gain|get|have|become|lose|don't)\\b(?= )/",
+            fn (array $verb): string => ['have' => 'has', "don't" => "doesn't"][$verb[0]] ?? "{$verb[0]}s",
+            $m['does']
+        );
+
+        return 'That creature '.str_replace(["their controllers' next untap steps", "their controller's", "their owner's", 'their '], ["its controller's next untap step", "its controller's", "its owner's", 'its '], $does);
+    }
+}

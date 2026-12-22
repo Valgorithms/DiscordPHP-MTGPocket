@@ -106,6 +106,14 @@ trait TriggerText
         '/^(Whenever you cast) a spell, if (?:that spell|it) was kicked, /' => '$1 a kicked spell, ',
         '/^When CARDNAME enters untapped, /' => 'When CARDNAME enters, if CARDNAME is untapped, ',
         '/^(Whenever (?:a|another) creature you control) dies, if it had a \\+1\\/\\+1 counter on it, /' => '$1 with a +1/+1 counter on it dies, ',
+        // `When you cast CARDNAME while you control a creature, you may copy CARDNAME.`, `When you cast CARDNAME from your hand, …`
+        '/^When you cast CARDNAME while ([^,]+), /' => 'When you cast CARDNAME, if $1, ',
+        '/^When you cast CARDNAME from your hand, /' => 'When you cast CARDNAME, if CARDNAME was cast from your hand, ',
+        '/^(When you cast CARDNAME, (?:if [^.]+?, )?(?:you may )?copy) CARDNAME\b/' => '$1 it',
+        // `Whenever a creature you control enters, if you cast it from your hand, …`: said of the creature.
+        "/^(Whenever (?:a|an|another) [^,.]+? enters), if (?:it|that creature) entered from (a graveyard|your graveyard|exile) or you cast it from \\g2, /" => '$1 or was cast from $2, ',
+        '/^(Whenever (?:a|an|another) [^,.]+? enters), if (it was cast|you cast it|you cast it from your hand), /' => '$1 once $2, ',
+        "/^(Whenever (?:a|an|another) [^,.]+? enters), if you didn't cast it from your hand, /" => "\$1 though you didn't cast it from your hand, ",
         // Battalion: an intervening if on how many attacked.
         '/^Whenever CARDNAME and at least one other creature attack, /' => 'Whenever CARDNAME attacks, if you attacked with two or more creatures this combat, ',
         '/^Whenever CARDNAME and at least two other creatures attack, /' => 'Whenever CARDNAME attacks, if you attacked with three or more creatures this combat, ',
@@ -115,6 +123,9 @@ trait TriggerText
         // Exert (rule 701.43): `You may exert CARDNAME as it attacks. When you do, …` is an attack trigger.
         '/^You may exert CARDNAME as it attacks\. When you do, /' => 'Whenever CARDNAME attacks, you may exert CARDNAME. When you do, ',
     ];
+
+    /** What says something of the spell itself, in an ability that triggers as it is cast: not `tap target creature and put a counter on it`. */
+    private const string THE_SPELL = '(?i:^(?:(?!target).)*\bit\b|copy|CARDNAME)';
 
     /** What `When CARDNAME …` waits for. */
     private const array OWN_EVENTS = [
@@ -337,9 +348,9 @@ trait TriggerText
         ['/^Whenever (?:you cast|an opponent casts) an? (?:[A-Z][a-z]+, )*[A-Z][a-z]+,? or [A-Z][a-z]+ spell, (.+)$/', 'readCastOfSubtypes'],
         ['/^Whenever you cast ([^,]+), (.+)$/', [1, self::CASTS]],
         // `When you cast this spell, draw a card.` (rule 603.2): it triggers from the stack and resolves even if the spell is countered.
-        ['/^When you cast CARDNAME, (copy it\b.+)$/', 'cast_self'],
-        ['/^When you cast CARDNAME, if it was kicked, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)', 'extra' => ['kicked' => true]]],
-        ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)']],
+        ['/^When you cast CARDNAME, ((?:if [^.]+?, )?(?:you may )?copy it\b.*)$/', 'cast_self'],
+        ['/^When you cast CARDNAME, if it was kicked, (.+)$/', 'cast_self', ['not' => self::THE_SPELL, 'extra' => ['kicked' => true]]],
+        ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => self::THE_SPELL]],
     ];
 
     /**

@@ -107,10 +107,12 @@ trait CounterEffects
     /** `counters` */
     private function effectCounters(EffectContext $fx): void
     {
+        $this->doneToGroup();
         // `Put a -1/-1 counter on each attacking creature.`
         if (isset($fx->effect['all'])) {
             foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
                 $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
+                $this->group[] = $object->id;
             }
 
             return;
@@ -122,6 +124,7 @@ trait CounterEffects
                     && (! isset($fx->effect['withKeyword']) || $this->hasKeyword($object, $fx->effect['withKeyword']))
                     && (! isset($fx->effect['withCounter']) || $object->counter('+1/+1') > 0)) {
                     $this->putCounters($object, '+1/+1', $fx->amount, $fx->controller);
+                    $this->group[] = $object->id;
                 }
             }
 
@@ -131,6 +134,7 @@ trait CounterEffects
             foreach ($this->permanents() as $object) {
                 if (isset($this->attackers[$object->id]) && (! ($fx->effect['other'] ?? false) || $object->id !== $fx->source->id)) {
                     $this->putCounters($object, '+1/+1', $fx->amount, $fx->controller);
+                    $this->group[] = $object->id;
                 }
             }
 
@@ -141,6 +145,7 @@ trait CounterEffects
             foreach ($this->permanents() as $object) {
                 if ($this->isCreature($object) && ($fx->effect['each'] === 'all' || $object->controller !== $fx->controller) && (! ($fx->effect['other'] ?? false) || $object->id !== $fx->source->id)) {
                     $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
+                    $this->group[] = $object->id;
                 }
             }
 

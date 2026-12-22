@@ -531,10 +531,10 @@ trait Costs
         return max([0, ...array_map(fn (GameObject $object) => $what === 'colors' ? count($object->definition()->colors) : $object->counter(substr($what, 9)), $aimed)]);
     }
 
-    /** How many spells of a kind a player has cast this turn. */
-    private function castThisTurn(int $seat, string $kind): int
+    /** How many spells of a kind a player has cast this turn, or kicked with `cast_kicked`. */
+    private function castThisTurn(int $seat, string $kind, string $how = 'cast'): int
     {
-        return $this->timesHappened('cast', 'you', $kind === 'any' ? '{any}' : $kind, null, $seat);
+        return $this->timesHappened($how, 'you', $kind === 'any' ? '{any}' : $kind, null, $seat);
     }
 
     /** Whether an ability's cost gives up its own source, which then pays for nothing else. */

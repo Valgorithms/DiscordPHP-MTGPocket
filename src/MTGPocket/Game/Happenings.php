@@ -137,6 +137,8 @@ trait Happenings
                 str_contains($how, ':your ') => in_array(str_replace(':your ', ':', $how), $told['how'] ?? [], true) && ($this->objects[$context]->owner ?? null) === $controller,
                 str_contains($how, ':their ') => in_array(str_replace(':their ', ':', $how), $told['how'] ?? [], true) && ($this->objects[$context]->owner ?? $controller) !== $controller,
                 str_contains($how, ':a ') => in_array(str_replace(':a ', ':', $how), $told['how'] ?? [], true),
+                // `if you didn't cast it from your hand`
+                str_contains($how, 'cast by you') => in_array(str_replace(['not ', 'by you'], ['', "by {$controller}"], $how), $told['how'] ?? [], true) !== str_starts_with($how, 'not '),
                 default => array_intersect(explode('|', $how), $told['how'] ?? []) !== [],
             }) {
                 return false;

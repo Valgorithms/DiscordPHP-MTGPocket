@@ -1918,6 +1918,15 @@ final class Game
         if (! $options['faceDown'] && ! $options['entwined'] && ! in_array($chosen, $card->modeChoices(), true)) {
             return $card->choose === null ? "{$card->name} has no modes." : "Choose {$card->choose['min']}".($card->choose['max'] > $card->choose['min'] ? " to {$card->choose['max']}" : '')." of {$card->name}'s modes.";
         }
+        // `Choose one. If CARDNAME was kicked, choose any number instead.`
+        if (isset($card->choose['more']) && ! $options['faceDown']) {
+            $more = $card->choose['more'];
+            $met = $more['if'] === 'kicked' ? self::isKicked($options) : $object !== null && $this->conditionMet($more['if'], $object, $seat);
+            $many = count($chosen);
+            if (! ($met && $many >= $more['min'] && $many <= $more['max'] || (! $met || $more['may']) && $many >= $card->choose['min'] && $many <= $card->choose['max'])) {
+                return "{$card->name}: choose ".($met ? ($more['min'] < $more['max'] ? "{$more['min']} to {$more['max']}" : $more['min']) : $card->choose['min']).' of its modes.';
+            }
+        }
         // A card with no mana cost at all cannot be cast for mana (rule 202.1b).
         if (! $options['faceDown'] && ! $options['flashback'] && ! $options['rebound'] && $options['alt'] === '' && ! in_array($options['exiled'], ['plot', 'madness', 'suspended', 'cascade', 'free'], true) && $card->cost->isEmpty() && array_key_exists('manaCost', $card->card)) {
             return "{$card->name} has no mana cost, so it cannot be cast.";
@@ -2306,7 +2315,7 @@ final class Game
                     'opponents' => $own || $permanent->controller === $seat,
                     'worn' => $own || $permanent->enchantedPlayer !== $seat,
                     default => $own,
-                } || isset($reduction['from']) && ! in_array($this->objects[$id]->zone, $reduction['from'], true) || isset($reduction['way']) && ! ($options[$reduction['way']] ?? $options['alt'] === $reduction['way']) || isset($reduction['nth']) && $this->castThisTurn($seat, $reduction['kind']) !== $reduction['nth'] - 1) {
+                } || isset($reduction['from']) && ! in_array($this->objects[$id]->zone, $reduction['from'], true) || isset($reduction['way']) && ! ($options[$reduction['way']] ?? $options['alt'] === $reduction['way']) || isset($reduction['nth']) && $this->castThisTurn($seat, $reduction['kind'], ($reduction['way'] ?? null) === 'kicked' ? 'cast_kicked' : 'cast') !== $reduction['nth'] - 1) {
                     continue;
                 }
                 $is = fn (string $kind): bool => match ($kind) {
@@ -3402,6 +3411,10 @@ final class Game
         $this->happens('cast', $seat, $spell);
         if ($from === GameObject::HAND) {
             $this->happens('cast_hand', $seat, $spell);
+        }
+        // `The first kicked spell you cast each turn`
+        if ($item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false) && $card->kicker !== null && ! in_array(TextParser::OPTIONAL_COST, $card->keywords, true)) {
+            $this->happens('cast_kicked', $seat, $spell);
         }
         $kicked = $card->kicker !== null && ! in_array(TextParser::OPTIONAL_COST, $card->keywords, true) && $item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false);
         $events = [...($from === GameObject::GRAVEYARD ? ['cast_from_graveyard'] : []), ...($from === GameObject::EXILE ? ['cast_from_exile'] : []), ...($from !== GameObject::HAND ? ['cast_not_from_hand'] : []), ...($kicked ? ['cast_kicked'] : []), ...($caster->cast === 1 ? ['first_spell', ...($this->active !== $seat ? ['first_spell_opponent_turn'] : [])] : []), ...($caster->cast === 2 ? ['second_spell'] : []), ...($caster->cast === 3 ? ['third_spell'] : []), 'cast_spell', ($this->active !== $seat ? 'cast_spell_opponent_turn' : 'cast_spell_your_turn'), ...($card->isCreature() ? ['cast_creature'] : ['cast_noncreature']), ...($card->is('Artifact') ? ['cast_artifact'] : []), ...($card->is('Enchantment') ? ['cast_enchantment'] : []), ...($card->isPermanentCard() ? [] : ['cast_instant_sorcery']),
@@ -5404,6 +5417,7 @@ final class Game
             // `When CARDNAME enters, if you cast it (from your hand), …`: as it entered.
             'cast_it' => $source->cast !== '',
             'cast_hand' => $source->cast === 'hand',
+            'cast_nth' => $this->isNthCast($source, $controller, (int) $n),
             'was_kicked' => $source->kicked || $source->kicks > 0,
             // `cast_as madness`: how, or from where; see GameObject::$castAs.
             'cast_as' => in_array((string) $n, explode(' ', $source->castAs), true),
@@ -5519,6 +5533,24 @@ final class Game
 
         // `Three or more creatures attacked this turn`: one that attacks or deals damage again is no other one.
         return count(in_array($what, ['attacked', 'hitter'], true) ? array_unique(array_column($found, 2)) : $found);
+    }
+
+    /** How many modes of a triggered ability are chosen, as it triggers: `Choose one. If you have no cards in hand, choose one or more instead.` */
+    private function modesNow(array $choose, GameObject $source, int $controller): array
+    {
+        $more = $choose['more'] ?? null;
+        unset($choose['more']);
+
+        return $more === null || ! $this->conditionMet($more['if'], $source, $controller) ? $choose
+            : ['min' => $more['may'] ? min($choose['min'], $more['min']) : $more['min'], 'max' => $more['max']] + $choose;
+    }
+
+    /** `if it was the second spell you cast this turn` */
+    private function isNthCast(GameObject $object, int $controller, int $nth): bool
+    {
+        $cast = array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast' && $fact[1] === $controller), 2);
+
+        return $object->cast !== '' && ($cast[$nth - 1] ?? null) === $object->id;
     }
 
     /**
@@ -5856,7 +5888,7 @@ final class Game
                 'kinds' => self::kindsBeforeX($effects, $x),
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
-            ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $ability['choose']] : [])
+            ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $this->modesNow($ability['choose'], $source, $controller)] : [])
                 + (isset($ability['if']) && ! preg_match(self::ABOUT_SOURCE, $ability['if']) ? ['if' => $ability['if']] : (isset($ability['itIs']) ? ['if' => $again] : []));
             // `… triggers an additional time.`
             array_push($this->pendingTriggers, ...array_fill(0, 1 + $this->timesMore($source, $event, $controller, $subject, $contextCharacteristics), $pending));
@@ -9039,6 +9071,12 @@ final class Game
         $object->controller = $controller;
         $object->sick = true;
         $this->happens('entered', $controller, $object);
+        foreach ([GameObject::GRAVEYARD, GameObject::EXILE] as $zone) {
+            // Of whose graveyard, for a card that was cast from one: its owner's.
+            if ($from === $zone || $from === GameObject::STACK && in_array($zone, explode(' ', $entryState['castAs'] ?? ''), true)) {
+                $this->happens("entered_{$zone}", $object->owner, $object);
+            }
+        }
         $this->touch($object);
         $object->prepared = ! $faceDown && in_array('enters prepared', $card->keywords, true) && $card->prepare !== null;
         $untapped = $card->entersTappedUnless === null || $this->entersUntapped($object, $controller, $payLife ?? false);
@@ -9143,7 +9181,9 @@ final class Game
                 $this->doorOpened($object, $door);
             }
             $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped',
-                ...($from === GameObject::GRAVEYARD || $from === GameObject::STACK && str_starts_with($object->castAs, GameObject::GRAVEYARD) ? ['came:'.GameObject::GRAVEYARD] : [])]]);
+                ...($from === GameObject::GRAVEYARD || $from === GameObject::STACK && str_starts_with($object->castAs, GameObject::GRAVEYARD) ? ['came:'.GameObject::GRAVEYARD] : []),
+                ...($from === GameObject::EXILE || $from === GameObject::STACK && in_array(GameObject::EXILE, explode(' ', $object->castAs), true) ? ['came:'.GameObject::EXILE] : []),
+                ...($object->cast !== '' ? ['cast', "cast by {$controller}", ...($object->cast === 'hand' ? ["cast by {$controller} from hand"] : [])] : [])]]);
             if ($x >= 5) {
                 $this->trigger($object, 'ravenous', $controller);
             }
@@ -11235,6 +11275,7 @@ final class Game
             'barriers' => $this->barriers,
             'bans' => $this->bans,
             'handled' => [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid, $this->exiler, [$this->happenedFirst, ...$this->happenedToPay]],
+            'group' => $this->group,
             'startingLife' => $this->startingLife,
             'spellsTurn' => $this->spellsTurn,
             'spellsBefore' => $this->spellsBefore,
@@ -11420,6 +11461,7 @@ final class Game
         $game->barriers = $game->savedBarriers($data['barriers'] ?? []);
         $game->bans = $game->savedBans($data['bans'] ?? []);
         [$game->touched, $game->handled, $game->handledBefore, $game->exiledNow, $game->lastDid, $game->exiler, [$game->happenedFirst], $game->happenedToPay] = $game->savedHandled($data['handled'] ?? [[], [], [], [], null]);
+        $game->group = array_map(intval(...), $data['group'] ?? []);
         // A game saved before this was kept: only Commander starts elsewhere.
         $game->startingLife = (int) ($data['startingLife'] ?? (($data['commanders'] ?? []) !== [] ? 40 : GamePlayer::STARTING_LIFE));
         $game->spellsTurn = (int) ($data['spellsTurn'] ?? 0);

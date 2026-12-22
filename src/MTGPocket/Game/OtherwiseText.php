@@ -199,20 +199,54 @@ trait OtherwiseText
     private static function underPrior(string $sentence, array $before, array $effects): ?array
     {
         $done = self::whetherDone($sentence, $effects);
-        if ($done === null && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before))) || in_array('top', array_column($effects, 'type'), true) || preg_match('/\binstead\b/', $sentence)) {
+        // `If you control a Forest, those creatures …`: nothing it asks is about what came before.
+        $asks = $done === null && ($effects === [] || preg_match('/^(?:Then )?if (?:it|its|that|the|those|they|them)\b/i', $sentence)) && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before)));
+        if ($asks || in_array('top', array_column($effects, 'type'), true) || preg_match('/\binstead\b/', $sentence)) {
             return null;
         }
-        [$does, $if] = self::underCondition(self::askingAbout(ucfirst((string) preg_replace('/^Then (?=if )/', '', $done ?? $sentence)), 'prior'), self::condition(...), 'if') ?? ['', ''];
+        [$does, $if] = self::underCondition(self::askingAbout(ucfirst((string) preg_replace(['/^Then (?=if )/', '/^Also (?=.* if )/'], '', $done ?? $sentence)), 'prior'), self::condition(...), 'if') ?? ['', ''];
         if ($does === '') {
             return null;
         }
-        $does = (string) preg_replace('/^(CARDNAME |it |that \w+ )?also /', '$1', $does);
+        $does = (string) preg_replace('/^(CARDNAME |it |they |that \w+ |those \w+ )?also /', '$1', $does);
+        // `If CARDNAME was kicked, it deals 3 damage to that player.`: the spell does.
+        $does = preg_match('/^If CARDNAME(?:\'s)? /', $sentence) ? (string) preg_replace('/^it (?=deals )/', 'CARDNAME ', $does) : $does;
         $all = self::effects(implode('. ', [...$before, ucfirst($does)]).'.');
-        $then = array_slice($all ?? [], count($effects));
-        if ($then === [] || array_slice($all, 0, count($effects)) != $effects || array_filter($then, fn (array $effect) => isset($effect['ifCondition'])) !== []) {
+        // `Then if …, put two +1/+1 counters on that token.`: once it is made, not as it is.
+        $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : self::aboutThose($does, $effects) ?? [];
+        if ($then === [] || array_filter($then, fn (array $effect) => isset($effect['ifCondition'])) !== []) {
             return null;
         }
 
         return array_map(fn (array $effect) => $effect + ['ifCondition' => $if], $then);
+    }
+
+    /**
+     * What is done to a target only if something is true of it: `Destroy
+     * target creature if it has mana value 2 or less`. Any such target can be
+     * chosen; it is asked as this resolves.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function ifItsTarget(string $sentence): ?array
+    {
+        if (! preg_match("/^(?<does>[^.]*\btarget [^.]+?) if (?<if>(?:it|its|it's|that \w+) .+)$/", $sentence, $m) || preg_match('/ if |\binstead\b/', $m['does']) || substr_count(strtolower($m['does']), 'target ') !== 1) {
+            return null;
+        }
+        // `… if it's a creature or if {G}{W} was spent to cast CARDNAME`
+        $if = [];
+        foreach (explode(' or if ', $m['if']) as $at => $one) {
+            $asks = preg_match('/^its controller is poisoned$/', $one) ? 'If poisoned one prior' : self::askingAbout("If {$one}", 'prior');
+            $if[] = $at > 0 || $asks !== "If {$one}" ? self::condition(substr($asks, 3)) : null;
+        }
+        $if = in_array(null, $if, true) ? null : implode(' OR ', $if);
+        $found = $if === null ? null : self::effects(ucfirst($m['does']).'.');
+        if ($found === null || ! isset($found[0]['target']) || isset($found[0]['distinctTargets']) || array_filter($found, fn (array $effect) => isset($effect['ifCondition'])) !== []) {
+            return null;
+        }
+
+        return array_map(fn (array $effect) => ['ifCondition' => isset($effect['target']) ? str_replace('prior {', 'aimed {', $if) : $if] + $effect, $found);
     }
 }
