@@ -356,6 +356,7 @@ trait PlayText
                 (bool) preg_match('/^If a spell cast this way would be put into (?:your|a) graveyard, exile it instead$/', $sentence) => ['after' => 'exile'],
                 (bool) preg_match('/^If you cast a spell this way, pay life equal to its mana value rather than pay(?:ing)? its mana cost$/', $sentence) => ['free' => true, 'lifeValue' => true],
                 (bool) preg_match('/^If you (?:do|cast a (?:creature )?spell this way), (?:it|CARDNAME|that (?:artifact |creature )*(?:artifact|creature|permanent)) enters with (.+ counters?) on it$/', $sentence, $m) => self::entersThisWay($m[1]),
+                $sentence === "You can't cast more than one spell this way each turn" => ['once' => true],
                 default => null,
             };
             if ($also === null || array_intersect_key($also, $rule) !== []) {

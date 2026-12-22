@@ -65,6 +65,7 @@ trait Copies
         return match (true) {
             isset($effect['thatObject']) => $this->objects[$effect['thatObject']] ?? null,
             (bool) ($effect['self'] ?? false) => $fx->source,
+            isset($effect['exiled']) => $this->exiledCards($effect['exiled'], $fx->source, $fx->controller, $fx->sourceIncarnation)[0] ?? null,
             // The card an earlier instruction moved is a new object by now.
             ($effect['sameTarget'] ?? false) && $fx->target !== null && str_starts_with($fx->target, 'o:') => $this->objects[(int) explode(':', $fx->target)[1]] ?? null,
             default => $fx->affected,
@@ -196,7 +197,7 @@ trait Copies
         $cards = $choice['cards'] ?? null;
         if ($this->stage !== self::PLAYING || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id']
             || ! is_int($choice['seat'] ?? null) || ! isset($this->players[$choice['seat']]) || ! is_int($choice['object'] ?? null) || ! isset($this->objects[$choice['object']])
-            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'hand', 'source'], true) || ! is_bool($choice['may'] ?? null)
+            || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'hand', 'source', 'exile'], true) || ! is_bool($choice['may'] ?? null)
             || ! is_array($cards) || ! array_is_list($cards) || $cards === [] || array_filter($cards, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []
             || ($entering ? ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_array($choice['then']) || ! is_string($choice['then']['type'] ?? null) || $resume === null)
             || $resume !== null && ! is_array($resume)) {

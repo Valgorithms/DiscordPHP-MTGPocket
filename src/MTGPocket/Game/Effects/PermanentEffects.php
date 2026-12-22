@@ -211,7 +211,7 @@ trait PermanentEffects
             'kinds' => self::kindsForX(self::targetKindsOf($fx->effect['effects']), $fx->x),
             'label' => "{$fx->source->name()}'s ability",
             'text' => str_replace('CARDNAME', $fx->source->name(), $fx->effect['text']),
-        ] + ($fx->x > 0 ? ['x' => $fx->x] : []);
+        ] + ($fx->x > 0 ? ['x' => $fx->x] : []) + ($this->exiledNow === [] ? [] : ['exiled' => array_values(array_unique($this->exiledNow))]);
     }
 
     /** `transform` */

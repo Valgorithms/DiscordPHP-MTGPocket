@@ -351,7 +351,10 @@ final class PracticeBot
         foreach ($kinds as $slot => $kind) {
             $best = null;
             $bestScore = PHP_INT_MIN;
-            $options = array_values(array_filter($game->targetOptions($seat, $kind, null, $self), function (string $option) use ($targets, $groups, $slot): bool {
+            $options = array_values(array_filter($game->targetOptions($seat, $kind, null, $self), function (string $option) use ($game, $effects, $targets, $groups, $slot): bool {
+                if (! $game->fromOneGraveyard($effects, [...$targets, $option])) {
+                    return false;
+                }
                 foreach ($targets as $previous => $target) {
                     if (($groups[$previous] ?? $previous) === ($groups[$slot] ?? $slot) && $target === $option && $option !== '-') {
                         return false;

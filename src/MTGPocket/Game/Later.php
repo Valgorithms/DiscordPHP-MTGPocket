@@ -65,6 +65,9 @@ trait Later
         if ($object->zone === GameObject::EXILE && $this->exiler !== null) {
             $object->exiledWith = ['id' => $this->exiler[0], 'incarnation' => $this->exiler[1], 'turn' => $this->turn];
         }
+        if ($this->paidExile !== null && $object->zone === GameObject::EXILE) {
+            $this->paidExile[] = $object->id;
+        }
         if ($this->lastDid === null) {
             return;
         }
@@ -109,7 +112,7 @@ trait Later
     {
         $returns = in_array('return_self', array_column($fx->effect['effects'] ?? [], 'type'), true);
         // What comes back is what was exiled, whatever was done since: `… CARDNAME becomes a copy of that creature. Return the exiled card …`.
-        $objects = array_map(fn (int $id) => $this->objects[$id], array_values(array_unique($returns && $this->exiledNow !== [] ? $this->exiledNow : $this->handled)));
+        $objects = array_map(fn (int $id) => $this->objects[$id], array_values(array_unique($returns && ($exiled = array_filter($this->exiledNow, fn (int $id) => $this->objects[$id]->zone !== GameObject::GONE)) !== [] ? $exiled : $this->handled)));
         if (! ($fx->effect['those'] ?? false)) {
             // `You may exile CARDNAME. If you do, return it …`: the card it became.
             $it = $fx->affected ?? (in_array($fx->source->id, $this->handled, true)

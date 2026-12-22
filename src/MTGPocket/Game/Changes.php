@@ -65,7 +65,7 @@ trait Changes
                         $changed = true;
                     }
                 }
-                $object->give(TextParser::givenAbilities($found[$index]), [...$always[$index], ...$lasting[$index]]);
+                $object->give([...TextParser::givenAbilities($found[$index]), ...$this->exiledAbilities($object, $found[$index])], [...$always[$index], ...$lasting[$index]]);
             }
             if (! $changed) {
                 return;

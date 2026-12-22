@@ -147,7 +147,7 @@ trait Quantities
         $player = $this->players[$controller];
 
         return match ($word) {
-            'board', 'grave' => count($this->among($word, $first, $second, $controller, $source, $which)),
+            'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
             'named' => count(array_filter(
                 $second === 'grave' ? $this->among('grave', $first, '{any}', $controller, $source, $which) : $this->among('board', $first, $second, $controller, $source, $which),
                 fn (GameObject $o) => $o->definition()->name === $source->printed()->name
@@ -157,7 +157,7 @@ trait Quantities
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
-                fn (string $type) => array_filter($this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
+                fn (string $type) => array_filter($first === 'exile' ? $this->among('exile', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : $this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
             )),
             'poison' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->poison, $this->seatsOf($first, $controller, $which))),
             'hand' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->hand), $this->seatsOf($first, $controller, $which))),
@@ -211,7 +211,7 @@ trait Quantities
     /**
      * The permanents or cards in graveyards that a count is about.
      *
-     * @param string                    $where      `board` or `grave`.
+     * @param string                    $where      `board`, `grave` or `exile`.
      * @param string                    $who
      * @param string                    $kind       A selector in braces.
      * @param int                       $controller
@@ -222,6 +222,9 @@ trait Quantities
      */
     private function among(string $where, string $who, string $kind, int $controller, GameObject $source, \Closure $which): array
     {
+        if ($where === 'exile') {
+            return $this->exiledCards("{$who} {$kind}", $source, $controller, (int) explode(':', (string) $which('self'))[2]);
+        }
         $selector = Selector::described($kind) ?? 'none';
         $seats = $this->seatsOf($who, $controller, $which);
         if ($where === 'grave') {
@@ -237,7 +240,7 @@ trait Quantities
      * A statistic of everything a count is about.
      *
      * @param string                    $statistic
-     * @param string                    $among      `WHO {sel}`, or `board` or `grave` before it.
+     * @param string                    $among      `WHO {sel}`, with `board`, `grave` or `exile` before it.
      * @param int                       $controller
      * @param GameObject                $source
      * @param \Closure(string): ?string $which
@@ -247,7 +250,7 @@ trait Quantities
     private function statistics(string $statistic, string $among, int $controller, GameObject $source, \Closure $which): array
     {
         $words = explode(' ', $among, 3);
-        [$where, $who, $kind] = in_array($words[0], ['board', 'grave'], true) ? $words : ['board', ...explode(' ', $among, 2)];
+        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile'], true) ? $words : ['board', ...explode(' ', $among, 2)];
         $objects = array_values($this->among($where, $who, $kind, $controller, $source, $which));
 
         return match ($statistic) {

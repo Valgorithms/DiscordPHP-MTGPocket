@@ -67,6 +67,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'one' => ['status' => 'choose one permanent for', 'select' => 'Choose…', 'prompt' => 'choose one of these. It is not a target.'],
         'source' => ['status' => 'choose a source of damage for', 'select' => 'Prevent damage from…', 'prompt' => 'choose the source whose damage is prevented. It is not a target.'],
         'hand' => ['status' => 'choose which card to put onto the battlefield with', 'select' => 'Put onto the battlefield…', 'prompt' => 'choose a card from your hand to put onto the battlefield.'],
+        'exile' => ['status' => 'choose an exiled card for', 'select' => 'Choose…', 'prompt' => 'choose one of these exiled cards. It is not a target.'],
         'enchant' => ['status' => 'choose what to enchant with', 'select' => 'Enchant…', 'prompt' => 'it enters as an Aura. Choose what it enchants.'],
     ];
 

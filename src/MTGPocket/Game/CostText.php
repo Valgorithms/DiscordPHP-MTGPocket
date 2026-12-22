@@ -210,9 +210,9 @@ trait CostText
      */
     private static function costedEffects(string $text): ?array
     {
-        if (preg_match('/^(?:(.+?\.) )?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
+        if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
             // Discarding a card asks which one; see TriggerText::triggerPayment().
-            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2])) === null || $cost['items'] === []) {
+            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2])) === null || $cost['items'] === [] && $m[1] === '') {
                 return null;
             }
             $then = $m[3];
