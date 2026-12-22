@@ -223,6 +223,9 @@ final class GameObject
     /** @var array<int, int> Activated ability index => how often it was activated in the turn {@see $used} records, for `Activate no more than twice each turn.` */
     public array $activations = [];
 
+    /** @var array<string, int> Mode => the turn it was last chosen, for `choose one that hasn't been chosen`. */
+    public array $chosenModes = [];
+
     /**
      * The cards merged with it by mutate (rule 721), each on top or under
      * it: `['id' => int, 'card' => array, 'over' => bool]`.
@@ -566,6 +569,7 @@ final class GameObject
         $this->attachedTo = null;
         $this->untilEndOfTurn = [];
         $this->used = [];
+        $this->chosenModes = [];
         $this->activations = [];
         $this->show();
         $this->transformed = false;
@@ -661,6 +665,7 @@ final class GameObject
             'incarnation' => $this->incarnation,
             'used' => $this->used,
             'activations' => $this->activations,
+            'chosenModes' => $this->chosenModes,
             'faceDown' => $this->faceDown,
             'veil' => $this->veil,
             'seenBy' => $this->seenBy,
@@ -872,6 +877,9 @@ final class GameObject
         }
         foreach ((array) ($data['activations'] ?? []) as $index => $count) {
             $object->activations[(int) $index] = (int) $count;
+        }
+        foreach ((array) ($data['chosenModes'] ?? []) as $mode => $turn) {
+            $object->chosenModes[(string) $mode] = (int) $turn;
         }
 
         return $object;

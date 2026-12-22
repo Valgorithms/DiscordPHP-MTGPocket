@@ -49,13 +49,14 @@ trait DescribedText
      * @param CardDefinition $card
      * @param array          $result What was read the first time.
      * @param bool           $doing  Whether to have players do what is said to them; see {@see DoneByText}.
+     * @param array|null     $kept   What was swapped the last time, and then this time, to go on from there.
      *
      * @return array What was read then, when that is more.
      */
-    private static function describedAgain(CardDefinition $card, array $result, bool $doing = false): array
+    private static function describedAgain(CardDefinition $card, array $result, bool $doing = false, ?array &$kept = null): array
     {
         $lines = array_filter(self::lines($card), fn (string $line) => self::isUnread($line, $result['unsupported']));
-        [$swaps, $described, $names] = [[], [], 0];
+        [$swaps, $described, $names] = $kept ?? [[], [], 0];
         $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
         // The modes of one ability are read together or not at all.
         if ($doing && count($all = array_filter(array_map(fn (string $line) => [$line, self::waysOfDoing($line, [])[0][0] ?? $line], $lines), fn (array $way) => $way[0] !== $way[1])) > 1) {
@@ -64,14 +65,14 @@ trait DescribedText
             }
             self::$swapped = $swaps;
             try {
-                $again = self::withoutDoing(self::parse($card));
+                $again = self::described(self::withoutDoing(self::parse($card)), $described, $card);
             } finally {
                 self::$swapped = null;
             }
-            if (count($again['unsupported']) < count($result['unsupported'])) {
+            if ($again !== null && count($again['unsupported']) < count($result['unsupported'])) {
                 [$result, $lines] = [$again, array_filter($lines, fn (string $line) => self::isUnread($line, $again['unsupported']))];
             } else {
-                $swaps = [];
+                $swaps = $kept[0] ?? [];
             }
         }
         foreach ($lines as $line) {
@@ -88,6 +89,7 @@ trait DescribedText
                     $swaps = [$line => $swapped, $words($line) => $words($swapped)] + $swaps;
                     $described += $standIns;
                     $names += count($standIns);
+                    $kept = [$swaps, $described, $names];
                     if ($result['unsupported'] === []) {
                         return $result;
                     }

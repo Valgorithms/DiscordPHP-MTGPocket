@@ -5662,10 +5662,14 @@ final class Game
     }
 
     /** How many modes of a triggered ability are chosen, as it triggers: `Choose one. If you have no cards in hand, choose one or more instead.` */
-    private function modesNow(array $choose, GameObject $source, int $controller): array
+    private function modesNow(array $choose, GameObject $source, int $controller, int $x = 0): array
     {
         $more = $choose['more'] ?? null;
         unset($choose['more']);
+        // `choose up to X, where X is the number of Lesson cards in your graveyard`
+        if (! is_int($choose['max'])) {
+            $choose['max'] = $choose['max'] === 'X' ? $x : $this->quantity($choose['max'], $source, $controller);
+        }
 
         return $more === null || ! $this->conditionMet($more['if'], $source, $controller) ? $choose
             : ['min' => $more['may'] ? min($choose['min'], $more['min']) : $more['min'], 'max' => $more['max']] + $choose;
@@ -5914,11 +5918,15 @@ final class Game
                     default => $effect,
                 };
             };
-            $ability['effects'] = array_map($about, $ability['effects']);
-            $ability['effects'] = $this->tellingEvent($ability['effects'], $event, $source, $incarnation, $context);
-            // `When CARDNAME dies, return target creature card with mana value less than or equal to CARDNAME's power …`: as it was.
-            if ($incarnation !== null && $incarnation !== $source->incarnation) {
-                $ability['effects'] = $this->telling($ability['effects'], 'self', "o:{$source->id}:{$incarnation}");
+            $knowing = function (array $effects) use ($about, $event, $source, $incarnation, $context): array {
+                $effects = $this->tellingEvent(array_map($about, $effects), $event, $source, $incarnation, $context);
+
+                // `When CARDNAME dies, return target creature card with mana value less than or equal to CARDNAME's power …`: as it was.
+                return $incarnation !== null && $incarnation !== $source->incarnation ? $this->telling($effects, 'self', "o:{$source->id}:{$incarnation}") : $effects;
+            };
+            $ability['effects'] = $knowing($ability['effects']);
+            foreach (array_keys($ability['modes'] ?? []) as $mode) {
+                $ability['modes'][$mode]['effects'] = $knowing($ability['modes'][$mode]['effects']);
             }
             if (isset($ability['subtype']) && (($ability['other'] ?? false) && $context === $source->id
                 || (Selector::described($ability['subtype']) !== null
@@ -6024,7 +6032,7 @@ final class Game
                 'kinds' => self::kindsBeforeX($effects, $x),
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
-            ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $this->modesNow($ability['choose'], $source, $controller)] : [])
+            ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $this->modesNow($ability['choose'], $source, $controller, $x)] : [])
                 + (isset($ability['if']) && ! preg_match(self::ABOUT_SOURCE, $ability['if']) ? ['if' => $ability['if']] : (isset($ability['itIs']) ? ['if' => $again] : []));
             // `… triggers an additional time.`
             array_push($this->pendingTriggers, ...array_fill(0, 1 + $this->timesMore($source, $event, $controller, $subject, $contextCharacteristics), $pending));
@@ -6115,10 +6123,7 @@ final class Game
             $trigger = $this->pendingTriggers[0];
             // A modal one first gets its modes (rule 603.3c): only those with targets to choose.
             if (isset($trigger['modes'])) {
-                $options = array_values(array_filter(
-                    CardDefinition::choices(count($trigger['modes']), $trigger['choose']),
-                    fn (array $modes) => array_filter(self::targetKindsOf($this->modeEffects($trigger, $modes)), fn (string $kind) => $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']) === []) === []
-                ));
+                $options = $this->modesToChoose($trigger);
                 if ($options === []) {
                     $this->shiftPendingTrigger();
                     $this->log("{$trigger['label']} has no mode it can choose and is removed.");
@@ -6127,14 +6132,15 @@ final class Game
                 }
                 if (count($options) > 1) {
                     $this->pendingChoice = ['type' => 'mode', 'seat' => $trigger['controller'], 'label' => $trigger['label'], 'options' => $options, 'texts' => array_map(
-                        fn (array $modes) => implode(' and ', array_map(fn (int $mode) => rtrim(str_replace('CARDNAME', $this->objects[$trigger['source']]->name(), $trigger['modes'][$mode]['text']), '.'), $modes)),
+                        fn (array $modes) => $modes === [] ? 'None of them' : implode(' and ', array_map(fn (int $mode) => rtrim(str_replace('CARDNAME', $this->objects[$trigger['source']]->name(), $trigger['modes'][$mode]['text']), '.'), $modes)),
                         $options,
                     )];
 
                     return true;
                 }
                 $this->setTriggerModes($options[0]);
-                $trigger = $this->pendingTriggers[0];
+
+                continue;
             }
             // Not targeted: the object the event named.
             if (isset($trigger['targets'])) {
@@ -6229,8 +6235,46 @@ final class Game
         foreach ($modes as $mode) {
             array_push($effects, ...$trigger['modes'][$mode]['effects']);
         }
+        // `Each mode must target a different player.`
+        $aimed = array_keys(array_filter($effects, fn (array $effect) => isset($effect['target'])));
+        if (($trigger['choose']['apart'] ?? false) && count($aimed) > 1) {
+            $effects[$aimed[0]] = ['distinctTargets' => count($aimed)] + $effects[$aimed[0]];
+        }
 
-        return $effects;
+        // `choose one that hasn't been chosen and you lose 2 life —`
+        return [...$effects, ...$trigger['effects']];
+    }
+
+    /**
+     * The modes that can be chosen for a modal triggered ability: only those with targets to choose (rule 603.3c).
+     *
+     * @param array $trigger
+     *
+     * @return int[][]
+     */
+    private function modesToChoose(array $trigger): array
+    {
+        $choose = $trigger['choose'];
+        $source = $this->objects[$trigger['source']];
+        // `choose one that hasn't been chosen this turn`; what has left has forgotten.
+        $chosen = ! isset($choose['unchosen']) || $source->incarnation !== $trigger['incarnation'] ? []
+            : array_filter($source->chosenModes, fn (int $turn) => $choose['unchosen'] === 'ever' || $turn === $this->turn);
+        $options = array_values(array_filter(CardDefinition::choices(count($trigger['modes']), $choose), function (array $modes) use ($trigger, $chosen): bool {
+            foreach ($modes as $mode) {
+                if (isset($chosen[$trigger['modes'][$mode]['text']])) {
+                    return false;
+                }
+            }
+            $effects = $this->modeEffects($trigger, $modes);
+
+            return self::canChooseEach(array_map(fn (string $kind) => $this->targetOptions($trigger['controller'], $kind, null, $trigger['source']), array_values(self::targetKindsOf($effects))), self::targetGroups($effects));
+        }));
+
+        if ($choose['none'] ?? false) {
+            array_unshift($options, []);
+        }
+
+        return ($choose['random'] ?? false) && $options !== [] ? [$this->random()->shuffleArray($options)[0]] : $options;
     }
 
     /**
@@ -6243,6 +6287,16 @@ final class Game
     private function setTriggerModes(array $modes): void
     {
         $trigger = $this->pendingTriggers[0];
+        $source = $this->objects[$trigger['source']];
+        if ($modes === []) {
+            // With no mode chosen there is no ability (rule 603.3c).
+            $this->shiftPendingTrigger();
+
+            return;
+        }
+        foreach (isset($trigger['choose']['unchosen']) && $source->incarnation === $trigger['incarnation'] ? $modes : [] as $mode) {
+            $source->chosenModes[$trigger['modes'][$mode]['text']] = $this->turn;
+        }
         $trigger['effects'] = $this->modeEffects($trigger, $modes);
         $trigger['kinds'] = self::kindsForX(self::targetKindsOf($trigger['effects']), (int) ($trigger['x'] ?? 0));
         $trigger['text'] = implode(' and ', array_map(fn (int $mode) => rtrim(str_replace('CARDNAME', $this->objects[$trigger['source']]->name(), $trigger['modes'][$mode]['text']), '.'), $modes)).'.';
@@ -6270,7 +6324,7 @@ final class Game
         }
         $this->pendingChoice = null;
         $this->setTriggerModes($choice['options'][$option]);
-        $this->log("{$this->players[$seat]->name} chooses \"{$choice['texts'][$option]}\" for {$this->pendingTriggers[0]['label']}.", $seat);
+        $this->log("{$this->players[$seat]->name} chooses \"{$choice['texts'][$option]}\" for {$choice['label']}.", $seat);
         $this->settle();
     }
 

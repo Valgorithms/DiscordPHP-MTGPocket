@@ -49,6 +49,7 @@ namespace MTGPocket\Game;
  */
 final class TextParser
 {
+    use ModesText;
     use AmountText;
     use CompoundText;
     use DivideText;
@@ -479,6 +480,10 @@ final class TextParser
         }
         $classLevel = 1;
         $said = [];
+        $modal = [];
+        if (! $spell) {
+            $lines = self::withoutModes($lines, $modal);
+        }
         // `Choose target spell or permanent that's red or green. Its owner puts it on …`: one thing said twice.
         $lines = preg_replace_callback('/\b([Cc])hoose ((?:up to one )?target [^.,]+)\. Its owner puts it /', fn (array $m) => ($m[1] === 'C' ? 'T' : 't')."he owner of {$m[2]} puts it ", $lines);
         $lines = preg_replace([
@@ -506,38 +511,10 @@ final class TextParser
             $line = $lines[$i];
             self::chooseMore($modesToo, $result);
             // `Choose one. If CARDNAME was kicked, choose any number instead.`: see chooseMore().
-            if (str_starts_with($lines[$i + 1] ?? '', '•') && ! str_contains($line, ' using teamwork, ') && ($modesToo = self::otherModes($line, count(array_filter($lines, fn (string $other) => str_starts_with($other, '•'))), $spell ? $result['modes'] : $result['triggered'])) !== null) {
+            if (str_starts_with($lines[$i + 1] ?? '', '•') && ! str_contains($line, ' using teamwork, ') && ($modesToo = self::otherModes($line, count(array_filter($lines, fn (string $other) => str_starts_with($other, '•'))))) !== null) {
                 $line = $modesToo['line'];
             }
 
-            // Any other triggered ability with modes: `Landfall — Whenever a land you control enters, choose one —`.
-            if (! $spell && preg_match('/^(.+), choose (one|two|three|one or both|one or more) —$/u', $line, $match)
-                && ! preg_match('/^(?:When|Whenever) CARDNAME (enters the battlefield|enters|dies|attacks)$/', $match[1])) {
-                $bullets = [];
-                while (isset($lines[$i + 1]) && str_starts_with($lines[$i + 1], '•')) {
-                    $bullets[] = trim(mb_substr($lines[++$i], 1));
-                }
-                $probe = $result;
-                $modes = array_map(fn (string $bullet) => ['text' => $bullet, 'effects' => self::effects($bullet)], $bullets);
-                [$min, $max] = self::CHOOSE[$match[2]];
-                if (count($bullets) >= 2 && ! in_array(null, array_column($modes, 'effects'), true) && $min <= count($modes)
-                    && self::triggered($match[1].', you gain 1 life.', $probe) && count($probe['triggered']) > count($result['triggered'])) {
-                    // `Whenever CARDNAME enters or attacks, choose one —`: one for each event.
-                    foreach (array_slice($probe['triggered'], count($result['triggered'])) as $ability) {
-                        $result['triggered'][] = [
-                            'text' => implode("\n", [$line, ...array_map(fn ($bullet) => "• {$bullet}", $bullets)]),
-                            'effects' => [],
-                            'modes' => $modes,
-                            'choose' => ['min' => $min, 'max' => min($max ?? count($modes), count($modes))],
-                        ] + $ability;
-                    }
-                } else {
-                    $unread = array_values(array_filter($bullets, fn (string $bullet) => self::effects($bullet) === null));
-                    $result['unsupported'] = [...$result['unsupported'], ...($unread === [] ? [$line] : array_map(fn ($bullet) => "• {$bullet}", $unread))];
-                }
-
-                continue;
-            }
             // Teamwork's `Choose one. If this spell was cast using teamwork, choose both instead.`: entwined by tapping the team.
             if ($spell && isset($result['altCosts']['teamwork']) && preg_match('/^Choose one\. If CARDNAME was cast using teamwork, choose both instead\.?$/', $line)) {
                 $bullets = [];
@@ -550,6 +527,11 @@ final class TextParser
                 } else {
                     $result['unsupported'][] = $line;
                 }
+
+                continue;
+            }
+            if ($spell && ($last = self::modesWorth($lines, $i, $result)) !== null) {
+                $i = $last;
 
                 continue;
             }
@@ -569,16 +551,13 @@ final class TextParser
 
                 continue;
             }
-            // A modal spell's `Choose one —` and its `•` modes, or a triggered ability's `When CARDNAME enters, choose one —`.
-            if (preg_match('/^(?:(?:When|Whenever) CARDNAME (enters the battlefield|enters|dies|attacks), )?[Cc]hoose (one|two|three|one or both|one or more) —$/u', $line, $match)) {
+            // A modal spell's `Choose one —` and its `•` modes.
+            if (preg_match('/^Choose (one|two|three|one or both|one or more) —$/u', $line, $match)) {
                 $bullets = [];
                 while (isset($lines[$i + 1]) && str_starts_with($lines[$i + 1], '•')) {
                     $bullets[] = trim(mb_substr($lines[++$i], 1));
                 }
-                $read = $match[1] === ''
-                    ? self::modes($spell, $match[2], $bullets, $result)
-                    : ! $spell && self::modalTrigger(['enters the battlefield' => 'enters', 'enters' => 'enters', 'dies' => 'dies', 'attacks' => 'attacks'][$match[1]], $line, $match[2], $bullets, $result);
-                if (! $read) {
+                if (! self::modes($spell, $match[1], $bullets, $result)) {
                     // Each mode not read yet, so the coverage report counts them one by one.
                     $unread = array_values(array_filter($bullets, fn (string $bullet) => self::effects($bullet) === null));
                     $result['unsupported'] = [...$result['unsupported'], ...($unread === [] ? [$line] : array_map(fn ($bullet) => "• {$bullet}", $unread))];
@@ -1146,6 +1125,7 @@ final class TextParser
         }
 
         self::chooseMore($modesToo, $result);
+        $result = self::withModes($result, $modal);
         if ($card->isAura() && $result['aura'] === null) {
             $result['unsupported'][] = 'Enchant …';
         }
@@ -1182,7 +1162,7 @@ final class TextParser
             $result['costItems']['additional'] = self::itemsFor($result['costItems']['additional'], [...$result['effects'], ...$result['modes']]);
         }
         if ($result['unsupported'] !== [] && self::$swapped === null && ! self::$withoutAbilityWords) {
-            $result = self::describedAgain($card, $result);
+            $result = self::describedAgain($card, $result, false, $kept);
             if ($result['unsupported'] !== []) {
                 $result = self::ruledAgain($card, $result);
             }
@@ -1190,7 +1170,7 @@ final class TextParser
                 $result = self::toldAgain($card, $result);
             }
             if ($result['unsupported'] !== []) {
-                $result = self::describedAgain($card, $result, true);
+                $result = self::describedAgain($card, $result, true, $kept);
             }
 
             return self::castCounted($result, $card);
@@ -1229,122 +1209,6 @@ final class TextParser
         }
 
         return $ability;
-    }
-
-    /**
-     * A modal spell's modes, each read whole.
-     *
-     * @param bool     $spell
-     * @param string   $choose  `one`, `two`, `one or both` …
-     * @param string[] $bullets
-     * @param array    $result
-     *
-     * @return bool
-     */
-    private static function modes(bool $spell, string $choose, array $bullets, array &$result): bool
-    {
-        if (! $spell || $result['modes'] !== [] || count($bullets) < 2) {
-            return false;
-        }
-        $modes = [];
-        foreach ($bullets as $bullet) {
-            $effects = self::effects($bullet);
-            if ($effects === null) {
-                return false;
-            }
-            $modes[] = ['text' => $bullet, 'effects' => $effects];
-        }
-        [$min, $max] = self::CHOOSE[$choose];
-        if ($min > count($modes)) {
-            return false;
-        }
-        $result['modes'] = $modes;
-        $result['choose'] = ['min' => $min, 'max' => min($max ?? count($modes), count($modes))];
-
-        return true;
-    }
-
-    /**
-     * How many modes are chosen when something is true: `Choose one. If
-     * CARDNAME was kicked, choose any number instead.`, `… If you control a
-     * Wizard as you cast CARDNAME, you may choose two instead.`
-     *
-     * @param string  $line
-     * @param int     $count  How many modes there are.
-     * @param array[] $before The modes, or the triggered abilities, that were read before it.
-     *
-     * @return array{line: string, before: array[], if: string, min: int, max: int, may: bool}|null `line` is what is left to read.
-     */
-    private static function otherModes(string $line, int $count, array $before): ?array
-    {
-        if (! preg_match('/^(?<line>(?:.+, )?[Cc]hoose one)\. If (?<if>[^.]+?)(?: as you cast CARDNAME)?, (?<may>you may )?choose (?<how>both|two|any number|one or more) instead\.?$/', $line, $m)) {
-            return null;
-        }
-        $if = match ($m['if']) {
-            // Of the spell, that is how it is cast.
-            'CARDNAME was kicked' => 'kicked',
-            'it was kicked' => 'was_kicked',
-            default => self::condition($m['if']),
-        };
-
-        return $if === null ? null : ['line' => "{$m['line']} —", 'before' => $before, 'if' => $if, 'may' => $m['may'] !== '']
-            + ['min' => in_array($m['how'], ['both', 'two'], true) ? 2 : 1, 'max' => in_array($m['how'], ['both', 'two'], true) ? 2 : $count];
-    }
-
-    /** Adds to the modes that were read right before how many of them there are otherwise; see {@see otherModes()}. */
-    private static function chooseMore(?array &$more, array &$result): void
-    {
-        if ($more === null) {
-            return;
-        }
-        $choose = array_diff_key($more, ['line' => true, 'before' => true]);
-        // The modes of a spell; a permanent has them only in its abilities.
-        if ($result['choose'] !== null && $result['modes'] !== []) {
-            $result['choose']['more'] = $choose;
-        }
-        for ($i = count($more['before']); isset($result['triggered'][$i]['choose']); $i++) {
-            $result['triggered'][$i]['choose']['more'] = $choose;
-        }
-        $more = null;
-    }
-
-    /**
-     * A triggered ability with modes, such as `When CARDNAME enters, choose
-     * one —`.
-     *
-     * @param string   $event
-     * @param string   $line
-     * @param string   $choose
-     * @param string[] $bullets
-     * @param array    $result
-     *
-     * @return bool
-     */
-    private static function modalTrigger(string $event, string $line, string $choose, array $bullets, array &$result): bool
-    {
-        if (count($bullets) < 2) {
-            return false;
-        }
-        $modes = [];
-        foreach ($bullets as $bullet) {
-            if (($effects = self::effects($bullet)) === null) {
-                return false;
-            }
-            $modes[] = ['text' => $bullet, 'effects' => $effects];
-        }
-        [$min, $max] = self::CHOOSE[$choose];
-        if ($min > count($modes)) {
-            return false;
-        }
-        $result['triggered'][] = [
-            'text' => implode("\n", [$line, ...array_map(fn ($bullet) => "• {$bullet}", $bullets)]),
-            'event' => $event,
-            'effects' => [],
-            'modes' => $modes,
-            'choose' => ['min' => $min, 'max' => min($max ?? count($modes), count($modes))],
-        ];
-
-        return true;
     }
 
     /**
@@ -1478,6 +1342,7 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
+        $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
         $text = str_replace(' you do not control', " you don't control", $text);
         // `put X counters on CARDNAME, where X is …. If X is 4 or more, …`: what X was said to be.
@@ -5502,8 +5367,8 @@ final class TextParser
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]] + ($m[2] === 'your' ? ['yours' => true] : []);
         }
-        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under (its owner's|your) control$/i", $s, $m)) {
-            return ['type' => 'flicker', 'self' => true] + ($m[1] === 'your' ? ['yours' => true] : []);
+        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under (its owner's|your|an opponent's) control$/i", $s, $m)) {
+            return ['type' => 'flicker', 'self' => true] + (['your' => ['yours' => true], 'an opponent\'s' => ['under' => true]][strtolower($m[1])] ?? []);
         }
         // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`; see GraveyardText.
         if (($put = self::fromHand($s)) !== null) {
