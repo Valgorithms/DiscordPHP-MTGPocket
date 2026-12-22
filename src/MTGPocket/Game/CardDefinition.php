@@ -197,6 +197,33 @@ final class CardDefinition
     /** A preparation card's prepare spell: a copy can be cast while the creature is prepared. */
     public readonly ?CardDefinition $prepare;
 
+    /** The most definitions {@see of()} keeps. */
+    private const int KEPT = 2000;
+
+    /** @var array<string, self> The definitions used last, the latest at the end. */
+    private static array $kept = [];
+
+    /**
+     * The definition of a card, read once however many copies are played and
+     * however often a match is loaded: nothing in it ever changes.
+     *
+     * @param array $card As the constructor takes it.
+     *
+     * @return self
+     */
+    public static function of(array $card): self
+    {
+        $key = md5(serialize($card));
+        $definition = self::$kept[$key] ?? new self($card);
+        unset(self::$kept[$key]);
+        self::$kept[$key] = $definition;
+        if (count(self::$kept) > self::KEPT) {
+            unset(self::$kept[array_key_first(self::$kept)]);
+        }
+
+        return $definition;
+    }
+
     /**
      * @param array $card Pool card data (see {@see \MTGPocket\Cards\CardPool}) or a basic land's.
      */

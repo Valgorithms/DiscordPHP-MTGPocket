@@ -21,9 +21,11 @@ A Discord-hosted MTG collectible game (packs, collection, decks, rules-engine ma
 
 ```
 composer unit                      # phpunit; narrow with: vendor/bin/phpunit --filter=Class::method
+composer unit-parallel             # the whole suite, several files at a time, printing only failures
 composer cs                        # php-cs-fixer (CI config); `composer pint` for pint
-composer card-coverage             # after changing rules-text parsing
-composer pins                      # after editing a file pinned in config/coverage-evidence.json
+composer card-diff AtomicCards.json.gz before.json  # around a rules-text change: run before and after, no card may read less
+composer card-coverage             # share of the imported pools read whole
+composer pins                      # after editing a file pinned in config/coverage-evidence.json; add paths to pin new files
 ```
 
 CI is `.github/workflows/tests.yml` and `docs.yml`; check the exact target commit's runs before calling anything ready. Docs build with phpDocumentor (`phpdoc.dist.xml`); keep PHPDoc accurate and use narrow return types on overrides.
