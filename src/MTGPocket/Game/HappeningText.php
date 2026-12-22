@@ -90,6 +90,7 @@ trait HappeningText
         ['lose life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
         ['shuffle (?:your|their) library', 'did:shuffled'],
+        ['search (?:your|their) library', 'did:searched'],
         ['play a land', 'one:played'],
         ['play an? (?<kind>.+)', 'one:played'],
         ['activate a loyalty ability(?: of an? (?<kind>.+))?', 'one:activated', ['how' => ['loyalty']]],
@@ -253,7 +254,7 @@ trait HappeningText
     {
         if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
             $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
-            $does = $m[1] !== '' ? $m[3] : (string) preg_replace('/^(cast|draw|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle)s\b/', '$1', $m[3]);
+            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^(cast|draw|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle)s\b/'], ['search', '$1'], $m[3]);
 
             return self::doing($does, $by);
         }

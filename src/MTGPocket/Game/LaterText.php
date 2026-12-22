@@ -43,7 +43,7 @@ trait LaterText
     private const string THOSE = '(?:it|them|(?:that|those|the exiled|the returned) (?:card|creature|permanent|token|artifact|land|enchantment|planeswalker|Aura|Vehicle|Equipment)s?|the tokens?)';
 
     /** Effects that leave objects behind without naming a target. */
-    private const array MAKERS = ['token', 'copy_token', 'reanimate', 'from_hand', 'return_self', 'control', 'exile', 'exile_all', 'flicker', 'populate', 'amass', 'search', 'attach'];
+    private const array MAKERS = ['token', 'copy_token', 'reanimate', 'from_hand', 'return_self', 'control', 'exile', 'exile_all', 'flicker', 'populate', 'amass', 'search', 'find', 'attach'];
 
     /**
      * A text one sentence of which happens later.

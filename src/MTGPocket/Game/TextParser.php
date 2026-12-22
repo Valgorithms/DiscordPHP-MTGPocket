@@ -66,6 +66,7 @@ final class TextParser
     use LaterText;
     use ManaText;
     use OutcomeText;
+    use SearchText;
     use TokenText;
     use TriggerText;
 
@@ -643,6 +644,10 @@ final class TextParser
                 // Two players: who can't lose is whose opponent can't win. See Game::cantLose().
                 "You can't lose the game and your opponents can't win the game." => "you can't lose the game",
                 "You can't win the game and your opponents can't lose the game." => "your opponents can't lose the game",
+                // Read by Game::searchable().
+                "Players can't search libraries." => "players can't search libraries",
+                "Spells and abilities your opponents control can't cause their controller to search their library." => "opponents can't make themselves search",
+                'If an opponent would search a library, that player searches the top four cards of that library instead.' => 'opponents search only the top four',
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
@@ -1229,8 +1234,9 @@ final class TextParser
             return true;
         }
         // `Draw a card. If evidence was collected, draw two cards instead.`: the earlier effect only when not kicked.
-        if (! $unkicked && preg_match('/^(.+) instead$/', $match[1], $instead) && ($last = array_key_last($result['effects'])) !== null
-            && ($alt = self::effects(ucfirst($instead[1]).'.')) !== null && count($alt) === 1 && $alt[0]['type'] === $result['effects'][$last]['type']
+        // Or a search for something else: `If CARDNAME was kicked, instead search your library for two basic land cards, …`.
+        if (! $unkicked && preg_match('/^(?|instead (.+)|(.+) instead)$/', $match[1], $instead) && ($last = array_key_last($result['effects'])) !== null
+            && ($alt = self::effects(ucfirst($instead[1]).'.')) !== null && count($alt) === 1 && ($alt[0]['type'] === $result['effects'][$last]['type'] || self::isSearch($alt[0]) && self::isSearch($result['effects'][$last]))
             && ! isset($result['effects'][$last]['kicked']) && ! isset($result['effects'][$last]['unkicked'])) {
             $result['effects'][$last]['unkicked'] = true;
             $result['effects'][] = $alt[0] + ['kicked' => true];
@@ -1330,7 +1336,7 @@ final class TextParser
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
-        return array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''));
+        return self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== '')));
     }
 
     /**
@@ -3293,6 +3299,10 @@ final class TextParser
         }
 
         foreach ($effects as $index => $effect) {
+            // `That player may search their library …`: nothing says who.
+            if ($effect['type'] === 'find' && ($effect['sameTarget'] ?? false) && array_column(array_slice($effects, 0, $index), 'target') === []) {
+                return null;
+            }
             // What follows a choice about its target would happen without it, too.
             if (self::isFreeChoice($effect) && array_filter(array_slice($effects, $index + 1), fn (array $after) => $after['sameTarget'] ?? false) !== []) {
                 return null;
@@ -3592,6 +3602,10 @@ final class TextParser
         // `Prevent all damage that would be dealt to you this turn.`, unless one of the effects below says it; see PreventText.
         if (preg_match('/^(?:prevent|the next time|until your next turn, prevent|(?:combat )?damage) /i', $sentence) && self::effect($sentence) === null && ($barriers = self::barriers($sentence)) !== null) {
             return $barriers;
+        }
+        // `Search your library for up to two Forest cards, put them onto the battlefield tapped, then shuffle.`, after something else or not; see SearchText.
+        if (preg_match('/\bsearch(?:es)? /i', $sentence) && self::effect($sentence) === null && ($searching = self::searchEffects($sentence)) !== null) {
+            return $searching;
         }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
         if (preg_match('/^until end of turn, (?!it becomes a copy)(.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {
@@ -3947,7 +3961,7 @@ final class TextParser
         if ($last === null) {
             return false;
         }
-        if (self::aboutMana($sentence, $effects) || self::aboutPrevented($sentence, $effects)) {
+        if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::aboutPrevented($sentence, $effects)) {
             return true;
         }
         // Excess damage (rule 120.4a): `If excess damage was dealt this way, draw a card.`; `Excess damage is dealt to that creature's controller instead.` See Game::runSteps().
@@ -4119,11 +4133,18 @@ final class TextParser
 
             return true;
         }
-        if ($effects[$last]['type'] === 'from_hand') {
-            if (preg_match('/^(?:It|That (?:creature|permanent|artifact)) gains haste(?: until end of turn)?$/', $sentence)) {
+        if (preg_match("/^If you (?:do|don't)\b/", $sentence)) {
+            $effects[$last] = self::asFind($effects[$last]);
+        }
+        if ($effects[$last]['type'] === 'from_hand' || $effects[$last]['type'] === 'find' && ! isset($effects[$last]['who'])) {
+            if (preg_match('/^(?:It|That (?:creature|permanent|artifact)) gains haste(?: until end of turn)?$/', $sentence) && ($effects[$last]['to'] ?? 'battlefield') === 'battlefield') {
                 $effects[$last]['haste'] = true;
 
                 return true;
+            }
+            // `If you don't put a card into your hand this way, create a Food token.`
+            if ($effects[$last]['type'] === 'find') {
+                $sentence = (string) preg_replace("/^If you (do|don't) (?:put|find|reveal) an? (?:[a-z]+ )?card (?:into your hand |onto the battlefield )?this way, /", 'If you $1, ', $sentence);
             }
             // `If you do, draw a card.`, `If you don't, draw a card.`: about nothing else that happened.
             if (preg_match("/^If you (do|don't), (.+)$/", $sentence, $m) && ! isset($effects[$last][$m[1] === 'do' ? 'then' : 'else']) && ($follows = self::effects(ucfirst($m[2]).'.')) !== null
@@ -4141,7 +4162,7 @@ final class TextParser
         }
         // "It gains haste. Exile it at the beginning of the next end step." after a token or a creature returned to the battlefield.
         for ($made = $last; $made > 0 && $effects[$made]['type'] === 'pump' && ($effects[$made]['sameTarget'] ?? false); $made--);
-        if (in_array($effects[$made]['type'], ['token', 'reanimate', 'copy_token', 'from_hand'], true)
+        if (in_array($effects[$made]['type'], ['token', 'reanimate', 'copy_token', 'from_hand', ...(($effects[$made]['to'] ?? '') === 'battlefield' ? ['find'] : [])], true)
             && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?|that (?:creature|permanent|artifact)) at the beginning of the next end step$|^At the beginning of the next end step, (exile|sacrifice) (?:it|them|that (?:creature|permanent|artifact|token))$/', $sentence, $m)) {
             $effects[$made]['endStep'] = strtolower($m[2] ?? $m[1]);
 
@@ -4987,12 +5008,8 @@ final class TextParser
             return ['type' => 'choose_target', 'target' => 'card_graveyard_nonbasic'];
         }
         // `Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them.`
-        if (preg_match("/^search its (?:owner|controller)'s graveyard, hand, and library for (?:any number of|all|up to four) cards with the same name as that (?:card|land|creature|permanent) and exile them$/i", $s)) {
+        if (preg_match("/^search its (?:owner|controller)'s graveyard, hand, and library for (?:any number of|all|up to four) cards with the same name as that (?:card|land|creature|permanent|spell|artifact|enchantment) and exile them$/i", $s)) {
             return ['type' => 'exile_named', 'sameTarget' => true];
-        }
-        // Bribery: `Search target opponent's library for a creature card and put that card onto the battlefield under your control.`
-        if (preg_match("/^search target opponent's library for an? (.+?) card and put (?:that card|it) onto the battlefield under your control$/i", $s, $m) && ($filter = self::cardFilter(strtolower($m[1]))) !== null) {
-            return ['type' => 'steal_search', 'filter' => $filter, 'target' => 'opponent'];
         }
         // Path to Exile: `Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle.`
         if (preg_match('/^its controller may search their library for a basic land card, put (?:it|that card) (onto the battlefield tapped|onto the battlefield), then shuffle$/i', $s, $m)) {
@@ -5054,8 +5071,8 @@ final class TextParser
         if (preg_match('/^sacrifice (?:it|CARDNAME) at end of combat$/i', $s)) {
             return ['type' => 'sacrifice_end_combat', 'self' => true];
         }
-        if (preg_match('/^discard (\w+) cards?$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
-            return ['type' => 'discard', 'amount' => $n];
+        if (preg_match('/^discard (\w+) cards?( at random)?$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
+            return ['type' => 'discard', 'amount' => $n] + (isset($m[2]) ? ['random' => true] : []);
         }
         // An edict: `Target player sacrifices a creature of their choice.`, `Each opponent sacrifices a creature or planeswalker.`
         if (preg_match("/^(target player|target opponent|each opponent|each player) sacrifices (a|an|one|two|three) (creature|artifact|enchantment|land|permanent|nonland permanent|creature or planeswalker|artifact or creature|attacking creature)s?(?: of their choice)?$/i", $s, $m)

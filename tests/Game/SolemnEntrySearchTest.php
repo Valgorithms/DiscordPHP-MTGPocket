@@ -346,7 +346,7 @@ final class SolemnEntrySearchTest extends GameTestCase
             $card['text'] = str_replace('basic land', $words, $card['text']);
             $definition = new CardDefinition($card);
             $this->assertSame([], $definition->unsupported);
-            $this->assertSame([$filter], array_column($definition->triggersOn('enters')[0]['effects'], 'filter'));
+            $this->assertSame([$filter], array_map(fn (array $effect) => $effect['slots'][0]['filter'], $definition->triggersOn('enters')[0]['effects']));
         }
     }
 

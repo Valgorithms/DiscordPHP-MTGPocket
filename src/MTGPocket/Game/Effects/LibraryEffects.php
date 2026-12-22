@@ -300,7 +300,7 @@ trait LibraryEffects
         // Two representatives of each name allow finding two identical basics
         // without filling the selector with every copy in the library.
         $eligible = $names = [];
-        foreach (array_reverse($this->players[$fx->controller]->library) as $id) {
+        foreach (array_reverse($this->searchable($fx->controller, $fx->controller)) as $id) {
             $card = $this->objects[$id]->printed();
             if ($this->matchesFilter($card, 'basic_land') && ($names[$card->name] ?? 0) < 2) {
                 $eligible[] = $id;
@@ -309,7 +309,7 @@ trait LibraryEffects
         }
         if ($eligible === []) {
             $this->log("{$this->players[$fx->controller]->name} searches their library and finds nothing.");
-            $this->shuffle($fx->controller);
+            $this->searched($fx->controller, $fx->controller);
 
             return;
         }
@@ -322,7 +322,7 @@ trait LibraryEffects
         // Keep enough copies of each name to fill this search without crowding out other names.
         $count = (int) ($fx->effect['count'] ?? 1);
         $eligible = $names = [];
-        foreach (array_reverse($this->players[$fx->controller]->library) as $id) {
+        foreach (array_reverse($this->searchable($fx->controller, $fx->controller)) as $id) {
             $card = $this->objects[$id]->printed();
             if ($this->matchesFilter($card, $fx->effect['filter']) && ($names[$card->name] ?? 0) < $count) {
                 $eligible[] = $id;
@@ -331,7 +331,7 @@ trait LibraryEffects
         }
         if ($eligible === []) {
             $this->log("{$this->players[$fx->controller]->name} searches their library and finds nothing.");
-            $this->shuffle($fx->controller);
+            $this->searched($fx->controller, $fx->controller);
 
             return;
         }
@@ -342,7 +342,8 @@ trait LibraryEffects
     private function effectExileNamed(EffectContext $fx): void
     {
         // Surgical Extraction, Crumble to Dust: every card with that card's name from its owner's graveyard, hand and library.
-        $named = $fx->target === null ? null : ($this->objects[(int) (explode(':', $fx->target)[1] ?? 0)] ?? null);
+        // A countered spell is what the step before moved.
+        $named = $fx->target === null ? null : ($this->objects[str_starts_with($fx->target, 'o:') ? (int) explode(':', $fx->target)[1] : ($this->handledLast()[0] ?? -1)] ?? null);
         if ($named !== null) {
             $owner = $this->players[$named->owner];
             $found = array_values(array_filter([...$owner->graveyard, ...$owner->hand, ...$owner->library], fn (int $id) => $id !== $named->id && $this->objects[$id]->name() === $named->name()));
@@ -351,22 +352,6 @@ trait LibraryEffects
             }
             $this->shuffle($named->owner);
             $this->log("{$this->players[$fx->controller]->name} exiles ".count($found)." card(s) named {$named->name()} from {$owner->name}'s graveyard, hand and library.");
-        }
-    }
-
-    /** `steal_search` */
-    private function effectStealSearch(EffectContext $fx): void
-    {
-        // Bribery: the opponent's best matching card, onto the battlefield under the caster's control.
-        $seat = $this->targetOwner($fx->target);
-        if ($seat !== null) {
-            $found = array_values(array_filter($this->players[$seat]->library, fn (int $id) => $this->matchesFilter($this->objects[$id]->printed(), $fx->effect['filter'])));
-            usort($found, fn (int $a, int $b) => $this->objects[$b]->printed()->cost->manaValue() <=> $this->objects[$a]->printed()->cost->manaValue());
-            if ($found !== []) {
-                $this->putOntoBattlefield($this->objects[$found[0]], $fx->controller);
-                $this->log("{$this->players[$fx->controller]->name} puts {$this->objects[$found[0]]->name()} from {$this->players[$seat]->name}'s library onto the battlefield.");
-            }
-            $this->shuffle($seat);
         }
     }
 

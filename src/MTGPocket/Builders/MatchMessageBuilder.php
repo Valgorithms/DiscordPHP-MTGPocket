@@ -695,9 +695,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     $placeholder = match ($look['to'] ?? 'hand') {
                         'split' => 'Find up to two basic lands…',
                         'hand' => 'Put into your hand…',
-                        default => 'Put onto the battlefield…',
+                        default => 'Put '.(Game::FOUND_GOES[$look['to']] ?? 'onto the battlefield').'…',
                     };
-                    $message->addComponent(self::cardSelect($id('take'), $placeholder, $look['eligible'], $cardOption, $look['may'] ? 1 : $look['take'], $look['take']));
+                    // One of more cards than a menu holds: a few menus, by name.
+                    foreach ($look['take'] === 1 ? array_slice(array_chunk($look['eligible'], 25), 0, 4) : [$look['eligible']] as $part => $cards) {
+                        $message->addComponent(self::cardSelect($part === 0 ? $id('take') : $id('take', (string) $part), $placeholder, $cards, $cardOption, $look['may'] ? 1 : $look['take'], $look['take']));
+                    }
                 }
                 if ($look['may'] || $look['take'] === 0) {
                     $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('takenone'))->setLabel($look['take'] === 0 ? 'Continue' : 'Take none')));
@@ -1008,7 +1011,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'scry', 'surveil' => ucfirst($decision).' '.count($game->choiceAwaiting()['cards']).": from the top of your library, these are\n"
                 .implode("\n", array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), $game->choiceAwaiting()['cards']))
                 ."\nChoose any to put ".($decision === 'scry' ? 'on the bottom' : 'into your graveyard').', or keep them all on top.',
-            'look' => ($game->choiceAwaiting()['to'] ?? null) === 'split'
+            'look' => isset($game->choiceAwaiting()['search']) ? self::searchPrompt($game) : (($game->choiceAwaiting()['to'] ?? null) === 'split'
                 ? 'Search your library: find up to two basic lands and reveal them. Choose which enters tapped; the other goes into your hand. Then shuffle once.'
                 : ($game->choiceAwaiting()['rest'] === 'split'
                     ? 'Choose one of the two revealed lands to put onto the battlefield tapped. The other goes into your hand. Then shuffle your library.'
@@ -1024,7 +1027,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     'graveyard' => 'The rest go into your graveyard.',
                     'top' => 'They stay on top.',
                     default => 'The rest go on the bottom in a random order.',
-                })),
+                }))),
             'mode' => 'Choose the mode for **'.$game->choiceAwaiting()['label'].'**, which just triggered.',
             'priority' => match (true) {
                 isset($choice['cast']) => 'Finish casting your spell, or cancel.',
@@ -1034,6 +1037,28 @@ class MatchMessageBuilder extends PocketMessageBuilder
             },
             default => $game->stage === Game::OVER ? 'The game is over.' : 'Nothing to do right now; the game is waiting on your opponent.',
         };
+    }
+
+    /** What a search asks for, or what is still to be said about the cards found. */
+    private static function searchPrompt(Game $game): string
+    {
+        $choice = $game->choiceAwaiting();
+        $search = $choice['search'];
+        $goes = Game::FOUND_GOES[$choice['to']];
+        if (isset($search['first'])) {
+            $names = implode(' and ', array_map(fn (int $id) => '**'.$game->objects[$id]->name().'**', $search['first']));
+
+            return "You found {$names}. ".($search['to'] === 'either' ? 'Put it into your hand, or take none to put it into your graveyard.' : "Choose which to put {$goes}; the other goes into your hand.");
+        }
+        $what = $choice['take'] === 1 ? ($choice['may'] ? 'up to one card' : 'a card') : ($choice['may'] ? 'up to ' : '')."{$choice['take']} cards";
+        $asks = [
+            ...(($search['different'] ?? false) ? ['No two may have the same name.'] : []),
+            ...(isset($search['total']) ? ["Their total mana value can be at most {$search['total']}."] : []),
+            ...(count($search['slots']) > 1 ? ['One of each kind it names.'] : []),
+        ];
+        $whose = $search['by'] === $search['of'] ? 'your library' : $game->players[$search['of']]->name."'s library";
+
+        return implode(' ', ['Search '.implode(' and ', [$whose, ...array_map(fn (string $zone) => "your {$zone}", $search['from'] ?? [])]).": choose {$what} to put {$goes}.", ...$asks, 'Then the library is shuffled.']);
     }
 
     /** Describes the pending choice and earlier public battlefield selections. */

@@ -31,7 +31,7 @@ trait ConditionText
     private const array ABOUT_IT = ['untapped', 'tapped', 'attacking', 'has_counter', 'enchanted', 'equipped'];
 
     /** What a number of things is asked for with; see {@see many()}. */
-    private const string MANY = '(?<many>an?|another|no|no other|(?:at least |exactly )?\w+(?: or more)?(?: other)?) ';
+    private const string MANY = '(?<many>an?|another|no|no other|(?:at least |exactly )?\w+(?: or (?:more|fewer))?(?: other)?) ';
 
     /** When an ability may be activated: `Activate only during your turn.` */
     private const array ACTIVATION_WINDOWS = [
@@ -383,6 +383,7 @@ trait ConditionText
             $words === 'a' || $words === 'an' => ['least' => 1, 'most' => null, 'other' => $other],
             $words === 'no' => ['least' => null, 'most' => 0, 'other' => $other],
             (bool) preg_match('/^(?:at least (\w+)|(\w+) or more)$/', $words, $m) && is_int($n = self::amount($m[2] ?? $m[1])) && $n > 0 => ['least' => $n, 'most' => null, 'other' => $other],
+            (bool) preg_match('/^(\w+) or fewer$/', $words, $m) && is_int($n = self::amount($m[1])) && $n > 0 => ['least' => null, 'most' => $n, 'other' => $other],
             (bool) preg_match('/^exactly (\w+)$/', $words, $m) && is_int($n = self::amount($m[1])) && $n > 0 => ['least' => $n, 'most' => $n, 'other' => $other],
             default => null,
         };

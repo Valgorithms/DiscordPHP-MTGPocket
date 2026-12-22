@@ -415,7 +415,7 @@ trait TriggerText
             $text = end($m);
             $event = is_array($event) ? $event[1][$m[$event[0]]] ?? null : self::filled($event, $m);
             $text = self::copyingThatOne($options['whole'][0] ?? $event ?? '', $text);
-            if ($event === null || (isset($options['not']) && preg_match("/\\b(?:{$options['not']})\\b/", $text))
+            if ($event === null || (isset($options['not']) && preg_match("/\\b(?:{$options['not']})\\b/", str_contains($text, 'search') ? self::foundCards($text) : $text))
                 || (isset($options['on']) && ($options['on'] === 'creature') !== self::$creature)
                 || (isset($options['number']) && ! is_int($m[$options['number']] = self::amount($m[$options['number']])))
                 || (isset($options['subtype']) && ($m[$options['subtype']] = self::subtypeOf($m[$options['subtype']])) === null)) {
@@ -868,6 +868,7 @@ trait TriggerText
             }
             // `if CARDNAME isn't a creature, put a charge counter on it`, `if enchanted creature is untapped, tap it`: "it" is the one just named.
             if (preg_match('/^if (CARDNAME(?! enter)|(?:enchanted|equipped) (?:creature|permanent|land|artifact))\b/', $text, $named) && ! str_contains($text, 'target')) {
+                $found[1] = str_contains($found[1], 'search') ? self::foundCards($found[1]) : $found[1];
                 $found[1] = (string) preg_replace('/\b(?:it|that (?:creature|permanent|land|artifact))\b/', $named[1], $found[1]);
             }
             [$if, $text] = $found;
@@ -892,6 +893,10 @@ trait TriggerText
         // `Whenever CARDNAME deals combat damage to a player, destroy target artifact that player controls.`: with two players, the opponent's.
         if (in_array($event, ['combat_damage', 'attached_combat_damage'], true) && self::effects($text) === null && preg_match('/\btarget [a-z ,]+ that player controls\b/', $text)) {
             $text = (string) preg_replace('/\b(target [a-z ,]+) that player controls\b/', '$1 an opponent controls', $text);
+        }
+        // `… search that player's library for an artifact card and exile it.`: the opponent, too.
+        if (in_array($event, ['combat_damage', 'attached_combat_damage'], true) && str_contains($text, "search that player's library")) {
+            $text = str_replace("search that player's library", "search an opponent's library", $text);
         }
         // `Whenever CARDNAME deals combat damage to a player, that player discards a card.`: the opponent, untargeted.
         if (in_array($event, ['combat_damage', 'attached_combat_damage', 'opponent_cast', 'opponent_cast_kind', 'opponent_first_spell', 'opponent_second_spell'], true) && self::effects($text) === null && preg_match('/^that player (discards|loses|mills|sacrifices) /', $text)) {
@@ -931,6 +936,10 @@ trait TriggerText
         // What an event of HappeningText is about: CARDNAME itself, the other one, or the one it names.
         if (str_starts_with($event, 'one:')) {
             $entering = isset($extra['about']) ? (bool) preg_match('/\bthat (?:creature|permanent)\b/', $text) : ($extra['is'] ?? null) !== 'self' && ! ($extra['batch'] ?? false);
+        }
+        // `Whenever equipped creature attacks, you may search your library for a basic land card, put it …`: what is found, not that creature.
+        if ($entering && str_contains($text, 'search')) {
+            $text = self::foundCards($text);
         }
         // `Whenever a creature you control dies, return that card to its owner's hand.`
         if ($entering && preg_match('/^one:(?:died|buried|left)$/', $event)) {

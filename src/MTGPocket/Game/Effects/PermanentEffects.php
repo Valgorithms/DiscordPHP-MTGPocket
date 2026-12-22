@@ -152,10 +152,12 @@ trait PermanentEffects
     private function effectAttach(EffectContext $fx): void
     {
         // Equip (rule 702.6): only while the Equipment is still on the battlefield.
-        if ($fx->self !== null && $fx->affected !== null && $fx->affected->id !== $fx->self->id) {
-            $fx->self->attachedTo = $fx->affected->id;
-            $this->nowAttached($fx->self);
-            $this->log("{$fx->self->name()} is attached to {$fx->affected->name()}.");
+        // `… put it onto the battlefield, attach it to a creature you control`: what a search found, not what searched.
+        $attached = isset($fx->effect['with']) ? $this->objects[$fx->effect['with']] : $fx->self;
+        if ($attached?->zone === GameObject::BATTLEFIELD && $fx->affected !== null && $fx->affected->id !== $attached->id) {
+            $attached->attachedTo = $fx->affected->id;
+            $this->nowAttached($attached);
+            $this->log("{$attached->name()} is attached to {$fx->affected->name()}.");
         }
     }
 

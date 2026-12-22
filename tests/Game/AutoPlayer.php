@@ -94,7 +94,7 @@ final class AutoPlayer
     {
         $choice = $game->choiceAwaiting();
         // The most expensive eligible cards.
-        $game->take($seat, array_slice(array_reverse(self::worstFirst($game, $choice['eligible'])), 0, $choice['take']));
+        $game->take($seat, array_reduce(array_reverse(self::worstFirst($game, $choice['eligible'])), fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []));
 
         return true;
     }

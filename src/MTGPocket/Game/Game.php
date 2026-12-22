@@ -65,6 +65,7 @@ final class Game
     use ManaSources;
     use Copies;
     use WordChoices;
+    use Searches;
     use Control;
     use Combat;
     use Happenings;
@@ -4140,7 +4141,8 @@ final class Game
             }
             // `If you control a Goblin, it deals 3 damage instead.`
             if (isset($effect['insteadIf']) && $this->conditionMet($effect['insteadIf'], $source, $item['controller'])) {
-                $effect = (isset($effect['insteadAmount']) ? ['amount' => $effect['insteadAmount']] : []) + ($effect['instead'] ?? []) + $effect;
+                // Another effect altogether, or this one with something else about it.
+                $effect = isset($effect['instead']['type']) ? $effect['instead'] : (isset($effect['insteadAmount']) ? ['amount' => $effect['insteadAmount']] : []) + ($effect['instead'] ?? []) + $effect;
             }
             // `If it's a Human, it also gains indestructible …`: the same target, as it is now.
             if (isset($effect['ifTargetSubtype']) && ! (($it = $this->targetObject((string) $target)) !== null
@@ -4559,6 +4561,11 @@ final class Game
                 throw new GameException('You can\'t take that card.');
             }
         }
+        if (isset($choice['search'])) {
+            $this->takeFound($choice, $ids);
+
+            return;
+        }
         if (($choice['to'] ?? null) === 'split') {
             if ($ids !== []) {
                 $this->log($this->players[$seat]->name.' reveals '.implode(' and ', array_map(fn (int $id) => $this->objects[$id]->name(), $ids)).'.');
@@ -4613,7 +4620,7 @@ final class Game
             if ($found !== null && ! ($choice['reveal'] ?? true)) {
                 $this->note("{$player->name} finds {$found}.", $seat);
             }
-            $this->shuffle($seat);
+            $this->searched($seat, $seat);
             if ($to === 'top' && $ids !== []) {
                 $player->library = [...array_values(array_diff($player->library, $ids)), ...$ids];
             }
@@ -4819,14 +4826,14 @@ final class Game
             return;
         }
         $player = $this->players[$seat];
-        $found = array_values(array_filter($player->library, function (int $id) use ($find) {
+        $found = array_values(array_filter($this->searchable($seat, $seat), function (int $id) use ($find) {
             $card = $this->objects[$id]->definition();
 
             return ! in_array($id, array_column($this->pendingEntries, 'object'), true) && $card->isLand() && ($find === 'basic land' ? in_array('Basic', $card->supertypes, true) : in_array($find, $card->subtypes, true));
         }));
         if ($found === []) {
             $this->log("{$player->name} searches their library and finds nothing.");
-            $this->shuffle($seat);
+            $this->searched($seat, $seat);
 
             return;
         }
@@ -4847,7 +4854,7 @@ final class Game
         // `… then shuffle and put that card on top.`
         if ($to === 'top') {
             $player->library = array_values(array_diff($player->library, [$land->id]));
-            $this->shuffle($seat);
+            $this->searched($seat, $seat);
             $player->library[] = $land->id;
             $this->log("{$player->name} searches their library for {$land->name()} and puts it on top.");
 
@@ -4859,7 +4866,7 @@ final class Game
             $this->putOntoBattlefield($land, $seat, tapped: $to === 'tapped');
         }
         $this->log("{$player->name} searches their library for {$land->name()} and puts it ".($to === 'hand' ? 'into their hand' : 'onto the battlefield'.($to === 'tapped' ? ' tapped' : '')).'.');
-        $this->shuffle($seat);
+        $this->searched($seat, $seat);
     }
 
     /**
@@ -4945,6 +4952,7 @@ final class Game
                     $this->moveTo($object, GameObject::EXILE);
                 } else {
                     $this->spellLeavesStack($object, $item);
+                    $this->touch($object);
                 }
             }
 
@@ -10771,6 +10779,11 @@ final class Game
     {
         if (($game->pendingChoice['type'] ?? null) === 'look' && array_key_exists('reveal', $game->pendingChoice) && ! is_bool($game->pendingChoice['reveal'])) {
             throw new GameException('Invalid saved search reveal policy.');
+        }
+        if (($game->pendingChoice['type'] ?? null) === 'look' && isset($game->pendingChoice['search'])) {
+            $game->assertSavedSearch($game->pendingChoice);
+
+            return;
         }
         if (($game->pendingChoice['to'] ?? null) === 'split' || ($game->pendingChoice['rest'] ?? null) === 'split') {
             $choice = $game->pendingChoice;
