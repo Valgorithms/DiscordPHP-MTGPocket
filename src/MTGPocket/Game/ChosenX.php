@@ -235,6 +235,7 @@ trait ChosenX
      */
     public static function castLeavesX(CardDefinition $card, string|array $how): bool
     {
+        $card = self::faceOf($card, $how);
         if (in_array($how, self::SPECIAL_PLAYS, true)) {
             return str_contains(self::specialCost($card, $how), '{X}');
         }
@@ -307,6 +308,9 @@ trait ChosenX
             return array_values(array_filter(range($how === 'suspend' ? 1 : 0, $limit), fn (int $x) => $this->payFor($seat, str_replace('{X}', "{{$x}}", $cost)) !== null));
         }
         $options = self::castOptions($how);
+        if ($this->objects[$id]->face === null && isset($this->objects[$id]->printed()->faces[$options['face']])) {
+            return $this->withFace($id, $options['face'], fn () => $this->castXs($seat, $id, $options, $limit));
+        }
         $gaps = self::itemsLeaveX(self::itemsToCast($this->objects[$id]->printed(), $options), true);
         $aims = self::aimsByX($this->objects[$id]->printed(), $options);
         $found = $aimed = [];

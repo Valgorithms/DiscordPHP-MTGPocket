@@ -2243,6 +2243,57 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame([4, 1], array_map(fn (int $id) => $match->game->objects[$id]->damage, $theirs));
     }
 
+    /** Each face is offered by its own name and cost, and played as that. */
+    public function testTheOtherFaceOfACardIsPlayed(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $land = $bolt = $room = $bear = 0;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$land, &$bolt, &$room, &$bear): void {
+            $bear = $game->addCard(1 - $seat, ['name' => 'Clay Giant', 'type' => 'Creature — Giant', 'manaCost' => '{0}', 'power' => '2', 'toughness' => '9'], GameObject::BATTLEFIELD)->id;
+            $faces = fn (string $name, array $back) => ['name' => "{$name} // {$back['name']}", 'type' => 'Creature — Giant', 'manaCost' => '{9}', 'power' => '2', 'toughness' => '9', 'layout' => 'modal_dfc', 'back' => $back];
+            $land = $game->addCard($seat, $faces('Hill Giant', ['name' => 'Quiet Hill', 'type' => 'Land', 'text' => '{T}: Add {R}.', 'manaCost' => null]), GameObject::HAND)->id;
+            $bolt = $game->addCard($seat, $faces('Storm Giant', ['name' => 'Small Storm', 'type' => 'Sorcery', 'text' => 'Small Storm deals 3 damage to target creature.', 'manaCost' => '{0}']), GameObject::HAND)->id;
+            $half = fn (string $name, string $cost) => ['name' => $name, 'type' => 'Enchantment — Room', 'manaCost' => $cost, 'text' => 'When you unlock this door, you gain 1 life.'];
+            $room = $game->addCard($seat, ['name' => 'Quiet Parlor // Damp Cellar', 'layout' => 'split', 'split' => $half('Damp Cellar', '{R}')] + $half('Quiet Parlor', '{0}'), GameObject::HAND)->id;
+        });
+        $says = function () use (&$match, $player): string {
+            return json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE);
+        };
+        $finish = function () use (&$match, $panel): void {
+            while ($match->game->stack !== []) {
+                [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+            }
+        };
+        $offered = $says();
+        foreach (['"Quiet Hill"', '"Small Storm"', '"Quiet Parlor"'] as $name) {
+            $this->assertStringContainsString($name, $offered);
+        }
+        $this->assertStringNotContainsString('"Damp Cellar"', $offered, 'There is no mana for it.');
+
+        [$match, $changed] = $panel->run($match->id, $player, 'play', [], ["{$bolt}:bk"]);
+        $this->assertFalse($changed);
+        $this->assertStringContainsString('Choose a target for Small Storm', $says());
+        [$match] = $panel->run($match->id, $player, 'tgt', [], ["o:{$bear}"]);
+        $finish();
+        $this->assertSame([3, GameObject::GRAVEYARD], [$match->game->objects[$bear]->damage, $match->game->objects[$bolt]->zone]);
+
+        [$match] = $panel->run($match->id, $player, 'play', [], ["{$room}:dl"]);
+        $finish();
+        $this->assertStringNotContainsString('Unlock Damp Cellar', $says());
+        [$match] = $panel->run($match->id, $player, 'play', [], ["{$land}:bk"]);
+        $this->assertSame('Quiet Hill', $match->game->objects[$land]->name());
+        $this->assertStringContainsString('Unlock Damp Cellar for {R}.', $says());
+        $index = array_values(array_filter($match->game->activatableAbilities($seat), fn (array $one) => $one[0] === $room))[0][1];
+        [$match] = $panel->run($match->id, $player, 'ability', [], ["{$room}.{$index}"]);
+        $finish();
+        $this->assertSame([['left', 'right'], 22], [$match->game->objects[$room]->doors, $match->game->players[$seat]->life]);
+    }
+
     /** @dataProvider recoverOptions */
     public function testFixedWardPanelPersistsOptionalPaymentAndRejectsStaleAnswers(string $option, bool $payable): void
     {

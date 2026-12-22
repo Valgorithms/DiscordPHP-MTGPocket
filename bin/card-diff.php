@@ -34,7 +34,7 @@ const JOBS = 4;
 /** Everything the parser found, on every face; a property a card does not use says nothing, so a new one changes no card. */
 function found(CardDefinition $definition): array
 {
-    $found = array_filter(get_object_vars($definition), fn (mixed $value) => $value !== null);
+    $found = array_filter(get_object_vars($definition), fn (mixed $value) => $value !== null && $value !== []);
     unset($found['card']);
 
     return array_map(fn (mixed $value) => $value instanceof CardDefinition ? found($value) : $value, $found);

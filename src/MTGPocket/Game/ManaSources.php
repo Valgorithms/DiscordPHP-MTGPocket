@@ -73,7 +73,7 @@ trait ManaSources
             return true;
         }
         $on = $this->spending;
-        $does = $on['do'] ?? 'other';
+        $does = ($on['ability']['effects'][0]['type'] ?? null) === 'open_door' ? 'unlock' : ($on['do'] ?? 'other');
         $object = $on['object'] ?? null;
         $faceDown = $does === 'cast' && ($on['options']['faceDown'] ?? false);
         foreach ($only as $limit) {

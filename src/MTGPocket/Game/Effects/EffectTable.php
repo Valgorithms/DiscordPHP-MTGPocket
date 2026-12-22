@@ -48,6 +48,7 @@ final class EffectTable
         'paid_extort' => 'effectPaidExtort',
         'add_mana' => 'effectAddMana',
         'mana' => 'effectMana',
+        'turn_door' => 'effectTurnDoor',
         'energy' => 'effectEnergy',
         'extra_turn' => 'effectExtraTurn',
         'extra_land' => 'effectExtraLand',

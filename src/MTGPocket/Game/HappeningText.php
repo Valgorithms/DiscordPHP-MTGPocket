@@ -92,6 +92,7 @@ trait HappeningText
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['lose life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['(?<how>fully) unlock an? (?<kind>.+)', 'one:unlocked'],
         ['shuffle (?:your|their) library', 'did:shuffled'],
         ['search (?:your|their) library', 'did:searched'],
         ['play a land', 'one:played'],

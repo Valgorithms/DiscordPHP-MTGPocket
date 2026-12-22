@@ -203,6 +203,10 @@ trait AmountText
                 default => 'its:player',
             };
         }
+        // Rampaging Soulrager: `unlocked doors among Rooms you control`; Central Elevator counts the names.
+        if (preg_match('/^(different names among )?unlocked doors (?:among|of) (.+)$/', $text, $m)) {
+            return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'doors '.($m[1] === '' ? 'all' : 'named')." {$among}";
+        }
         // `creature types among non-Borg creatures you control`, `planeswalker types among planeswalkers you control`
         if (preg_match('/^(?:creature|planeswalker) types? among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "various subtypes {$among}";

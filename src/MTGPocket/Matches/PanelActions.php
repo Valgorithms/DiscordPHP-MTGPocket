@@ -216,6 +216,7 @@ final class PanelActions
         $id = (int) $id;
         $match = $this->matches->find($matchId) ?? throw new \OutOfBoundsException('That match no longer exists.');
         $card = ($match->game?->objects[$id] ?? throw new GameException('That card is not in your hand.'))->printed();
+        $card = Game::faceOf($card, $how);
         $options = in_array($how, Game::SPECIAL_PLAYS, true) ? null : Game::castOptions($how);
 
         if ($options === null && Game::castLeavesX($card, $how)) {
@@ -242,7 +243,7 @@ final class PanelActions
                 $how === 'suspend' => $game->suspend($seat, $id),
                 $how === 'ninjutsu' => $game->ninjutsu($seat, $id),
                 $how === 'regrow' => $game->regrow($seat, $id),
-                $card->isLand() => $game->playLand($seat, $id),
+                $card->isLand() => $game->playLand($seat, $id, $how),
                 default => $game->cast($seat, $id, 0, [], $how),
             };
             unset($match->choices[$playerId]);

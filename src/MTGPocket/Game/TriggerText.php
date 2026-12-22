@@ -144,6 +144,7 @@ trait TriggerText
         ['/^(?:When|Whenever) CARDNAME (blocks or becomes blocked|attacks or blocks), (.+)$/', 'readTwoCombatEvents'],
         // "That player" is its controller: with two players, the opponent.
         ['/^Whenever a (nontoken )?creature an opponent controls dies, (.+)$/', 'creature_dies_any', ['reword' => ['/\bthat player\b/', 'each opponent'], 'extra' => ['nontoken' => '?$1']]],
+        ['/^When you unlock (?:this|the (left|right)) door, (.+)$/', 'unlocked the $1'],
         ['/^When you cycle CARDNAME, (.+)$/', 'cycled'],
         ['/^Whenever you cycle (?:a|another) card, (.+)$/', 'you_cycle'],
         // "That player" is that opponent (or, each player's upkeep, the active player); see Game::trigger().

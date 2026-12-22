@@ -253,18 +253,23 @@ final class PracticeBot
     private static function priority(Game $game, int $seat): bool
     {
         if ($game->active === $seat && $game->step->isMain() && $game->stack === []) {
-            $plain = array_values(array_filter($game->plays($seat), fn (array $play) => $play['how'] === ''));
-            foreach ($plain as $play) {
-                if ($game->objects[$play['id']]->definition()->isLand()) {
-                    $game->playLand($seat, $play['id']);
+            // The card as it is, its other face, or one door of a Room.
+            $plain = array_values(array_filter($game->plays($seat), fn (array $play) => $play['how'] === '' || in_array($play['how'], Game::FACES, true)));
+            $face = fn (array $play) => Game::faceOf($game->objects[$play['id']]->printed(), $play['how']);
+            $isLand = fn (array $play) => $face($play)->isLand();
+            $lands = array_filter($plain, $isLand);
+            // What could also be a spell is a land only while it has few of them.
+            $few = count(array_filter($game->permanents($seat), fn (GameObject $o) => $o->definition()->isLand())) < 4;
+            foreach ([...array_filter($lands, fn (array $play) => $play['how'] === ''), ...$few ? $lands : []] as $play) {
+                $game->playLand($seat, $play['id'], $play['how']);
 
-                    return true;
-                }
+                return true;
             }
-            $cost = fn (array $play) => ManaCost::parse(Game::castCost($game->objects[$play['id']]->printed(), ''))->manaValue();
+            $plain = array_values(array_filter($plain, fn (array $play) => ! $isLand($play)));
+            $cost = fn (array $play) => ManaCost::parse(Game::castCost($face($play), ''))->manaValue();
             usort($plain, fn (array $a, array $b) => $cost($b) <=> $cost($a));
             foreach ($plain as $play) {
-                $card = $game->objects[$play['id']]->printed();
+                $card = $face($play);
                 $effects = $card->spellEffects();
                 // A Pact could lose it the game at its next upkeep.
                 if (in_array('pact', array_column($effects, 'type'), true)) {
@@ -275,7 +280,7 @@ final class PracticeBot
                     continue;
                 }
                 // X is as much as it can pay, or as much as gives it a target.
-                $x = $card->cost->xCount > 0 ? $game->maxX($seat, $play['id']) : 0;
+                $x = $card->cost->xCount > 0 ? $game->maxX($seat, $play['id'], how: $play['how']) : 0;
                 if ($x === 0 && $card->cost->xCount > 0) {
                     continue;
                 }
@@ -287,7 +292,7 @@ final class PracticeBot
                     continue;
                 }
                 try {
-                    $game->cast($seat, $play['id'], $x, $targets);
+                    $game->cast($seat, $play['id'], $x, $targets, $play['how']);
                 } catch (GameException) {
                     // Strive: extra optional targets cost more; try with just the first.
                     $fewer = array_map(fn ($target, $slot) => $slot > 0 && str_starts_with($kinds[$slot] ?? '', '?') ? '-' : $target, $targets, array_keys($targets));
@@ -295,13 +300,21 @@ final class PracticeBot
                         continue;
                     }
                     try {
-                        $game->cast($seat, $play['id'], $x, $fewer);
+                        $game->cast($seat, $play['id'], $x, $fewer, $play['how']);
                     } catch (GameException) {
                         continue;
                     }
                 }
 
                 return true;
+            }
+            // What mana is left opens the other door of a Room.
+            foreach ($game->activatableAbilities($seat) as [$id, $index]) {
+                if (($game->objects[$id]->definition()->activated[$index]['effects'][0]['type'] ?? null) === 'open_door') {
+                    $game->activate($seat, $id, $index);
+
+                    return true;
+                }
             }
         }
 

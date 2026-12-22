@@ -72,6 +72,12 @@ final class GameObject
     /** A double-faced card showing its back face (rule 712). */
     public bool $transformed = false;
 
+    /** Which of {@see CardDefinition::$faces} it is being played or was cast as; null for the card as it is. */
+    public ?string $face = null;
+
+    /** @var string[] The unlocked doors of a Room on the battlefield: `left`, `right`. */
+    public array $doors = [];
+
     /** Cast with its kicker cost paid. */
     public bool $kicked = false;
 
@@ -309,6 +315,9 @@ final class GameObject
         if ($this->transformed && $this->printed()->back !== null) {
             return $this->printed()->back;
         }
+        if ($this->zone === self::BATTLEFIELD && $this->printed()->isRoom()) {
+            return $this->printed()->withDoors($this->doors);
+        }
 
         return $this->printed();
     }
@@ -372,7 +381,9 @@ final class GameObject
      */
     public function printed(): CardDefinition
     {
-        return $this->definition ??= CardDefinition::of($this->copying['card'] ?? $this->card);
+        $card = $this->definition ??= CardDefinition::of($this->copying['card'] ?? $this->card);
+
+        return $this->face === null ? $card : ($card->faces[$this->face] ?? $card);
     }
 
     /** Whether it is a copy of something else. */
@@ -435,6 +446,8 @@ final class GameObject
         $this->activations = [];
         $this->faceDown = false;
         $this->transformed = false;
+        $this->face = null;
+        $this->doors = [];
         $this->kicked = false;
         $this->kicks = 0;
         $this->castX = 0;
@@ -522,6 +535,8 @@ final class GameObject
             'activations' => $this->activations,
             'faceDown' => $this->faceDown,
             'transformed' => $this->transformed,
+            'face' => $this->face,
+            'doors' => $this->doors,
             'kicked' => $this->kicked,
             'kicks' => $this->kicks,
             'castX' => $this->castX,
@@ -639,6 +654,12 @@ final class GameObject
         $object->changes = $changes;
         $object->faceDown = (bool) ($data['faceDown'] ?? false);
         $object->transformed = (bool) ($data['transformed'] ?? false);
+        $face = $data['face'] ?? null;
+        $doors = $data['doors'] ?? [];
+        if (! in_array($face, [null, 'back', 'left', 'right'], true) || ! in_array($doors, [[], ['left'], ['right'], ['left', 'right']], true)) {
+            throw new GameException('Invalid saved face.');
+        }
+        [$object->face, $object->doors] = [$face, $doors];
         $object->kicked = (bool) ($data['kicked'] ?? false);
         $object->kicks = (int) ($data['kicks'] ?? 0);
         $object->castX = (int) ($data['castX'] ?? 0);
