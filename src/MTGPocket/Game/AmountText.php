@@ -184,6 +184,9 @@ trait AmountText
 
             return self::exiledCards($text);
         }
+        if (preg_match('/^(.+) on the battlefield named CARDNAME$/', $text, $m)) {
+            return ($all = self::countOf("{$m[1]} on the battlefield")) === null ? null : (string) preg_replace('/^board/', 'named', $all);
+        }
         if (preg_match('/^cards? named CARDNAME in (your graveyard|all graveyards|each graveyard)$/', $text, $m)) {
             return 'named '.($m[1] === 'your graveyard' ? 'you' : 'all').' grave';
         }

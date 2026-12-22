@@ -58,9 +58,12 @@ trait ZoneEffects
             }
             if ($fx->effect['type'] === 'destroy') {
                 $this->withDeathObservers($doomed, fn (GameObject $object) => $this->destroy($object, ! ($fx->effect['noRegen'] ?? false)));
-            } else {
+            } elseif (! ($fx->effect['until'] ?? false) || $fx->self?->zone === GameObject::BATTLEFIELD) {
                 foreach ($doomed as $object) {
                     $this->moveTo($object, GameObject::EXILE);
+                    if ($fx->effect['until'] ?? false) {
+                        $fx->self->holding[] = $object->id;
+                    }
                 }
             }
             // `You gain 1 life for each creature exiled this way.`: those that left the battlefield.

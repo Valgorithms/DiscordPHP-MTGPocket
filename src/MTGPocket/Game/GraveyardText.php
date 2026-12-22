@@ -53,10 +53,12 @@ trait GraveyardText
      */
     private static function allFromGraveyard(string $sentence): ?array
     {
-        if (! preg_match("/^(return|put|exile) (?:all|each) ([\\w', -]*?)cards? (?:from|in) (your graveyard|all graveyards|graveyards|each opponent's graveyard|your opponents' graveyards)\\b(.*)$/i", $sentence, $m)) {
+        // `each player returns all cards named CARDNAME from their graveyard to the battlefield`
+        $sentence = (string) preg_replace('/^each player returns all (.+ from )their graveyard to the battlefield$/i', 'return all $1all graveyards to the battlefield under their owners\' control', $sentence);
+        if (! preg_match("/^(return|put|exile) (?:all|each) ([\\w', -]*?)cards?(?<named> (?:named|with the same name as) .+?)? (?:from|in) (your graveyard|all graveyards|graveyards|each opponent's graveyard|your opponents' graveyards)\\b(.*)$/i", $sentence, $m)) {
             return null;
         }
-        $whose = match (strtolower($m[3])) {
+        $whose = match (strtolower($m[4])) {
             'your graveyard' => 'your',
             'all graveyards', 'graveyards' => 'a',
             default => "an opponent's",
@@ -64,8 +66,13 @@ trait GraveyardText
         $words = trim($m[2]);
         $card = $words === '' ? '' : self::cardKind($words);
 
-        return $card === null ? null
-            : self::movedFromGraveyard(strtolower($m[1]), ['all' => self::WHOSE_GRAVEYARD[$whose].($card === '' ? '' : '&'.Selector::ofCard($card))], $m[4], $whose === 'your', $words);
+        // `all cards with the same name as that spell`
+        $named = ($m['named'] ?? '') === '' ? null : ObjectText::read("card{$m['named']}", true);
+        if ($card === null || ($m['named'] ?? '') !== '' && ($named === null || $named['rest'] !== '')) {
+            return null;
+        }
+
+        return self::movedFromGraveyard(strtolower($m[1]), ['all' => self::WHOSE_GRAVEYARD[$whose].($card === '' ? '' : '&'.Selector::ofCard($card)).($named === null ? '' : "&{$named['selector']}")], $m[5], $whose === 'your', $words);
     }
 
     /**

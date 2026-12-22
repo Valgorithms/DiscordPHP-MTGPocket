@@ -236,6 +236,8 @@ final class CardDefinition
     /** Whether it gives abilities to others or, while something is so, to itself. */
     private ?bool $gives = null;
 
+    private ?bool $forbids = null;
+
     /**
      * This card with more abilities than its own.
      *
@@ -326,6 +328,12 @@ final class CardDefinition
     public function givesAbilities(): bool
     {
         return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.'|'.TextParser::EXILED_ABILITIES.'|'.TextParser::LENT_ABILITIES.')/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
+    }
+
+    /** Whether it says what can't be cast, played or activated; see {@see CastText}. */
+    public function forbids(): bool
+    {
+        return $this->forbids ??= str_contains($this->text, "can't") && str_contains((string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->anthem]), '"'.TextParser::FORBIDS);
     }
 
     /**

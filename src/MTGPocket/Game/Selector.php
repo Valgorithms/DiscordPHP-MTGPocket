@@ -430,6 +430,7 @@ final class Selector
             // Rule 700.6.
             'historic' => $card->is('Artifact') || $card->isLegendary() || in_array('Saga', $card->subtypes, true),
             'x_cost' => $card->cost->xCount > 0,
+            'even' => $card->cost->manaValue() % 2 === 0,
             'color' => in_array($value, $card->colors, true),
             'named' => $card->name === $value,
             // What only a search asks for; see SearchText.
@@ -443,6 +444,7 @@ final class Selector
             // A creature card's printed power or toughness.
             default => match (self::number($term)[0] ?? null) {
                 'mv' => self::compare($term, $card->cost->manaValue()),
+                null => self::isCalled($card, $term),
                 'pow' => $card->isCreature() && is_numeric($card->power) && self::compare($term, (int) $card->power),
                 'tou' => $card->isCreature() && is_numeric($card->toughness) && self::compare($term, (int) $card->toughness),
                 default => false,
@@ -459,7 +461,7 @@ final class Selector
      */
     public static function number(string $term): ?array
     {
-        return preg_match('/^(mv|pow|tou)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
+        return preg_match('/^(mv|pow|tou|id|seat)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
     }
 
     /**
@@ -480,6 +482,43 @@ final class Selector
             'ge' => $value >= $limit,
             'is' => $value === $limit,
         };
+    }
+
+    /**
+     * Whether a card has one of the names a term `called_is_…` asks for, each by its number.
+     *
+     * @param CardDefinition $card
+     * @param string         $term Such as `called_is_123+456`; 0 is no name.
+     *
+     * @return bool
+     */
+    public static function isCalled(CardDefinition $card, string $term): bool
+    {
+        return str_starts_with($term, 'called_is_') && array_intersect(explode('+', substr($term, 10)), array_map(self::nameNumber(...), self::namesOf($card->name))) !== [];
+    }
+
+    /**
+     * The names a card has: a split card those of both halves too (rule 709.4b).
+     *
+     * @param string $name
+     *
+     * @return string[]
+     */
+    public static function namesOf(string $name): array
+    {
+        return array_values(array_unique([$name, ...explode(' // ', $name)]));
+    }
+
+    /**
+     * What stands for a name where a selector asks for a number, as a name can hold anything a selector is written with.
+     *
+     * @param string $name
+     *
+     * @return int
+     */
+    public static function nameNumber(string $name): int
+    {
+        return $name === '' ? 0 : crc32(mb_strtolower($name));
     }
 
     /**
@@ -523,7 +562,7 @@ final class Selector
 
             return match (true) {
                 $is === null => $m[0],
-                (bool) preg_match('/^-?\d+$/', $is) => $is,
+                (bool) preg_match('/^-?\d+(?:\+\d+)*$/', $is) => $is,
                 default => '#'.strtr($is, self::WITHIN),
             };
         }, $text);

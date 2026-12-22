@@ -57,12 +57,12 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread)) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread) && ! preg_match(self::CHANGING, $unread) && ! preg_match(self::ABOUT_ABILITIES, $unread) && ! preg_match(self::FORBIDDING, $unread)) {
             return $result;
         }
         $swaps = [];
         foreach (self::lines($card) as $line) {
-            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities($line))))) !== $line) {
+            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans($line)))))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }

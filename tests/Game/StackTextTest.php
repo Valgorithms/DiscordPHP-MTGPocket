@@ -256,6 +256,19 @@ final class StackTextTest extends GameTestCase
     }
 
     /** Casts a free spell of the second player at something; the card is taken back when that is refused. */
+    /** A spell whose card was on the battlefield before: the copy has not been. */
+    public function testCopyingASpellThatWasAPermanentBefore(): void
+    {
+        $bear = $this->made(0, 'Creature');
+        $this->casts("Return target creature to its owner's hand.", [$bear]);
+        $this->settle();
+        $this->game->priority = 0;
+        $this->game->cast(0, $bear);
+        $this->casts('Copy target creature spell you control.', ['s:'.$this->game->stack[0]['id']]);
+        $this->settle();
+        $this->assertCount(2, array_filter($this->game->permanents(0), fn (GameObject $o) => $o->name() === $this->game->objects[$bear]->name()));
+    }
+
     private function castsAgainst(string $text, string $target): void
     {
         $id = $this->made(1, 'Instant', $text, [], GameObject::HAND);

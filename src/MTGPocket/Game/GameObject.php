@@ -177,7 +177,7 @@ final class GameObject
     /** The player an Aura with enchant player is attached to. */
     public ?int $enchantedPlayer = null;
 
-    /** The creature type or color chosen as it entered. */
+    /** The creature type, color or card name chosen as it entered, or by its last ability that has its player choose one. */
     public ?string $chosen = null;
 
     /** Cast for its bestow cost: an Aura while attached (rule 702.103). */

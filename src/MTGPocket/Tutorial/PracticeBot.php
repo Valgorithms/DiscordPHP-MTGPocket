@@ -218,7 +218,7 @@ final class PracticeBot
                 return true;
             case 'word':
                 $choice = $game->choiceAwaiting();
-                $game->chooseWord($seat, $choice['id'], self::neededColor($game, $seat, $choice['options']));
+                $game->chooseWord($seat, $choice['id'], self::word($game, $seat, $choice));
 
                 return true;
             case 'mode':
@@ -504,6 +504,20 @@ final class PracticeBot
         usort($spells, fn (int $a, int $b) => $game->objects[$b]->definition()->cost->manaValue() <=> $game->objects[$a]->definition()->cost->manaValue());
 
         return [...array_slice($lands, 3), ...$spells, ...array_slice($lands, 0, 3)];
+    }
+
+    /**
+     * The word it answers with: the color its hand needs most, or the first name offered.
+     *
+     * @param Game  $game
+     * @param int   $seat
+     * @param array $choice See {@see Game::choiceAwaiting()}.
+     *
+     * @return string
+     */
+    public static function word(Game $game, int $seat, array $choice): string
+    {
+        return $choice['why'] === 'name' ? $choice['options'][0] ?? 'Lightning Bolt' : self::neededColor($game, $seat, $choice['options']);
     }
 
     /**

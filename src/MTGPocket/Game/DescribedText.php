@@ -252,6 +252,8 @@ trait DescribedText
             '/^Each creature (with [^.]+?) can\'t /',
         ], ['$1 target $3$4 from your graveyard $2', '$1 $2 to their owners\' hands', 'another target $1', 'Another target $1', 'CARDNAME can\'t be blocked by creatures $1.', 'Creatures $1 can\'t '], $line);
 
+        $line = NameText::withoutTwins($line);
+
         return (string) preg_replace_callback('/([^.]*?)\b(power|toughness|mana value) X( or less| or greater)?(?![\w\'-])([^.]*?), where X is ([^.]+)/', function (array $m): string {
             if (($found = self::amountUpTo($m[5], self::quantity(...))) === null) {
                 return $m[0];
@@ -278,12 +280,19 @@ trait DescribedText
     private static function countedFor(array $read, CardDefinition $card): ?array
     {
         $clear = true;
-        $within = function (array $part, ?string $about, bool $x, bool $many, bool $itself) use (&$clear): array {
+        $names = preg_match('/\bchoose [^.]*card name\b/i', $card->text) === 1;
+        $within = function (array $part, ?string $about, bool $x, bool $many, bool $itself) use (&$clear, $names): array {
+            // `return target creature to its owner's hand and all others with the same name as that creature`: what was targeted before.
+            $targets = $about === null && str_contains((string) json_encode($part), '"target":');
             // `Look at the top X cards of your library, where X is …`: what X is there, too.
             $x = $x || preg_match('/"type":"top","how":"\w+","(?:count":|until":\{[^{}]*"count":)\{"xIs"/', (string) json_encode($part)) === 1;
             $gives = preg_match('/"fodder"|"do":"sacrifice"|"cost":"sacrifice |"additionalCost":"/', (string) json_encode($part)) === 1;
-            array_walk_recursive($part, function (&$value) use (&$clear, $about, $x, $many, $itself, $gives): void {
-                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $about, $x, $many, $itself, $gives): string {
+            array_walk_recursive($part, function (&$value) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): void {
+                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): string {
+                    $count = $count === 'that named' ? ($names ? 'names chosen' : 'event named') : $count;
+                    if ($targets && $count === 'event named') {
+                        return 'target named';
+                    }
                     $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))
                         && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! str_contains($count, 'sacrificed '));
@@ -311,7 +320,20 @@ trait DescribedText
         $rest = array_diff_key($read, ['triggered' => true, 'activated' => true]);
         $read = $within($rest, null, str_contains((string) ($card->card['manaCost'] ?? ''), '{X}'), false, $card->isPermanentCard()) + $read;
 
-        return $clear ? $read : null;
+        return $clear ? self::aimed($read) : null;
+    }
+
+    /** Tells each effect that asks for the name of a target chosen before it that it is about the same one. */
+    private static function aimed(array $read): array
+    {
+        foreach ($read as $key => $part) {
+            if (is_array($part)) {
+                $asks = isset($part['type']) && array_filter($part, fn (mixed $value) => is_string($value) && str_contains($value, '_#target,')) !== [];
+                $read[$key] = self::aimed($part) + ($asks && ! isset($part['target']) ? ['sameTarget' => true] : []);
+            }
+        }
+
+        return $read;
     }
 
     /** Whether a card fits a description of it as printed. */
@@ -390,6 +412,10 @@ trait DescribedText
         if ($key === 'filter' || $key === 'or') {
             // `return a green creature you control to its owner's hand` picks a permanent; the other filters are for cards.
             return ($in['type'] ?? '') === 'return_own' ? self::inSelector($value, $name, $selector, $live) : (preg_match(self::MOVING, $selector) ? null : self::inSelector($value, $name, $selector, $live));
+        }
+        // `Each other Zza gets +1/+1 until end of turn.`
+        if ($key === 'all' && preg_match("/^((?:other )?\\{)(sub:{$name}\\|changeling(?:&(?:you|opp))?)(\\})$/", $value, $m)) {
+            return $m[1].self::inSelector($m[2], $name, $selector, $live).$m[3];
         }
         if ($key === 'all' || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
             return self::inSelector($value, $name, $selector, $live);

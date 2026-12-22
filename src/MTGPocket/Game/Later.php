@@ -128,7 +128,7 @@ trait Later
         if (isset($fx->effect['ability'])) {
             $about = $fx->effect['those'] ?? false;
             if (! $about || $objects !== []) {
-                $this->later[] = $entry + ['ability' => $fx->effect['ability'] + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
+                $this->later[] = $entry + ['ability' => $this->withNameChosen($fx->effect['ability'], $fx->source) + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
             }
 
             return;

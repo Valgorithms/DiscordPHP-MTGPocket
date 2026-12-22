@@ -352,7 +352,7 @@ trait ManaSources
             if ($noTap && ($ability['once'] ?? false) && ($object->used[-1] ?? 0) === $this->turn) {
                 continue;
             }
-            if ($ability === null || ($object->tapped && ! $noTap) || $this->hasKeyword($object, "abilities can't be activated")) {
+            if ($ability === null || ($object->tapped && ! $noTap) || $this->hasKeyword($object, "abilities can't be activated") || $this->forbiddenBy('activate', $seat, $object) !== null) {
                 continue;
             }
             // A creature's {T} abilities need it to have been under your control since your turn began (rule 302.6).

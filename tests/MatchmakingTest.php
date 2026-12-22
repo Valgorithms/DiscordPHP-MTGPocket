@@ -108,6 +108,17 @@ final class MatchmakingTest extends PocketTestCase
         $this->assertSame([], GameMode::fromArray('casual', 'Casual', ['main_min' => 36])->problems($deck, $card, $date, $this->now));
     }
 
+    /** `A deck can have any number of cards named …`, whatever its format allows of others. */
+    public function testCardsADeckCanHaveMoreOf(): void
+    {
+        $mode = GameMode::fromArray('standard', 'Standard', ['main_min' => 1, 'copies' => 4]);
+        $says = ['rats' => 'A deck can have any number of cards named Rats.', 'dwarves' => 'A deck can have up to seven cards named Dwarves.', 'bears' => ''];
+        $card = fn (string $key) => ['name' => ucfirst($key), 'type' => 'Creature', 'setCode' => 'NEW', 'text' => $says[$key]];
+        $problems = fn (array $cards) => $mode->problems(new Deck('d', self::ALICE, 'Test', 'standard', new CardCounts($cards), new CardCounts()), $card, fn () => null, $this->now);
+        $this->assertSame([], $problems(['rats' => 20, 'dwarves' => 7, 'bears' => 4]));
+        $this->assertSame(['8 copies of **Dwarves**; Standard allows 7.', '5 copies of **Bears**; Standard allows 4.'], $problems(['dwarves' => 8, 'bears' => 5]));
+    }
+
     public function testDeckViewSaysWhetherItMeetsItsFormat(): void
     {
         $deck = $this->pocket->deckBuilder->find(self::ALICE, 'Casual');

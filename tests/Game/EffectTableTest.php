@@ -23,10 +23,10 @@ use PHPUnit\Framework\TestCase;
 final class EffectTableTest extends TestCase
 {
     /**
-     * Never reach Game::applyEffect(): `clash` is resolved in runSteps(), `face_up` marks a
-     * special action and the parser folds `choose_name` into the exile effect after it.
+     * Never reach Game::applyEffect(): `clash` is resolved in runSteps() and `face_up` marks a
+     * special action.
      */
-    private const array ELSEWHERE = ['clash', 'face_up', 'choose_name'];
+    private const array ELSEWHERE = ['clash', 'face_up'];
 
     public function testEveryTypeNamesAnEffectMethodOfTheEngine(): void
     {

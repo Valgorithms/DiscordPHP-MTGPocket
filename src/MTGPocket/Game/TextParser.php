@@ -70,6 +70,7 @@ final class TextParser
     use PlayText;
     use ExileText;
     use AbilityText;
+    use CastText;
     use StackText;
     use TopText;
     use TokenText;
@@ -600,7 +601,8 @@ final class TextParser
             $statics = [
                 'You have no maximum hand size.' => 'no maximum hand size', 'Skip your draw step.' => 'skip your draw step', 'You may play an additional land on each of your turns.' => 'additional land', 'You may play lands from your graveyard.' => 'lands from graveyard',
                 'If CARDNAME is in your opening hand, you may begin the game with it on the battlefield.' => 'leyline',
-                'A deck can have any number of cards named CARDNAME.' => 'any number',
+                // Read by GameMode::problems().
+                'A deck can have any number of cards named CARDNAME.' => 'any number', 'A deck can have up to seven cards named CARDNAME.' => 'any number', 'A deck can have up to nine cards named CARDNAME.' => 'any number',
                 'You have hexproof.' => 'you have hexproof',
                 // Read by Game::putOntoBattlefield().
                 'Creatures your opponents control enter tapped.' => 'opponent creatures enter tapped',
@@ -1973,6 +1975,12 @@ final class TextParser
 
             return true;
         }
+        // `As CARDNAME enters, choose a nonland card name.`: its controller is asked before it does; see WordChoices.
+        if (preg_match('/^As CARDNAME enters(?: the battlefield)?, (look at an opponent\'s hand, then )?(choose .+)\.$/', $line, $match) && ($name = NameText::chosen($match[2])) !== null) {
+            $result['chooses'] = 'name '.($match[1] !== '' ? 'seen ' : '').$name['filter'];
+
+            return true;
+        }
         // "As CARDNAME enters, choose a creature type." (rule 614.12): chosen as it enters.
         if (preg_match('/^(CARDNAME enters(?: the battlefield)? tapped\. )?As (?:CARDNAME|it) enters(?: the battlefield)?, choose a (creature type|color)\.?$/', $line, $match)) {
             $result['entersTapped'] = $result['entersTapped'] || $match[1] !== '';
@@ -2126,7 +2134,7 @@ final class TextParser
             return true;
         }
         // `CARDNAME is the chosen type in addition to its other types.`: with nothing to wait for.
-        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
+        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.'|'.self::FORBIDS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => [$m[1]], 'other' => false, 'self' => true, 'if' => 'always'];
 
             return true;
@@ -2395,7 +2403,7 @@ final class TextParser
 
     private static function subtypeOf(string $word): ?string
     {
-        if (in_array($word, ['Other', 'Instant', 'Sorcery', 'Planeswalker', 'Planeswalkers', 'Battle', 'Battles', 'Permanent', 'Historic', 'Basic', 'Nonbasic', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted'], true)) {
+        if (in_array($word, ['Other', 'Source', 'Sources', 'Instant', 'Sorcery', 'Planeswalker', 'Planeswalkers', 'Battle', 'Battles', 'Permanent', 'Historic', 'Basic', 'Nonbasic', 'Creatures', 'Artifact', 'Artifacts', 'Enchantment', 'Legendary', 'Token', 'Tokens', 'Nontoken', 'Attacking', 'Blocking', 'Tapped', 'Untapped', 'White', 'Blue', 'Black', 'Red', 'Green', 'Colorless', 'Multicolored', 'Monocolored', 'Snow', 'Land', 'Lands', 'Permanents', 'Equipped', 'Enchanted'], true)) {
             return null;
         }
 
@@ -2935,6 +2943,8 @@ final class TextParser
         $cost = [];
         // `Tap three untapped Advisors, Artificers, and/or Monks you control` is one part.
         $match[1] = (string) preg_replace('/\b([A-Z]\w+), ([A-Z]\w+), (?:and\/or|or) (?=[A-Z])/', '$1 or $2 or ', $match[1]);
+        // `Sacrifice a green creature, a white creature, and a blue creature`
+        $match[1] = (string) preg_replace('/\bSacrifice (an? [^,]+), (an? [^,]+), and (an? [^,]+)$/', 'Sacrifice $1, Sacrifice $2, Sacrifice $3', $match[1]);
         foreach (array_map('trim', explode(',', $match[1])) as $part) {
             if ($part === '{T}') {
                 $cost['tap'] = true;
@@ -4020,11 +4030,9 @@ final class TextParser
 
             return true;
         }
-        // `Search target opponent's graveyard, hand, and library for any number of cards with that name and exile them.`
-        if ($effects[$last]['type'] === 'choose_name'
-            && preg_match("/^Search (target opponent|target player)'s graveyard, hand, and library for (any number of|up to (\\w+)) cards with (?:that|the chosen) name and exile them$/", $sentence, $m)
-            && ($m[2] === 'any number of' || is_int(self::amount($m[3])))) {
-            $effects[$last] = ['type' => 'name_exile', 'target' => self::TARGETS[strtolower($m[1])], 'filter' => $effects[$last]['filter'], 'amount' => $m[2] === 'any number of' ? 99 : self::amount($m[3])];
+        // `That player shuffles, then draws a card for each card exiled from their hand this way.`
+        if ($effects[$last]['type'] === 'named_cards' && preg_match('/^(?:Then )?that player shuffles, then draws a card for each card exiled from their hand this way$/i', $sentence)) {
+            $effects[$last]['draws'] = true;
 
             return true;
         }
@@ -4498,6 +4506,10 @@ final class TextParser
         if (preg_match('/^exile (an?|two|three) (?:([^.]+?) )?cards? at random from your graveyard$/i', $s, $m) && is_int($n = self::amount($m[1])) && ($card = ($m[2] ?? '') === '' ? 'any' : self::cardKind($m[2])) !== null) {
             return ['type' => 'exile', 'all' => 'graveyard&owned'.($card === 'any' ? '' : '&'.Selector::ofCard($card)), 'random' => $n];
         }
+        // `Exile all other artifacts until CARDNAME leaves the battlefield.`
+        if (preg_match('/^(exile (?:all|each) .+) until CARDNAME leaves the battlefield$/i', $s, $m) && ($all = self::effect($m[1])) !== null && ($all['type'] ?? null) === 'exile' && isset($all['all'])) {
+            return $all + ['until' => true];
+        }
         if (preg_match("/^exile ({$targets})( until CARDNAME leaves the battlefield)?$/i", $s, $m) && (self::isPermanentTarget($m[1]) || (in_array(self::TARGETS[strtolower($m[1])], ['card_graveyard', 'creature_card_graveyard', 'card_graveyard_nonbasic', 'card_graveyard_opponent', 'creature_card_graveyard_opponent'], true) && ($m[2] ?? '') === ''))) {
             return ['type' => 'exile', 'target' => self::TARGETS[strtolower($m[1])]] + (($m[2] ?? '') !== '' ? ['until' => true] : []);
         }
@@ -4904,7 +4916,7 @@ final class TextParser
             return ['type' => 'empower', 'amount' => $n];
         }
         // `Copy target instant or sorcery spell.`, `Counter target activated ability.`; see StackText.
-        if (($done = self::copiesForEach($s) ?? self::doneOnStack($s)) !== null) {
+        if (($done = self::copiesForEach($s) ?? self::doneOnStack($s) ?? self::forbidden($s)) !== null) {
             return $done;
         }
         // Clash (rule 701.23); `If you win, …` follows (see TextParser::modifies()).
@@ -4912,8 +4924,8 @@ final class TextParser
             return ['type' => 'clash'];
         }
         // `Choose a nonland card name.`: the search after it uses the name; see TextParser::modifies().
-        if (preg_match('/^choose an? (?:(nonland|creature|artifact) )?card name$/i', $s, $m)) {
-            return ['type' => 'choose_name', 'filter' => ($m[1] ?? '') === '' ? 'any' : strtolower($m[1])];
+        if (($name = NameText::chosen($s)) !== null) {
+            return $name;
         }
         // `When CARDNAME dies, put its counters on target creature you control.`: its +1/+1 counters, as modular moves them.
         if (preg_match('/^put its counters on target creature you control$/i', $s)) {
@@ -4941,9 +4953,8 @@ final class TextParser
         if (preg_match("/^choose ({$targets})$/i", $s, $m) && (self::TARGETS[strtolower($m[1])] ?? null) === 'card_graveyard_nonbasic') {
             return ['type' => 'choose_target', 'target' => 'card_graveyard_nonbasic'];
         }
-        // `Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them.`
-        if (preg_match("/^search its (?:owner|controller)'s graveyard, hand, and library for (?:any number of|all|up to four) cards with the same name as that (?:card|land|creature|permanent|spell|artifact|enchantment) and exile them$/i", $s)) {
-            return ['type' => 'exile_named', 'sameTarget' => true];
+        if (($named = NameText::namedCards($s, self::TARGETS)) !== null) {
+            return $named;
         }
         // Path to Exile: `Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle.`
         if (preg_match('/^its controller may search their library for a basic land card, put (?:it|that card) (onto the battlefield tapped|onto the battlefield), then shuffle$/i', $s, $m)) {

@@ -118,7 +118,7 @@ final class AutoPlayer
     private static function word(Game $game, int $seat): bool
     {
         $choice = $game->choiceAwaiting();
-        $game->chooseWord($seat, $choice['id'], PracticeBot::neededColor($game, $seat, $choice['options']));
+        $game->chooseWord($seat, $choice['id'], PracticeBot::word($game, $seat, $choice));
 
         return true;
     }

@@ -465,7 +465,7 @@ trait PreventText
         $kind = match (true) {
             in_array($what, ['permanent', 'permanents'], true), $sources && in_array($what, ['source', 'sources'], true) => 'any',
             $sources && preg_match('/^(.+) sources?$/', $what, $s) === 1 => self::sourceKind($s[1]),
-            default => ($read = ObjectText::read($what, true)) !== null && $read['rest'] === '' && $read['noun'] === '' ? $read['selector'] : null,
+            default => ($read = ObjectText::read($sources ? (string) preg_replace('/^sources? (?=with )/', 'permanent ', $what) : $what, true)) !== null && $read['rest'] === '' && $read['noun'] === '' ? $read['selector'] : null,
         };
         if ($kind === null || str_contains($kind, '|') && ! str_contains($kind, 'changeling')) {
             return null;
