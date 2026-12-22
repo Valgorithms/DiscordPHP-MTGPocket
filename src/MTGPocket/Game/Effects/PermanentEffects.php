@@ -155,14 +155,31 @@ trait PermanentEffects
     /** `control` */
     private function effectControl(EffectContext $fx): void
     {
-        // Until end of turn (rule 613.1b): it comes back in the cleanup step.
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && $fx->affected->controller !== $fx->controller) {
-            $fx->affected->borrowedFrom ??= $fx->affected->controller;
-            $this->removeFromCombat($fx->affected);
-            $fx->affected->controller = $fx->controller;
-            $fx->affected->sick = true;
-            $this->log("{$this->players[$fx->controller]->name} gains control of {$fx->affected->name()} until end of turn.");
+        $to = match ($fx->effect['to'] ?? null) {
+            null => $fx->controller,
+            'opponent' => array_values($fx->opponents)[0] ?? $fx->controller,
+            // `Target opponent gains control of …`: that player, when they are still a legal target.
+            default => str_starts_with($player = (string) ($fx->effect['to'] === 'target' ? $fx->target : ($fx->effect['with'] ?? null)), 'p:') ? (int) substr($player, 2) : null,
+        };
+        if ($to === null) {
+            return;
         }
+        $gained = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
+        foreach ($gained as $object) {
+            $this->giveControl($object, $to, $fx->effect['until'] ?? 'turn', $fx->source, $fx->sourceIncarnation);
+        }
+    }
+
+    /** `exchange`: both change hands, or neither does (rule 701.12b). */
+    private function effectExchange(EffectContext $fx): void
+    {
+        $other = $fx->effect['with'] === 'self' ? $fx->self : $this->targetObject((string) $fx->effect['with']);
+        [$one, $two] = [$fx->affected?->controller, $other?->controller];
+        if ($one === null || $two === null || $one === $two || $fx->affected->zone !== GameObject::BATTLEFIELD || $other->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $this->giveControl($fx->affected, $two, 'always');
+        $this->giveControl($other, $one, 'always');
     }
 
     /** `choose_target` */

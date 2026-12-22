@@ -84,8 +84,11 @@ final class GameObject
     /** Regeneration shields until end of turn (rule 701.15). */
     public int $shields = 0;
 
-    /** Who gets it back at end of turn, when another player gained control of it until then. */
+    /** Who controls it once every effect in `$controls` has ended; null while there are none. */
     public ?int $borrowedFrom = null;
+
+    /** @var array<int, array{seat: int, until: string, by: int, incarnation: int}> What gives a player control of it, the oldest first; see {@see Control}. */
+    public array $controls = [];
 
     /** Returned with unearth: exiled at the end step or when it would leave the battlefield (rule 702.84a). */
     public bool $unearthed = false;
@@ -107,9 +110,6 @@ final class GameObject
 
     /** Hideaway: the card it exiled face down. */
     public ?int $hidden = null;
-
-    /** The Aura that gave its controller control of it (`You control enchanted creature.`). */
-    public ?int $stolenBy = null;
 
     /** The turn in which it is exiled instead if it would die (`If that creature would die this turn, exile it instead.`). */
     public int $exileIfDies = 0;
@@ -404,6 +404,7 @@ final class GameObject
         $this->castX = 0;
         $this->shields = 0;
         $this->borrowedFrom = null;
+        $this->controls = [];
         $this->unearthed = false;
         $this->awakened = false;
         $this->earthbent = false;
@@ -427,7 +428,6 @@ final class GameObject
         $this->attackedTurn = 0;
         $this->playableFrom = 0;
         $this->exiledBy = null;
-        $this->stolenBy = null;
         $this->rebound = false;
         $this->mutations = [];
         $this->mutatedDefinition = null;
@@ -519,15 +519,13 @@ final class GameObject
         // Seat 0 is a real value here.
         if ($this->borrowedFrom !== null) {
             $data['borrowedFrom'] = $this->borrowedFrom;
+            $data['controls'] = $this->controls;
         }
         if ($this->endExileContext !== null) {
             $data['endExileContext'] = $this->endExileContext;
         }
         if ($this->enchantedPlayer !== null) {
             $data['enchantedPlayer'] = $this->enchantedPlayer;
-        }
-        if ($this->stolenBy !== null) {
-            $data['stolenBy'] = $this->stolenBy;
         }
         if ($this->goadedBy !== null) {
             $data['goadedBy'] = $this->goadedBy;
@@ -627,7 +625,6 @@ final class GameObject
         $object->attackedTurn = (int) ($data['attackedTurn'] ?? 0);
         $object->playableFrom = (int) ($data['playableFrom'] ?? 0);
         $object->exiledBy = isset($data['exiledBy']) ? (string) $data['exiledBy'] : null;
-        $object->stolenBy = isset($data['stolenBy']) ? (int) $data['stolenBy'] : null;
         $object->rebound = (bool) ($data['rebound'] ?? false);
         $object->mutations = array_values((array) ($data['mutations'] ?? []));
         $copying = $data['copying'] ?? null;
@@ -639,7 +636,7 @@ final class GameObject
         $object->bestowed = (bool) ($data['bestowed'] ?? false);
         $object->chosen = isset($data['chosen']) ? (string) $data['chosen'] : null;
         $object->enchantedPlayer = isset($data['enchantedPlayer']) ? (int) $data['enchantedPlayer'] : null;
-        $object->borrowedFrom = isset($data['borrowedFrom']) ? (int) $data['borrowedFrom'] : null;
+        self::loadControls($object, $data);
         foreach ((array) ($data['used'] ?? []) as $index => $turn) {
             $object->used[(int) $index] = (int) $turn;
         }
@@ -648,5 +645,36 @@ final class GameObject
         }
 
         return $object;
+    }
+
+    /**
+     * Reads what gives a player control of it from a saved game. Games saved
+     * before there could be several held one until end of turn, or an Aura's.
+     *
+     * @param self  $object
+     * @param array $data
+     *
+     * @throws GameException
+     *
+     * @return void
+     */
+    private static function loadControls(self $object, array $data): void
+    {
+        $object->borrowedFrom = isset($data['borrowedFrom']) ? (int) $data['borrowedFrom'] : null;
+        $controls = $data['controls'] ?? ($object->borrowedFrom === null ? [] : [['seat' => $object->controller, 'until' => 'turn', 'by' => 0, 'incarnation' => 0]]);
+        // An Aura is found again as it is; see Control::updateControl().
+        if (isset($data['stolenBy'])) {
+            $object->borrowedFrom ??= $object->owner;
+        }
+        foreach (is_array($controls) ? $controls : [null] as $effect) {
+            if (! is_array($effect) || ! is_int($effect['seat'] ?? null) || ! is_int($effect['by'] ?? null) || ! is_int($effect['incarnation'] ?? null)
+                || ! in_array($effect['until'] ?? null, ['turn', 'always', 'aura', 'controls', 'stays', 'tapped'], true)) {
+                throw new GameException('Invalid saved control of a permanent.');
+            }
+        }
+        $object->controls = array_values($controls);
+        if ($controls !== []) {
+            $object->borrowedFrom ??= $object->owner;
+        }
     }
 }

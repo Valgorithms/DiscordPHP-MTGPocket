@@ -155,6 +155,7 @@ final class EntryLifeChoiceTest extends GameTestCase
         $game->cast(1, $spell->id);
         $game->pass(1);
         $game->pass(0);
+        $game->choosePick(1, $game->choiceAwaiting()['id'], $id);
         $this->assertSame('entry_life', $game->decision(1));
         $this->assertSame(0, $game->active);
         $this->assertSame(GameObject::STACK, $spell->zone);
@@ -196,6 +197,7 @@ final class EntryLifeChoiceTest extends GameTestCase
         $game->cast(0, $spell->id);
         $game->pass(0);
         $game->pass(1);
+        $game->choosePick(0, $game->choiceAwaiting()['id'], $id);
         $this->assertTrue($game->choiceAwaiting()['tapped']);
         $this->answer(true);
         $this->assertTrue($game->objects[$id]->tapped);
@@ -283,6 +285,7 @@ final class EntryLifeChoiceTest extends GameTestCase
         $game->playLand(0, $forest->id);
         $game->pass(0);
         $game->pass(1);
+        $game->choosePick(0, $game->choiceAwaiting()['id'], $id);
         $this->assertSame('entry_life', $game->decision(0));
         $this->assertSame(20, $game->players[0]->life);
         $this->assertSame(0, $game->players[0]->energy);

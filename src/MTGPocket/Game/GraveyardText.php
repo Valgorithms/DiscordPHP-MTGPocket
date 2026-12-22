@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game;
 
 /**
- * Reads where a card goes from a graveyard, the same way for every wording that moves one.
+ * Reads where a card goes from a graveyard or a hand, the same way for every wording that moves one.
  *
  * `Return target creature card from your graveyard to the battlefield tapped`
  * says which card, whose graveyard, where to, and how it arrives. Each part is
@@ -40,25 +40,106 @@ trait GraveyardText
             || ($target = self::graveyardCard(trim($m[3]), strtolower($m[4]), $m[2] !== '')) === null) {
             return null;
         }
-        [$verb, $where] = [strtolower($m[1]), $m[5]];
-        if ($verb === 'exile') {
-            return $where === '' ? ['type' => 'exile', 'target' => $target] : null;
+
+        return self::movedFromGraveyard(strtolower($m[1]), ['target' => $target], $m[5], strtolower($m[4]) === 'your', trim($m[3]));
+    }
+
+    /**
+     * `Return all artifact and enchantment cards from your graveyard to the battlefield`, `Put all creature cards from all graveyards onto the battlefield under your control`.
+     *
+     * @param string $sentence
+     *
+     * @return array|null
+     */
+    private static function allFromGraveyard(string $sentence): ?array
+    {
+        if (! preg_match("/^(return|put|exile) (?:all|each) ([\\w', -]*?)cards? (?:from|in) (your graveyard|all graveyards|graveyards|each opponent's graveyard|your opponents' graveyards)\\b(.*)$/i", $sentence, $m)) {
+            return null;
         }
-        $owned = strtolower($m[4]) === 'your';
-        if (preg_match("/^ to (?:(your)|its owner's) hand$|^ into your hand$/", $where, $to)) {
-            return $owned || str_contains($to[0], 'owner') ? ['type' => 'bounce', 'target' => $target] : null;
+        $whose = match (strtolower($m[3])) {
+            'your graveyard' => 'your',
+            'all graveyards', 'graveyards' => 'a',
+            default => "an opponent's",
+        };
+        $words = trim($m[2]);
+        $card = $words === '' ? '' : self::cardKind($words);
+
+        return $card === null ? null
+            : self::movedFromGraveyard(strtolower($m[1]), ['all' => self::WHOSE_GRAVEYARD[$whose].($card === '' ? '' : '&'.Selector::ofCard($card))], $m[4], $whose === 'your', $words);
+    }
+
+    /**
+     * Where what was found in a graveyard goes, and how it arrives.
+     *
+     * @param string $verb
+     * @param array  $what  `target` or `all`.
+     * @param string $where The text after the graveyard.
+     * @param bool   $owned Whether it is its controller's graveyard.
+     * @param string $words What kind of card it is.
+     *
+     * @return array|null
+     */
+    private static function movedFromGraveyard(string $verb, array $what, string $where, bool $owned, string $words): ?array
+    {
+        if ($verb === 'exile') {
+            return $where === '' ? ['type' => 'exile'] + $what : null;
+        }
+        if (preg_match("/^ to (?:(your)|its owner's|their owners') hands?$|^ into your hand$/", $where, $to)) {
+            return $owned || str_contains($to[0], 'owner') ? ['type' => 'bounce'] + $what : null;
         }
         if (preg_match("/^ on (top|the bottom) of (your|its owner's) library$/", $where, $to)) {
-            return $owned || $to[2] !== 'your' ? ['type' => 'tuck', 'target' => $target, 'bottom' => $to[1] !== 'top'] : null;
+            return isset($what['target']) && ($owned || $to[2] !== 'your') ? ['type' => 'tuck'] + $what + ['bottom' => $to[1] !== 'top'] : null;
         }
         // Only a permanent card can enter the battlefield (rule 110.4); see also Game's `reanimate` effect.
-        if (! preg_match("/^ (?:to|onto) the battlefield\\b(.*)$/", $where, $to) || preg_match('/^(?:instant|sorcery|instant or sorcery|nonland|)$/i', trim($m[3]))) {
+        if (! preg_match("/^ (?:to|onto) the battlefield\\b(.*)$/", $where, $to) || preg_match('/^(?:instant|sorcery|instant or sorcery|nonland|)$/i', $words)) {
             return null;
         }
         $how = self::howItEnters($to[1]);
 
         return $how === null || ! $owned && ! isset($how['under']) ? null
-            : ['type' => 'reanimate', 'target' => $target] + (($how['under'] ?? '') === 'owner' ? ['owner' => true] : []) + array_diff_key($how, ['under' => 0]);
+            : ['type' => 'reanimate'] + $what + (($how['under'] ?? '') === 'owner' ? ['owner' => true] : []) + array_diff_key($how, ['under' => 0]);
+    }
+
+    /**
+     * `You may put a creature card from your hand onto the battlefield tapped`, `Put any number of creature cards from your hand onto the battlefield`.
+     *
+     * @param string $sentence
+     *
+     * @return array|null
+     */
+    private static function fromHand(string $sentence): ?array
+    {
+        if (! preg_match('/^(?:then )?(you may )?put (an?|up to \w+|any number of) (.+?) cards? from your hand onto the battlefield\b(.*)$/i', $sentence, $m)
+            || ($card = self::cardKind($m[3])) === null) {
+            return null;
+        }
+        $attached = str_ends_with($m[4], ' attached to CARDNAME');
+        $how = self::howItEnters($attached ? substr($m[4], 0, -21) : $m[4]);
+        $count = match (true) {
+            str_starts_with($m[2], 'any') => 'any',
+            str_starts_with($m[2], 'up to ') => self::amount(substr($m[2], 6)),
+            default => 1,
+        };
+
+        return $how === null || isset($how['under']) || $count === null || $count === 'X' ? null
+            : ['type' => 'from_hand', 'filter' => $card, 'may' => $m[1] !== '' || $m[2][0] !== 'a' || $count === 'any'] + ($count === 1 ? [] : ['count' => $count]) + $how + ($attached ? ['attached' => true] : []);
+    }
+
+    /**
+     * What kind of card it is, as a filter about what is printed on it.
+     *
+     * @param string $words Such as `creature`, `Angel, Demon, or Dragon creature` or `Elf`.
+     *
+     * @return string|null
+     */
+    private static function cardKind(string $words): ?string
+    {
+        if (preg_match('/^[A-Z][a-z]+$/', $words) && ($type = self::subtypeOf($words)) !== null) {
+            return self::typeSelector($type);
+        }
+        $read = ObjectText::read("{$words} card");
+
+        return $read === null || $read['rest'] !== '' || preg_match(self::MOVING, $read['selector']) ? null : $read['selector'];
     }
 
     /**
@@ -100,13 +181,14 @@ trait GraveyardText
     private static function howItEnters(string $text): ?array
     {
         $how = [];
+        $text = (string) preg_replace("/^( tapped and attacking) (?:that opponent|that player|defending player)\\b/", '$1', $text);
         while ($text !== '') {
             if (preg_match('/^ tapped( and attacking)?/', $text, $m)) {
                 $how['tapped'] = true;
                 if (isset($m[1])) {
                     $how['attacking'] = true;
                 }
-            } elseif (preg_match("/^ under (your|its owner's) control/", $text, $m)) {
+            } elseif (preg_match("/^ under (your|its owner's|their owners') control/", $text, $m)) {
                 $how['under'] = $m[1] === 'your' ? 'you' : 'owner';
             } elseif (preg_match('/^ (?:with|and) (\w+) (?:additional )?([+-]1\/[+-]1|[a-z]+) counters? on (?:it|her|him|them)/', $text, $m)
                 || preg_match('/^ (?:with|and) (\w+) (?:additional )?([+-]1\/[+-]1|[a-z]+) counters?(?= and an? [a-z]+ counter on it)/', $text, $m)) {

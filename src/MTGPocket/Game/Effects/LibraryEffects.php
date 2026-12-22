@@ -182,16 +182,6 @@ trait LibraryEffects
         }
     }
 
-    /** `land_from_hand` */
-    private function effectLandFromHand(EffectContext $fx): void
-    {
-        $land = array_values(array_filter($this->players[$fx->controller]->hand, fn (int $id) => $this->objects[$id]->printed()->isLand()))[0] ?? null;
-        if ($land !== null) {
-            $this->putOntoBattlefield($this->objects[$land], $fx->controller, tapped: $fx->effect['tapped'] ?? false);
-            $this->log("{$this->players[$fx->controller]->name} puts {$this->objects[$land]->name()} onto the battlefield from their hand.");
-        }
-    }
-
     /** `gy_shuffle` */
     private function effectGyShuffle(EffectContext $fx): void
     {

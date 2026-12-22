@@ -184,18 +184,54 @@ trait ZoneEffects
     /** `reanimate` */
     private function effectReanimate(EffectContext $fx): void
     {
-        // Only a permanent card can enter the battlefield (rule 110.4).
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD && $fx->affected->printed()->isPermanentCard()) {
-            $this->putOntoBattlefield(
-                $fx->affected,
-                ($fx->effect['owner'] ?? false) ? $fx->affected->owner : $fx->controller,
-                tapped: $fx->effect['tapped'] ?? false,
-                entryState: $this->endStepState($fx->effect, $fx->source, $fx->controller, $fx->sourceIncarnation) + ['counters' => $fx->effect['counters'] ?? [],
-                    'attacking' => ($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]
-            );
-            $this->log("{$fx->affected->name()} returns to the battlefield.");
-            $this->followed = [(string) $fx->target => "o:{$fx->affected->id}:{$fx->affected->incarnation}"];
+        // `Return all creature cards from your graveyard to the battlefield.`
+        $cards = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : [$fx->affected];
+        foreach ($cards as $card) {
+            // Only a permanent card can enter the battlefield (rule 110.4).
+            if ($card !== null && $card->zone === GameObject::GRAVEYARD && $card->printed()->isPermanentCard()) {
+                $this->putOntoBattlefield($card, ($fx->effect['owner'] ?? false) ? $card->owner : $fx->controller, tapped: $fx->effect['tapped'] ?? false, entryState: $this->arrival($fx->effect, $fx));
+                $this->log("{$card->name()} returns to the battlefield.");
+                $this->followed = [(string) $fx->target => "o:{$card->id}:{$card->incarnation}"];
+            }
         }
+    }
+
+    /** How a card that an effect puts onto the battlefield arrives, for {@see putOntoBattlefield()}. */
+    private function arrival(array $effect, EffectContext $fx): array
+    {
+        return $this->endStepState($effect, $fx->source, $fx->controller, $fx->sourceIncarnation) + ['counters' => $effect['counters'] ?? [],
+            'attacking' => ($effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]
+            + (($effect['haste'] ?? false) ? ['haste' => true] : []) + (($effect['attached'] ?? false) && $fx->self !== null ? ['attachedTo' => $fx->self->id] : []);
+    }
+
+    /**
+     * `from_hand`: `You may put a creature card from your hand onto the
+     * battlefield.` Its controller chooses the cards one at a time; they
+     * enter once that is done.
+     */
+    private function effectFromHand(EffectContext $fx): void
+    {
+        // Games saved before others could be: `land_from_hand`, which puts the first land.
+        $effect = $fx->effect + ['filter' => 'land', 'may' => false, 'count' => 1, 'taken' => []];
+        if ($fx->affected?->zone === GameObject::HAND) {
+            $effect['taken'][] = $fx->affected->id;
+        }
+        $left = array_values(array_filter($this->players[$fx->controller]->hand, fn (int $id) => ! in_array($id, $effect['taken'], true)
+            && $this->objects[$id]->printed()->isPermanentCard() && $this->matchesFilter($this->objects[$id]->printed(), $effect['filter'])));
+        if ($left !== [] && ! ($effect['done'] ?? false) && ($effect['count'] === 'any' || count($effect['taken']) < $effect['count'])) {
+            $this->askForOne($fx->controller, $fx->source, 'hand', $left, $effect['may'], $effect);
+
+            return;
+        }
+        $this->followed = [];
+        foreach ($effect['taken'] as $id) {
+            $card = $this->objects[$id];
+            $before = "o:{$id}:{$card->incarnation}";
+            $this->putOntoBattlefield($card, $fx->controller, tapped: $effect['tapped'] ?? false, entryState: $this->arrival($fx->effect, $fx));
+            $this->log("{$this->players[$fx->controller]->name} puts {$card->name()} onto the battlefield from their hand.");
+            $this->followed[$before] = "o:{$id}:{$card->incarnation}";
+        }
+        $this->nextSteps = $this->stepsFor($effect[$effect['taken'] === [] ? 'else' : 'then'] ?? [], null);
     }
 
     /** `chosen` */
