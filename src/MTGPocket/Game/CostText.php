@@ -50,7 +50,7 @@ trait CostText
         if (! $x && preg_match('/\bX\b/', $text)) {
             return null;
         }
-        if (preg_match('/^(?:[Pp]ay )?((?:\{[0-9WUBRGCPX\/]+\})+)$/', $text, $m)) {
+        if (preg_match('/^(?:[Pp]ay )?((?:\{[0-9WUBRGCSPX\/]+\})+)$/', $text, $m)) {
             return ['mana' => $m[1], 'items' => []];
         }
         if (($item = self::costItem($text)) !== null) {

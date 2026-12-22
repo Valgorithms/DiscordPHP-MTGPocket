@@ -422,20 +422,17 @@ final class KrenkoRedGoblinChoiceTest extends GameTestCase
         $this->assertCount(0, $this->goblins(0));
     }
 
-    /** @dataProvider differentWording */
-    public function testNearbyUntestedWordingIsNotAdmitted(string $from, string $to): void
+    public function testHasteWithNothingToSayHowLongIsForGood(): void
     {
         $fixture = json_decode(file_get_contents(__DIR__.'/../Fixtures/all-player-artifact-burial-candidates.json'), true, flags: JSON_THROW_ON_ERROR);
         $card = array_values(array_filter($fixture['candidates'], fn (array $entry) => $entry['card']['name'] === 'Krenko, Baron of Tin Street'))[0]['card'];
-        $card['text'] = str_replace($from, $to, $card['text']);
+        $card['text'] = str_replace('It gains haste until end of turn.', 'It gains haste.', $card['text']);
         $definition = new CardDefinition($card);
-        $this->assertNotEmpty($definition->unsupported);
-        $this->assertSame([], $definition->triggersOn('artifact_to_graveyard_any'));
-    }
-
-    public static function differentWording(): array
-    {
-        return [['It gains haste until end of turn.', 'It gains haste.']];
+        $this->assertSame([], $definition->unsupported);
+        $this->assertSame([], $definition->triggersOn('artifact_to_graveyard_any'), 'not the ability whose haste ends');
+        [$token, $gains] = $definition->triggersOn('permanent_to_graveyard_any')[0]['effects'][0]['then'];
+        $this->assertArrayNotHasKey('haste', $token);
+        $this->assertSame([['lasts: always', 'haste'], true], [$gains['keywords'], $gains['those']]);
     }
 
     /** @dataProvider generalWording */

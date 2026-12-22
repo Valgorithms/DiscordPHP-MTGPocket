@@ -3373,7 +3373,7 @@ final class TextParser
             } elseif ($part === '{Q}') {
                 // Only while it is tapped; see Game::whyNotActivate().
                 $cost['untap'] = true;
-            } elseif (preg_match('/^(\{[0-9WUBRGCX\/P]+\})+$/', $part) && ! isset($cost['waterbend'])) {
+            } elseif (preg_match('/^(\{[0-9WUBRGCSX\/P]+\})+$/', $part) && ! isset($cost['waterbend'])) {
                 $cost['mana'] = ($cost['mana'] ?? '').$part;
             } elseif (preg_match('/^[Ww]aterbend (\{(?:\d+|X)\})$/', $part, $water) && ! isset($cost['mana'])) {
                 // Waterbend (TLA): untapped artifacts and creatures can be tapped for {1} each; see Game::abilityPayment().

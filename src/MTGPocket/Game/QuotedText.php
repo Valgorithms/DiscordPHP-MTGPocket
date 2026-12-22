@@ -85,7 +85,8 @@ trait QuotedText
             $ends = (bool) preg_match('/[.!]$/', $quote);
             $quote = rtrim($quote, ', ');
             $quote .= preg_match('/[.!]$/', $quote) ? '' : '.';
-            if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote)) {
+            // The card that was exiled by what gives the ability is not one that has it knows of.
+            if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote) || str_contains($quote, 'the exiled card') && ! preg_match('/\b[Ee]xiles?\b/', $quote)) {
                 return $m[0];
             }
             // `Create Redwing, a legendary … token with "Whenever Redwing attacks, surveil 1."`: the token's own name.

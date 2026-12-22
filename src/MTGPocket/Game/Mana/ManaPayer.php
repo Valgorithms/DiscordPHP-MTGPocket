@@ -32,9 +32,9 @@ final class ManaPayer
      *
      * @param array{mana: array<string, int>, life: int}               $payment One of {@see ManaCost::payments()}.
      * @param ManaPool                                                 $pool
-     * @param array<int, array{count: int, colors: string[], fixed?: string[][], same?: bool}> $sources Untapped mana sources by object id: each makes `count` mana of one of `colors` (all the same one when `same`), or one mana of each of `fixed`.
+     * @param array<int, array{count: int, colors: string[], fixed?: string[][], same?: bool, snow?: bool, own?: int}> $sources Untapped mana sources by object id: each makes `count` mana of one of `colors` (all the same one when `same`), or one mana of each of `fixed`. With `snow` it can pay for {S}, or only the first `own` of it.
      *
-     * @return array{pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, count: int}|null What to take from the pool, which sources to tap, the mana they make beyond the cost (it stays in the pool), the type each tapped source made and how much mana is spent. Null when it cannot be paid.
+     * @return array{pool: array<string, int>, snow: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, count: int}|null What to take from the pool, how much of that must be from snow sources, which sources to tap, the mana they make beyond the cost (it stays in the pool), the type each tapped source made and how much mana is spent. Null when it cannot be paid.
      */
     public static function plan(array $payment, ManaPool $pool, array $sources): ?array
     {
@@ -55,14 +55,14 @@ final class ManaPayer
         $units = [];
         foreach (ManaCost::TYPES as $type) {
             for ($i = 0; $i < $pool->get($type); $i++) {
-                $units[] = ['source' => null, 'colors' => [$type]];
+                $units[] = ['source' => null, 'colors' => [$type], 'snow' => $i < $pool->snow($type)];
             }
         }
         uasort($sources, fn (array $a, array $b) => count($a['colors']) <=> count($b['colors']));
         foreach ($sources as $id => $source) {
             // A bounce land's `{W}{U}`: one mana of each, fixed.
-            foreach ($source['fixed'] ?? array_fill(0, $source['count'], $source['colors']) as $colors) {
-                $units[] = ['source' => $id, 'colors' => $colors];
+            foreach (array_values($source['fixed'] ?? array_fill(0, $source['count'], $source['colors'])) as $nth => $colors) {
+                $units[] = ['source' => $id, 'colors' => $colors, 'snow' => ($source['snow'] ?? false) && $nth < ($source['own'] ?? PHP_INT_MAX)];
             }
         }
 
@@ -88,7 +88,7 @@ final class ManaPayer
 
         $used = [];
         foreach ($owner as $unit => $pip) {
-            $used[$unit] = $pips[$pip];
+            $used[$unit] = $pips[$pip] === ManaCost::SNOW ? $units[$unit]['colors'][0] : $pips[$pip];
         }
         // Generic mana: floating mana and what already-tapped sources make, then new sources.
         $tapped = [];
@@ -116,7 +116,7 @@ final class ManaPayer
             return null;
         }
 
-        $fromPool = [];
+        $fromPool = $snow = [];
         $tap = [];
         $made = [];
         // The type of each mana spent; convoked creatures pay without making mana.
@@ -127,6 +127,9 @@ final class ManaPayer
             $from[] = $units[$unit]['source'];
             if ($units[$unit]['source'] === null) {
                 $fromPool[$type] = ($fromPool[$type] ?? 0) + 1;
+                if (isset($owner[$unit]) && $pips[$owner[$unit]] === ManaCost::SNOW) {
+                    $snow[$type] = ($snow[$type] ?? 0) + 1;
+                }
             } else {
                 $tap[$units[$unit]['source']] = true;
                 $made[$units[$unit]['source']] ??= $type;
@@ -137,7 +140,7 @@ final class ManaPayer
         $float = $left = [];
         foreach ($units as $unit => $data) {
             if ($data['source'] !== null && isset($tap[$data['source']]) && ! isset($used[$unit])) {
-                if (isset($sources[$data['source']]['only']) || isset($sources[$data['source']]['riders'])) {
+                if ($data['snow'] || isset($sources[$data['source']]['only']) || isset($sources[$data['source']]['riders'])) {
                     $left[$data['source']][$data['colors'][0]] = ($left[$data['source']][$data['colors'][0]] ?? 0) + 1;
 
                     continue;
@@ -146,7 +149,7 @@ final class ManaPayer
             }
         }
 
-        return ['pool' => $fromPool, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'from' => array_values(array_filter($from, is_int(...))), 'count' => strlen($spent)];
+        return ['pool' => $fromPool, 'snow' => $snow, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'from' => array_values(array_filter($from, is_int(...))), 'count' => strlen($spent)];
     }
 
     /**
@@ -161,7 +164,7 @@ final class ManaPayer
     private static function augment(int $pip, array $pips, array $units, array &$owner, array &$seen): bool
     {
         foreach ($units as $unit => $data) {
-            if (isset($seen[$unit]) || ! in_array($pips[$pip], $data['colors'], true)) {
+            if (isset($seen[$unit]) || ! ($pips[$pip] === ManaCost::SNOW ? $data['snow'] : in_array($pips[$pip], $data['colors'], true))) {
                 continue;
             }
             $seen[$unit] = true;

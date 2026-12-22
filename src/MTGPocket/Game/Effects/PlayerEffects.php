@@ -242,7 +242,7 @@ trait PlayerEffects
         }
         ['only' => $only, 'riders' => $riders, 'stays' => $stays] = $fx->effect + ['only' => null, 'riders' => [], 'stays' => false];
         foreach (array_count_values($mana) as $type => $amount) {
-            $only === null && $riders === [] && ! $stays ? $player->manaPool->add((string) $type, $amount)
+            $only === null && $riders === [] && ! $stays && ! self::isSnow($fx->source) ? $player->manaPool->add((string) $type, $amount)
                 : $player->manaPool->addLimited((string) $type, $amount, $fx->source->id, $only, $riders, $stays);
         }
         $this->log("{$player->name} adds ".implode('', array_map(fn (string $type) => "{{$type}}", $mana)).'.');

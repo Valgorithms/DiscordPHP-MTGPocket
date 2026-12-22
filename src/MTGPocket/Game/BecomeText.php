@@ -41,9 +41,9 @@ trait BecomeText
     public const string LASTS = 'lasts: ';
 
     /** Phrases {@see withoutChanges()} may swap. */
-    private const string CHANGING = '/\b(?:becomes?|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|until CARDNAME is cast|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+    private const string CHANGING = '/\b(?:becomes?|gains? (?!control|life|\d|X|that much)|(?:is|are) (?:not )?snow|isn\'t snow|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|until CARDNAME is cast|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
 
-    private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
+    private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|isn\'t|aren\'t|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
 
     /**
      * A line with what permanents become in it swapped for made-up keywords.
@@ -80,13 +80,17 @@ trait BecomeText
     {
         $end = str_ends_with($sentence, '.') ? '.' : '';
         $whole = $end === '' ? $sentence : substr($sentence, 0, -1);
-        preg_match_all('/(?:^|: |, (?:and |then )?|— |[•|] |\bthen |\byou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
+        preg_match_all('/(?:^|: |, (?:and |then )?| and (?=(?:it|they|(?:that|those) \w+) )|— |[•|] |\bthen |\byou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
         // `As long as it's a Detective, it has …`: always so while that holds, not from then on.
         $always = preg_match('/^(?:.* — )?(?:As long as|During|While) /', $whole) === 1;
         foreach ($starts[0] as [$lead, $at]) {
             $from = $at + strlen($lead);
             // How a copy differs is read by CopyText.
             if (preg_match('/\bexcept\b/', substr($whole, 0, $from))) {
+                break;
+            }
+            // `Whenever you cast a Vampire creature spell, it gains bloodthirst 3.`: the spell, which becomes another object as it enters.
+            if (preg_match('/^(?:it|that spell) gains? /', substr($whole, $from)) && preg_match('/\bWhen(?:ever)? [^,]*\bcasts? /', $whole)) {
                 break;
             }
             $swapped = self::changedClause(substr($whole, $from), $still !== '', $always, str_ends_with($lead, 'have '), $still === '' ? '' : '. '.rtrim($still, '.'));
@@ -167,9 +171,11 @@ trait BecomeText
     {
         ['change' => $change, 'keywords' => $keywords, 'gets' => $gets, 'happens' => $happens] = $found;
         // Said once as it resolves, or always so.
-        $effect = $lasts !== null || $happens || $bare || preg_match('/\btarget\b|^(?:it|they|that .+|those .+|the .+)$/i', $who) && $depends === '' && ! $found['is'];
+        // `It gains haste.`: for good, when nothing says how long (rule 611.2c).
+        $gains = $found['gains'] && $lasts === null && $depends === '';
+        $effect = $lasts !== null || $happens || $gains || $bare || preg_match('/\btarget\b|^(?:it|they|that .+|those .+|the .+)$/i', $who) && $depends === '' && ! $found['is'];
         $effect = $effect || $depends === '' && preg_match('/^(?:it|they|(?:that|those|the) \w+)$/i', $who) === 1;
-        if ($effect && $depends !== '' || $change === [] && ($lasts === null || $lasts === 'until end of turn') && preg_grep('/^'.self::LOSES.'/', $keywords) === []) {
+        if ($effect && $depends !== '' || $change === [] && ! $gains && ($lasts === null || $lasts === 'until end of turn') && preg_grep('/^'.self::LOSES.'/', $keywords) === []) {
             return null;
         }
         if ($effect && ($until = self::lastsUntil($lasts)) !== null) {
@@ -217,11 +223,11 @@ trait BecomeText
      * @param bool        $still
      * @param string|null $where What X is, in words.
      *
-     * @return array{change: array, keywords: string[], gets: string|null, happens: bool, is: bool}|null
+     * @return array{change: array, keywords: string[], gets: string|null, happens: bool, gains: bool, is: bool}|null
      */
     private static function changesIn(string $text, bool $still, ?string $where): ?array
     {
-        $found = ['change' => [], 'keywords' => [], 'gets' => null, 'happens' => false, 'is' => false];
+        $found = ['change' => [], 'keywords' => [], 'gets' => null, 'happens' => false, 'gains' => false, 'is' => false];
         foreach ((array) preg_split('/(?:,? and |, )(?='.self::CHANGE_VERBS.' )/', $text) as $clause) {
             if (preg_match('/^gets? ([+-]\d+\/[+-]\d+)$/', $clause, $m) && $found['gets'] === null) {
                 $found['gets'] = $m[1];
@@ -241,9 +247,13 @@ trait BecomeText
                 }
                 $found['keywords'][] = ($m[1][0] === 'l' ? self::LOSES : self::NEVER_HAS).implode('|', $lost);
             } elseif (preg_match('/^(?:has|have|gains?) (.+)$/', $clause, $m)) {
+                $found['gains'] = $found['gains'] || str_starts_with($clause, 'gain');
                 if (! self::hadToo($m[1], $found, $where)) {
                     return null;
                 }
+            } elseif (preg_match('/^(?:is|are)(n\'t| not)? snow$/', $clause, $m)) {
+                $found['is'] = true;
+                $found['change']['snow'] = ! isset($m[1]);
             } elseif (preg_match('/^(becomes?|is|are) (.+)$/', $clause, $m)) {
                 $found[str_starts_with($m[1], 'become') ? 'happens' : 'is'] = true;
                 if (! self::becomesA($m[2], $found, $still, $where)) {
@@ -391,8 +401,8 @@ trait BecomeText
                 $change['colors'][] = self::colorLetter($word);
             } elseif ($word === 'colorless') {
                 $change['colors'] ??= [];
-            } elseif ($word === 'legendary') {
-                $change['legendary'] = true;
+            } elseif ($word === 'legendary' || $word === 'snow') {
+                $change[$word] = true;
             } elseif (in_array($type, ['Artifact', 'Creature', 'Enchantment', 'Land'], true) && $word === strtolower($word)) {
                 $change['types'][] = $type;
             } elseif ($word !== 'and') {

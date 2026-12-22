@@ -363,7 +363,7 @@ final class CardDefinition
      *
      * @param array[] $changes The oldest first: `types`, `subtypes` and `colors` it becomes, whether it `adds` them to
      *                         its others or `keeps` its other types, its `power` and `toughness`, a `name`, being
-     *                         `legendary`, and whether it `loses` its abilities. See {@see BecomeText}.
+     *                         `legendary` or `snow` (or not), and whether it `loses` its abilities. See {@see BecomeText}.
      *
      * @return self
      */
@@ -393,6 +393,9 @@ final class CardDefinition
             }
             if ($change['legendary'] ?? false) {
                 $is['supertypes'] = array_values(array_unique(['Legendary', ...$is['supertypes']]));
+            }
+            if (isset($change['snow'])) {
+                $is['supertypes'] = array_values(array_unique([...array_diff($is['supertypes'], ['Snow']), ...$change['snow'] ? ['Snow'] : []]));
             }
             if (isset($change['creatureTypes'])) {
                 // All of them is what changeling says (rule 702.73a).

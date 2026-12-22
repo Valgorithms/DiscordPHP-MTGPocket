@@ -343,6 +343,8 @@ trait SearchText
 
             return $same === null ? null : $card + ['same' => $same];
         }
+        // `a snow permanent card, a legendary card, or a Saga card`
+        $words = (string) preg_replace('/(?<=\bcard), (?:or )?(?=an? [^,]*\bcard\b)/', ' or ', $words);
         $kinds = preg_split('/(?<=\bcard|\bcards) (?:and\/or|or) (?:an? )?| or an? (?=.*\bcard)/', $words);
         // `artifact, creature, and/or enchantment cards`: `and/or` as it is used of cards that need be only one of them.
         $filters = array_map(fn (string $kind) => self::searchedKind((string) preg_replace('/,? and\/or /', count($kinds) > 1 ? ' and/or ' : ' or ', $kind)), $kinds);
