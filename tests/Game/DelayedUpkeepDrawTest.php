@@ -476,12 +476,8 @@ final class DelayedUpkeepDrawTest extends GameTestCase
     public function testNearbyUnsupportedWordingIsNotAcceptedAsAMandatorySingleDraw(): void
     {
         foreach ([
-            "You may draw a card at the beginning of the next turn's upkeep.",
-            "Draw two cards at the beginning of the next turn's upkeep.",
             "Draw up to one card at the beginning of the next turn's upkeep.",
             "Target player draws a card at the beginning of the next turn's upkeep.",
-            "You draw a card at the beginning of the next turn's upkeep.",
-            'Draw a card at the beginning of your next upkeep.',
             'Draw a card at the beginning of each upkeep.',
         ] as $text) {
             $card = new CardDefinition(['uuid' => 'unsupported-delayed-draw', 'name' => 'Unsupported Delayed Draw', 'type' => 'Instant', 'manaCost' => '{U}', 'text' => $text]);

@@ -30,7 +30,7 @@ trait ZoneEffects
     /** `sacrifice` */
     private function effectSacrifice(EffectContext $fx): void
     {
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
+        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && (! ($fx->effect['ifYours'] ?? false) || $fx->affected->controller === $fx->controller)) {
             $this->log("{$this->players[$fx->affected->controller]->name} sacrifices {$fx->affected->name()}.");
             $this->sacrifice($fx->affected);
         }
@@ -125,7 +125,13 @@ trait ZoneEffects
         // `When CARDNAME dies, return it to the battlefield tapped under its owner's control.`
         if ($fx->affected !== null && $fx->affected->zone !== GameObject::BATTLEFIELD) {
             $this->log("{$fx->affected->name()} returns to the battlefield.");
-            $this->putOntoBattlefield($fx->affected, $fx->affected->owner, tapped: (bool) ($fx->effect['tapped'] ?? false));
+            $this->putOntoBattlefield(
+                $fx->affected,
+                ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner,
+                transformed: (bool) ($fx->effect['transformed'] ?? false),
+                tapped: (bool) ($fx->effect['tapped'] ?? false),
+                entryState: isset($fx->effect['counters']) ? ['counters' => $fx->effect['counters']] : []
+            );
         }
     }
 

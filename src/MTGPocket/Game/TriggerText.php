@@ -930,6 +930,10 @@ trait TriggerText
         if (str_starts_with($event, 'one:')) {
             $entering = isset($extra['about']) ? (bool) preg_match('/\bthat (?:creature|permanent)\b/', $text) : ($extra['is'] ?? null) !== 'self' && ! ($extra['batch'] ?? false);
         }
+        // `Whenever a creature you control dies, return that card to its owner's hand.`
+        if ($entering && preg_match('/^one:(?:died|buried|left)$/', $event)) {
+            $text = (string) preg_replace('/\breturn that card\b/', 'return it', $text);
+        }
         // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
         if ($entering) {
             $text = self::copyingThatOne($event, $text);
@@ -988,8 +992,8 @@ trait TriggerText
             }
             $effects[0]['amount'] = 'combat_dealt';
         }
-        // Returning itself to the battlefield only makes sense from the graveyard (see Game::trigger()).
-        if (! in_array($event, ['dies', 'to_graveyard'], true) && in_array('return_self', array_column($effects, 'type'), true)) {
+        // Returning itself, or the one that died, to the battlefield only makes sense from the graveyard (see Game::trigger()).
+        if (! in_array($event, ['dies', 'to_graveyard'], true) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! (in_array($event, ['one:died', 'one:buried'], true) && ($effect['entering'] ?? false))) !== []) {
             return false;
         }
         $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + ($kicked ? ['kicked' => true] : []) + ($if !== null ? ['if' => $if] : []) + array_diff_key($extra, ['anyController' => true]);

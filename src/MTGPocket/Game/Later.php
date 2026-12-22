@@ -1,0 +1,223 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+use MTGPocket\Game\Effects\EffectContext;
+
+/**
+ * Keeps what spells and abilities do later (rule 603.7), and the abilities
+ * that wait only this turn, until their time comes; see {@see LaterText}.
+ *
+ * @since 0.8.0
+ */
+trait Later
+{
+    /**
+     * What waits: who made it, `when` (see {@see LaterText::TIMES}, or `waiting` with an `ability`), its `effects`,
+     * and the turn it was made.
+     *
+     * @var list<array{source: int, incarnation: int, controller: int, when: string, text: string, turn: int, effects?: array[], ability?: array, once?: bool}>
+     */
+    public array $later = [];
+
+    /** @var int[] Objects the step being done has exiled or put onto the battlefield: what `it` means after it. */
+    private array $touched = [];
+
+    /** @var int[] What the last step was about, with what the same steps right before it were about. */
+    private array $handled = [];
+
+    /** @var int[] What those steps before the last were about, so that both of `up to two target creatures` are `those`. */
+    private array $handledBefore = [];
+
+    /** @var int[] Everything the spell or ability has exiled so far. */
+    private array $exiledNow = [];
+
+    /** What the last step did, or null while nothing resolves. */
+    private ?string $lastDid = null;
+
+    /**
+     * A new spell or ability begins to resolve, or the last one is done: nothing is `it`.
+     *
+     * @param bool $resolving Whether one begins.
+     */
+    private function handleNothing(bool $resolving): void
+    {
+        [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid] = [[], [], [], [], $resolving ? '' : null];
+    }
+
+    /** Remembers what a step exiles or puts onto the battlefield. */
+    private function touch(GameObject $object): void
+    {
+        if ($this->lastDid === null) {
+            return;
+        }
+        $this->touched[] = $object->id;
+        if ($object->zone === GameObject::EXILE) {
+            $this->exiledNow[] = $object->id;
+        }
+    }
+
+    /**
+     * Before the next step of a spell or ability: what the last one moved is what `it` means now.
+     *
+     * @param string          $type     What the next step does.
+     * @param GameObject|null $affected What it does it to.
+     */
+    private function handleNext(string $type, ?GameObject $affected): void
+    {
+        if ($this->lastDid === null) {
+            return;
+        }
+        if ($this->touched !== []) {
+            [$this->handled, $this->touched] = [[...$this->handledBefore, ...$this->touched], []];
+        }
+        if ($type === 'later') {
+            return;
+        }
+        $this->handledBefore = $type === $this->lastDid ? $this->handled : [];
+        $this->lastDid = $type;
+        if ($affected !== null) {
+            $this->handled = [...$this->handledBefore, $affected->id];
+        }
+    }
+
+    /** `later` */
+    private function effectLater(EffectContext $fx): void
+    {
+        $returns = in_array('return_self', array_column($fx->effect['effects'] ?? [], 'type'), true);
+        // What comes back is what was exiled, whatever was done since: `… CARDNAME becomes a copy of that creature. Return the exiled card …`.
+        $objects = array_map(fn (int $id) => $this->objects[$id], array_values(array_unique($returns && $this->exiledNow !== [] ? $this->exiledNow : $this->handled)));
+        if (! ($fx->effect['those'] ?? false)) {
+            // `You may exile CARDNAME. If you do, return it …`: the card it became.
+            $it = $fx->affected ?? (in_array($fx->source->id, $this->handled, true)
+                // `When you sacrifice CARDNAME, return it …`: it is there already.
+                || $returns && $fx->source->zone === GameObject::GRAVEYARD && $fx->source->incarnation - ($fx->sourceIncarnation ?? $fx->source->incarnation) <= 1
+                ? $fx->source : null);
+            $objects = $it === null ? [] : [$it];
+        }
+        $entry = [
+            'source' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation, 'controller' => $fx->controller,
+            'when' => $fx->effect['when'], 'text' => $fx->effect['text'], 'turn' => $this->turn,
+        ];
+        if (isset($fx->effect['ability'])) {
+            $about = $fx->effect['those'] ?? false;
+            if (! $about || $objects !== []) {
+                $this->later[] = $entry + ['ability' => $fx->effect['ability'] + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
+            }
+
+            return;
+        }
+        $effects = [];
+        foreach ($fx->effect['effects'] as $effect) {
+            // `You may return it …`: asked then, about each of them.
+            $asks = $effect['type'] === 'optional_cost' ? $effect : null;
+            $effect = $asks['then'][0] ?? $effect;
+            if (! ($effect['self'] ?? false)) {
+                $effects[] = $asks ?? $effect;
+
+                continue;
+            }
+            foreach ($objects as $object) {
+                // Only its controller can sacrifice it (rule 701.21a).
+                $then = ($effect['type'] === 'sacrifice' ? ['ifYours' => true] : [])
+                    // A card can be moved from wherever it still is; anything else is done to a permanent.
+                    + ['thatObject' => $object->id, in_array($effect['type'], ['return_self', 'bounce', 'exile'], true) ? 'thatCard' : 'thatIncarnation' => $object->incarnation] + array_diff_key($effect, ['self' => true]);
+                $effects[] = $asks === null ? $then : ['then' => [$then]] + $asks;
+            }
+        }
+        if ($effects !== []) {
+            $this->later[] = $entry + ['effects' => $effects];
+        }
+    }
+
+    /**
+     * The time has come for what was to be done then: it goes on the stack once.
+     *
+     * @param string $when See {@see LaterText::TIMES}.
+     */
+    private function nowIs(string $when): void
+    {
+        foreach ($this->later as $index => $entry) {
+            if ($entry['when'] !== $when && ($entry['when'] !== "your {$when}" || $entry['controller'] !== $this->active)) {
+                continue;
+            }
+            unset($this->later[$index]);
+            $this->pendingTriggers[] = array_intersect_key($entry, ['source' => 1, 'incarnation' => 1, 'controller' => 1, 'effects' => 1, 'text' => 1]) + [
+                'kinds' => self::targetKindsOf($entry['effects']), 'label' => "{$this->objects[$entry['source']]->name()}'s ability",
+            ];
+        }
+        $this->later = array_values($this->later);
+    }
+
+    /** Tells what waits only this turn that something happened; see {@see Happenings::tell()}. */
+    private function tellWaiting(string $event, int $context, ?DepartureCharacteristics $was = null): void
+    {
+        foreach ($this->later as $index => $entry) {
+            if (($entry['ability']['event'] ?? null) !== $event) {
+                continue;
+            }
+            $before = count($this->pendingTriggers);
+            $this->trigger($this->objects[$entry['source']], $event, $entry['controller'], $entry['incarnation'], $context, $was, null, [$entry['ability']]);
+            if (($entry['once'] ?? false) && count($this->pendingTriggers) > $before) {
+                unset($this->later[$index]);
+            }
+        }
+        $this->later = array_values($this->later);
+    }
+
+    /** What waited only for the turn that is over waits no more. */
+    private function stopWaiting(): void
+    {
+        $this->later = array_values(array_filter($this->later, fn (array $entry) => ! isset($entry['ability'])));
+    }
+
+    /**
+     * What a saved game says the steps so far were about.
+     *
+     * @throws GameException When it names objects there are not.
+     *
+     * @return array{0: int[], 1: int[], 2: int[], 3: int[], 4: string|null}
+     */
+    private function savedHandled(mixed $saved): array
+    {
+        if (! is_array($saved) || array_keys($saved) !== [0, 1, 2, 3, 4] || ! is_string($saved[4] ?? '')
+            || array_filter(array_slice($saved, 0, 4), fn (mixed $ids) => ! is_array($ids) || array_filter($ids, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []) !== []) {
+            throw new GameException('Invalid saved objects of a resolving effect.');
+        }
+
+        return $saved;
+    }
+
+    /**
+     * What a saved game says waits.
+     *
+     * @throws GameException When it is about objects or players there are not.
+     *
+     * @return list<array>
+     */
+    private function savedLater(mixed $saved): array
+    {
+        if (! is_array($saved) || ! array_is_list($saved)) {
+            throw new GameException('Invalid saved delayed abilities.');
+        }
+        foreach ($saved as $entry) {
+            if (! is_array($entry) || ! isset($this->objects[$entry['source'] ?? -1]) || ! is_int($entry['incarnation'] ?? null) || ! isset($this->players[$entry['controller'] ?? -1])
+                || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
+                throw new GameException('Invalid saved delayed ability.');
+            }
+        }
+
+        return $saved;
+    }
+}

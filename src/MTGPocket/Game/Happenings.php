@@ -59,6 +59,7 @@ trait Happenings
             foreach ($this->permanents() as $permanent) {
                 $this->trigger($permanent, $event, $permanent->controller, null, $object?->id ?? 0);
             }
+            $this->tellWaiting($event, $object?->id ?? 0);
         });
     }
 
@@ -124,6 +125,8 @@ trait Happenings
         $fits = fn () => ! isset($ability['kind']) || isset($this->objects[$context]) && $this->objectFits($this->objects[$context], $ability['kind'], $was, $source);
         if (! match ($ability['is'] ?? null) {
             'self' => $context === $source->id,
+            // `When that creature dies this turn, …`; see LaterText.
+            'those' => in_array($context, $ability['those'] ?? [], true),
             'attached' => $source->attachedTo === $context || in_array($source->id, $told['wearers'] ?? [], true),
             'selfOr' => $context === $source->id || $fits(),
             default => ! (($ability['other'] ?? false) && $context === $source->id) && $fits(),
