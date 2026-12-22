@@ -311,7 +311,7 @@ trait AmountText
             ' they control' => 'its:player', ' that player controls' => 'its:player',
         ][$read['rest']] ?? null;
         // `attacking creatures`: those are on the battlefield.
-        $who ??= $read['rest'] === '' && preg_match('/^(?:tapped |untapped )?(?:attacking|blocking) /', $text) ? 'all' : null;
+        $who ??= $read['rest'] === '' && (preg_match('/^(?:tapped |untapped )?(?:attacking|blocking) /', $text) || str_contains($read['selector'], ',foes,')) ? 'all' : null;
 
         return $who === null ? null : ($named ? 'named' : 'board')." {$who} {".($other ? 'other&' : '')."{$read['selector']}}";
     }

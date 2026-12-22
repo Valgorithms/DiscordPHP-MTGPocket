@@ -58,7 +58,7 @@ final class ObjectTextTest extends TestCase
             ['artifacts, creatures, and lands with mana value 3 or less', 'artifact|creature|land&mv_le_3'],
             ['artifact or creature with flying', 'artifact|creature&artifact|kw:flying'],
             // What follows a noun says something else about it.
-            ['creatures blocking enchanted creature', 'creature', ' blocking enchanted creature'],
+            ['creatures blocking enchanted creature', 'creature&one_is_#host,foes,blocking,now', ''],
             // It stops before a word it does not know, which keeps the line unread.
             ['creature with the greatest power', 'creature', ' with the greatest power'],
         ];

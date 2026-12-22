@@ -40,6 +40,15 @@ trait FightText
      */
     private static function fights(string $sentence, array $before = []): ?array
     {
+        // `Remove target attacking creature from combat and untap it`, `remove it from combat`
+        if (preg_match('/^remove (?<who>\S[^,.]*?) from combat$/i', $sentence, $m)) {
+            $found = self::sentenceEffects("Tap {$m['who']}");
+
+            return $found === null || count($found) !== 1 || $found[0]['type'] !== 'tap' ? null : [['type' => 'leave_combat'] + $found[0]];
+        }
+        if (($blocks = self::madeToBlock($sentence, $before)) !== null) {
+            return $blocks;
+        }
         // `It deals damage to you equal to its power.`
         $sentence = (string) preg_replace('/^(.+? deals?) damage to ([^,]+?) equal to ((?:twice )?(?:its|their) power)$/', '$1 damage equal to $3 to $2', $sentence);
         if (! preg_match('/^(?:Then )?(?<who>\S[^,]*?) (?<does>'.self::FIGHTS.') (?<whom>.+)$/i', $sentence, $m)) {
@@ -84,6 +93,39 @@ trait FightText
         $found = array_map(fn (array $one) => $one + $does, $found);
 
         return $chosen === [] || ! preg_match('/\b(?:an)?other target\b/', $m['whom']) ? [...$chosen, ...$found] : self::allDifferent([...$chosen, ...$found]);
+    }
+
+    /**
+     * `Target creature blocks CARDNAME this turn if able`, or `it`: a target before, or what a trigger is about.
+     *
+     * @param string  $sentence
+     * @param array[] $before
+     *
+     * @return array[]|null
+     */
+    private static function madeToBlock(string $sentence, array $before): ?array
+    {
+        if (! preg_match('/^(?<may>you may have )?(?<who>\S[^,]*?) blocks? (?<whom>CARDNAME|it|that creature|THATONE|(?:enchanted|equipped) creature) this (?:turn|combat) if able$/i', $sentence, $m)) {
+            return null;
+        }
+        $aims = array_values(array_filter($before, fn (array $effect) => isset($effect['target'])));
+        $with = match (true) {
+            $m['whom'] === 'CARDNAME', $aims === [] && $m['whom'] === 'it' => [],
+            $m['whom'] === 'THATONE' => ['with' => 'that', 'entering' => true],
+            str_ends_with($m['whom'], 'ed creature') => ['with' => 'host'],
+            count($aims) === 1 => ['with' => 'previous'],
+            default => null,
+        };
+        $chosen = self::fighters($aims === [] ? $m['who'] : (string) preg_replace('/\b(?:an)?other (?=target )/', '', $m['who']));
+        if ($with === null || $chosen === null || count($chosen) > 1) {
+            return null;
+        }
+        $effect = ['type' => 'must_block_source'] + $with + $chosen[0];
+        if ($m['may'] !== '' && $effect['target'][0] !== '?') {
+            $effect['target'] = "?{$effect['target']}";
+        }
+
+        return preg_match('/\b(?:an)?other target\b/i', $m['who']) ? self::allDifferent([$effect]) : [$effect];
     }
 
     /**

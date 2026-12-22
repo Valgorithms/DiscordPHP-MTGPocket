@@ -296,11 +296,15 @@ trait DescribedText
             // `Look at the top X cards of your library, where X is …`: what X is there, too.
             $x = $x || preg_match('/"type":"top","how":"\w+","(?:count":|until":\{[^{}]*"count":)\{"xIs"/', (string) json_encode($part)) === 1;
             $gives = preg_match('/"fodder"|"do":"sacrifice"|"cost":"sacrifice |"additionalCost":"/', (string) json_encode($part)) === 1;
-            array_walk_recursive($part, function (&$value) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): void {
-                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): string {
+            array_walk_recursive($part, function (&$value, string|int $key) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): void {
+                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $key, $about, $x, $many, $itself, $gives, $names, $targets): string {
                     $count = $count === 'that named' ? ($names ? 'names chosen' : 'event named') : $count;
-                    if ($targets && in_array($count, ['event named', 'event types'], true)) {
+                    if ($targets && preg_match('/^event (?:named|types|foes .+)$/', $count)) {
                         return 'target '.substr($count, 6);
+                    }
+                    // `creatures blocking it`: what the trigger is about, the target before, or else the card itself.
+                    if (str_starts_with($count, 'it foes ')) {
+                        return ($about !== null ? 'that ' : ($targets && $key !== 'target' ? 'target ' : 'self ')).substr($count, 3);
                     }
                     $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))

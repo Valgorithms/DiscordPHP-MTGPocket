@@ -90,7 +90,7 @@ trait ObjectSelection
                     'tou' => Selector::compare($term, $this->toughness($object)),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
-                    default => Selector::cardTerm($object->definition(), $term),
+                    default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($object->definition(), $term),
                 },
             };
         });
@@ -209,7 +209,7 @@ trait ObjectSelection
                     'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) ($characteristics?->toughness ?? $known['toughness'] ?? $card->toughness)),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
-                    default => Selector::cardTerm($card, $term),
+                    default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($card, $term),
                 },
             };
         });

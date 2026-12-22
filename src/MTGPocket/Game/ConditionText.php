@@ -204,6 +204,20 @@ trait ConditionText
         }
         $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
         $if = match (true) {
+            // `4 or more damage was dealt to CARDNAME this turn`
+            (bool) preg_match('/^(\w+) or more damage was dealt to (?:CARDNAME|it) this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} self harmed",
+            (bool) preg_match('/^CARDNAME dealt damage to (an opponent|you) this turn$/', $text, $m) => 'self {did:hitter:'.($m[1] === 'you' ? 'you' : 'opp').'}',
+            (bool) preg_match('/^you put (?:an?|one or more) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on CARDNAME this turn$/', $text, $m) => 'self {did:countered'.(($m[1] ?? '') === '' ? '' : "_{$m[1]}").':you}',
+            (bool) preg_match('/^this ability has resolved (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times resolved @",
+            (bool) preg_match('/^this ability has been activated (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times activated @",
+            (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked) this combat$/', $text, $m) => 'self {'.implode('|', array_map(fn (string $did) => "did:{$did}:combat", explode(' or ', $m[1]))).'}',
+            // From exile, lands and spells alike.
+            (bool) preg_match("/^you (played|didn't play) a card from exile this turn$/", $text, $m) => $m[1] === 'played' ? 'happened you played_exile - 1 {any} OR happened you cast_exile - 1 {any}'
+                : 'NOT happened you played_exile - 1 {any} AND NOT happened you cast_exile - 1 {any}',
+            (bool) preg_match("/^you (activated|didn't activate) a loyalty ability of a planeswalker this turn$/", $text, $m) => ($m[1] === 'activated' ? '' : 'NOT ').'happened you loyal - 1 {any}',
+            $text === 'one or more cards were put into exile this turn' => 'happened any banished - 1 {any}',
+            // The land the trigger is about is one of them.
+            (bool) preg_match('/^(?:that player|target player|an opponent) had another land enter the battlefield under their control this turn$/', $text) => 'happened opp entered - 2 {land}',
             // A Case, see TextParser::parse().
             $text === 'CARDNAME is solved' => 'counters class 2',
             (bool) preg_match('/^there are (\w+) (colors among .+)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($count = self::quantity("the number of {$m[2]}")) !== null => "counts {$n} {$count}",
@@ -221,6 +235,7 @@ trait ConditionText
             (bool) preg_match('/^you have (\w+) or more unspent mana$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} pool any",
             (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
             (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
+            $text === "you've drawn more than one card this turn" => 'drawn 2',
             (bool) preg_match("/^you(?:'ve)? gained (\w+) or more life this turn$/", $text, $m) => $with('gained', $m[1]),
             (bool) preg_match('/^(\w+) or more creatures died this turn$/', $text, $m) => $with('died', $m[1]),
             (bool) preg_match('/^(\w+) or more cards are in your graveyard$/', $text, $m) => $with('graveyard', $m[1]),
@@ -419,7 +434,7 @@ trait ConditionText
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If that creature wasn't dealt damage this turn, …`
-            (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
+            (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
             // `… if it entered from your graveyard or you cast it from your graveyard`
             (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?<of>a|your) (?<there>graveyard|exile))$/", $text, $m)
                 => ['permanent that entered or was cast from '.($m['of'] ?? $m['whose']).' '.($m['there'] ?? $m['zone']), false],
@@ -517,6 +532,9 @@ trait ConditionText
      */
     private static function turnCondition(string $text): ?string
     {
+        // `CARDNAME or another artifact entered …`: it is one itself.
+        $text = (string) preg_replace_callback('/^CARDNAME or another (?=(\w+) entered )/', fn (array $m) => preg_match('/^[aeiou]/i', $m[1]) ? 'an ' : 'a ', $text);
+        $text = (string) preg_replace('/^the number of (.+?) you(?:\'ve)? sacrificed this turn is (\w+ or more)$/', 'you sacrificed $2 $1 this turn', $text);
         $text = (string) preg_replace(
             ['/^(an?|\w+ or more) (\w+) entered the battlefield face down under your control this turn$/', "/^you've /", '/^you had (.+) enter the battlefield under your control this turn$/', '/^an opponent had (.+) enter the battlefield under their control this turn$/', '/^a permanent you controlled left the battlefield this turn$/'],
             ['$1 face-down $2 entered the battlefield under your control this turn', 'you ', '$1 entered the battlefield under your control this turn', '$1 entered the battlefield under an opponent\'s control this turn', 'a permanent left the battlefield under your control this turn'],
@@ -542,6 +560,11 @@ trait ConditionText
             (bool) preg_match("/^".self::MANY."(?<what>.+) was (?:returned to|put into) your hand from the battlefield this turn$/", $text, $m) => ['you', 'returned'],
             (bool) preg_match("/^".self::MANY."(?<what>.+) died under an opponent's control this turn$/", $text, $m) => ['opp', 'buried'],
             (bool) preg_match('/^(?<who>you|an opponent) cast '.self::MANY.'(?:(?<what>.+) )?spells? (?<with>with mana value \d+ or (?:greater|less)) this turn$/', $text, $m) => [$m['who'] === 'you' ? 'you' : 'opp', 'cast'],
+            (bool) preg_match('/^(?<who>a player|an opponent) discarded '.self::MANY.'(?:(?<what>.+) )?cards? this turn$/', $text, $m) => [$m['who'] === 'a player' ? 'any' : 'opp', 'discarded'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) was put into your graveyard from the battlefield this turn$/', $text, $m) => ['you', 'wrecked'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+?) (?<whose>you|an opponent) controlled was dealt excess damage this turn$/', $text, $m) => [$m['whose'] === 'you' ? 'you' : 'opp', 'overkilled'],
+            // `a +1/+1 counter was put on a permanent under your control this turn`: whoever put it there.
+            (bool) preg_match('/^(?:an?|one or more) (?:(?<kind>[+-]1\/[+-]1|[a-z]+) )?counters? (?:was|were) put on '.self::MANY.'(?<what>.+) under your control this turn$/', $text, $m) => ['you', 'got'.($m['kind'] === '' ? '' : ":{$m['kind']}")],
             // `you put one or more +1/+1 counters on a creature this turn`
             (bool) preg_match('/^you put (?:an?|one or more) (?:(?<kind>[+-]1\/[+-]1|[a-z]+) )?counters? on '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'countered'.($m['kind'] === '' ? '' : ":{$m['kind']}")],
             (bool) preg_match('/^(?<who>you|an opponent) cast '.self::MANY.'(?:(?<what>.+) )?spells? this turn$/', $text, $m) => [$m['who'] === 'you' ? 'you' : 'opp', 'cast'],

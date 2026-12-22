@@ -56,6 +56,12 @@ trait CompoundText
             return [];
         }
         $ways = [];
+        // `Return CARDNAME and target land card from your graveyard to the battlefield`: where to is said of both.
+        if (preg_match("/^(?<does>return|put) (?<one>(?!.* (?:to|on|into) )\S.*?) and (?<other>(?:each|all|target|the|another) .+?) (?<where>(?:to|on|into) (?:(?:their|its) owners?'s? (?:hands?|library|libraries)|(?:top|the bottom) of (?:their|its) owners?'s? librar(?:y|ies)|the battlefield)\b.*)$/i", $sentence, $m)) {
+            $from = $m['one'] === 'CARDNAME' && preg_match('/ from your graveyard$/', $m['other']) ? ' from your graveyard' : '';
+            $its = (string) preg_replace(["/^((?:to|on|into)(?: (?:top|the bottom) of)?) their owners' /", '/\bhands\b/', '/\blibraries\b/', '/, then those players shuffle$/'], ["$1 its owner's ", 'hand', 'library', ''], $m['where']);
+            $ways[] = "{$m['does']} {$m['one']}{$from} {$its}. {$m['does']} {$m['other']} {$m['where']}";
+        }
         preg_match_all('/,? (?:and then|then|and) |, /', $sentence, $joints, PREG_OFFSET_CAPTURE);
         foreach ($joints[0] as [$joint, $at]) {
             $first = substr($sentence, 0, $at);
@@ -86,6 +92,14 @@ trait CompoundText
     private static function secondParts(string $first, string $second): array
     {
         $second = self::thatManyDone($second, $first) ?? $second;
+        // `Untap CARDNAME and remove it from combat`
+        if (preg_match('/^\w+ CARDNAME$/', $first)) {
+            $second = (string) preg_replace('/^remove it (?=from combat$)/', 'remove CARDNAME ', $second);
+        }
+        // `Exile CARDNAME and target permanent`, `destroy it and all creatures it blocked`: the same is done to both.
+        if (preg_match('/^(destroy|exile|tap|untap|sacrifice|goad) \S/i', $first, $m) && preg_match('/^(?:each|all|(?:up to one |another )?(?:other )?target|CARDNAME|it|that creature)\b/', $second)) {
+            return [$second, "{$m[1]} {$second}"];
+        }
         // `Draw cards equal to the sacrificed creature's power, then gain life equal to its toughness`.
         if (preg_match("/ (the sacrificed \\w+'s) (?:power|toughness|mana value)$/", $first, $m)) {
             $second = (string) preg_replace('/\bits (?=power|toughness|mana value)/', "{$m[1]} ", $second);

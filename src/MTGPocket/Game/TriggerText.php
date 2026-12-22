@@ -532,8 +532,9 @@ trait TriggerText
             }
             if ($options['player'] ?? false) {
                 // `At the beginning of each opponent's upkeep, if that player has no cards in hand, …`: with two players, the opponent.
-                if (in_array($event, ['opponent_upkeep', 'opponent_end_step'], true) && str_starts_with($text, 'if that player ')
-                    && ($found = self::describedIf('if an opponent '.substr($text, strlen('if that player ')))) !== null) {
+                // `Whenever a land enters under an opponent's control, if that player had another land enter …`
+                if (str_starts_with($text, 'if ') && (str_starts_with($event, 'opponent_') || ! str_starts_with($text, 'if that player '))
+                    && ($found = self::describedIf((string) preg_replace('/^if that player /', 'if an opponent ', $text))) !== null) {
                     [$extra['if'], $text] = $found;
                 }
                 // `Whenever an opponent draws a card, they lose 1 life.`
@@ -1084,6 +1085,8 @@ trait TriggerText
             if (preg_match('/^if (CARDNAME(?! enter)|(?:enchanted|equipped) (?:creature|permanent|land|artifact))\b/', $text, $named) && ! str_contains($text, 'target')) {
                 $found[1] = self::foundCards($found[1]);
                 $found[1] = (string) preg_replace('/\b(?:it|that (?:creature|permanent|land|artifact))\b/', $named[1], $found[1]);
+                // `… put a velocity counter on it. Then if it has two or more velocity counters on it, …`
+                $found[1] = (string) preg_replace("/(\bif {$named[1]} has [^,.]* counters on ){$named[1]}(?=,)/", '$1it', $found[1]);
             }
             [$if, $text] = $found;
         } elseif (self::effects($text) === null && preg_match("/^if (it's night|it's day|you cast it|you cast it from your hand), (.+)$/", $text, $match)
@@ -1178,7 +1181,8 @@ trait TriggerText
         }
         // `Whenever another creature you control enters, that creature fights …`; see FightText.
         if ($entering) {
-            $text = (string) preg_replace(['/(^| and )that creature fights /', '/(^| and )that creature (deals (?:twice )?damage equal to )(?:its|THAT\'s) power to /'], ['$1THATONE fights ', '$1THATONE $2its power to '], $text);
+            $text = (string) preg_replace('/\b(remove )(?:that creature|it)(?= from combat\b)/', '$1THATONE', $text);
+            $text = (string) preg_replace(['/(\btarget creature[^.,]*? blocks? )(?:it|that creature)(?= this (?:turn|combat) if able)/', '/(^| and )that creature fights /', '/(^| and )that creature (deals (?:twice )?damage equal to )(?:its|THAT\'s) power to /'], ['$1THATONE', '$1THATONE fights ', '$1THATONE $2its power to '], $text);
         }
         // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`
         if ($event === 'one:hurt' && ! str_contains($text, ' this way')) {

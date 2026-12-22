@@ -124,10 +124,10 @@ trait PlayText
         return $sentences;
     }
 
-    /** Says whose mana value or card types a spell to cast is held against, where no description said it; see DescribedText. */
+    /** Says whose mana value or card types a spell to cast is held against, or whom creatures block, where no description said it; see DescribedText. */
     private static function castCounted(array $read, CardDefinition $card): array
     {
-        if (! preg_match('/"filter":"[^"]*_#(?:event|lesser),/', (string) json_encode([$read['triggered'], $read['activated'], $read['effects'], $read['modes']]))) {
+        if (! preg_match('/"filter":"[^"]*_#(?:event|lesser),|_#(?:it|event),foes,/', (string) json_encode([$read['triggered'], $read['activated'], $read['effects'], $read['modes']]))) {
             return $read;
         }
 

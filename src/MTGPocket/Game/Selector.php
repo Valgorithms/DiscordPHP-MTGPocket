@@ -511,6 +511,19 @@ final class Selector
     }
 
     /**
+     * Whether an object is one of those a term `one_is_…` names, each by its id.
+     *
+     * @param int    $id
+     * @param string $term Such as `one_is_12+15`; 0 is none.
+     *
+     * @return bool
+     */
+    public static function isOneOf(int $id, string $term): bool
+    {
+        return str_starts_with($term, 'one_is_') && in_array((string) $id, explode('+', substr($term, 7)), true);
+    }
+
+    /**
      * Whether a card is what a term about a choice asks for, once that is made:
      * `kind_is_Elf`, `kind_is_Artifact`, `hued_is_W`, `parity_is_Odd`.
      */

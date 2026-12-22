@@ -143,6 +143,17 @@ trait Quantities
             if ($source === null || $x === null && preg_match('/\bx\b/', $count)) {
                 return null;
             }
+            // `creatures blocking it`: which ones they are; see CombatText::facing().
+            if (preg_match('/^(self|host|target|\d+) foes (\w+) (\w+)$/', $count, $m)) {
+                $id = match ($m[1]) {
+                    'self' => $source->id,
+                    'host' => $source->attachedTo,
+                    'target' => explode(':', (string) $target)[1] ?? null,
+                    default => $m[1],
+                };
+
+                return implode('+', $this->foes((int) $id, $m[2], $m[3])) ?: '0';
+            }
             if (str_starts_with($count, 'types ')) {
                 return (string) array_reduce($this->among('exile', 'with', '{any}', $controller, $source, fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target), fn (int $all, GameObject $card) => $all | Selector::typesNumber($card->printed()), 0);
             }
@@ -364,7 +375,7 @@ trait Quantities
         if ($where === 'exile') {
             return $this->exiledCards("{$who} {$kind}", $source, $controller, (int) explode(':', (string) $which('self'))[2]);
         }
-        $selector = Selector::described($this->countedOut($kind, $source, $controller)) ?? 'none';
+        $selector = Selector::described($this->countedOut($kind, $source, $controller, target: $which('target'))) ?? 'none';
         $seats = $this->seatsOf($who, $controller, $which);
         if ($where === 'grave') {
             $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $this->players[$seat]->graveyard, $seats)));
@@ -523,6 +534,8 @@ trait Quantities
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
+            // `4 or more damage was dealt to it this turn`
+            'harmed' => array_sum(array_map(fn (array $fact) => $fact[0] === "harm {$object->id}" ? $fact[2] : 0, $this->happened)),
             'seat' => $object->lastKnownDamage[(int) $incarnation]['object']['controller'] ?? $object->controller,
             default => str_starts_with($statistic, 'spent') ? GameObject::manaSpent($object->spent, $statistic) : 0,
         };
@@ -567,7 +580,7 @@ trait Quantities
             if (! is_array($effect)) {
                 continue;
             }
-            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], (string) $this->statistic($m[1], $one), $count) : null);
+            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], $m[1] === 'foes' ? explode(':', $one)[1].' foes' : (string) $this->statistic($m[1], $one), $count) : null);
             $effect = array_map(fn ($value) => is_string($value) ? $known($value) : $value, $effect);
             // `if its power is 3 or greater`: which one that is; but `did sacrificed {…}` counts what was done.
             foreach (['ifCondition', 'insteadIf'] as $if) {

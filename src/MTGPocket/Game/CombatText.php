@@ -35,6 +35,32 @@ trait CombatText
     /** What a keyword about combat starts with; none of them changes what a description asks for. */
     public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|untargetable |can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block|assigns toughness|assigns as unblocked)/';
 
+    /**
+     * ` blocking or blocked by CARDNAME`, ` that blocked it this turn`, ` it blocked this combat`: which creatures
+     * those are is the count `WHO foes HOW WHEN`; see Combat::foes(). Who `it` is, is said by DescribedText::countedFor().
+     *
+     * @return array{0: string[], 1: int, 2: bool}|null As for ObjectText::limit().
+     */
+    public static function facing(string $text): ?array
+    {
+        $who = '(?<who>CARDNAME|it|that creature|(?<host>enchanted|equipped) creature)';
+        $when = 'this (?<when>turn|combat)(?![\w\'-])';
+        [$how, $m] = match (true) {
+            (bool) preg_match("/^(?: that(?:'s| is|'re| are))? (?<how>blocking or blocked by|blocking|blocked by) {$who}(?![\w'-])/", $text, $m) => [$m['how'], $m],
+            (bool) preg_match("/^ that (?<how>blocked or (?:was|were) blocked by|blocked|(?:was|were) blocked by) {$who} {$when}/", $text, $m) => [$m['how'], $m],
+            // `each creature it blocked this combat`
+            (bool) preg_match("/^ {$who} blocked {$when}/", $text, $m) => ['blocked by', $m],
+            default => ['', []],
+        };
+        if ($how === '') {
+            return null;
+        }
+        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : 'blocking');
+        $who = ($m['host'] ?? '') !== '' ? 'host' : ['CARDNAME' => 'self', 'it' => 'it'][$m['who']] ?? 'event';
+
+        return [[Selector::counted('one_is', "{$who} foes {$how} ".($m['when'] ?? 'now'))], strlen($m[0]), true];
+    }
+
     /** How a phrase about combat starts. */
     private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of)\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
 
