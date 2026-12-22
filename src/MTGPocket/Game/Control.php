@@ -29,7 +29,7 @@ trait Control
      *
      * @param GameObject      $object
      * @param int             $seat
-     * @param string          $until       `turn`, `next turn` (the end of that player's), `always`, or as long as `by` is under that player's control (`controls`), on the battlefield (`stays`) or tapped (`tapped`).
+     * @param string          $until       `turn`, `next turn` (the end of that player's), `always`, as long as it is something itself (`while {selector}`), or as long as `by` is under that player's control (`controls`), on the battlefield (`stays`) or tapped (`tapped`).
      * @param GameObject|null $by          What it comes from, for the last three.
      * @param int|null        $incarnation Of `by`, as the ability was put on the stack.
      *
@@ -64,11 +64,16 @@ trait Control
         if (in_array($effect['until'], ['turn', 'next turn', 'always'], true)) {
             return true;
         }
+        // `for as long as that creature is enchanted`
+        if (str_starts_with($effect['until'], 'while ')) {
+            return $this->selects($object, Selector::described(substr($effect['until'], 6)), $effect['seat'], $object);
+        }
         $by = $this->objects[$effect['by']] ?? null;
 
         return $by !== null && $by->zone === GameObject::BATTLEFIELD && $by->incarnation === $effect['incarnation'] && match ($effect['until']) {
             'aura' => $by->attachedTo === $object->id,
             'controls' => $by->controller === $effect['seat'],
+            'controls tapped' => $by->controller === $effect['seat'] && $by->tapped,
             'tapped' => $by->tapped,
             default => true,
         };
@@ -146,6 +151,10 @@ trait Control
         $this->removeFromCombat($object);
         $object->controller = $seat;
         $object->sick = true;
+        if (! $back) {
+            $this->happens('taken', $seat, $object);
+        }
+        $this->tell('one:handed', $seat, $object);
         $this->log($back ? "{$object->name()} returns to {$this->players[$seat]->name}'s control." : "{$this->players[$seat]->name} gains control of {$object->name()}{$howLong}.");
     }
 }

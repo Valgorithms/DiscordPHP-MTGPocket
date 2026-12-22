@@ -130,7 +130,7 @@ trait OtherwiseText
             $text = (string) preg_replace('/(?<=\b[Ii]f )([^,.]*? spent to cast )that spell\b/', '$1PRIOR', $text);
         }
 
-        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the) [^.]+?|it\'s [^.]+?)(?=, |[.]|$)/', function (array $m) use ($who): string {
+        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the) [^.]+?|it\'s [^.]+?)(?=, | or if |[.]|$)/', function (array $m) use ($who): string {
             $what = self::aboutIt($m['if']);
 
             // `… if it's an instant card`: the card it is now, not the face-down creature it was.
@@ -176,10 +176,10 @@ trait OtherwiseText
     {
         $last = $effects[array_key_last($effects) ?? -1] ?? null;
         // `You may exile target creature. If you do, …`: choosing the target is choosing to.
-        if ($last === null || self::isFreeChoice($last) || ($last['may'] ?? false) || in_array($last['type'], ['exile', 'bounce'], true) && isset($last['target']) && $last['target'][0] !== '?' || ! preg_match("/^If you (?<not>do|don't), (?<does>.+)$/s", $sentence, $m)) {
+        if ($last === null || self::isFreeChoice($last) || ($last['may'] ?? false) || in_array($last['type'], ['exile', 'bounce'], true) && isset($last['target']) && $last['target'][0] !== '?' || ! preg_match("/^If (?:you|(?<they>they)) (?<not>do|don't), (?<does>.+)$/s", $sentence, $m) || $m['they'] !== '' && $last['type'] !== 'control') {
             return null;
         }
-        $deed = ['sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
+        $deed = ['control' => 'taken', 'exchange' => 'taken', 'sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
         if ($m['not'] === 'do') {
             return $deed === null || isset($last['ifCondition']) ? null : "If done: {$deed}, {$m['does']}";
         }

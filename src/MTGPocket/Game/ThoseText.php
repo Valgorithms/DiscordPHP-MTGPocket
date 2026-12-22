@@ -28,7 +28,7 @@ namespace MTGPocket\Game;
 trait ThoseText
 {
     /** What the engine writes down each object of, when it does it to a group. */
-    private const array GROUPED = ['pump', 'counters', 'tap', 'untap', 'control'];
+    private const array GROUPED = ['pump', 'counters', 'tap', 'untap', 'control', 'exchange'];
 
     /** What puts something onto the battlefield without aiming at a permanent. */
     private const array MADE = ['token', 'copy_token', 'reanimate', 'from_hand', 'populate'];
@@ -94,7 +94,7 @@ trait ThoseText
         if (in_array($last['type'], self::MADE, true)) {
             return ($last['to'] ?? 'battlefield') === 'battlefield' ? 'those' : null;
         }
-        if (in_array($last['type'], self::GROUPED, true) && (isset($last['all']) || isset($last['each']))) {
+        if (in_array($last['type'], self::GROUPED, true) && (isset($last['all']) || isset($last['each']) || isset($last['every']))) {
             return 'group';
         }
         // `Up to two target creatures …`: the same done to each.

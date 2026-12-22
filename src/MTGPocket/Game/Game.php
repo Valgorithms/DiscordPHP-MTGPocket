@@ -4325,7 +4325,7 @@ final class Game
     /** An effect whose own target its condition is about, as `aimed {selector}`; see InsteadText. */
     private function askingItsTarget(array $effect, ?string $target): array
     {
-        return $target === null || ! str_contains($effect['ifCondition'] ?? '', 'aimed ') ? $effect : $this->telling([$effect], 'aimed', $this->objectOf($target))[0];
+        return $target === null || ! preg_match('/\baimed[ ,]/', $effect['ifCondition'] ?? '') ? $effect : $this->telling([$effect], 'aimed', $this->objectOf($target))[0];
     }
 
     /**
@@ -9896,6 +9896,10 @@ final class Game
             if ($object->faceDown && ! $object->definition()->isToken()) {
                 // Everyone sees what it was (rule 708.9).
                 $this->log("The face-down creature that left was {$object->printed()->name}.");
+            }
+            // `Destroy target creature. You gain control of all Equipment that were attached to it.`; see Combat::foes().
+            foreach ($object->zone === GameObject::BATTLEFIELD ? $this->foes($object->id, 'attached', 'now') : [] as $gear) {
+                $this->happens("worn by {$object->id}", $this->objects[$gear]->controller, $this->objects[$gear]);
             }
             $this->happens('left', $controller, $object);
             if ($toGraveyard) {

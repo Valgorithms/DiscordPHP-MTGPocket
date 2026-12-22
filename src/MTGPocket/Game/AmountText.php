@@ -56,6 +56,7 @@ trait AmountText
         'the lowest life total among all players' => 'lives least all',
         'your speed' => 'speed',
         'the amount of life you gained this turn' => 'gained',
+        'the amount of life you lost this way' => 'way lost_life you',
         "the amount of life you've gained this turn" => 'gained',
         'the amount of mana spent to cast CARDNAME' => 'self spent',
         'the amount of mana spent to cast that spell' => 'its:spell spent',
@@ -74,7 +75,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked'];
+    private const array DEEDS_DONE = ['taken' => 'taken', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -288,6 +289,10 @@ trait AmountText
         if (preg_match('/^(cards?) (you own in exile and )?in your graveyard( that .+)$/', $text, $m) && ($read = ObjectText::read($m[1].$m[3], true)) !== null && $read['rest'] === '' && ! preg_match(self::LIVE, $read['selector'])) {
             return ($m[2] === '' ? '' : "exile you {{$read['selector']}} + ")."grave you {{$read['selector']}}";
         }
+        // `permanents you own that your opponents control`
+        if (preg_match('/^(.+?) you own that (your opponents control)$/', $text, $m)) {
+            return ($all = self::countOf("{$m[1]} {$m[2]}")) === null ? null : substr($all, 0, -1).'&owned}';
+        }
         if (str_contains($text, 'exile')) {
             // `instant and sorcery cards you own in exile and in your graveyard`
             if (preg_match('/^(.+?) you own in exile and in your graveyard$/', $text, $m)) {
@@ -441,6 +446,7 @@ trait AmountText
                 (bool) preg_match('/^(.*\b(?:gains?|loses?)) life$/i', $m[1], $does) => "{$does[1]} X life",
                 (bool) preg_match('/^(.*\b(?:draws?|mills?|discards?)) cards$/i', $m[1], $does) => "{$does[1]} X cards",
                 (bool) preg_match('/^(.+) a number of (.+)$/', $m[1], $does) => "{$does[1]} X {$does[2]}",
+                (bool) preg_match('/^(.*\bget) an amount of \{E\}$/', $m[1], $does) => "{$does[1]} X {E}",
                 default => null,
             };
 

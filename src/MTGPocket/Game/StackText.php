@@ -376,6 +376,12 @@ trait StackText
 
             return true;
         }
+        // `Gain control of target noncreature spell. You may choose new targets for it.`
+        if ($effects[$last]['type'] === 'control' && str_starts_with($effects[$last]['target'] ?? '', 'spell{') && preg_match('/^You may choose new targets for (?:it|that spell)$/', $sentence)) {
+            $effects[] = ['type' => 'retarget', 'sameTarget' => true];
+
+            return true;
+        }
         // `If a permanent's ability is countered this way, that permanent loses all abilities …`: what the countered ability was of; see effectCounter().
         if ($effects[$last]['type'] === 'counter' && preg_match("/^(?:If (?:a permanent's ability|an ability of an? (?<of>.+)) is countered this way, )?that permanent gains? (?<rule>".self::RULED.') until end of turn$/i', $sentence, $m)) {
             $of = ($m['of'] ?? '') === '' ? null : self::permanentsNamed($m['of']);

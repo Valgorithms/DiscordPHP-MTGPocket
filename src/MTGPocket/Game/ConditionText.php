@@ -120,6 +120,7 @@ trait ConditionText
         'you descended this turn' => 'happened you descended - 1 {any}',
         'you control the creature with the greatest power or tied for the greatest power' => 'greatest power',
         'you control a creature with the greatest power among creatures on the battlefield' => 'greatest power',
+        'you control each creature on the battlefield with the greatest power' => 'counts 1 most power you {creature} less most power opp {creature}',
         'you control a creature with the greatest toughness among creatures on the battlefield' => 'greatest toughness',
         'you control the creature with the greatest toughness or tied for the greatest toughness' => 'greatest toughness',
         'you control a creature with a +1/+1 counter on it' => 'controls {creature&counter:+1/+1}',
@@ -211,6 +212,9 @@ trait ConditionText
             (bool) preg_match('/^this ability has resolved (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times resolved @",
             (bool) preg_match('/^this ability has been activated (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times activated @",
             (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked) this combat$/', $text, $m) => 'self {'.implode('|', array_map(fn (string $did) => "did:{$did}:combat", explode(' or ', $m[1]))).'}',
+            // Two players: one of them does, unless it is as much; see ControlText.
+            (bool) preg_match('/^a player (has|controls) more (.+) than (?:another|each other) player$/', $text, $m) => ($most = self::mostOf(($m[1] === 'has' ? 'who has the most ' : 'who controls the most ').$m[2])) === null ? null : "counts 1 {$most[0]} versus {$most[1]}",
+            $text === 'two or more players are tied for lowest life total' => 'NOT counts 1 lives most you versus lives most opp',
             // From exile, lands and spells alike.
             (bool) preg_match("/^you (played|didn't play) a card from exile this turn$/", $text, $m) => $m[1] === 'played' ? 'happened you played_exile - 1 {any} OR happened you cast_exile - 1 {any}'
                 : 'NOT happened you played_exile - 1 {any} AND NOT happened you cast_exile - 1 {any}',

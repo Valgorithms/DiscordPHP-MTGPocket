@@ -327,13 +327,18 @@ trait DescribedText
             $x = $x || preg_match('/"type":"top","how":"\w+","(?:count":|until":\{[^{}]*"count":)\{"xIs"/', (string) json_encode($part)) === 1;
             $gives = preg_match('/"fodder"|"do":"sacrifice"|"cost":"sacrifice |"additionalCost":"/', (string) json_encode($part)) === 1;
             array_walk_recursive($part, function (&$value, string|int $key) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): void {
-                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $key, $about, $x, $many, $itself, $gives, $names, $targets): string {
+                $else = is_string($value) && str_starts_with($value, 'ELSE ');
+                $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use ($else, &$clear, $key, $about, $x, $many, $itself, $gives, $names, $targets): string {
                     $count = $count === 'that named' ? ($names ? 'names chosen' : 'event named') : $count;
                     if ($targets && preg_match('/^event (?:named|types|kins|hues|lands|foes .+)$/', $count)) {
                         // What is targeted is chosen before anything is known of another target.
                         $clear = $clear && $key !== 'target';
 
                         return 'target '.substr($count, 6);
+                    }
+                    // `Gain control of target creature until end of turn. If you control a Villain with greater mana value than that creature, …`
+                    if ($targets && $key === 'ifCondition' && preg_match('/\bevent (?:power|toughness|mv)$/', $count)) {
+                        return str_replace('event ', $else ? 'aimed ' : 'prior ', $count);
                     }
                     // `creatures blocking it`: what the trigger is about, the target before, or else the card itself.
                     if (str_starts_with($count, 'it foes ')) {
@@ -477,7 +482,7 @@ trait DescribedText
         $card = "(?:sub:|subtype_)?{$name}";
         $standIn = "sub:{$name}\\|changeling";
         $kept = match (true) {
-            in_array($key, ['if', 'ifCondition'], true) => "/^((?:opp_|no_)?controls(?:_others?)? )(?:{$name}|\\{{$standIn}\\})((?:_\\d+)?)$/",
+            in_array($key, ['if', 'ifCondition'], true) => "/^((?:ELSE )?(?:opp_|no_)?controls(?:_others?)? )(?:{$name}|\\{{$standIn}\\})((?:_\\d+)?)$/",
             $key === 'fodder' => "/^((?:any|other) ){$name}()$/",
             $key === 'cost' => "/^(sacrifice ){$card}()$/",
             // Cards in a graveyard, or permanents.
