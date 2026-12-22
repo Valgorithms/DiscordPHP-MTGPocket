@@ -554,6 +554,9 @@ trait AmountText
             $text = (string) preg_replace('/\bthe (power|toughness|mana value) of the creature that died\b/', "THAT's $1", $text);
         }
         if (preg_match(self::ABOUT_SPELL, $event) && ! str_contains($text, 'target spell')) {
+            $text = (string) preg_replace('/\b((?:or more|no|no colored|colors of) mana (?:was|were) spent to cast )(?:that spell|it)\b/', '$1THAT', $text);
+            // `…, if no mana was spent to cast it, counter that spell`: asked as it resolves, of what cannot change.
+            $text = str_starts_with($text, 'if ') && str_contains($text, ' spent to cast THAT, ') ? ucfirst($text) : $text;
             $text = str_replace(["that spell's mana value", "where X is the spell's mana value", 'mana spent to cast that spell'], ["THAT's mana value", "where X is THAT's mana value", 'mana spent to cast THAT'], $text);
         }
         // `add that much {R}. Until end of turn, you don't lose this mana …`: the amount is in the first of them.
@@ -572,7 +575,7 @@ trait AmountText
     private const string ABOUT_ONE = '/^(?:one:(?!cast|activated)\w+|creature_(?:enters_other|attacks|attacks_other|attacks_alone|blocks|becomes_blocked|combat_damage|combat_damage_other|dies_other|dies_any|becomes_tapped)|any_creature_attacks|attached_\w+|permanent_(?:becomes_untapped|enters_yours|enters_any|enters_opponent|turned_face_up|leaves_yours|to_graveyard_yours|to_graveyard_any)|any_creature_enters|opponent_creature_enters|opponent_creature_attacks|subtype_enters|attached_\w+|enchanted_dies|damaged_dies|counters?_put|(?:you|opponent|player)_sacrifices?|artifact_to_graveyard(?:_any)?)$/';
 
     /** Events that are the casting of a spell. */
-    private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|heroic_any|cast_targets_opponent_creature)$/';
+    private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
     private const array ABOUT_AMOUNT = ['did:gained', 'did:lost', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',

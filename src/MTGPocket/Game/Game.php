@@ -1317,7 +1317,7 @@ final class Game
             $disturb = isset($card->altCosts['disturb']) && $card->back !== null && ! $card->back->isAura();
             foreach (['mh' => isset($card->altCosts['mayhem']), 'hz' => isset($card->altCosts['harmonize']), 'es' => isset($card->altCosts['escape']), 'js' => in_array('jump-start', $card->keywords, true), 'rt' => in_array('retrace', $card->keywords, true), 'db' => $disturb] as $code => $has) {
                 foreach ($has ? self::castWays($card, false) : [] as $how) {
-                    if (! preg_match('/kick|dash|evoke|warp|morph|bestow|bargain|evidence|blitz|buyback|awaken|freerunning|surge|spectacle|cleave|mastery|webslinging|mutate/', $how) && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
+                    if (! preg_match('/kick|dash|evoke|warp|morph|bestow|bargain|evidence|team|blitz|buyback|awaken|freerunning|surge|spectacle|cleave|mastery|webslinging|mutate/', $how) && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
                         $plays[] = ['id' => $id, 'how' => $how];
                     }
                 }
@@ -1426,6 +1426,9 @@ final class Game
             if (isset($card->altCosts['gift'])) {
                 $ways[] = implode(',', [...$base, 'gift']);
             }
+            if (isset($card->altCosts['teamwork']) && $card->modes === []) {
+                $ways[] = implode(',', [...$base, 'team']);
+            }
             if (isset($card->altCosts['evidence'])) {
                 $ways[] = implode(',', [...$base, 'evidence']);
             }
@@ -1464,11 +1467,11 @@ final class Game
      *
      * @throws GameException When it is not a way to cast a spell.
      *
-     * @return array{modes: int[], kicked: bool, flashback: bool, faceDown: bool, rebound: bool, bestowed: bool, alt: string, exiled: string, entwined: bool, grave: string, bargained: bool, casualty: bool, buyback: bool, conspire: bool, kicks: int, gifted: bool, evidence: bool, splice: int[], face: string}
+     * @return array{modes: int[], kicked: bool, flashback: bool, faceDown: bool, rebound: bool, bestowed: bool, alt: string, exiled: string, entwined: bool, grave: string, bargained: bool, casualty: bool, buyback: bool, conspire: bool, kicks: int, gifted: bool, evidence: bool, team: bool, splice: int[], face: string}
      */
     public static function castOptions(string|array $how): array
     {
-        $options = ['modes' => [], 'kicked' => false, 'flashback' => false, 'faceDown' => false, 'rebound' => false, 'bestowed' => false, 'alt' => '', 'exiled' => '', 'entwined' => false, 'grave' => '', 'bargained' => false, 'casualty' => false, 'buyback' => false, 'conspire' => false, 'kicks' => 0, 'gifted' => false, 'evidence' => false, 'splice' => [], 'face' => ''];
+        $options = ['modes' => [], 'kicked' => false, 'flashback' => false, 'faceDown' => false, 'rebound' => false, 'bestowed' => false, 'alt' => '', 'exiled' => '', 'entwined' => false, 'grave' => '', 'bargained' => false, 'casualty' => false, 'buyback' => false, 'conspire' => false, 'kicks' => 0, 'gifted' => false, 'evidence' => false, 'team' => false, 'splice' => [], 'face' => ''];
         if (is_array($how)) {
             return array_intersect_key($how, $options) + $options;
         }
@@ -1499,6 +1502,9 @@ final class Game
             } elseif ($part === 'gift') {
                 // Gift (rule 702.174): promised to an opponent; "if the gift was promised" reads as kicked.
                 $options['kicked'] = $options['gifted'] = true;
+            } elseif ($part === 'team') {
+                // Teamwork on a spell without modes: "if it was cast using teamwork" reads as kicked.
+                $options['kicked'] = $options['team'] = true;
             } elseif ($part === 'evidence') {
                 // Collect evidence (rule 701.59): exile cards with enough total mana value from your graveyard; reads as kicked.
                 $options['kicked'] = $options['evidence'] = true;
@@ -1792,7 +1798,7 @@ final class Game
         if ($options['evidence'] && (! isset($card->altCosts['evidence']) || $this->evidence($seat, $id, (int) $card->altCosts['evidence']) === null)) {
             return "{$card->name} cannot collect evidence now.";
         }
-        if ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && $card->kicker === null) {
+        if ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && ! $options['team'] && $card->kicker === null) {
             return "{$card->name} has no kicker.";
         }
         if ($options['gifted'] && ! isset($card->altCosts['gift'])) {
@@ -1844,7 +1850,10 @@ final class Game
         if ($options['entwined'] && ($card->entwine === null || array_values(array_unique(array_map('intval', $options['modes']))) !== array_keys($card->modes))) {
             return "{$card->name} has no entwine.";
         }
-        if ($options['entwined'] && isset($card->altCosts['teamwork']) && $this->teamworkFodder($seat, (int) $card->altCosts['teamwork']) === null) {
+        if ($options['team'] && ! isset($card->altCosts['teamwork'])) {
+            return "{$card->name} has no teamwork.";
+        }
+        if (($options['entwined'] || $options['team']) && isset($card->altCosts['teamwork']) && $this->teamworkFodder($seat, (int) $card->altCosts['teamwork']) === null) {
             return "Teamwork needs untapped creatures with total power {$card->altCosts['teamwork']} or more.";
         }
         if ($options['splice'] !== [] && ($why = $this->whyNotSplice($seat, $id, $card, $options)) !== null) {
@@ -2083,7 +2092,7 @@ final class Game
         $card = self::faceOf($card, $how);
         $options = self::castOptions($how);
         // Additional costs: kicker, entwine and each Spree mode's.
-        $more = ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] ? str_repeat((string) $card->kicker, max(1, $options['kicks'])) : '').($options['entwined'] ? (string) $card->entwine : '').($options['buyback'] ? (string) ($card->altCosts['buyback'] ?? '') : '')
+        $more = ($options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && ! $options['team'] ? str_repeat((string) $card->kicker, max(1, $options['kicks'])) : '').($options['entwined'] ? (string) $card->entwine : '').($options['buyback'] ? (string) ($card->altCosts['buyback'] ?? '') : '')
             .implode('', array_map(fn ($mode) => $card->modes[(int) $mode]['cost'] ?? '', $options['modes']))
             .str_repeat((string) ($card->altCosts['escalate'] ?? ''), max(0, count($options['modes']) - 1));
         if ($options['rebound'] || in_array($options['exiled'], ['plot', 'suspended', 'cascade', 'free'], true)) {
@@ -2602,7 +2611,7 @@ final class Game
             $this->log("{$this->players[$seat]->name} sacrifices {$fodder->name()} to bargain.");
             $this->sacrifice($fodder);
         }
-        if ($options['entwined'] && isset($card->altCosts['teamwork']) && ($team = $this->teamworkFodder($seat, (int) $card->altCosts['teamwork'])) !== null) {
+        if (($options['entwined'] || $options['team']) && isset($card->altCosts['teamwork']) && ($team = $this->teamworkFodder($seat, (int) $card->altCosts['teamwork'])) !== null) {
             foreach ($team as $member) {
                 $member->tapped = true;
             }
@@ -2666,6 +2675,9 @@ final class Game
         $object->spent = (string) ($payment['spent'] ?? '');
         $object->kicks = $options['kicked'] ? max(1, (int) $options['kicks']) : 0;
         $object->castX = $x;
+        // How it was cast is asked as a spell resolves, too.
+        $object->castAs = $castAs = implode(' ', array_filter([$castFrom, $options['alt'], $options['exiled'], $options['grave'], $options['flashback'] ? 'flashback' : '', $options['kicks'] > 1 ? "kicked{$options['kicks']}" : '',
+            $this->active === $seat && in_array($this->step, [Step::PrecombatMain, Step::PostcombatMain], true) ? 'main' : '', ...$this->hadAsCast($seat, $object)]));
         if ($items !== []) {
             $this->sacrificedOne = $this->payItems($seat, $object, $items, $card->name);
         }
@@ -2684,7 +2696,7 @@ final class Game
         ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile', 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
             'spent' => $object->spent,
-            'castAs' => implode(' ', array_filter([$castFrom, $options['alt'], $options['exiled'], $options['kicks'] > 1 ? "kicked{$options['kicks']}" : ''])),
+            'castAs' => $castAs,
             'sacrificed' => $sacrificed,
             'exiled' => $this->donePaying($object),
             'paid' => $this->paidDeeds(),
@@ -2708,6 +2720,7 @@ final class Game
             $options['grave'] !== '' ? "from the graveyard ({$options['grave']})" : '',
             $options['bargained'] ? 'bargained' : '',
             $options['evidence'] ? 'collecting evidence' : '',
+            $options['team'] ? 'using teamwork' : '',
             $options['gifted'] ? 'with the gift promised' : '',
             $options['rebound'] ? 'from exile with rebound' : '',
             $options['bestowed'] ? 'bestowed' : '',
@@ -3342,7 +3355,7 @@ final class Game
         // `Whenever an opponent casts a spell, …`
         foreach ($this->watchers() as $permanent) {
             if ($permanent->controller !== $seat) {
-                $this->trigger($permanent, 'opponent_cast', $permanent->controller);
+                $this->trigger($permanent, 'opponent_cast', $permanent->controller, null, $spell->id);
                 $this->trigger($permanent, 'opponent_cast_kind', $permanent->controller, null, $spell->id);
                 // `Whenever an opponent casts their first spell each turn, …`
                 if ($caster->cast <= 2) {
@@ -4100,6 +4113,7 @@ final class Game
                     $dealing = false;
                 }
                 $previous = $legal[$slot] ? $target : null;
+                $effect = $this->askingItsTarget($effect, $previous);
                 // Effects whose target has become illegal are skipped.
                 if (! $legal[$slot++]) {
                     continue;
@@ -4138,11 +4152,31 @@ final class Game
             }
             if (isset($effect['target'])) {
                 $previous = $aim;
+                $effect = $this->askingItsTarget($effect, $aim);
             }
             $steps[] = [$aim === null ? $effect : $this->toWhom($effect, $aim), isset($effect['target']) || ($effect['sameTarget'] ?? false) ? $aim : null];
         }
 
         return $steps;
+    }
+
+    /**
+     * Which of the conditions about what its controller controlled as a spell
+     * was cast hold: `If you controlled a Mount as you cast CARDNAME`.
+     *
+     * @return string[]
+     */
+    private function hadAsCast(int $seat, GameObject $spell): array
+    {
+        preg_match_all('/cast_had \{([^}]*)\}/', (string) json_encode($spell->printed()->effects, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $found, PREG_SET_ORDER);
+
+        return array_values(array_unique(array_map(fn (array $had) => $this->selected(Selector::parse("{$had[1]}&you"), $seat, $spell) === [] ? '' : 'had:'.crc32($had[0]), $found)));
+    }
+
+    /** An effect whose own target its condition is about, as `aimed {selector}`; see InsteadText. */
+    private function askingItsTarget(array $effect, ?string $target): array
+    {
+        return $target === null || ! str_contains($effect['ifCondition'] ?? '', 'aimed ') ? $effect : $this->telling([$effect], 'aimed', $this->objectOf($target))[0];
     }
 
     /**
@@ -4271,11 +4305,11 @@ final class Game
             // `… if it has ten or more point counters on it, remove them all and draw a card`: asked once for all of it.
             $asked = isset($effect['ifCondition']) ? self::knowingX($effect['ifCondition'], (int) $item['x']) : null;
             // There was no target to ask it of.
-            if ($asked !== null && str_contains($asked, 'prior {')) {
+            if ($asked !== null && preg_match('/\b(?:prior|aimed) \{/', $asked) === 1) {
                 continue;
             }
             // `Otherwise, …`: the answer was given, whatever changed since.
-            if ($asked !== null && $asked === 'ELSE '.($item['asked'][0] ?? '')) {
+            if ($asked !== null && isset($item['asked']) && ($asked === "ELSE {$item['asked'][0]}" || $item['asked'][0] === "ELSE {$asked}")) {
                 if ($item['asked'][1]) {
                     continue;
                 }
@@ -5301,6 +5335,10 @@ final class Game
         if (preg_match('/^(o:\d+(?::\d+)?) (\{.+\})$/', $condition, $m)) {
             return $this->wasOrIs($m[1], $m[2], $source);
         }
+        // `poisoned 3 o:5:2 {any}`: the controller of that one.
+        if (preg_match('/^poisoned (\d+) (o:\d+(?::\d+)?) /', $condition, $m)) {
+            return ($this->players[$this->statistic('seat', $m[2])]?->poison ?? 0) >= (int) $m[1];
+        }
         // What this Aura or Equipment is attached to.
         if (preg_match('/^worn (\{.+\})$/', $condition, $m)) {
             $worn = $this->objects[$source->attachedTo ?? -1] ?? null;
@@ -5368,6 +5406,7 @@ final class Game
             'was_kicked' => $source->kicked || $source->kicks > 0,
             // `cast_as madness`: how, or from where; see GameObject::$castAs.
             'cast_as' => in_array((string) $n, explode(' ', $source->castAs), true),
+            'cast_had' => in_array('had:'.crc32($condition), explode(' ', $source->castAs), true),
             'day' => $this->dayNight === 'day',
             'opponent_lost' => array_filter($this->players, fn (GamePlayer $other, int $seat) => $seat !== $controller && $other->lostLifeOnTurn === $this->turn, ARRAY_FILTER_USE_BOTH) !== [],
             'always' => true,

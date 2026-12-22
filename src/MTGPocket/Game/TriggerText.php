@@ -1034,6 +1034,9 @@ trait TriggerText
                 if (! preg_match('/\b(?:top (?:\w+ )?cards?|reveals?|mills?|discards?|search(?:es)?|at random)\b/i', $text)) {
                     $text = self::askingAbout((str_contains($text, 'Otherwise, ') ? self::otherwise($text) : null) ?? $text, 'that');
                 }
+            } elseif (! self::isAboutTarget($text, $text)) {
+                // `CARDNAME deals 1 damage to any target. If that land is a Mountain, …`: the one that entered.
+                $text = self::askingAbout($text, 'that');
             }
             $text = self::foundCards($text);
         }

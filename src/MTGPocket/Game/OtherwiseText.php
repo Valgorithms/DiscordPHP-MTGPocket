@@ -101,6 +101,21 @@ trait OtherwiseText
     }
 
     /**
+     * Whether `that creature` or `it` in a sentence can be the target that was
+     * said before: not `that land` after `any target`.
+     *
+     * @param string $sentence
+     * @param string $before
+     *
+     * @return bool
+     */
+    private static function isAboutTarget(string $sentence, string $before): bool
+    {
+        return ! preg_match('/\b[Ii]f (?:that|the) (land|creature|artifact|enchantment|planeswalker)(?:\'s)? /', $sentence, $m) || str_contains($before, 'chosen')
+            || preg_match("/\\btarget [^.]*\\b(?:{$m[1]}|permanent)s?\\b/i", $before) === 1 || $m[1] !== 'land' && preg_match('/\b(?:any|other) target\b|\btarget \{|\b[Tt]arget [^.]*\b[A-Z]/', $before) === 1;
+    }
+
+    /**
      * What a sentence asks about `it`, with whom that is.
      *
      * @param string $text
@@ -184,7 +199,7 @@ trait OtherwiseText
     private static function underPrior(string $sentence, array $before, array $effects): ?array
     {
         $done = self::whetherDone($sentence, $effects);
-        if ($done === null && array_column($effects, 'target') === [] || in_array('top', array_column($effects, 'type'), true) || preg_match('/\binstead\b/', $sentence)) {
+        if ($done === null && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before))) || in_array('top', array_column($effects, 'type'), true) || preg_match('/\binstead\b/', $sentence)) {
             return null;
         }
         [$does, $if] = self::underCondition(self::askingAbout(ucfirst((string) preg_replace('/^Then (?=if )/', '', $done ?? $sentence)), 'prior'), self::condition(...), 'if') ?? ['', ''];

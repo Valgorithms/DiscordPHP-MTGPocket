@@ -70,6 +70,7 @@ final class TextParser
     use LaterText;
     use ManaText;
     use OtherwiseText;
+    use InsteadText;
     use ThisWayText;
     use RandomText;
     use InGraveyardText;
@@ -449,6 +450,7 @@ final class TextParser
         self::$subtypes = $card->subtypes;
         $lines = self::lines($card);
         $classLevel = 1;
+        $said = [];
         // `Kicker {G} and/or {1}{U}`: read as one kicker paying both, so either kicker's `if it was kicked with its {G} kicker` happens.
         foreach ($lines as $index => $line) {
             if (preg_match('/^Kicker '.self::COST.' and\/or '.self::COST.'$/', $line, $both)) {
@@ -1045,12 +1047,16 @@ final class TextParser
                 } elseif ($sentence === 'Exile CARDNAME') {
                     // The spell goes to exile instead of its owner's graveyard as it finishes resolving.
                     $result['effects'][] = ['type' => 'exile_spell'];
-                } elseif (! self::kickedSentence($sentence, $result) && ! self::modifies($sentence, $result['effects'])) {
+                } elseif (! self::kickedSentence($sentence, $result, $said) && ! self::modifies($sentence, $result['effects'])) {
                     $effects = self::isAboutTop($sentence, $result['effects']) ? null : self::sentenceEffects($sentence);
                     // `Return those cards to the battlefield … at the beginning of the next end step.`, after what an earlier line exiled.
                     if ($effects === null && ($later = self::laterAmong($sentences, $at)) !== null && ! (end($later[0])['self'] ?? false)
                         && ($whole = self::withLater($result['effects'], $later[0], $sentence)) !== null) {
                         [$result['effects'], $effects, $skipTo] = [$whole, [], $later[1]];
+                    }
+                    // `CARDNAME deals 5 damage instead if a creature died this turn.`
+                    if ($effects === null && ($whole = self::insteadUnder($sentence, $said, $result['effects'])) !== null) {
+                        [$result['effects'], $effects] = [$whole, []];
                     }
                     if ($effects === null) {
                         $result['unsupported'][] = $sentence.'.';
@@ -1063,9 +1069,11 @@ final class TextParser
                     [$pointed, $result['unsupported'][]] = [$before, "{$sentence}."];
                 }
                 $result['effects'] = $pointed;
+                $said[] = [$sentence, count($before)];
             }
             if (count($result['unsupported']) > count($soFar['unsupported']) && ($whole = self::wholeSpell($line, $sentences)) !== null && ! self::asksFor($whole, 'sacrificed')) {
                 $result = ['effects' => [...$soFar['effects'], ...$whole]] + $soFar;
+                $said = [];
             }
         }
 
@@ -1217,13 +1225,16 @@ final class TextParser
      * `If this spell was kicked, draw a card.` adds an effect done only
      * when kicked; `… it deals 5 damage instead.` raises the damage before it.
      *
-     * @param string $sentence
-     * @param array  $result
+     * @param string                              $sentence
+     * @param array                               $result
+     * @param array<int, array{0: string, 1: int}> $said     See InsteadText.
      *
      * @return bool
      */
-    private static function kickedSentence(string $sentence, array &$result): bool
+    private static function kickedSentence(string $sentence, array &$result, array $said = []): bool
     {
+        // `CARDNAME deals 4 damage instead if CARDNAME was kicked.`
+        $sentence = (string) preg_replace('/^(.+ instead) if (CARDNAME was .+|evidence was collected|the gift was promised)$/', 'If $2, $1', $sentence);
         $unkicked = false;
         if (isset($result['altCosts']['gift']) && preg_match("/^If the gift (was|wasn't) promised, (.+)$/", $sentence, $gift)) {
             [$unkicked, $match] = [$gift[1] !== 'was', [$gift[0], $gift[2]]];
@@ -1240,6 +1251,7 @@ final class TextParser
             // Surge and spectacle read as kicked (see Game::cast()).
             $match = [$paid[0], $paid[2]];
         } elseif (($result['kicker'] === null && ! isset($result['altCosts']['bargain']) || ! preg_match('/^If CARDNAME was kicked, (.+)$/', $sentence, $match))
+            && (! isset($result['altCosts']['teamwork']) || ! preg_match('/^If CARDNAME was cast using teamwork, (.+)$/', $sentence, $match))
             && (! in_array('bargain', $result['keywords'], true) || ! preg_match('/^If CARDNAME was bargained, (.+)$/', $sentence, $match))
             && (! isset($result['altCosts']['evidence']) || ! preg_match('/^If evidence was collected, (.+)$/', $sentence, $match))) {
             return false;
@@ -1277,6 +1289,12 @@ final class TextParser
             && ! isset($result['effects'][$last]['kicked']) && ! isset($result['effects'][$last]['unkicked'])) {
             $result['effects'][$last]['unkicked'] = true;
             $result['effects'][] = $alt[0] + ['kicked' => true];
+
+            return true;
+        }
+        // Something else altogether, which may have other targets; see InsteadText.
+        if (! $unkicked && ($whole = self::insteadKicked($match[1], $said, $result['effects'])) !== null) {
+            $result['effects'] = $whole;
 
             return true;
         }
@@ -1352,7 +1370,7 @@ final class TextParser
         }
 
         $lines = array_merge([], ...array_map(self::sameForEach(...), array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''))));
-        $lines = array_merge([], ...array_map(self::otherwiseLines(...), $lines));
+        $lines = array_merge([], ...array_map(self::otherwiseLines(...), array_merge([], ...array_map(self::insteadLines(...), $lines))));
 
         $lines = self::withoutModeNames(array_map(self::sayingKeywordX(...), array_map(self::sayingChosen(...), $lines)));
         if (self::$ruled !== null) {
@@ -3187,7 +3205,7 @@ final class TextParser
     {
         if (str_starts_with($text, 'if ')) {
             for ($at = strpos($text, ', '); $at !== false; $at = strpos($text, ', ', $at + 1)) {
-                if (($if = self::condition(substr($text, 3, $at - 3))) !== null) {
+                if (($if = self::condition(substr($text, 3, $at - 3))) !== null && ! str_contains($if, ' that spent')) {
                     return [$if, substr($text, $at + 2)];
                 }
             }
@@ -3375,7 +3393,9 @@ final class TextParser
             }
         }
         $sentences = self::sentences($text);
+        $said = [];
         foreach ($sentences as $index => $sentence) {
+            $said[] = [$sentence, count($effects)];
             if (self::modifies($sentence, $effects)) {
                 continue;
             }
@@ -3416,6 +3436,10 @@ final class TextParser
             // `Then if CARDNAME has three or more counters on it, transform it.`
             if ($found === null && $effects !== [] && array_column($effects, 'target') === [] && preg_match('/^((?:Then )?if CARDNAME [^,]+, )(.+)$/i', $sentence, $if) && ($itself = (string) preg_replace('/\bit\b/', 'CARDNAME', $if[2])) !== $if[2]) {
                 $found = self::sentenceEffects(ucfirst((string) preg_replace('/^Then /', '', $if[1])).$itself);
+            }
+            if ($found === null && ($whole = self::insteadUnder($sentence, array_slice($said, 0, -1), $effects)) !== null) {
+                $effects = $whole;
+                continue;
             }
             $found ??= self::underPrior($sentence, array_slice($sentences, 0, $index), $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`

@@ -1254,10 +1254,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
             in_array($options['grave'], ['jumpstart', 'retrace', 'harmonize', 'mayhem'], true) ? ($options['grave'] === 'jumpstart' ? 'jump-start' : $options['grave']).' from the graveyard' : '',
             $options['bargained'] ? 'bargained' : '',
             $options['gifted'] ? 'gift promised to an opponent' : '',
+            $options['evidence'] ? "collecting evidence {$card->altCosts['evidence']}" : '',
+            $options['team'] ? "teamwork {$card->altCosts['teamwork']}" : '',
             $options['casualty'] ? 'casualty, copied' : '',
             $options['conspire'] ? 'conspire, copied' : '',
             $options['buyback'] ? "buyback +{$card->costText('buyback')}" : '',
-            $options['kicked'] && ! $options['bargained'] && ! $options['gifted'] ? (in_array('offspring', $card->keywords, true) ? "offspring +{$card->kicker}" : (in_array('replicate', $card->keywords, true) ? 'replicated '.max(1, $options['kicks']).'× +'.str_repeat((string) $card->kicker, max(1, $options['kicks'])) : ($options['kicks'] > 1 ? "kicked {$options['kicks']}× +".str_repeat((string) $card->kicker, $options['kicks']) : "kicked +{$card->kicker}"))) : '',
+            $options['kicked'] && ! $options['bargained'] && ! $options['gifted'] && ! $options['evidence'] && ! $options['team'] ? (in_array('offspring', $card->keywords, true) ? "offspring +{$card->kicker}" : (in_array('replicate', $card->keywords, true) ? 'replicated '.max(1, $options['kicks']).'× +'.str_repeat((string) $card->kicker, max(1, $options['kicks'])) : ($options['kicks'] > 1 ? "kicked {$options['kicks']}× +".str_repeat((string) $card->kicker, $options['kicks']) : "kicked +{$card->kicker}"))) : '',
             $options['modes'] === [] ? '' : 'mode '.implode(' + ', array_map(fn (int $mode) => $mode + 1, $options['modes'])),
             $options['splice'] === [] ? '' : 'splicing '.implode(' and ', array_map(fn (int $splicer) => $game->objects[$splicer]->name().' +'.($game->objects[$splicer]->printed()->altCosts['splice'] ?? ''), $options['splice'])),
         ]));

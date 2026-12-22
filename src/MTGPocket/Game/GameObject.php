@@ -496,6 +496,7 @@ final class GameObject
         $this->monstrous = false;
         $this->prepared = false;
         $this->spent = '';
+        $this->castAs = '';
         $this->miracle = '';
         $this->pairedWith = null;
         $this->holding = [];

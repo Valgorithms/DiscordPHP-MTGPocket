@@ -86,6 +86,7 @@ trait ConditionText
         'you have a full party' => 'full_party',
         "you're the defending player" => 'not_your_turn',
         'no mana was spent to cast CARDNAME' => 'spent_none',
+        'a nonland permanent left the battlefield this turn or a spell was warped this turn' => 'void',
         "an opponent didn't cast a creature spell this turn" => 'NOT happened opp cast - 1 {creature}',
         "CARDNAME wasn't cast" => 'NOT cast_it',
         'you cast CARDNAME' => 'cast_it',
@@ -176,7 +177,22 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME has no ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m) => "NOT counters {$m[1]} 1",
             (bool) preg_match('/^there are no ([+-]1\/[+-]1|[a-z]+) counters on CARDNAME$/', $text, $m) => "NOT counters {$m[1]} 1",
             // How it was cast; see GameObject::$castAs.
-            (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|sneak|blitz|dash|overload) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
+            (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|sneak|blitz|dash|overload|mayhem) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
+            in_array($text, ['CARDNAME was cast from a graveyard', 'CARDNAME was cast from your graveyard'], true) => 'cast_as graveyard',
+            $text === 'CARDNAME was cast from anywhere other than your hand', $text === "CARDNAME wasn't cast from your hand" => 'ELSE cast_as hand',
+            $text === 'CARDNAME was foretold' => 'cast_as foretell',
+            // See InsteadText::insteadUnder().
+            (bool) preg_match('/^poisoned (\w+) prior$/', $text, $m) => $with('poisoned', $m[1]).' prior {any}',
+            $text === 'CARDNAME was kicked at all' => 'was_kicked',
+            // Known as it is cast; see Game::cast().
+            (bool) preg_match('/^you controlled an? (.+) as you cast CARDNAME$/', $text, $m) => ($what = self::whatFits($m[1])) === null ? null : "cast_had {{$what}}",
+            // `THAT` is the spell that was cast, `AIMED` the target; see InsteadText and AmountText::aboutThatOne().
+            (bool) preg_match('/^(\w+) or more mana was spent to cast (THAT|AIMED)$/', $text, $m) => is_int($n = self::amount($m[1])) ? "counts {$n} ".strtolower($m[2]).' spent' : null,
+            (bool) preg_match('/^(\w+) or more colors of mana were spent to cast (THAT|AIMED)$/', $text, $m) => is_int($n = self::amount($m[1])) ? "counts {$n} ".strtolower($m[2]).' spent_colors' : null,
+            (bool) preg_match('/^no (colored )?mana was spent to cast (THAT|AIMED)$/', $text, $m) => 'NOT counts 1 '.strtolower($m[2]).' '.($m[1] === '' ? 'spent' : 'spent_colors'),
+            // `if the sacrificed creature's toughness was 4 or greater`: as it last was.
+            (bool) preg_match("/^the sacrificed (?=\w+'s (?:power|toughness|mana value) )(.+)$/", $text, $m) => ($one = self::aboutIt("that {$m[1]}")) === null ? null : "sacrificed {$one}",
+            in_array($text, ['you cast CARDNAME during your main phase', 'CARDNAME was cast during your main phase'], true) => 'cast_as main',
             $text === 'CARDNAME was cast using web-slinging' => 'cast_as webslinging',
             (bool) preg_match('/^the chosen (?:word|type) is (.+)$/', $text, $m) => "chosen {$m[1]}",
             $text === 'CARDNAME was kicked twice' => 'cast_as kicked2',
@@ -270,14 +286,22 @@ trait ConditionText
      */
     private static function aboutIt(string $text): ?string
     {
-        $it = '(?:it|(?:that|the) (?:creature|permanent|artifact|land|enchantment|card))';
+        $it = '(?:it|(?:that|the) (?:creature|permanent|artifact|land|enchantment|card|target))';
+        // `If that creature is another Hero`
+        if (preg_match("/^((?:it's|{$it} (?:is|was)) )another (.+)$/", $text, $m)) {
+            $is = self::aboutIt($m[1].(preg_match('/^[AEIOU]/i', $m[2]) ? 'an ' : 'a ').$m[2]);
+
+            return $is === null || str_contains($is, '|') && str_contains($is, '&') ? null : substr($is, 0, -1).'&other}';
+        }
         // Said as a description of a permanent that it must fit; `not` for the opposite.
         [$what, $not] = match (true) {
             (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (\\d+)\\/(\\d+)$/", $text, $m) => ["creature with power {$m[1]}", false],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? an? ([^,]+)$/", $text, $m) => [$m[2], $m[1] !== ''],
+            // `red or green`
+            (bool) preg_match("/^(?:it's|{$it} (?:is|was)) ((?:white|blue|black|red|green) (?:and\\/)?or (?:white|blue|black|red|green))$/", $text, $m) => [str_replace('and/or', 'or', $m[1]).' permanent', false],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
-            (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more )/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
+            (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If you controlled it, …`
             (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1
