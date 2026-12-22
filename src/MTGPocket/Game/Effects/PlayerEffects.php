@@ -62,7 +62,7 @@ trait PlayerEffects
     {
         foreach ($fx->opponents as $seat) {
             $this->players[$seat]->life--;
-            $this->lostLife($seat);
+            $this->lostLife($seat, 1);
         }
         $this->gainLife($fx->controller, count($fx->opponents));
         $this->log("{$this->players[$fx->controller]->name} extorts.");
@@ -81,7 +81,7 @@ trait PlayerEffects
         };
         foreach ($seats as $seat) {
             $this->players[$seat]->life -= $fx->amount;
-            $this->lostLife($seat);
+            $this->lostLife($seat, $fx->amount);
         }
     }
 

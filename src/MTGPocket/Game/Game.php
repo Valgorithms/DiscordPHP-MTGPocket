@@ -59,6 +59,7 @@ final class Game
     use RecoverResolution;
     use MadnessResolution;
     use ObjectSelection;
+    use Quantities;
     use CounterEffects;
     use DamageEffects;
     use LibraryEffects;
@@ -288,6 +289,12 @@ final class Game
 
     /** The spell whose casting is triggering abilities, for `copy that spell`; see {@see castTriggers()}. */
     private ?int $castSpell = null;
+
+    /** What the event being announced is about, for `that many`: life gained or lost, cards discarded, … */
+    private int $eventAmount = 0;
+
+    /** What was just sacrificed as an additional cost, as it was then. */
+    private ?string $sacrificedOne = null;
 
     /** Inside a `create N tokens` effect: `Whenever you create one or more tokens, …` waits for the whole batch. */
     private bool $creatingTokens = false;
@@ -1115,6 +1122,7 @@ final class Game
             $this->discardedBy($seat, $id);
         }
         // `Whenever you discard one or more cards, …`: once for them all.
+        $this->eventAmount = count($ids);
         foreach ($this->permanents($seat) as $permanent) {
             $this->trigger($permanent, 'you_discard_batch', $seat);
         }
@@ -1742,21 +1750,14 @@ final class Game
         if (($split = $this->splitSecond()) !== null) {
             return "{$split} has split second: nothing can be cast while it is on the stack.";
         }
-        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'sacrifice_creature' && array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o)) === []) {
-            return "{$card->name} needs a creature to sacrifice.";
-        }
-        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'sacrifice_artifact' && array_filter($this->permanents($seat), fn (GameObject $o) => $o->definition()->is('Artifact')) === []) {
-            return "{$card->name} needs an artifact to sacrifice.";
-        }
-        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'sacrifice_artifact_or_creature'
-            && array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) || $o->definition()->is('Artifact')) === []) {
-            return "{$card->name} needs an artifact or creature to sacrifice.";
-        }
-        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'sacrifice_land' && array_filter($this->permanents($seat), fn (GameObject $o) => $o->definition()->isLand()) === []) {
-            return "{$card->name} needs a land to sacrifice.";
-        }
-        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && ($fodder = self::costSelector($card)) !== null && $this->countYours($seat, $fodder) === 0) {
-            return "{$card->name} needs a permanent to sacrifice: ".ObjectText::say("{{$fodder}}").'.';
+        if (! $options['faceDown'] && $this->orPayKeyword($card) === null && ($fits = $this->sacrificedToCast($seat, $card)) !== null && array_filter($this->permanents($seat), $fits) === []) {
+            return "{$card->name} needs ".match ($card->additionalCost) {
+                'sacrifice_creature' => 'a creature to sacrifice.',
+                'sacrifice_artifact' => 'an artifact to sacrifice.',
+                'sacrifice_artifact_or_creature' => 'an artifact or creature to sacrifice.',
+                'sacrifice_land' => 'a land to sacrifice.',
+                default => 'a permanent to sacrifice: '.ObjectText::say("{{$card->additionalCost}}").'.',
+            };
         }
         if (! $options['faceDown'] && $this->orPayKeyword($card) === null && $card->additionalCost === 'discard' && count($player->hand) < 2) {
             return "{$card->name} needs another card in your hand to discard.";
@@ -1997,21 +1998,21 @@ final class Game
         try {
             $payment = $this->spellPayment($seat, $id, $x, $options, $wardMana, $wardLife, $targets);
             $card = $this->objects[$id]->printed();
-            if ($payment === null || (self::castOptions($options)['faceDown']) || $card->additionalCost !== 'sacrifice_land') {
+            if ($payment === null || (self::castOptions($options)['faceDown']) || ($fits = $this->sacrificedToCast($seat, $card)) === null) {
                 return $payment;
             }
-            $lands = array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), fn (GameObject $o) => $o->definition()->isLand()));
-            if ($lands === []) {
+            $fodder = array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), $fits));
+            if ($fodder === []) {
                 return $this->orPayKeyword($card) !== null ? $payment : null;
             }
             $consumed = array_filter($payment['tap'], fn (int $source) => $this->objects[$source]->definition()->manaAbility['sacrifice'] ?? false);
-            if (array_diff($lands, $consumed) !== []) {
+            if (array_diff($fodder, $consumed) !== []) {
                 return $payment;
             }
-            // Mana cannot sacrifice the last land needed for the additional cost.
-            // Try reserving each land; other legal mana sources may still pay.
-            foreach ($lands as $land) {
-                if (($payment = $this->spellPayment($seat, $id, $x, $options, $wardMana, $wardLife, $targets, [$land])) !== null) {
+            // Mana cannot sacrifice the last land (or Treasure) needed for the additional cost.
+            // Try reserving each of them; other legal mana sources may still pay.
+            foreach ($fodder as $kept) {
+                if (($payment = $this->spellPayment($seat, $id, $x, $options, $wardMana, $wardLife, $targets, [$kept])) !== null) {
                     return $payment;
                 }
             }
@@ -2051,8 +2052,8 @@ final class Game
             if (preg_match('/^affinity for (\{.+\})$/', $keyword, $m)) {
                 $tax -= $this->countYours($seat, $m[1]);
             }
-            if (preg_match('/^costs (\d+) less for each ((?:yours|gy):\{.+\})$/', $keyword, $m)) {
-                $tax -= (int) $m[1] * $this->perCount($seat, $m[2], null);
+            if (preg_match('/^costs (\d+) less for each (.*[ {:].*)$/', $keyword, $m)) {
+                $tax -= (int) $m[1] * $this->quantity($m[2], $this->objects[$id], $seat);
             }
             if (preg_match('/^costs (\d+) less for each (\w+)$/', $keyword, $m)) {
                 $tax -= (int) $m[1] * $this->costCount($seat, $id, $m[2]);
@@ -2273,7 +2274,7 @@ final class Game
         }
         $player->life -= $payment['life'];
         if ($payment['life'] > 0) {
-            $this->lostLife($seat);
+            $this->lostLife($seat, $payment['life']);
         }
         foreach ($payment['made'] ?? [] as $source => $type) {
             $object = $this->objects[$source];
@@ -2412,6 +2413,12 @@ final class Game
             }
             if (isset($ability['countPer'])) {
                 $ability['count'] = count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->isOfType($o, $ability['countPer'], $object)));
+                if ($ability['count'] <= 0) {
+                    continue;
+                }
+            }
+            if (isset($ability['counts'])) {
+                $ability['count'] = $this->quantity($ability['counts'], $object, $seat);
                 if ($ability['count'] <= 0) {
                     continue;
                 }
@@ -2633,9 +2640,12 @@ final class Game
         $object->faceDown = $options['faceDown'];
         $object->transformed = $options['grave'] === 'disturb';
         $object->spent = (string) ($payment['spent'] ?? '');
+        $object->kicks = $options['kicked'] ? max(1, (int) $options['kicks']) : 0;
         if (! $options['faceDown'] && $card->additionalCost !== null && ! $orPaid) {
             $this->payAdditionalCost($seat, $card);
         }
+        $sacrificed = $this->sacrificedOne;
+        $this->sacrificedOne = null;
         $this->stack[] = $committed = [
             'id' => $this->nextStackId++,
             'object' => $object->id,
@@ -2646,6 +2656,7 @@ final class Game
         ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
             'spent' => $object->spent,
+            'sacrificed' => $sacrificed,
             // Compleated (rule 702.150): life paid for Phyrexian mana.
             'compleated' => in_array('compleated', $card->keywords, true) ? $payment['life'] - $wardLife : 0,
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
@@ -3091,7 +3102,7 @@ final class Game
                 'graveyard_creature' => $this->objects[$card]->definition()->is('Creature'),
                 default => true,
             })),
-            default => 0,
+            default => $this->quantity($what, $this->objects[$id], $seat),
         };
     }
 
@@ -3129,41 +3140,41 @@ final class Game
             }
         }
         $can = match ($card->additionalCost) {
-            'sacrifice_creature' => array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o)) !== [],
-            'sacrifice_land' => array_filter($this->permanents($seat), fn (GameObject $o) => $o->definition()->isLand()) !== [],
-            'sacrifice_artifact' => array_filter($this->permanents($seat), fn (GameObject $o) => $o->definition()->is('Artifact')) !== [],
-            'sacrifice_artifact_or_creature' => array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) || $o->definition()->is('Artifact')) !== [],
             'discard' => count(array_diff($this->players[$seat]->hand, [$id])) > 0,
             'exile_creature_card', 'exile_card' => $this->graveyardFodder($seat, $card, $id) !== [],
-            default => ($fodder = self::costSelector($card)) === null || $this->countYours($seat, $fodder) > 0,
+            default => array_filter($this->permanents($seat), $this->sacrificedToCast($seat, $card)) !== [],
         };
 
         return $can ? '' : $mana;
     }
 
-    /** What `sacrifice a Goblin` or `sacrifice a nonland permanent` as an additional cost names; null for the other costs. */
-    private static function costSelector(CardDefinition $card): ?string
+    /**
+     * What can be sacrificed for a card's additional cost, such as `sacrifice a Goblin` or `sacrifice a nonland permanent`.
+     *
+     * @param int            $seat
+     * @param CardDefinition $card
+     *
+     * @return (\Closure(GameObject): bool)|null Null when its cost, if any, is another.
+     */
+    private function sacrificedToCast(int $seat, CardDefinition $card): ?\Closure
     {
-        return $card->additionalCost === null || preg_match('/^(?:sacrifice_|exile_|discard)/', $card->additionalCost) ? null : $card->additionalCost;
+        return match (true) {
+            $card->additionalCost === null, (bool) preg_match('/^(?:exile_|discard)/', $card->additionalCost) => null,
+            $card->additionalCost === 'sacrifice_creature' => fn (GameObject $o) => $this->isCreature($o),
+            $card->additionalCost === 'sacrifice_land' => fn (GameObject $o) => $o->definition()->isLand(),
+            $card->additionalCost === 'sacrifice_artifact' => fn (GameObject $o) => $o->definition()->is('Artifact'),
+            $card->additionalCost === 'sacrifice_artifact_or_creature' => fn (GameObject $o) => $this->isCreature($o) || $o->definition()->is('Artifact'),
+            default => fn (GameObject $o) => $this->selects($o, Selector::group($card->additionalCost), $seat),
+        };
     }
 
     private function payAdditionalCost(int $seat, CardDefinition $card): void
     {
-        if (($fodder = self::costSelector($card)) !== null) {
-            $weakest = $this->weakest($seat, fn (GameObject $o) => $this->selects($o, Selector::group($fodder), $seat));
-            $this->log("{$this->players[$seat]->name} sacrifices {$weakest->name()} to cast {$card->name}.");
-            $this->sacrifice($weakest);
-        } elseif ($card->additionalCost === 'sacrifice_land') {
-            // As with other additional sacrifice costs, use the automatic payment policy.
-            $land = $this->weakest($seat, fn (GameObject $o) => $o->definition()->isLand());
-            $this->log("{$this->players[$seat]->name} sacrifices {$land->name()} to cast {$card->name}.");
-            $this->sacrifice($land);
-        } elseif (in_array($card->additionalCost, ['sacrifice_creature', 'sacrifice_artifact_or_creature', 'sacrifice_artifact'], true)) {
-            $creatures = $card->additionalCost !== 'sacrifice_artifact';
-            $artifacts = $card->additionalCost !== 'sacrifice_creature';
-            $weakest = $this->weakest($seat, fn (GameObject $o) => ($creatures && $this->isCreature($o)) || ($artifacts && $o->definition()->is('Artifact')));
-            $this->log("{$this->players[$seat]->name} sacrifices {$weakest->name()} to cast {$card->name}.");
-            $this->sacrifice($weakest);
+        if (($fits = $this->sacrificedToCast($seat, $card)) !== null) {
+            $fodder = $this->weakest($seat, $fits, self::wantedOfSacrifice($card->spellEffects([], true)) ?? self::wantedOfSacrifice($card->spellEffects()));
+            $this->log("{$this->players[$seat]->name} sacrifices {$fodder->name()} to cast {$card->name}.");
+            $this->sacrificedOne = $this->pinTarget("o:{$fodder->id}");
+            $this->sacrifice($fodder);
         } elseif ($card->additionalCost === 'exile_creature_card' || $card->additionalCost === 'exile_card') {
             $exiled = $this->objects[$this->graveyardFodder($seat, $card)[0]];
             $this->log("{$this->players[$seat]->name} exiles {$exiled->name()} from their graveyard to cast {$card->name}.");
@@ -3211,17 +3222,37 @@ final class Game
     }
 
     /**
-     * A player's weakest permanent of some kind: tokens first, then the
-     * lowest power and toughness.
+     * The statistic that effects count of what is sacrificed for them:
+     * `damage equal to the sacrificed creature's power`.
      *
-     * @param int      $seat
-     * @param callable $filter
+     * @param array[] $effects
+     *
+     * @return string|null
+     */
+    private static function wantedOfSacrifice(array $effects): ?string
+    {
+        return preg_match('/\bsacrificed (power|toughness|mv)\b/', (string) json_encode($effects), $m) ? $m[1] : null;
+    }
+
+    /**
+     * A player's weakest permanent of some kind: tokens first, then the
+     * lowest power and toughness. When what is paid for counts something of
+     * it, the one with the most of that instead.
+     *
+     * @param int         $seat
+     * @param callable    $filter
+     * @param string|null $wanted A statistic; see {@see wantedOfSacrifice()}.
      *
      * @return GameObject|null
      */
-    private function weakest(int $seat, callable $filter): ?GameObject
+    private function weakest(int $seat, callable $filter, ?string $wanted = null): ?GameObject
     {
         $permanents = array_values(array_filter($this->permanents($seat), $filter));
+        if ($wanted !== null) {
+            usort($permanents, fn (GameObject $a, GameObject $b) => $this->statistic($wanted, "o:{$b->id}") <=> $this->statistic($wanted, "o:{$a->id}"));
+
+            return $permanents[0] ?? null;
+        }
         $score = fn (GameObject $o) => [! $o->definition()->isToken(), $this->isCreature($o) ? $this->power($o) + $this->toughness($o) : 0];
         usort($permanents, fn (GameObject $a, GameObject $b) => $score($a) <=> $score($b));
 
@@ -4008,8 +4039,15 @@ final class Game
         $steps = [];
         $slot = 0;
         $previous = null;
+        if (($item['sacrificed'] ?? '') !== '') {
+            $effects = $this->telling($effects, 'sacrificed', $item['sacrificed']);
+        }
         foreach ($effects as $effect) {
             $target = null;
+            // `You gain life equal to that creature's toughness.`: the target before, as it is now or as this leaves it.
+            if ($previous !== null && (isset($effect['xIs']) || isset($effect['times']))) {
+                [$effect] = $this->telling([$effect], 'prior', $this->objectOf($previous));
+            }
             // Overload (rule 702.96): "target" becomes "each".
             if (! $ability && ($item['alt'] ?? '') === 'overload' && isset($effect['target'])) {
                 foreach ($this->permanents() as $each) {
@@ -4072,6 +4110,7 @@ final class Game
         $exiled = null;
         while ($steps !== []) {
             [$effect, $target] = array_shift($steps);
+            $effect = $this->settled($effect, $source, $item['controller'], $target, (int) $item['incarnation']);
             if ($effect['type'] === 'divided') {
                 $group = [[$effect, $target]];
                 while (($steps[0][0]['type'] ?? null) === 'divided') {
@@ -4639,6 +4678,7 @@ final class Game
         if (($effect['sameTarget'] ?? false) && $target !== null && isset($this->followed[$target])) {
             $target = $this->followed[$target];
         }
+        $effect = $this->settled($effect, $source, $controller, $target, $sourceIncarnation);
         $sameSource = $source->zone === GameObject::BATTLEFIELD && ($sourceIncarnation === null || $source->incarnation === $sourceIncarnation);
         $sourceStatistics = $source->lastKnownStatistics[$sourceIncarnation ?? $source->incarnation] ?? null;
         $amount = match ($effect['amount'] ?? 0) {
@@ -4648,9 +4688,8 @@ final class Game
             // `… equal to the number of Mountains you control.`
             'yours:lands', 'yours:creatures', 'yours:artifacts', 'yours:enchantments' => $this->countYours($controller, rtrim(substr($effect['amount'], 6), 's')),
             'yours:Forests', 'yours:Islands', 'yours:Mountains', 'yours:Plains', 'yours:Swamps' => count(array_filter($this->permanents($controller), fn (GameObject $o) => in_array($effect['amount'] === 'yours:Plains' ? 'Plains' : rtrim(substr($effect['amount'], 6), 's'), $o->definition()->subtypes, true))),
-            // Swords to Plowshares: `… gains life equal to its power.`, read from the object wherever it went.
-            'target_power', 'target_toughness' => ($known = $target !== null && str_starts_with($target, 'o:') ? ($this->objects[(int) explode(':', $target)[1]] ?? null) : null) === null ? 0
-                : max(0, $effect['amount'] === 'target_power' ? $this->power($known) : $this->toughness($known)),
+            // Swords to Plowshares: `… gains life equal to its power.`, as it last was (rule 608.2h).
+            'target_power', 'target_toughness' => max(0, $this->statistic(substr($effect['amount'], 7), $target)),
             'self_power' => max(0, $sameSource ? $this->power($source) : ($sourceStatistics['power'] ?? (int) $source->definition()->power)),
             'self_toughness' => max(0, $sameSource ? $this->toughness($source) : ($sourceStatistics['toughness'] ?? (int) $source->definition()->toughness)),
             default => (int) ($effect['amount'] ?? 0),
@@ -5130,6 +5169,50 @@ final class Game
     }
 
     /**
+     * A trigger's effects with what it is about: `that creature's power`,
+     * `that spell's mana value`, `that many`. See TextParser's AmountText.
+     *
+     * @param array[]    $effects
+     * @param string     $event
+     * @param GameObject $source
+     * @param int|null   $incarnation The source's, when it has left.
+     * @param int        $context     See {@see trigger()}.
+     *
+     * @return array[]
+     */
+    private function tellingEvent(array $effects, string $event, GameObject $source, ?int $incarnation, int $context): array
+    {
+        $said = (string) json_encode($effects);
+        if (str_contains($said, 'that_many')) {
+            $many = match ($event) {
+                'dealt_damage' => $context,
+                'combat_damage' => $this->combatDealt[$source->id] ?? 0,
+                'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other' => $this->combatDealt[$context] ?? 0,
+                default => $this->eventAmount,
+            };
+            array_walk_recursive($effects, function (&$value, $key) use ($many): void {
+                if ($key === 'xIs' && is_string($value)) {
+                    $value = str_replace('that_many', (string) $many, $value);
+                }
+            });
+        }
+        if (preg_match('/\bthat (?:power|toughness|mv|spent|spent_colors)\b/', $said)) {
+            // `Whenever a creature you control dies, …`: this one is a creature of its own.
+            $id = match (true) {
+                $event === 'dies' => $source->id,
+                $this->castSpell !== null => $this->castSpell,
+                default => $context,
+            };
+            if (($object = $this->objects[$id] ?? null) !== null) {
+                $departed = in_array($object->zone, [GameObject::BATTLEFIELD, GameObject::STACK], true) ? null : array_key_last($object->lastKnownStatistics);
+                $effects = $this->telling($effects, 'that', "o:{$id}:".(($event === 'dies' ? $incarnation : null) ?? $departed ?? $object->incarnation));
+            }
+        }
+
+        return $effects;
+    }
+
+    /**
      * Queues a permanent's abilities that trigger on an event (rule 603.2).
      *
      * @param GameObject                    $source
@@ -5176,6 +5259,7 @@ final class Game
                     && (in_array($effect['type'], ['bounce', 'return_self', 'bottom_self'], true) || $effect['type'] === 'pay' && $effect['cost'] === 'exile self') => ['graveyardSelf' => $source->incarnation] + $effect,
                 default => $effect,
             }, $ability['effects']);
+            $ability['effects'] = $this->tellingEvent($ability['effects'], $event, $source, $incarnation, $context);
             if (isset($ability['subtype']) && (($ability['other'] ?? false) && $context === $source->id
                 || (Selector::described($ability['subtype']) !== null
                     ? ! isset($this->objects[$context]) || ! $this->objectFits($this->objects[$context], $ability['subtype'], $contextCharacteristics, $source)
@@ -5873,16 +5957,18 @@ final class Game
      * @param int        $seat
      * @param GameObject $source
      * @param string     $which  `any`, or `other` for `Sacrifice another creature`; with ` artifact` for an artifact.
+     * @param int[]       $except
+     * @param string|null $wanted See {@see weakest()}.
      *
      * @return GameObject|null
      */
-    private function fodder(int $seat, GameObject $source, string $which, array $except = []): ?GameObject
+    private function fodder(int $seat, GameObject $source, string $which, array $except = [], ?string $wanted = null): ?GameObject
     {
         // `any creature`, `other artifact`, `any Food`, …: see Game::objectFits().
         $kind = explode(' ', $which, 2)[1] ?? 'creature';
         $fits = $kind === 'creature' ? fn (GameObject $o) => $this->isCreature($o) : fn (GameObject $o) => $this->objectFits($o, $kind, null, $source);
 
-        return $this->weakest($seat, fn (GameObject $o) => $o->id !== $source->id && ! in_array($o->id, $except, true) && $fits($o))
+        return $this->weakest($seat, fn (GameObject $o) => $o->id !== $source->id && ! in_array($o->id, $except, true) && $fits($o), $wanted)
             ?? (str_starts_with($which, 'any') && ! in_array($source->id, $except, true) && $source->zone === GameObject::BATTLEFIELD && $source->controller === $seat && $fits($source) ? $source : null);
     }
 
@@ -5895,10 +5981,11 @@ final class Game
      * @param string     $which  As for {@see fodder()}.
      * @param int        $count
      * @param bool       $untapped Only untapped ones, never the source itself.
+     * @param string|null $wanted  See {@see weakest()}.
      *
      * @return GameObject[]|null Null when there are not enough.
      */
-    private function fodderMany(int $seat, GameObject $source, string $which, int $count, bool $untapped = false): ?array
+    private function fodderMany(int $seat, GameObject $source, string $which, int $count, bool $untapped = false, ?string $wanted = null): ?array
     {
         $chosen = [];
         for ($i = 0; $i < $count; $i++) {
@@ -5906,7 +5993,7 @@ final class Game
             if ($untapped) {
                 $except = [...$except, $source->id, ...array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), fn (GameObject $o) => $o->tapped))];
             }
-            if (($next = $this->fodder($seat, $source, $which, $except)) === null) {
+            if (($next = $this->fodder($seat, $source, $which, $except, $wanted)) === null) {
                 return null;
             }
             $chosen[] = $next;
@@ -6131,8 +6218,9 @@ final class Game
             $tapped->tapped = true;
             $this->log("{$player->name} taps {$tapped->name()}.");
         }
-        foreach (isset($cost['fodder']) ? (array) $this->fodderMany($seat, $object, $cost['fodder'], $cost['fodderCount'] ?? 1) : [] as $fodder) {
+        foreach (isset($cost['fodder']) ? (array) $this->fodderMany($seat, $object, $cost['fodder'], $cost['fodderCount'] ?? 1, false, self::wantedOfSacrifice($ability['effects'])) : [] as $fodder) {
             $this->log("{$player->name} sacrifices {$fodder->name()}.");
+            $sacrificed = $this->pinTarget("o:{$fodder->id}");
             $this->sacrifice($fodder);
         }
         if (isset($cost['bounce']) && ($bounced = $this->bounceFodder($seat, $object, $cost['bounce'])) !== null) {
@@ -6165,7 +6253,7 @@ final class Game
             $this->log("{$player->name} exiles {$material->name()} to craft {$object->name()}.");
             $this->moveTo($material, GameObject::EXILE);
         }
-        $effects = $ability['effects'];
+        $effects = isset($sacrificed) ? $this->telling($ability['effects'], 'sacrificed', $sacrificed) : $ability['effects'];
         if ($cost['station'] ?? false) {
             $station = $this->stationCrew($object);
             $station->tapped = true;
@@ -7442,8 +7530,13 @@ final class Game
      *
      * @return void
      */
-    private function lostLife(int $seat): void
+    private function lostLife(int $seat, int $amount): void
     {
+        // Losing no life is not losing life (rule 119.9 has the same for gaining it).
+        if ($amount <= 0) {
+            return;
+        }
+        $this->eventAmount = $amount;
         $this->players[$seat]->lostLifeOnTurn = $this->turn;
         foreach ($this->permanents() as $permanent) {
             if ($permanent->controller !== $seat) {
@@ -7508,7 +7601,7 @@ final class Game
                 $this->players[(int) $parts[1]]->poison += $amount;
             } else {
                 $this->players[(int) $parts[1]]->life -= $amount;
-                $this->lostLife((int) $parts[1]);
+                $this->lostLife((int) $parts[1], $amount);
             }
             // `Whenever CARDNAME deals damage to a player (an opponent), …`: that player is the context.
             if ($this->damageSourceCanTrigger($source)) {
@@ -7522,6 +7615,7 @@ final class Game
                     $this->trigger($observer, 'your_source_damages_opponent', $source->controller);
                 }
                 // `Whenever a source an opponent controls deals damage to you, …`
+                $this->eventAmount = $amount;
                 foreach ($this->permanents((int) $parts[1]) as $permanent) {
                     $this->trigger($permanent, 'opponent_source_damages_you', (int) $parts[1]);
                 }
@@ -7620,6 +7714,7 @@ final class Game
         $player->life += $amount;
         $first = $player->gainedTurn !== $this->turn;
         [$player->gained, $player->gainedTurn] = [($first ? 0 : $player->gained) + $amount, $this->turn];
+        $this->eventAmount = $amount;
         foreach ($this->permanents($seat) as $permanent) {
             $this->trigger($permanent, 'gain_life', $seat);
             if ($first) {
@@ -7890,12 +7985,12 @@ final class Game
         }
         // `… a +1/+1 counter on it for each creature you control`: counted before it enters, so it never counts itself.
         $perCounters = ! $faceDown && is_string($card->entersWithCounters) && str_starts_with($card->entersWithCounters, 'per:')
-            ? $this->perCount($controller, substr($card->entersWithCounters, 4), $object) : null;
+            ? max(0, $this->quantity(substr($card->entersWithCounters, 4), $object, $controller)) : null;
         // The mana spent to cast it, for what its abilities ask as it enters.
-        $spent = $object->zone === GameObject::STACK ? $object->spent : '';
+        [$spent, $kicks] = $object->zone === GameObject::STACK ? [$object->spent, $object->kicks] : ['', 0];
         $this->removeFromZone($object);
         $object->moveTo(GameObject::BATTLEFIELD);
-        $object->spent = $spent;
+        [$object->spent, $object->kicks] = [$spent, $kicks];
         // Celebration: nonland permanents that entered under each player's control this turn.
         if ($faceDown || ! $card->isLand()) {
             $entrant = $this->players[$controller];
@@ -8323,7 +8418,7 @@ final class Game
                 return false;
             }
             $this->players[$controller]->life -= $unless['life'];
-            $this->lostLife($controller);
+            $this->lostLife($controller, (int) $unless['life']);
             $this->log("{$this->players[$controller]->name} pays {$unless['life']} life as {$object->name()} enters.");
 
             return true;
@@ -8493,7 +8588,7 @@ final class Game
             // Sengir Vampire: `Whenever a creature dealt damage by CARDNAME this turn dies, …`
             foreach ($damagedBy as $sourceId) {
                 if (($this->objects[$sourceId] ?? null)?->zone === GameObject::BATTLEFIELD) {
-                    $this->trigger($this->objects[$sourceId], 'damaged_dies', $this->objects[$sourceId]->controller);
+                    $this->trigger($this->objects[$sourceId], 'damaged_dies', $this->objects[$sourceId]->controller, null, $object->id);
                 }
             }
             // Haunt (rule 702.55): `When the creature it haunts dies, …`
@@ -9200,7 +9295,7 @@ final class Game
         if (! isset($bonus['per'])) {
             return [0, 0];
         }
-        $n = $this->perCount($attached->controller, $bonus['per'], $attached);
+        $n = $this->quantity($bonus['per'], $attached, $attached->controller);
 
         return [$bonus['perPower'] * $n, $bonus['perToughness'] * $n];
     }
@@ -9284,12 +9379,14 @@ final class Game
             return $bonus;
         }
         foreach ($object->definition()->keywords as $keyword) {
-            if (preg_match('/^gets \+(\d+)\/\+(\d+) for each (.+)$/', $keyword, $m)) {
+            if (preg_match('/^gets ([+-]\d+)\/([+-]\d+) for each (.+)$/', $keyword, $m)) {
                 $n = match (true) {
                     str_starts_with($m[3], 'attached:') => count(array_filter($this->attachments($object), fn (GameObject $o) => array_intersect(explode('|', substr($m[3], 9)), $o->definition()->subtypes) !== [])),
                     // `… for each card in your hand.` / `… for each creature card in your graveyard.`
                     $m[3] === 'hand' || str_starts_with($m[3], 'gy:') => $this->perCount($object->controller, $m[3], $object),
-                    default => $this->countYours($object->controller, $m[3], $object),
+                    // Counts that came before {@see Quantities}.
+                    (bool) preg_match('/^(?:other )?(?:countered )?(?:creature|artifact|land|enchantment|sub:.+)$/', $m[3]) => $this->countYours($object->controller, $m[3], $object),
+                    default => $this->quantity($m[3], $object, $object->controller),
                 };
                 $bonus = [$bonus[0] + (int) $m[1] * $n, $bonus[1] + (int) $m[2] * $n];
             }
@@ -9380,8 +9477,8 @@ final class Game
         if ($counts === null || ! $counts[$stat] || $object->zone !== GameObject::BATTLEFIELD) {
             return null;
         }
-        if (str_contains($counts['of'], ':{')) {
-            return $this->perCount($object->controller, $counts['of'], $object);
+        if (preg_match('/:\{| |^(?:domain|party|life|gained|speed)$/', $counts['of']) && $counts['of'] !== 'creature cards in graveyard') {
+            return $this->quantity($counts['of'], $object, $object->controller) + ($stat === 'toughness' ? $counts['more'] ?? 0 : 0);
         }
         $player = $this->players[$object->controller];
         switch ($counts['of']) {
@@ -9553,6 +9650,13 @@ final class Game
             // Nearly every permanent; keywords are asked for many times a move.
             if ($sourceAnthems === []) {
                 continue;
+            }
+            // `Other Kor creatures you control get +2/+2 for each Equipment attached to CARDNAME.`
+            foreach ($sourceAnthems as $index => $anthem) {
+                if (isset($anthem['per'])) {
+                    $n = $this->quantity($anthem['per'], $source, $source->controller);
+                    $sourceAnthems[$index] = ['power' => $anthem['power'] * $n, 'toughness' => $anthem['toughness'] * $n] + $anthem;
+                }
             }
             if ($withWardOrigins) {
                 foreach ($sourceAnthems as $index => $anthem) {
@@ -9937,6 +10041,7 @@ final class Game
             'spent' => (string) ($item['spent'] ?? ''),
             'spliced' => array_values((array) ($item['spliced'] ?? [])),
             'compleated' => (int) ($item['compleated'] ?? 0),
+            'sacrificed' => (string) ($item['sacrificed'] ?? ''),
             'escaped' => (bool) ($item['escaped'] ?? false),
             'disturbed' => (bool) ($item['disturbed'] ?? false),
             'buyback' => (bool) ($item['buyback'] ?? false),

@@ -49,6 +49,7 @@ namespace MTGPocket\Game;
  */
 final class TextParser
 {
+    use AmountText;
     use ConditionText;
     use DescribedText;
     use TriggerText;
@@ -876,7 +877,7 @@ final class TextParser
             }
 
             if (! $spell) {
-                if (! self::conditional($line, $result, $card)) {
+                if (! self::conditional($line, $result, $card) && ! self::counting($line, $result)) {
                     $result['unsupported'][] = $line;
                 }
 
@@ -978,6 +979,7 @@ final class TextParser
                 [$result['effects'][], $line] = $reveal;
             }
             foreach (self::sentences($line) as $sentence) {
+                $before = $result['effects'];
                 if ($sentence === "CARDNAME can't be countered") {
                     $result['keywords'][] = "can't be countered";
                 } elseif (preg_match("/^You may pay ".self::COST." rather than pay CARDNAME's mana cost$/", $sentence, $mastery)) {
@@ -994,6 +996,11 @@ final class TextParser
                         array_push($result['effects'], ...$effects);
                     }
                 }
+                $pointed = self::pointed($result['effects']);
+                if ($pointed === null || self::asksFor($pointed, 'sacrificed') && ! preg_match('/^(?!exile_|discard)/', $result['additionalCost'] ?? 'exile_')) {
+                    [$pointed, $result['unsupported'][]] = [$before, "{$sentence}."];
+                }
+                $result['effects'] = $pointed;
             }
         }
 
@@ -1699,6 +1706,13 @@ final class TextParser
         if (preg_match('/^\{T\}: Add \{([WUBRGC])\} for each (creature|artifact|[A-Z][a-z]+) you control\.$/', $line, $match) && $result['mana'] === null
             && ($kind = $match[2] === 'creature' ? 'Creature' : ($match[2] === 'artifact' ? 'Artifact' : self::subtypeOf($match[2]))) !== null) {
             $result['mana'] = ['count' => 1, 'colors' => [$match[1]], 'same' => true, 'countPer' => $kind];
+
+            return true;
+        }
+        // Serra's Sanctum: `{T}: Add {W} for each enchantment you control.`, whatever is counted.
+        if ($result['mana'] === null && preg_match('/^\{T\}: Add (?:\{([WUBRGC])\} for each|an amount of \{([WUBRGC])\} equal to) (.+)\.$/', $line, $match)
+            && ($count = $match[1] !== '' ? self::numberOf($match[3]) : self::quantity($match[3])) !== null && ! preg_match('/\bits:\w|\b(?:sacrificed|that)\b/', $count)) {
+            $result['mana'] = ['count' => 1, 'colors' => [$match[1] !== '' ? $match[1] : $match[2]], 'same' => true, 'counts' => str_replace('its:', 'self', $count)];
 
             return true;
         }
@@ -2580,7 +2594,9 @@ final class TextParser
             return true;
         }
         // `Enchanted creature gets +1/+1 for each creature you control.`; see Game::attachmentPower().
-        if (($per = self::attachedPer($line, 'Enchanted')) !== null) {
+        if (($per = self::attachedPer($line, 'Enchanted') ?? (isset($result['aura']['per']) ? null : self::attachedCount($line))) !== null) {
+            $per += ['keywords' => []];
+            $per['keywords'] = array_values(array_unique([...$result['aura']['keywords'] ?? [], ...$per['keywords']]));
             $result['aura'] = $per + ($result['aura'] ?? ['enchant' => 'creature', 'power' => 0, 'toughness' => 0, 'keywords' => []]);
 
             return true;
@@ -2645,7 +2661,9 @@ final class TextParser
 
             return true;
         }
-        if (($per = self::attachedPer($line, 'Equipped')) !== null) {
+        if (($per = self::attachedPer($line, 'Equipped') ?? (isset($result['equipment']['per']) ? null : self::attachedCount($line))) !== null) {
+            $per += ['keywords' => []];
+            $per['keywords'] = array_values(array_unique([...$result['equipment']['keywords'] ?? [], ...$per['keywords']]));
             $result['equipment'] = $per + ($result['equipment'] ?? ['power' => 0, 'toughness' => 0, 'keywords' => []]);
 
             return true;
@@ -2854,7 +2872,9 @@ final class TextParser
             return false;
         }
         $effects = self::effects($text);
-        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', (string) json_encode($effects))) {
+        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', (string) json_encode($effects))
+            // `the sacrificed creature's power`: of the one it costs.
+            || self::asksFor($effects, 'sacrificed') && (! isset($cost['fodder']) || ($cost['fodderCount'] ?? 1) !== 1)) {
             return false;
         }
         $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
@@ -3043,7 +3063,7 @@ final class TextParser
             array_push($effects, ...$found);
         }
 
-        return $effects === [] ? null : $effects;
+        return $effects === [] ? null : self::pointed($effects);
     }
 
     /**
@@ -3274,6 +3294,10 @@ final class TextParser
      */
     private static function sentenceEffects(string $sentence): ?array
     {
+        // `CARDNAME deals X damage to each creature and each player, where X is …`: one X for both, before anything splits them.
+        if (preg_match('/ X .*(?: and |, then ).*, where X is /', $sentence) && ($counted = self::countedEffects($sentence)) !== null) {
+            return $counted;
+        }
         // `… for each creature you control with a +1/+1 counter on it.`: read as `for each creature you control`, then narrowed; see Game::countYours().
         if (preg_match('/^(.+ for each creature you control) with an? \+1\/\+1 counter on it$/', $sentence, $m) && ($found = self::sentenceEffects($m[1])) !== null
             && count($found) === 1 && ($found[0]['per'] ?? null) === 'yours:creature') {
@@ -3510,7 +3534,7 @@ final class TextParser
             }
         }
 
-        return self::conditionalEffects($sentence);
+        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence);
     }
 
     /**
@@ -3596,6 +3620,20 @@ final class TextParser
         }
         // A manland: `… becomes a 3/3 … creature until end of turn. It's still a land.`
         if (preg_match("/^It's still (?:a land|an artifact)$/", $sentence) && ($effects[$last]['animate'] ?? false)) {
+            return true;
+        }
+        // `Create a 0/0 green Fractal creature token. Put X +1/+1 counters on it, where X is …`: before it can die.
+        if ($effects[$last]['type'] === 'token' && ! isset($effects[$last]['counters']) && ! isset($effects[$last]['xIs']) && ($effects[$last]['amount'] ?? 1) === 1
+            && preg_match('/^Put (\w+) \+1\/\+1 counters? on (?:it|that token)(?:, where X is (.+))?$/', $sentence, $m) && ($n = self::amount($m[1])) !== null) {
+            if (isset($m[2])) {
+                if ($n !== 'X' || ($count = self::quantity($m[2])) === null || str_contains($count, 'its:')) {
+                    return false;
+                }
+                // Counted once the token is there: it may be one of what is counted.
+                $n = ['amount' => '#X', 'xIs' => $count];
+            }
+            $effects[$last]['counters'] = $n;
+
             return true;
         }
         // Tenacity: `Creatures you control get +1/+1 … until end of turn. Untap those creatures.`

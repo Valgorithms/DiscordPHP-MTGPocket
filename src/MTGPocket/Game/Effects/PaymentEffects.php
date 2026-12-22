@@ -183,12 +183,13 @@ trait PaymentEffects
             }
             if ($paid instanceof GameObject) {
                 $this->log("{$this->players[$fx->controller]->name} sacrifices {$paid->name()} for {$fx->source->name()}.");
+                $fx->effect['then'] = $this->telling($fx->effect['then'], 'sacrificed', $this->pinTarget("o:{$paid->id}"));
                 $this->sacrifice($paid);
             } elseif (($m[2] ?? '') !== '') {
                 $this->mill($fx->controller, (int) $m[2]);
             } else {
                 $this->players[$fx->controller]->life -= (int) $m[3];
-                $this->lostLife($fx->controller);
+                $this->lostLife($fx->controller, (int) $m[3]);
                 $this->log("{$this->players[$fx->controller]->name} pays {$m[3]} life for {$fx->source->name()}.");
             }
             foreach ($fx->effect['then'] as $then) {
@@ -288,6 +289,7 @@ trait PaymentEffects
                 && ($m[1] === 'permanent' || ($m[1] === 'creature' ? $this->isCreature($o) : $o->definition()->is(ucfirst($m[1])))));
             if ($fodder !== null && ($fodder->definition()->isToken() || ($this->isCreature($fodder) && $this->power($fodder) + $this->toughness($fodder) <= 2))) {
                 $this->log("{$this->players[$fx->controller]->name} sacrifices {$fodder->name()} for {$fx->source->name()}.");
+                $fx->effect['then'] = $this->telling($fx->effect['then'], 'sacrificed', $this->pinTarget("o:{$fodder->id}"));
                 $this->sacrifice($fodder);
                 foreach ($fx->effect['then'] as $then) {
                     $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $fx->x, $fx->target, $fx->sourceIncarnation);

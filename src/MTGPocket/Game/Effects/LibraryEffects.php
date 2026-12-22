@@ -127,6 +127,9 @@ trait LibraryEffects
         $choosing = [];
         foreach ($seats as $seat) {
             // With no more cards than they must discard, there is nothing to choose.
+            if ($fx->amount <= 0) {
+                continue;
+            }
             if (count($this->players[$seat]->hand) <= $fx->amount) {
                 $this->discardCards($seat, $this->players[$seat]->hand);
             } elseif ($fx->effect['random'] ?? false) {

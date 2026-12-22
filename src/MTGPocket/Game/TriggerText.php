@@ -363,7 +363,8 @@ trait TriggerText
             }
             $extra = self::triggerExtra($options['extra'] ?? [], $m);
             if (isset($options['whole'])) {
-                if (($effects = self::effects($text)) === null) {
+                $about = array_filter($options['whole'], fn (string $whole) => preg_match(self::ABOUT_ONE, $whole)) === [] ? $text : self::aboutEvent('creature_dies_other', $text);
+                if (($effects = self::effects($about)) === null || self::asksFor($effects, 'sacrificed')) {
                     continue;
                 }
                 self::addTriggers($result, $line, $options['whole'], $effects, $extra);
@@ -497,6 +498,13 @@ trait TriggerText
         if (preg_match('/^Whenever CARDNAME is dealt damage, (.+)\.$/', $line, $m) && ! str_contains($m[1], 'that much')
             // `… put a +1/+1 counter on it.`: "it" is CARDNAME.
             && ($effects = self::sentenceEffects((string) preg_replace(['/^it deals\b/', '/\b(counters?) on it$/'], ['CARDNAME deals', '$1 on CARDNAME'], $m[1]))) !== null) {
+            $result['triggered'][] = ['text' => $line, 'event' => 'dealt_damage', 'effects' => $effects];
+
+            return true;
+        }
+        // Hornet Nest: `Whenever CARDNAME is dealt damage, create that many …`
+        if (preg_match('/^Whenever CARDNAME is dealt damage, (.+)\.$/', $line, $m) && str_contains($m[1], 'that ')
+            && ($effects = self::effects(self::aboutEvent('dealt_damage', (string) preg_replace('/\bon it$/', 'on CARDNAME', $m[1])))) !== null) {
             $result['triggered'][] = ['text' => $line, 'event' => 'dealt_damage', 'effects' => $effects];
 
             return true;
@@ -762,10 +770,13 @@ trait TriggerText
             $text = $match[2];
         }
         // `Whenever CARDNAME deals combat damage to a player, that player mills that many cards.`: the damage it dealt; see Game::combatDamage().
-        $dealt = in_array($event, ['combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'], true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1;
+        $combat = in_array($event, ['combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'], true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1;
+        $once = $combat ? self::effects((string) preg_replace('/\bthat (?:many|much)\b/', '1', $text)) : null;
+        $dealt = $once !== null && count($once) === 1 && ($once[0]['amount'] ?? null) === 1 && ! isset($once[0]['per']);
         if ($dealt) {
             $text = (string) preg_replace('/\bthat (?:many|much)\b/', '1', $text);
         }
+        $text = self::aboutEvent($event, $text);
         // `Whenever CARDNAME deals combat damage to a player, destroy target artifact that player controls.`: with two players, the opponent's.
         if (in_array($event, ['combat_damage', 'attached_combat_damage'], true) && self::effects($text) === null && preg_match('/\btarget [a-z ,]+ that player controls\b/', $text)) {
             $text = (string) preg_replace('/\b(target [a-z ,]+) that player controls\b/', '$1 an opponent controls', $text);
@@ -794,6 +805,11 @@ trait TriggerText
             [$kicked, $text] = [true, $match[1]];
         }
         [$pay, $text] = self::triggerPayment($event, $text);
+        // `you may sacrifice another creature. If you do, you gain life equal to that creature's toughness.`
+        $sacrifices = $pay !== null && str_starts_with($pay, 'sacrifice ');
+        if ($sacrifices) {
+            $text = (string) preg_replace("/\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\b/", "the sacrificed creature's \$1", $text);
+        }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
         $entering = in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other'], true);
         // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
@@ -802,8 +818,9 @@ trait TriggerText
             $effects = $effects === null ? null : array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
         } elseif ($entering && preg_match('/^you may attach CARDNAME to (?:it|that creature)\.?$/', $text)) {
             $effects = [['type' => 'attach', 'entering' => true]];
-        } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
-            $effects = self::effects(preg_replace('/\b(?:it|that creature)\b/', 'CARDNAME', $text));
+        } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
+            // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
+            $effects = self::effects(preg_replace('/\b(?:it|that creature)\b/', 'CARDNAME', $does).substr($text, strlen($does)));
             $effects = $effects === null ? null : array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
         } else {
             $effects = self::effects($text);
@@ -811,6 +828,9 @@ trait TriggerText
         if ($effects === null && ! $entering && ! str_contains($text, 'target')) {
             // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME.
             $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
+        }
+        if ($effects !== null && self::asksFor($effects, 'sacrificed') && ! $sacrifices) {
+            return false;
         }
         if ($effects !== null && $pay !== null) {
             $effects = [['type' => 'pay', 'cost' => $pay, 'then' => $effects] + ($pay === 'exile self' ? ['self' => true] : [])];
