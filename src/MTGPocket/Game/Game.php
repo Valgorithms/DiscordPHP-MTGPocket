@@ -63,6 +63,7 @@ final class Game
     use Quantities;
     use Copies;
     use Control;
+    use Combat;
     use Counters;
     use CounterEffects;
     use DamageEffects;
@@ -320,6 +321,9 @@ final class Game
 
     /** @var int[]|null The permanents with a static bonus, while one look at the whole battlefield asks for them again and again. */
     private ?array $bonusSources = null;
+
+    /** @var array<string, array[]>|null What anthems() answered, by what is being asked and the permanent, while nothing changes. */
+    private ?array $bonuses = null;
 
     /** Synchronous death notification scope; never crosses a saved decision. */
     private ?DeathObserverBatch $deathObserverBatch = null;
@@ -1201,6 +1205,19 @@ final class Game
         if ($this->stage !== self::PLAYING || $this->priority !== $seat || $this->pendingChoice !== null) {
             return [];
         }
+
+        return $this->asItIs(fn (): array => $this->findPlays($seat));
+    }
+
+    /**
+     * Looks for the ways {@see plays()} answers with.
+     *
+     * @param int $seat
+     *
+     * @return array<int, array{id: int, how: string}>
+     */
+    private function findPlays(int $seat): array
+    {
         $plays = [];
         foreach ([...$this->players[$seat]->hand, ...$this->commandCards($seat)] as $id) {
             $card = $this->objects[$id]->printed();
@@ -5192,6 +5209,7 @@ final class Game
             'opp_graveyard' => array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost && count($player->graveyard) >= (int) $n) !== [],
             'has_counter' => $source->counter('+1/+1') > 0,
             'enchanted', 'equipped' => array_filter($this->attachments($source), fn (GameObject $o) => in_array($kind === 'enchanted' ? 'Aura' : 'Equipment', $o->definition()->subtypes, true)) !== [],
+            'attacking_alone' => array_keys($this->attackers) === [$source->id],
             'alone' => array_filter($this->permanents($controller), fn (GameObject $o) => $o->id !== $source->id && $this->isCreature($o)) === [],
             'delirium' => count(array_filter(['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'], fn (string $type) => array_filter($this->players[$controller]->graveyard, fn (int $id) => $this->objects[$id]->definition()->is($type)) !== [])) >= (int) $n,
             'always' => true,
@@ -5862,6 +5880,19 @@ final class Game
         if ($this->stage !== self::PLAYING || $this->priority !== $seat) {
             return [];
         }
+
+        return $this->asItIs(fn (): array => $this->findActivatableAbilities($seat));
+    }
+
+    /**
+     * Looks for the abilities {@see activatableAbilities()} answers with.
+     *
+     * @param int $seat
+     *
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function findActivatableAbilities(int $seat): array
+    {
         $abilities = [];
         foreach ($this->permanents($seat) as $object) {
             foreach (array_keys($object->definition()->activated) as $index) {
@@ -5983,6 +6014,10 @@ final class Game
         }
         if (! self::isSpecialAction($ability) && $this->hasKeyword($object, "abilities can't be activated")) {
             return "{$card->name}'s activated abilities can't be activated.";
+        }
+        // Mana abilities are not activated here; see manaSources().
+        if (! self::isSpecialAction($ability) && $this->hasKeyword($object, "nonmana abilities can't be activated")) {
+            return "{$card->name}'s activated abilities can't be activated unless they're mana abilities.";
         }
         if (($ability['prepare'] ?? false) && ! $object->prepared) {
             return "{$card->name} is not prepared.";
@@ -7068,9 +7103,9 @@ final class Game
                 throw new GameException(($this->objects[$id] ?? null)?->name().' cannot attack.');
             }
         }
-        // Creatures that attack each combat if able always join (rule 508.1d).
+        // Creatures that attack each combat if able always join (rule 508.1d), unless that costs something.
         foreach ($candidates as $id) {
-            if (! in_array($id, $ids, true) && $this->hasKeyword($this->objects[$id], 'attacks each combat if able')) {
+            if (! in_array($id, $ids, true) && $this->hasKeyword($this->objects[$id], 'attacks each combat if able') && $this->combatCost([$id], 'attack') === '') {
                 $ids[] = $id;
             }
         }
@@ -7080,6 +7115,7 @@ final class Game
             $this->note("{$this->objects[$ids[0]]->name()} can't attack alone.", $seat);
             $ids = [];
         }
+        $this->payCombat($seat, $ids, 'attack');
         $this->declared['attack'] = true;
         if ($ids !== []) {
             $this->players[$seat]->attackedTurn = $this->turn;
@@ -7389,6 +7425,10 @@ final class Game
     private function blockRestricted(GameObject $attacker, GameObject $blocker): bool
     {
         foreach ($this->keywords($blocker) as $keyword) {
+            // `can't block creatures with power 2 or greater`, `can block only creatures with flying`
+            if (preg_match("/^(can't block|can block only) (\{.+\})$/", $keyword, $m) && $this->isOfType($attacker, $m[2], $blocker) === ($m[1] === "can't block")) {
+                return true;
+            }
             // `can't block or be blocked by non-Spirit creatures`
             if (preg_match('/^can block only sub:(.+)$/', $keyword, $m) && ! in_array($m[1], $attacker->definition()->subtypes, true) && ! $this->hasKeyword($attacker, 'changeling')) {
                 return true;
@@ -7405,7 +7445,7 @@ final class Game
             if (! preg_match("/^(blockable only by|can't be blocked by) (kw|sub):(.+)$/", $keyword, $m)) {
                 continue;
             }
-            $has = array_filter(explode('|', $m[3]), fn (string $what) => $m[2] === 'kw' ? $this->hasKeyword($blocker, $what) : in_array($what, $blocker->definition()->subtypes, true)) !== [];
+            $has = array_filter(explode('|', $m[3]), fn (string $what) => $m[2] === 'kw' ? $this->hasKeyword($blocker, $what) : in_array($what, $blocker->definition()->subtypes, true) || $this->hasKeyword($blocker, 'changeling')) !== [];
             if ($has !== ($m[1] === 'blockable only by')) {
                 return true;
             }
@@ -7497,6 +7537,20 @@ final class Game
                 }
             }
         }
+        // `CARDNAME blocks each combat if able.`: any attacker it can block alone, unless that costs something.
+        foreach ($this->blockCandidates() as $candidate) {
+            if (isset($blocks[$candidate]) || ! $this->hasKeyword($this->objects[$candidate], 'blocks each combat if able') || $this->combatCost([$candidate], 'block') !== '') {
+                continue;
+            }
+            foreach (array_keys($this->attackers) as $attacker) {
+                $object = $this->objects[$attacker];
+                $blockers = count(array_keys(array_map('intval', $blocks), $attacker, true)) + count(array_filter($extra, fn (array $others) => in_array($attacker, $others, true)));
+                if ($this->canBlock($this->objects[$candidate], $object) && $blockers + 1 >= $this->minBlockers($object) && ($blockers === 0 || ! $this->hasKeyword($object, "can't be blocked by more than one creature"))) {
+                    $blocks[$candidate] = $attacker;
+                    break;
+                }
+            }
+        }
         // `CARDNAME can't attack or block alone.`: a lone blocker with it stays back.
         if (count($blocks) === 1 && ($alone = $this->objects[(int) array_key_first($blocks)] ?? null) !== null && ($this->hasKeyword($alone, "can't attack or block alone") || $this->hasKeyword($alone, "can't block alone"))) {
             $this->note("{$alone->name()} can't block alone.", $seat);
@@ -7536,6 +7590,7 @@ final class Game
             }
         }
 
+        $this->payCombat($seat, array_map('intval', array_keys($blocks)), 'block');
         $this->declared['block'] = true;
         $lines = $moves = [];
         foreach ($blocks as $blocker => $attacker) {
@@ -8883,7 +8938,7 @@ final class Game
         if ($object === null) {
             return;
         }
-        $this->bonusSources = null;
+        $this->bonusSources = $this->bonuses = null;
         $controller = $object->controller;
         $incarnation = $object->incarnation;
         $from = $object->zone;
@@ -9260,7 +9315,7 @@ final class Game
         if (! $any) {
             return;
         }
-        $given = array_map(fn (GameObject $object) => TextParser::givenAbilities($this->keywords($object)), $permanents);
+        $given = $this->asItIs(fn (): array => array_map(fn (GameObject $object) => TextParser::givenAbilities($this->keywords($object)), $permanents));
         foreach ($permanents as $index => $object) {
             $object->give($given[$index]);
         }
@@ -9344,6 +9399,7 @@ final class Game
                     $object->addCounters('+1/+1', -$both);
                     $object->addCounters('-1/-1', -$both);
                 }
+                $this->bonuses = [];
 
                 if ($this->isCreature($object)) {
                     $toughness = $this->toughness($object);
@@ -9351,6 +9407,7 @@ final class Game
                         $toGraveyard[$id] = "{$object->name()} has 0 toughness";
                     } elseif (($object->damage >= $toughness || $object->deathtouched) && ! $this->hasKeyword($object, 'indestructible')) {
                         if ($this->regenerate($object) || $this->umbraArmor($object)) {
+                            $this->bonuses = null;
                             $changed = true;
                         } else {
                             $toGraveyard[$id] = "{$object->name()} dies";
@@ -9386,7 +9443,7 @@ final class Game
                     $roles[$object->controller.':'.$object->attachedTo][] = $id;
                 }
             }
-            $this->bonusSources = null;
+            $this->bonusSources = $this->bonuses = null;
             // The Role rule (704.5y): of one player's Roles on a permanent, the newest one stays.
             foreach ($roles as $ids) {
                 foreach (array_diff($ids, [max($ids)]) as $id) {
@@ -10024,7 +10081,12 @@ final class Game
                 }
             }
             foreach ($this->attachments($object) as $attached) {
-                array_push($keywords, ...$this->bonusOf($attached)['keywords']);
+                foreach ($this->bonusOf($attached)['keywords'] as $keyword) {
+                    // `Enchanted creature can't attack you.`: two players, so its controller's opponent is the one it attacks.
+                    if ($keyword !== "can't attack you" || $attached->controller !== $object->controller) {
+                        $keywords[] = $keyword === "can't attack you" ? "can't attack" : $keyword;
+                    }
+                }
             }
             foreach ($object->untilEndOfTurn as $effect) {
                 array_push($keywords, ...$effect['keywords']);
@@ -10101,12 +10163,13 @@ final class Game
      */
     public function asItIs(callable $questions): mixed
     {
-        $before = $this->bonusSources;
+        $before = [$this->bonusSources, $this->bonuses];
         $this->bonusSources ??= $this->bonusSources();
+        $this->bonuses ??= [];
         try {
             return $questions();
         } finally {
-            $this->bonusSources = $before;
+            [$this->bonusSources, $this->bonuses] = $before;
         }
     }
 
@@ -10123,12 +10186,30 @@ final class Game
         if ($object->zone !== GameObject::BATTLEFIELD) {
             return [];
         }
+        if ($withWardOrigins) {
+            return $this->findBonuses($object, true);
+        }
+        // One that asks for a keyword or power has the others looked for again, the same for each that asks.
+        $before = $this->bonuses;
+        $this->bonuses ??= [];
+        try {
+            return $this->bonuses[($this->asking ?? 0).' '.$object->id] ??= $this->findBonuses($object);
+        } finally {
+            if ($before === null) {
+                $this->bonuses = null;
+            }
+        }
+    }
+
+    /** Looks for the bonuses {@see anthems()} answers with. */
+    private function findBonuses(GameObject $object, bool $withWardOrigins = false): array
+    {
         $anthems = [];
         foreach ($this->bonusSources ?? $this->battlefield as $id) {
             $source = $this->objects[$id];
             $sourceAnthems = $source->definition()->anthem;
             // Nearly every permanent; keywords are asked for many times a move.
-            if ($sourceAnthems === []) {
+            if ($sourceAnthems === [] || ($sourceAnthems = $this->givenTo($sourceAnthems, $object, $source)) === []) {
                 continue;
             }
             // `Other Kor creatures you control get +2/+2 for each Equipment attached to CARDNAME.`
@@ -10145,11 +10226,11 @@ final class Game
             }
             // "Creatures enchanted player controls get -1/-1."
             if ($source->enchantedPlayer === $object->controller) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => $anthem['enchantedPlayer'] ?? false));
+                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['enchantedPlayer'] ?? false) && $this->fitsBonus($object, $anthem, $source)));
             }
             // "Creatures your opponents control get -1/-1."
             if ($source->controller !== $object->controller && ! $source->faceDown) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['opponents'] ?? false) && $this->gained($source, $anthem)));
+                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['opponents'] ?? false) && $this->gained($source, $anthem) && $this->fitsBonus($object, $anthem, $source)));
             }
             // The Slivers: `All Sliver creatures get +1/+1.`, whoever controls them.
             if ($source->controller !== $object->controller && ! $source->faceDown) {
@@ -10219,6 +10300,12 @@ final class Game
         }
 
         return $anthems;
+    }
+
+    /** Whether what a bonus for others is about describes a creature: `Creatures with flying your opponents control get -1/-1.` */
+    private function fitsBonus(GameObject $object, array $anthem, GameObject $source): bool
+    {
+        return ! isset($anthem['subtype']) || $this->isOfType($object, $anthem['subtype'], $source);
     }
 
     /**

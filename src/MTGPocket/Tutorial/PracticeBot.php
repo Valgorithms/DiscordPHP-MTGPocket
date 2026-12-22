@@ -411,6 +411,12 @@ final class PracticeBot
                 $chosen[] = $attacker->id;
             }
         }
+        // `Creatures can't attack you unless their controller pays {2} for each …`: as many as it can pay for, the strongest first.
+        while (! $game->canPayCombat($seat, $chosen, 'attack')) {
+            $taxed = array_filter($chosen, fn (int $id) => $game->combatCost([$id], 'attack') !== '');
+            usort($taxed, fn (int $a, int $b) => $game->power($game->objects[$a]) <=> $game->power($game->objects[$b]));
+            $chosen = array_values(array_diff($chosen, [$taxed[0]]));
+        }
 
         return $chosen;
     }
@@ -440,7 +446,7 @@ final class PracticeBot
             $choice = null;
             foreach ($candidates as $blockerId) {
                 $blocker = $game->objects[$blockerId];
-                if (isset($blocks[$blockerId]) || ! $game->canBlock($blocker, $attacker)) {
+                if (isset($blocks[$blockerId]) || ! $game->canBlock($blocker, $attacker) || ! $game->canPayCombat($seat, [...array_keys($blocks), $blockerId], 'block')) {
                     continue;
                 }
                 $survives = $game->toughness($blocker) > $game->power($attacker) && ! $game->hasKeyword($attacker, 'deathtouch');

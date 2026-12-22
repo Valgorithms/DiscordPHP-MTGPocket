@@ -647,7 +647,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $select = self::cardSelect($id('atk'), 'Choose attackers', $candidates, fn (int $object) => self::permanentOption($game, $object)->setDefault(in_array($object, $chosen, true)), 0, count($candidates));
                 $message->addComponent($select);
                 $message->addComponent(ActionRow::new()
-                    ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen))->setDisabled($chosen === []))
+                    ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen).(($cost = $game->combatCost($chosen, 'attack')) === '' ? '' : Text::clip(" (pay {$cost})", 40)))->setDisabled($chosen === []))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noatk'))->setLabel('No attack')));
                 break;
 
@@ -670,7 +670,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     ));
                 }
                 $message->addComponent(ActionRow::new()
-                    ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('blkgo'))->setLabel('Confirm blocks'))
+                    ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('blkgo'))->setLabel('Confirm blocks'.(($cost = $game->combatCost(array_values(array_intersect($game->blockCandidates(), array_map('intval', array_merge(...array_map(fn (mixed $ids) => (array) $ids, array_values($blocks)))))), 'block')) === '' ? '' : Text::clip(" (pay {$cost})", 40))))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noblk'))->setLabel('No blocks')));
                 break;
 

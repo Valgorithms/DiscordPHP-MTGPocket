@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * What attacking and blocking costs, and which bonuses wait for a power or a
+ * keyword. {@see CombatText} reads the keywords this asks for.
+ *
+ * @since 0.8.0
+ */
+trait Combat
+{
+    /** The kind of bonus whose creatures are being looked for; see {@see givenTo()}. */
+    private ?int $asking = null;
+
+    /**
+     * What it costs to attack or block with these creatures, together
+     * (`can't attack you unless their controller pays {2} for each of them`).
+     *
+     * @param int[]  $ids
+     * @param string $what `attack` or `block`.
+     *
+     * @return string A mana cost such as `{2}{2}`, or nothing.
+     */
+    public function combatCost(array $ids, string $what): string
+    {
+        $cost = '';
+        foreach ($ids as $id) {
+            foreach ($this->keywords($this->objects[$id]) as $keyword) {
+                $cost .= preg_match("/^{$what} costs ((?:\\{[^{}]+\\})+)/", $keyword, $m) ? $m[1] : '';
+            }
+        }
+
+        return $cost;
+    }
+
+    /**
+     * Whether a player can pay for attacking or blocking with these creatures.
+     *
+     * @param int    $seat
+     * @param int[]  $ids
+     * @param string $what `attack` or `block`.
+     *
+     * @return bool
+     */
+    public function canPayCombat(int $seat, array $ids, string $what): bool
+    {
+        $cost = $this->combatCost($ids, $what);
+
+        return $cost === '' || $this->combatPayment($seat, $ids, $what, $cost) !== null;
+    }
+
+    /** The payment for {@see combatCost()}, or null. An attacker that taps to attack makes no mana for it (rule 508.1). */
+    private function combatPayment(int $seat, array $ids, string $what, string $cost): ?array
+    {
+        $tapped = $what === 'attack' ? array_filter($ids, fn (int $id) => ! $this->hasKeyword($this->objects[$id], 'vigilance')) : [];
+
+        return $this->payFor($seat, $cost, 0, array_values($tapped));
+    }
+
+    /** Pays for attacking or blocking with these creatures. */
+    private function payCombat(int $seat, array $ids, string $what): void
+    {
+        if (($cost = $this->combatCost($ids, $what)) === '') {
+            return;
+        }
+        $payment = $this->combatPayment($seat, $ids, $what, $cost) ?? throw new GameException("You cannot pay {$cost} to {$what} with those creatures.");
+        $this->pay($seat, $payment);
+        $this->log("{$this->players[$seat]->name} pays {$cost} to {$what}.", $seat);
+    }
+
+    /**
+     * The bonuses that are given to a creature, of those that ask for a power
+     * or a keyword: `Creatures with flying can't attack you.` One that gives
+     * a keyword or power others ask for must not wait for itself, so those
+     * asking for a keyword are settled first, then those asking for a power
+     * (in the order of rule 613), without the bonuses not settled yet. What
+     * attacking costs is worked out here too, for the controller of its source.
+     *
+     * @param array[]    $anthems
+     * @param GameObject $object
+     * @param GameObject $source What gives them.
+     *
+     * @return array[]
+     */
+    private function givenTo(array $anthems, GameObject $object, GameObject $source): array
+    {
+        foreach ($anthems as $index => $anthem) {
+            foreach ($anthem['keywords'] as $i => $keyword) {
+                if (str_contains($keyword, ' costs ') && preg_match('/^(attack|block) costs (?:#(.+)|.+)$/', $keyword, $m)) {
+                    // Each source asks for its own, so two of them add up.
+                    $anthems[$index]['keywords'][$i] = (isset($m[2]) ? "{$m[1]} costs {".max(0, $this->quantity($m[2], $source, $source->controller)).'}' : $keyword)." for o{$source->id}";
+                }
+            }
+            $anthem = $anthems[$index];
+            if (! isset($anthem['asks'])) {
+                continue;
+            }
+            $before = $this->asking;
+            // Not asked for what it never gives anything: the question can be a long one.
+            $theirs = $source->controller !== $object->controller;
+            if ($before !== null && $anthem['asks'] >= $before || match (true) {
+                $anthem['self'] ?? false => $source->id !== $object->id,
+                $anthem['attached'] ?? false => $source->attachedTo !== $object->id,
+                $anthem['opponents'] ?? false => ! $theirs,
+                default => $theirs && ! ($anthem['everyone'] ?? false) && ! ($anthem['enchantedPlayer'] ?? false),
+            }) {
+                unset($anthems[$index]);
+
+                continue;
+            }
+            $this->asking = $anthem['asks'];
+            try {
+                if (isset($anthem['if']) && ! $this->conditionMet($anthem['if'], $source, $source->controller) || isset($anthem['subtype']) && ! $this->isOfType($object, $anthem['subtype'], $source)) {
+                    unset($anthems[$index]);
+
+                    continue;
+                }
+            } finally {
+                $this->asking = $before;
+            }
+            // Answered: nothing below asks again.
+            $anthems[$index] = array_diff_key($anthem, ['asks' => true, 'if' => true]) + (isset($anthem['if']) ? ['if' => 'always'] : []);
+            if (isset($anthem['subtype'])) {
+                $anthems[$index]['subtype'] = '{any}';
+            }
+        }
+
+        return $anthems;
+    }
+}

@@ -137,14 +137,14 @@ trait QuotedText
      */
     private static function isRead(string $ability, string $type): bool
     {
-        $reading = [self::$creature, self::$subtypes, self::$requoted];
-        self::$requoted = null;
+        $reading = [self::$creature, self::$subtypes, self::$requoted, self::$ruled, self::$swapped];
+        [self::$requoted, self::$ruled, self::$swapped] = [null, null, null];
         try {
             return (new CardDefinition([
                 'name' => 'What has it', 'type' => ucfirst($type === 'permanent' ? 'artifact' : $type), 'text' => $ability, 'manaCost' => '{0}',
             ] + (stripos($type, 'creature') !== false || str_contains($type, 'Vehicle') ? ['power' => '1', 'toughness' => '1'] : [])))->unsupported === [];
         } finally {
-            [self::$creature, self::$subtypes, self::$requoted] = $reading;
+            [self::$creature, self::$subtypes, self::$requoted, self::$ruled, self::$swapped] = $reading;
         }
     }
 

@@ -28,7 +28,7 @@ namespace MTGPocket\Game;
  * `basic_land`, `snow`, `legendary`, `token`, `colorless`, `multicolored`,
  * `monocolored`, `historic`, `color:W`, `sub:Elf`, `changeling`, `x_cost`, `any`, and
  * `mv_le_3`, `pow_ge_4`, `tou_lt_2`, `mv_is_1`, or a count such as `mv_le_#board,you,[land]`. Terms about the object: `you`, `opp`,
- * `owned`, `other`, `id:12`, `tapped`, `attacking`, `blocking`, `enchanted`, `equipped`,
+ * `owned`, `other`, `id:12`, `tapped`, `attacking`, `blocking`, `goaded`, `enchanted`, `equipped`,
  * `modified`, `countered`, `counter:charge` (or `counter:any`), `flier`, `kw:trample`, `graveyard`, and `card:` in
  * front of a card term for the printed card. {@see ObjectSelection} says what
  * each means for a permanent, a card and an event. An unknown term selects

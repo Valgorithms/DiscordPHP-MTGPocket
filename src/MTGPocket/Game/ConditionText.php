@@ -69,6 +69,7 @@ trait ConditionText
         'you control a creature with a +1/+1 counter on it' => 'controls {creature&counter:+1/+1}',
         'CARDNAME entered this turn' => 'entered_self',
         "CARDNAME didn't enter the battlefield this turn" => 'NOT entered_self',
+        'CARDNAME is attacking alone' => 'attacking_alone',
         'CARDNAME is renowned' => 'renowned',
         'CARDNAME is monstrous' => 'monstrous',
         'you have a full party' => 'full_party',
@@ -401,6 +402,7 @@ trait ConditionText
         if (str_contains($line, '. ')) {
             return false;
         }
+        $line = (string) preg_replace('/^(As long as CARDNAME [^,]+, )it /', '$1CARDNAME ', $line);
         // `CARDNAME can't attack unless it's equipped.`: with nothing else before it, "it" is CARDNAME.
         $itself = str_starts_with($line, 'CARDNAME ');
         $read = fn (\Closure $condition) => fn (string $if) => $condition($itself ? (string) preg_replace(["/^it's (?!your|not your|day|night)/", '/^its /', '/^it /', '/\bcast it\b/'], ['CARDNAME is ', "CARDNAME's ", 'CARDNAME ', 'cast CARDNAME'], $if) : $if);
@@ -427,6 +429,10 @@ trait ConditionText
             return false;
         }
         [$does, $if] = self::underCondition($line, $read(self::lastingCondition(...))) ?? [null, ''];
+        // Who can attack or block may depend on a power or a keyword: neither waits for that.
+        if ($does === null && ([$does, $if] = self::underCondition($line, $read(self::staticCondition(...))) ?? [null, '']) && $does !== null) {
+            $asks = ['asks' => 2];
+        }
         if ($does === null || ! $itself && array_intersect(preg_split('/ (?:AND|OR) /', $if), [...self::ABOUT_IT, ...array_map(fn (string $about) => "NOT {$about}", self::ABOUT_IT)]) !== []) {
             return false;
         }
@@ -435,20 +441,19 @@ trait ConditionText
             if ($m[1] === '' && ! $card->isAura() && ! $card->isEquipment()) {
                 return false;
             }
-            $bonus = preg_match('/^gets ([+-]\d+)\/([+-]\d+)(?: and (?:has|gains) (.+))?$/', $m[2], $gets) ? [(int) $gets[1], (int) $gets[2], self::keywordList($gets[3] ?? '')]
-                : [0, 0, str_starts_with($m[2], 'has ') ? self::keywordList(substr($m[2], 4)) : self::restrictions($m[2])];
+            $bonus = array_values(self::bonus($m[2]) ?? [0, 0, self::restrictions($m[2])]);
             // Not a keyword a creature has: how it untaps and is cast is asked of the card.
-            if ($bonus[2] === null || array_intersect($bonus[2], ["can't be countered"]) !== []) {
+            if ($bonus[2] === null || array_intersect($bonus[2], ["can't be countered"]) !== [] || isset($asks) && ! self::onlyCombat(...$bonus)) {
                 return false;
             }
-            $result['anthem'][] = ['power' => $bonus[0], 'toughness' => $bonus[1], 'keywords' => $bonus[2], 'other' => false, $m[1] !== '' ? 'self' : 'attached' => true, 'if' => $if];
+            $result['anthem'][] = ['power' => $bonus[0], 'toughness' => $bonus[1], 'keywords' => $bonus[2], 'other' => false, $m[1] !== '' ? 'self' : 'attached' => true, 'if' => $if] + ($asks ?? []);
 
             return true;
         }
         // About several: a bonus of its own, that waits for the condition.
         $probe = ['anthem' => []] + $result;
-        if (self::anthem(ucfirst($does).'.', $probe) && count($probe['anthem']) === 1 && ! isset($probe['anthem'][0]['if']) && array_diff_key($probe, ['anthem' => true]) == array_diff_key($result, ['anthem' => true])) {
-            $result['anthem'][] = $probe['anthem'][0] + ['if' => $if];
+        if (self::anthem(ucfirst($does).'.', $probe) && count($probe['anthem']) === 1 && (! isset($asks) || self::onlyCombat(...array_values(array_intersect_key($probe['anthem'][0], ['power' => 0, 'toughness' => 0, 'keywords' => 0])))) && ! isset($probe['anthem'][0]['if']) && array_diff_key($probe, ['anthem' => true]) == array_diff_key($result, ['anthem' => true])) {
+            $result['anthem'][] = $probe['anthem'][0] + ['if' => $if] + ($asks ?? []);
 
             return true;
         }

@@ -105,9 +105,14 @@ final class TonberryKnifeTest extends GameTestCase
         $this->assertFalse($this->game->hasKeyword($this->game->objects[$id], 'deathtouch'));
     }
 
-    public function testUnrelatedLabelsAndUnknownKeywordsRemainUnread(): void
+    public function testAnotherNameIsReadAndUnknownKeywordsRemainUnread(): void
     {
-        foreach (["Other Label — During your turn, this creature has first strike and deathtouch.",
+        // A name an ability has for its story has no meaning in the rules (rule 207.2d).
+        $named = new CardDefinition(['name' => 'Control', 'type' => 'Creature - Bear', 'manaCost' => '{G}',
+            'power' => '2', 'toughness' => '2', 'text' => 'Other Label — During your turn, this creature has first strike and deathtouch.']);
+        $this->assertSame([], $named->unsupported);
+        $this->assertSame([['first strike', 'deathtouch'], 'your_turn'], [$named->anthem[0]['keywords'], $named->anthem[0]['if']]);
+        foreach (["Other Label — During your turn, this creature has first strike and imaginary ability.",
             "Chef's Knife — During your turn, this creature has first strike and imaginary ability."] as $text) {
             $definition = new CardDefinition(['name' => 'Control', 'type' => 'Creature - Bear', 'manaCost' => '{G}',
                 'power' => '2', 'toughness' => '2', 'text' => $text]);
