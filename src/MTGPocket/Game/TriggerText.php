@@ -848,7 +848,7 @@ trait TriggerText
         }
         // `When CARDNAME dies, if it isn't a token, …`; `Whenever CARDNAME attacks, it becomes a copy of …`
         if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line)) {
-            $text = (string) preg_replace(["/^if it(?: isn't|'s not) a token, /", '/^it becomes a copy of /', '/ gains control of it(?=\.|$)/'], ["if CARDNAME isn't a token, ", 'CARDNAME becomes a copy of ', ' gains control of CARDNAME'], $text);
+            $text = (string) preg_replace(["/^if it(?: isn't|'s not) a token, /", '/^it becomes a copy of /', '/ gains control of it(?=\.|$)/', '/\b(target creature[^.,]*? blocks?) it (?=this (?:turn|combat) if able)/'], ["if CARDNAME isn't a token, ", 'CARDNAME becomes a copy of ', ' gains control of CARDNAME', '$1 CARDNAME '], $text);
         }
         // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
         $if = null;

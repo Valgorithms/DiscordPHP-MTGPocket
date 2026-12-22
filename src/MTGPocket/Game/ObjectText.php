@@ -33,7 +33,9 @@ final class ObjectText
         'white' => 'color:W', 'blue' => 'color:U', 'black' => 'color:B', 'red' => 'color:R', 'green' => 'color:G',
         'colorless' => 'colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified',
-        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped',
+        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded',
+        // Rule 700.12.
+        'outlaw' => 'sub:Assassin|changeling|sub:Mercenary|sub:Pirate|sub:Rogue|sub:Warlock',
     ];
 
     /** Subtypes that are not creature types, so a changeling does not have them. */
@@ -46,7 +48,7 @@ final class ObjectText
     private const array BASIC_LAND_TYPES = ['Forest', 'Island', 'Swamp', 'Mountain', 'Plains'];
 
     /** Capitalized words that are not subtypes. */
-    private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Omen', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide'];
+    private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Omen', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
 
     private const string KEYWORDS = 'flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither';
 
@@ -207,11 +209,12 @@ final class ObjectText
         return ['term' => "sub:{$subtype}".(in_array($subtype, self::NONCREATURE_SUBTYPES, true) ? '' : '|changeling'), 'kind' => 'subtype'];
     }
 
-    private static function singular(string $word): ?string
+    /** The subtype a word in either number names. */
+    public static function singular(string $word): ?string
     {
         return match (true) {
             ! preg_match('/^[A-Z][a-z]+$/', $word) => null,
-            in_array($word, ['Plains', 'Bolas', 'Urza', 'Merfolk', 'Pegasus', 'Octopus', 'Fungus', 'Myr', 'Treefolk', 'Homunculus', 'Locus', 'Phoenix', 'Cyclops', 'Hippogriff', 'Colossus', 'Processus', 'Thrull'], true) => $word,
+            in_array($word, ['Plains', 'Bolas', 'Urza', 'Merfolk', 'Pegasus', 'Octopus', 'Fungus', 'Myr', 'Treefolk', 'Homunculus', 'Locus', 'Phoenix', 'Cyclops', 'Hippogriff', 'Colossus', 'Processus', 'Thrull', 'Nautilus', 'Walrus'], true) => $word,
             isset(['Elves' => 1, 'Wolves' => 1, 'Dwarves' => 1, 'Werewolves' => 1][$word]) => substr($word, 0, -3).'f',
             $word === 'Mice' => 'Mouse',
             $word === 'Oxen' => 'Ox',

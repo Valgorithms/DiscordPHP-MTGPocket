@@ -55,6 +55,7 @@ final class TextParser
     use CostText;
     use DescribedText;
     use QuotedText;
+    use CombatText;
     use CopyText;
     use ControlText;
     use CounterText;
@@ -375,7 +376,9 @@ final class TextParser
      * Ability words (rule 207.2c), which have no rules meaning: the text after the dash says everything.
      * Not saga chapters, `Solved`, `Max speed` or keywords such as Exhaust, whose dash does mean something.
      */
-    private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strange new worlds|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Vivid|Void|Will of the council';
+    private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strange new worlds|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Vivid|Void|Will of the council|Repartee|Infusion|Opus|Disappear|Federation'
+        // A name an ability has for its story only: `Fear Gas — CARDNAME can\'t be blocked.`
+        .'|(?!(?:Exhaust|Channel|Max speed|Power-up|Boast|Bloodrush|Renew|To solve|Solved|Forecast|Cohort|Companion|Strive|Teamwork|[IVX]+(?:, [IVX]+)*) — )[A-Z][\w\',!-]*(?: [\w\',!-]+){0,5}';
 
     /** Target kinds that are always a creature. */
     private const array CREATURE_KINDS = [
@@ -1033,7 +1036,12 @@ final class TextParser
             $result['costItems']['additional'] = self::itemsFor($result['costItems']['additional'], [...$result['effects'], ...$result['modes']]);
         }
         if ($result['unsupported'] !== [] && self::$swapped === null && ! self::$withoutAbilityWords) {
-            return self::describedAgain($card, $result);
+            $result = self::describedAgain($card, $result);
+            if ($result['unsupported'] !== []) {
+                $result = self::ruledAgain($card, $result);
+            }
+
+            return $result;
         }
         foreach (['triggered', 'activated'] as $kind) {
             $result[$kind] = array_map(fn (array $ability) => self::copyingItself(self::tappingItself($ability)), $result[$kind]);
@@ -1244,6 +1252,10 @@ final class TextParser
 
         $lines = array_values(array_filter(array_map('trim', explode("\n", $text)), fn ($line) => $line !== ''));
 
+        if (self::$ruled !== null) {
+            $lines = array_map(fn (string $line) => self::$ruled[$line] ?? $line, $lines);
+        }
+
         return self::$swapped === null ? $lines : array_map(fn (string $line) => self::$swapped[$line] ?? $line, $lines);
     }
 
@@ -1259,7 +1271,14 @@ final class TextParser
         // A double-faced or split card's face is named before ` // `.
         $face = explode(' // ', $card->name)[0];
 
-        return array_unique(array_filter([$card->name, $face, explode(',', $face)[0]], fn ($name) => strlen(trim($name)) > 2));
+        $names = [$card->name, $face, explode(',', $face)[0]];
+        // `Zurgo Bellstriker`: "Zurgo can't block …" is about itself.
+        $first = explode(' ', $face)[0];
+        if ($card->isLegendary() && $first !== $face && strlen($first) > 3 && preg_match("/(?:^|\\. |, | — |: )".preg_quote($first, '/')." (?:can't|attacks|blocks|gets|gains|has|deals|enters|becomes|fights)\\b/mu", $card->text)) {
+            $names[] = $first;
+        }
+
+        return array_unique(array_filter($names, fn ($name) => strlen(trim($name)) > 2));
     }
 
     /**
@@ -2125,7 +2144,7 @@ final class TextParser
         } elseif (preg_match('/^(Other )?[Cc]reatures you control( of the chosen type)? have (.+?)\.?$/', $line, $m)) {
             [$power, $toughness, $keywords] = [0, 0, self::keywordList($m[3])];
         } else {
-            return false;
+            return self::describedBonus($line, $result);
         }
         if ($keywords === null || ($m[2] !== '' && $result['chooses'] !== 'type')) {
             return false;
@@ -2175,7 +2194,7 @@ final class TextParser
             $text === 'you have no cards in hand' => 'hand_le 0',
             (bool) preg_match('/^an opponent has (\w+) or less life$/', $text, $m) && is_int($n = self::amount($m[1])) => "opp_life_le {$n}",
             // `as long as an opponent has seven or more cards in their graveyard`.
-            (bool) preg_match('/^an opponent has (\w+) or more cards in their graveyard$/', $text, $m) && is_int($n = self::amount($m[1])) => "opp_graveyard {$n}",
+            (bool) preg_match('/^(?:an opponent|defending player) has (\w+) or more cards in their graveyard$/', $text, $m) && is_int($n = self::amount($m[1])) => "opp_graveyard {$n}",
             $text === 'you gained life this turn' => 'gained 1',
             $text === 'you attacked this turn' => 'attacked',
             $text === "you've committed a crime this turn" => 'crime',
@@ -2320,13 +2339,7 @@ final class TextParser
             return null;
         }
 
-        return match (true) {
-            isset(['Elves' => 1, 'Wolves' => 1, 'Dwarves' => 1][$word]) => substr($word, 0, -3).'f',
-            $word === 'Plains' => $word,
-            in_array($word, ['Allies', 'Mercenaries'], true) => substr($word, 0, -3).'y',
-            str_ends_with($word, 's') && ! str_ends_with($word, 'ss') => substr($word, 0, -1),
-            default => $word,
-        };
+        return $word === 'Those' ? null : ObjectText::singular($word) ?? $word;
     }
 
     /**
@@ -2438,10 +2451,10 @@ final class TextParser
      */
     private static function restrictions(string $text): ?array
     {
-        $text = rtrim(trim($text), '.');
+        $text = $whole = rtrim(trim($text), '.');
         $found = [];
-        if (preg_match('/^(.*?),? and its activated abilities can\'t be activated$/', $text, $match)) {
-            $found[] = "abilities can't be activated";
+        if (preg_match('/^(.*?),? and its activated abilities can\'t be activated( unless they\'re mana abilities)?$/', $text, $match)) {
+            $found[] = isset($match[2]) ? "nonmana abilities can't be activated" : "abilities can't be activated";
             $text = $match[1];
         }
         if (preg_match('/^(.*?),? and (can\'t be blocked by creatures with power \d+ or (?:greater|less)|can block only creatures with flying)$/', $text, $match)) {
@@ -2522,7 +2535,7 @@ final class TextParser
             default => [null],
         }];
 
-        return in_array(null, $found, true) || $found === [] ? null : $found;
+        return in_array(null, $found, true) || $found === [] ? self::combatRule($whole) : $found;
     }
 
     /**
@@ -2667,14 +2680,16 @@ final class TextParser
             return true;
         }
         $keywords = null;
+        // `gets +1/+2, has reach, and has flying`
+        $line = (string) preg_replace_callback('/^(Enchanted creature gets [^ ,]+), has (.+)$/', fn (array $m) => "{$m[1]} and has ".preg_replace('/,? and has /', ' and ', $m[2]), $line);
         if (preg_match('/^Enchanted creature gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?\.?$/', $line, $match)
             || preg_match('/^Enchanted (?:creature|permanent|land|artifact|[A-Z][a-z]+) (has) (.+?)\.?$/', $line, $match)) {
             $keywords = self::keywordList($match[1] === 'has' ? $match[2] : ($match[3] ?? ''));
         } elseif (preg_match('/^Enchanted (?:creature|permanent|artifact|land) (.+)$/', $line, $match)) {
             $keywords = self::restrictions($match[1]);
             $match = [null, 'has'];
-        } elseif (preg_match("/^Its activated abilities can't be activated\\.?$/", $line)) {
-            $keywords = ["abilities can't be activated"];
+        } elseif (preg_match("/^Its activated abilities can't be activated( unless they're mana abilities)?\\.?$/", $line, $match)) {
+            $keywords = [isset($match[1]) ? "nonmana abilities can't be activated" : "abilities can't be activated"];
             $match = [null, 'has'];
         }
         if ($keywords === null) {
@@ -2751,6 +2766,8 @@ final class TextParser
 
             return true;
         }
+        // `gets +1/+2, has reach, and has flying`
+        $line = (string) preg_replace_callback('/^(Equipped creature gets [^ ,]+), has (.+)$/', fn (array $m) => "{$m[1]} and has ".preg_replace('/,? and has /', ' and ', $m[2]), $line);
         if (preg_match('/^Equipped creature gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?\.?$/', $line, $match)
             || preg_match('/^Equipped creature (has) (.+?)\.?$/', $line, $match)) {
             $keywords = self::keywordList($match[1] === 'has' ? $match[2] : ($match[3] ?? ''));
@@ -3752,6 +3769,7 @@ final class TextParser
         }
         // "… to up to one target creature": the same effect with its one target optional.
         // "up to one other target …" is the optional form of "another target …".
+        $sentence = (string) preg_replace('/^Up to one (?=(?:other )?target )/', 'up to one ', $sentence);
         if (str_contains($sentence, 'up to one other target ') && ($found = self::sentenceEffects(preg_replace('/\bup to one other target /', 'another target ', $sentence, 1))) !== null
             && count($withTarget = array_keys(array_filter($found, fn (array $effect) => isset($effect['target'])))) === 1) {
             $found[$withTarget[0]]['target'] = '?'.$found[$withTarget[0]]['target'];
@@ -3930,6 +3948,14 @@ final class TextParser
         // Tenacity: `Creatures you control get +1/+1 … until end of turn. Untap those creatures.`
         if ($sentence === 'Untap those creatures' && $effects[$last]['type'] === 'pump' && ($effects[$last]['each'] ?? null) === 'yours') {
             $effects[] = ['type' => 'untap', 'each' => 'yours'];
+
+            return true;
+        }
+        // `Creatures your opponents control get -1/-1 until end of turn. Those creatures attack this turn if able.`: the same ones.
+        if (preg_match('/^(?:Those creatures|They) (?:also )?((?:get|gain) .+ until end of turn)$/', $sentence, $m) && in_array($effects[$last]['type'], ['pump', 'counters', 'untap', 'tap'], true)
+            && ($group = array_intersect_key($effects[$last], ['each' => 0, 'all' => 0, 'other' => 0, 'subtype' => 0])) !== [] && ! isset($effects[$last]['withKeyword']) && ! isset($effects[$last]['withCounter'])
+            && ($group['each'] ?? 'yours') !== 'player' && ($more = self::effect("Creatures you control {$m[1]}")) !== null && $more['type'] === 'pump' && ($more['each'] ?? null) === 'yours') {
+            $effects[] = $group + array_diff_key($more, ['each' => 0]);
 
             return true;
         }
@@ -4266,8 +4292,8 @@ final class TextParser
         $text = (string) preg_replace('/protection from (\w+) and from (\w+)/', 'protection from $1, protection from $2', $text);
         $words = array_map(fn ($word) => strtolower(trim($word)), preg_split('/,\s*(?:and\s+)?|\s+and\s+/', $text));
         foreach ($words as $word) {
-            // An ability in quotes; see QuotedText.
-            if (preg_match('/^'.self::QUOTED.'$/', $word)) {
+            // An ability in quotes or a phrase about combat; see QuotedText and CombatText.
+            if (preg_match('/^(?:'.self::QUOTED.'|'.self::RULED.')$/', $word)) {
                 continue;
             }
             // See Game::protectedFrom().
@@ -4741,6 +4767,9 @@ final class TextParser
         if (preg_match("/^({$group}) gain (.+?) until end of turn$/i", $s, $m) && ($keywords = self::keywordList($m[2])) !== null) {
             return ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'each' => $each[strtolower($m[1])]] + ($other ? ['other' => true] : []);
         }
+        if (($pump = self::describedPump(($other ? 'other ' : '').$s)) !== null) {
+            return $pump;
+        }
         if ($other) {
             return null;
         }
@@ -4749,8 +4778,9 @@ final class TextParser
             return ['type' => 'cant_block_source', 'target' => self::TARGETS[strtolower($m[1])]];
         }
         // Vortex Elemental: `Target creature blocks CARDNAME this turn if able.`
-        if (preg_match("/^({$targets}) blocks CARDNAME this turn if able$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])], self::CREATURE_KINDS, true)) {
-            return ['type' => 'must_block_source', 'target' => self::TARGETS[strtolower($m[1])]];
+        $s = (string) preg_replace('/^you may have (target creature) block CARDNAME /', 'up to one $1 blocks CARDNAME ', $s);
+        if (preg_match("/^(up to one )?({$targets}) blocks CARDNAME this (?:turn|combat) if able$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[2])], self::CREATURE_KINDS, true)) {
+            return ['type' => 'must_block_source', 'target' => ($m[1] !== '' ? '?' : '').self::TARGETS[strtolower($m[2])]];
         }
         // "Target creature can't block this turn": a restriction until end of turn.
         if (preg_match("/^({$targets}|CARDNAME|{$group}) (can't block|can't be blocked) this turn$/i", $s, $m)) {

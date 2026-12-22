@@ -32,10 +32,10 @@ trait DescribedText
     private const int MOST = 6;
 
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
-    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|enchanted|equipped|modified|counter:|kw:|pow_|tou_)/';
 
     /** Those that a card never has, whatever is printed on it. */
-    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|counter:)/';
+    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|enchanted|equipped|modified|counter:)/';
 
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
     private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_)/';
@@ -393,7 +393,7 @@ trait DescribedText
         if (in_array($key, ['subtype', 'objectKind', 'spellTargets'], true)) {
             // What left the battlefield is no longer tapped, and is its owner's. Its power and counters are as they were.
             $gone = preg_match('/dies|graveyard|leaves|sacrifice/', $in['event'] ?? '') === 1;
-            $live = $gone && ! str_contains($in['event'], 'to_graveyard') && ! str_starts_with($in['event'], 'card_') ? preg_match('/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|kw:)/', $selector) === 1 : $live;
+            $live = $gone && ! str_contains($in['event'], 'to_graveyard') && ! str_starts_with($in['event'], 'card_') ? preg_match('/(?:^|[&|:])(?:tapped|attacking|blocking|goaded|enchanted|equipped|modified|kw:)/', $selector) === 1 : $live;
 
             return $value !== $name || $gone && ($live || str_ends_with($selector, '&opp')) ? null : $type;
         }
@@ -437,5 +437,96 @@ trait DescribedText
         $live = $live && ! (str_contains($m[1], 'graveyard&') && ! preg_match(self::MOVING, $selector));
 
         return $m[2] === '' ? $m[1].$selector.$m[3] : ($live || preg_match('/&(?:you|opp)$/', $selector) ? null : $m[1].Selector::ofCard($selector).$m[3]);
+    }
+
+    /**
+     * A bonus for creatures described at length, whoever controls them:
+     * `Creatures without flying have haste.`, `Each creature you control with
+     * power 4 or greater has trample.`, `Creatures your opponents control with
+     * counters on them get -1/-1.`
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function describedBonus(string $line, array &$result): bool
+    {
+        if (($found = self::describedGroup(rtrim($line, '.'))) === null || ($bonus = self::bonus($found['does'])) === null || ! $found['creatures'] || preg_match('/\bx\b/', $found['selector'])) {
+            return false;
+        }
+        $asks = match (true) {
+            (bool) preg_match('/(?:^|[&|:])(?:pow_|tou_)/', $found['selector']) => ['asks' => 2],
+            (bool) preg_match('/(?:^|[&|:])kw:/', $found['selector']) => ['asks' => 1],
+            default => [],
+        };
+        $who = match ($found['whose']) {
+            'you control' => [],
+            '' => ['everyone' => true],
+            'enchanted player controls' => ['enchantedPlayer' => true],
+            default => ['opponents' => true],
+        };
+        if (isset($who['enchantedPlayer']) && ! in_array($result['aura']['enchant'] ?? null, ['player', 'opponent'], true)) {
+            return false;
+        }
+        $result['anthem'][] = $bonus + ['other' => $found['other'], 'subtype' => "{{$found['selector']}}"] + $who + $asks;
+
+        return true;
+    }
+
+    /**
+     * The same until end of turn: `Creatures with power 3 or less gain haste until end of turn`.
+     *
+     * @param string $sentence
+     *
+     * @return array|null
+     */
+    private static function describedPump(string $sentence): ?array
+    {
+        if (! str_ends_with($sentence, ' until end of turn') || ($found = self::describedGroup(substr($sentence, 0, -18))) === null || ($bonus = self::bonus($found['does'])) === null || ! $found['creatures'] && ($bonus['power'] !== 0 || $bonus['toughness'] !== 0)
+            || preg_match('/\bx\b/', $found['selector']) || $found['whose'] === 'enchanted player controls') {
+            return null;
+        }
+        $whose = ['' => '', 'you control' => '&you'][$found['whose']] ?? '&opp';
+
+        return ['type' => 'pump'] + $bonus + ['all' => ($found['other'] ? 'other ' : '')."{{$found['selector']}{$whose}}"];
+    }
+
+    /**
+     * Which creatures a sentence starts with, and what it says of them.
+     *
+     * @param string $text
+     *
+     * @return array{selector: string, whose: string, other: bool, does: string, creatures: bool}|null
+     */
+    private static function describedGroup(string $text): ?array
+    {
+        if (! preg_match('/^(?:(each|all) )?(other )?(.+)$/i', $text, $m)
+            || ($found = ObjectText::read($m[3], true)) === null || $found['noun'] !== '' || $found['plural'] === (strtolower($m[1]) === 'each')
+            // What only an event or a choice says is not known here.
+            || preg_match('/lesser |#.*\b(?:that|event|that_many|its|sacrificed)\b/', $found['selector'])
+            || ! preg_match('/^(?: (you control|(?:your opponents|an opponent|defending player|enchanted player) controls?))?(?: that(?:\'s| is| are) (enchanted|equipped|modified|tapped|attacking|blocking))? ((?:gets?|ha(?:s|ve)|gains?) .+)$/', $found['rest'], $after)) {
+            return null;
+        }
+
+        return ['selector' => $found['selector'].($after[2] !== '' ? "&{$after[2]}" : ''), 'whose' => $after[1], 'other' => $m[2] !== '', 'does' => $after[3], 'creatures' => $found['creatures']];
+    }
+
+    /**
+     * What a creature gets and has: `gets +1/+2, has reach, and has trample`.
+     *
+     * @param string $text
+     *
+     * @return array{power: int, toughness: int, keywords: string[]}|null
+     */
+    private static function bonus(string $text): ?array
+    {
+        $text = (string) preg_replace('/(?:, and|,| and) (?:has|have|gains?) /', ', ', $text);
+        if (! preg_match('/^(?:gets? (?:an additional )?([+-]\d+)\/([+-]\d+)(?:(?:,? and|,) (.+))?|(?:has|have|gains?) (.+))$/', $text, $m)
+            || ($keywords = self::keywordList(($m[4] ?? '') !== '' ? $m[4] : ($m[3] ?? ''))) === null) {
+            return null;
+        }
+
+        return ['power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => $keywords];
     }
 }

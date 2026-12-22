@@ -185,6 +185,9 @@ final class MatchesTest extends PocketTestCase
         $match = $this->modifyGame($match, function (Game $game) use (&$attacker, &$blocker): void {
             $attacker = $game->addCard($game->active, $this->pocket->deckBuilder->cardData('bears'), GameObject::BATTLEFIELD)->id;
             $blocker = $game->addCard($game->defender(), $this->pocket->deckBuilder->cardData('bears'), GameObject::BATTLEFIELD)->id;
+            // Attacking costs {1}, and one land pays for it.
+            $game->addCard($game->defender(), ['name' => 'Toll', 'type' => 'Enchantment', 'text' => 'Creatures can\'t attack you unless their controller pays {1} for each of those creatures.', 'manaCost' => '{0}'], GameObject::BATTLEFIELD);
+            $game->addCard($game->active, ['name' => 'Toll Land', 'type' => 'Land', 'text' => '{T}: Add {C}.'], GameObject::BATTLEFIELD);
             $game->setAutoPass(0, false);
             $game->setAutoPass(1, false);
         });
@@ -196,7 +199,7 @@ final class MatchesTest extends PocketTestCase
         [$match, $changed] = $panel->run($match->id, $ids[$active], 'atk', [], [(string) $attacker]);
         $this->assertFalse($changed);
         $json = json_encode(MatchMessageBuilder::actions($match, $ids[$active]), JSON_UNESCAPED_UNICODE);
-        $this->assertStringContainsString('Attack with 1', $json);
+        $this->assertStringContainsString('Attack with 1 (pay {1})', $json);
         [$match] = $panel->run($match->id, $ids[$active], 'atkgo');
         $this->assertArrayHasKey($attacker, $match->game->attackers);
 
