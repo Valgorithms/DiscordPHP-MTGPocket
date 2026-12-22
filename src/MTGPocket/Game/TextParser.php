@@ -71,6 +71,8 @@ final class TextParser
     use ManaText;
     use OtherwiseText;
     use ThisWayText;
+    use RandomText;
+    use SuspectText;
     use OutcomeText;
     use SearchText;
     use PlayText;
@@ -939,7 +941,8 @@ final class TextParser
             }
 
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
-            if (str_starts_with($line, 'When the creature CARDNAME haunts dies, ') && self::triggered($line, $result)) {
+            // `When you cycle CARDNAME, …`: of an instant or sorcery, too.
+            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME), /', $line) && self::triggered($line, $result)) {
                 continue;
             }
             // Harnessed Lightning: `Choose target creature. You get {E}{E}{E}, then you may pay any amount of {E}. CARDNAME deals that much damage to that creature.`
@@ -1387,7 +1390,7 @@ final class TextParser
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
-        return self::sayingThisWay(self::choosingFirst(self::topTogether(self::copiesTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''))))))));
+        return self::sayingThisWay(self::sayingAtRandom(self::choosingFirst(self::topTogether(self::copiesTogether(self::playsTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== '')))))))));
     }
 
     /**
@@ -3128,7 +3131,7 @@ final class TextParser
         $text = $xCost ? (string) preg_replace('/ X can\'t be 0\.$/', '', $text) : $text;
         $effects = self::effects($text);
         // An X that nothing says is no number, and one that is paid does something.
-        if ($effects === null || preg_match($xCost ? '/"distinctTargets":"X","targets"/' : '/"distinctTargets":"X"|"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects))
+        if ($effects === null || self::aimless($effects) || preg_match($xCost ? '/"distinctTargets":"X","targets"/' : '/"distinctTargets":"X"|"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects))
             || ! $xCost && in_array('X', array_column($effects, 'amount'), true)
             || $xCost && ! self::saysX($effects) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
@@ -3469,12 +3472,12 @@ final class TextParser
         // `… That player discards that card.`, or `… and exile that card.` / `… Exile that card.`
         // `You may choose …. If you do, that player discards that card.`: choosing is always worth it.
         // Inquisition of Kozilek: `You choose a nonland card from it with mana value 3 or less.`
-        if (! preg_match("/^(Target opponent|Target player) reveals (?:their|his or her) hand\. You (?:may )?choose an? ([^.]+?) from it( with mana value \d+ or (?:less|greater))?(\. (?:If you do, that|That) player discards that card| and exile that card|\. Exile that card)\.?\s*(.*)$/s", ucfirst(trim($text)), $m)
+        if (! preg_match("/^(Target opponent|Target player) reveals (?:their|his or her) hand\. You (?:may )?choose an? ([^.]+?) from it( with mana value \d+ or (?:less|greater))?(\. (?:If you do, that|That) player discards that card| and exile that card|\. Exile that card)(?:\.|(?=, then ))?\s*(.*)$/s", ucfirst(trim($text)), $m)
             || ($filter = ($m[3] === '' ? $filters[$m[2]] ?? null : null) ?? self::revealFilter($m[2].$m[3])) === null) {
             return null;
         }
 
-        return [['type' => 'discard', 'amount' => 1, 'target' => self::TARGETS[strtolower($m[1])], 'chooser' => 'you', 'filter' => $filter] + (str_contains($m[4], 'xile') ? ['exile' => true] : []) + ($may ? ['may' => true] : []), trim($m[5])];
+        return [['type' => 'discard', 'amount' => 1, 'target' => self::TARGETS[strtolower($m[1])], 'chooser' => 'you', 'filter' => $filter] + (str_contains($m[4], 'xile') ? ['exile' => true] : []) + ($may ? ['may' => true] : []), (string) preg_replace('/^, then /', 'That player ', trim($m[5]))];
     }
 
     /**
@@ -3773,6 +3776,9 @@ final class TextParser
 
             return count($found ?? []) !== 1 || array_keys($found[0]) !== ['type', 'target'] ? null : [['type' => 'chosen', 'target' => $found[0]['target']]];
         }
+        if (($picked = self::atRandom($sentence) ?? self::suspects($sentence)) !== null) {
+            return $picked;
+        }
         if (($several = self::severalOf($sentence)) !== null) {
             return $several;
         }
@@ -4027,6 +4033,14 @@ final class TextParser
             return false;
         }
         if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::aboutPrevented($sentence, $effects) || self::aboutThisWay($sentence, $effects)) {
+            return true;
+        }
+        // `Tap target creature. If that creature is a Zombie, exile it.`
+        if (preg_match('/^exile (?:it|that (?:creature|permanent|artifact|land))$/i', $sentence) && ($aimed = array_filter($effects, fn (array $effect) => isset($effect['target']))) !== []
+            && ! preg_match('/card|spell|stack|graveyard|^\??(?:player|opponent|any)\b/', (string) end($aimed)['target'])
+            && array_intersect(array_column($effects, 'type'), ['token', 'copy_token', 'find', 'top', 'reanimate', 'exile', 'bounce', 'destroy', 'sacrifice']) === []) {
+            $effects[] = ['type' => 'exile', 'sameTarget' => true];
+
             return true;
         }
         // Excess damage (rule 120.4a): `If excess damage was dealt this way, draw a card.`; `Excess damage is dealt to that creature's controller instead.` See Game::runSteps().
@@ -4389,7 +4403,7 @@ final class TextParser
         // `Draw a card. If you control three or more artifacts, draw two cards instead.`, `… put two +1/+1 counters on it instead.`: the same effect with the larger amount.
         if (preg_match('/^If (.+?), (.+) instead$/', $sentence, $m) && is_int($effects[$last]['amount'] ?? null) && ! isset($effects[$last]['insteadIf'])
             && ($if = self::staticCondition($m[1])) !== null && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)
-            && ($then = self::sentenceEffects(isset($effects[$last]['target']) ? (string) preg_replace('/ on (?:it|that creature)$/', ' on '.array_search($effects[$last]['target'], self::TARGETS, true), $m[2]) : $m[2])) !== null
+            && ($then = self::sentenceEffects(isset($effects[$last]['target']) ? (string) preg_replace(['/ on \K(?:it|that creature)$/', '/^that player(?= )/'], (string) array_search($effects[$last]['target'], self::TARGETS, true), $m[2]) : $m[2])) !== null
             && count($then) === 1 && is_int($then[0]['amount'] ?? null) && array_diff_key($then[0], ['amount' => true]) == array_diff_key($effects[$last], ['amount' => true])) {
             $effects[$last] += ['insteadIf' => $if, 'insteadAmount' => $then[0]['amount']];
 
@@ -4643,10 +4657,6 @@ final class TextParser
         }
         if (preg_match('/^(exile|destroy) enchanted (?:creature|permanent|land|artifact|planeswalker)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'enchanted' => true];
-        }
-        // `Exile an instant or sorcery card at random from your graveyard.`
-        if (preg_match('/^exile (an?|two|three) (?:([^.]+?) )?cards? at random from your graveyard$/i', $s, $m) && is_int($n = self::amount($m[1])) && ($card = ($m[2] ?? '') === '' ? 'any' : self::cardKind($m[2])) !== null) {
-            return ['type' => 'exile', 'all' => 'graveyard&owned'.($card === 'any' ? '' : '&'.Selector::ofCard($card)), 'random' => $n];
         }
         // `Exile all other artifacts until CARDNAME leaves the battlefield.`
         if (preg_match('/^(exile (?:all|each) .+) until CARDNAME leaves the battlefield$/i', $s, $m) && ($all = self::effect($m[1])) !== null && ($all['type'] ?? null) === 'exile' && isset($all['all'])) {

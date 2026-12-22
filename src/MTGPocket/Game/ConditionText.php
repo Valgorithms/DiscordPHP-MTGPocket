@@ -162,8 +162,9 @@ trait ConditionText
             // The X that was paid; see XText.
             (bool) preg_match('/^X is (\w+) or (more|greater|less)$/', $text, $m) && is_int($n = self::amount($m[1])) => $m[2] === 'less' ? 'NOT counts '.($n + 1).' x' : "counts {$n} x",
             // What CARDNAME itself is, as it is now.
-            (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
+            (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|suspected|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
+            $text === 'CARDNAME is not suspected' => 'self {not:suspected}',
             $text === 'CARDNAME is enchanted or equipped' => 'self {enchanted|equipped}',
             (bool) preg_match("/^CARDNAME isn't an? (creature|artifact|enchantment|land)$/", $text, $m) => "NOT self {{$m[1]}}",
             (bool) preg_match('/^CARDNAME has no ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m) => "NOT counters {$m[1]} 1",
@@ -217,6 +218,8 @@ trait ConditionText
         if (($at = self::wasDoneAtAll($text)) !== null) {
             return $at;
         }
+        // `If the sacrificed creature was a Human`, `If the discarded card wasn't a land card`: what paid for it.
+        $text = (string) preg_replace_callback("/^the (sacrificed|discarded) (creature|permanent|artifact|land|card) was(n't)? (an? )?([^,]+)$/", fn (array $m) => ($m[3] === '' ? 'a ' : 'no ').$m[5].($m[4] === '' || $m[2] === 'creature' && ! str_contains($m[5], 'creature') ? " {$m[2]}" : '')." was {$m[1]} this way", $text);
         $text = (string) preg_replace("/^(?:you returned (.+)|(.+) (?:is|was|were) returned) to (?:your hand|(?:its|their) owners?'s? hands?)(?= this way$)/", '$1$2 was returned', $text);
         // `If that creature dies this way`: the one target of what came before.
         $text = (string) preg_replace('/^that (creature|artifact|permanent|land) (?:dies|is put into a graveyard|is destroyed|was destroyed) this way$/', 'a $1 was put into a graveyard this way', $text);
@@ -232,7 +235,7 @@ trait ConditionText
         if (! preg_match('/^'.self::MANY."(?<what>.+?) (?:is|are|was|were) (?<deed>{$deeds}) this way$/", $text, $m) || ($many = self::many($m['many'])) === null || $many['other']) {
             return null;
         }
-        $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, $what) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
+        $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, str_replace('suspected', '', $what)) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
 
         return $count === null ? null : self::counted(fn (int $n) => "counts {$n} {$count}", $many);
     }
@@ -264,7 +267,7 @@ trait ConditionText
             (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (\\d+)\\/(\\d+)$/", $text, $m) => ["creature with power {$m[1]}", false],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? an? ([^,]+)$/", $text, $m) => [$m[2], $m[1] !== ''],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
-            (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
+            (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more )/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If you controlled it, …`
             (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],

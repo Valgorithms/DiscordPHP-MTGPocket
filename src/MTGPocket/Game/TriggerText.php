@@ -833,6 +833,34 @@ trait TriggerText
     }
 
     /**
+     * `Whenever CARDNAME deals combat damage to a player, that player exiles the top card
+     * of their library.`: with two players, that is the opponent.
+     *
+     * @param string  $event
+     * @param string  $line
+     * @param array[] $effects
+     *
+     * @return array[]
+     */
+    private static function whosePlayer(string $event, string $line, array $effects): array
+    {
+        if (! preg_match('/^(?:attached_)?combat_damage$|^opponent_|^(?!any_)\w*cast/', $event) && ! str_contains($line, " during each opponent's turn, ")) {
+            return $effects;
+        }
+        foreach ($effects as $i => $effect) {
+            if (isset($effect['target'])) {
+                break;
+            }
+            if ($effect['type'] === 'top' && ($effect['sameTarget'] ?? false)) {
+                $whose = isset($effect['who']) ? 'who' : 'whose';
+                $effects[$i] = [$whose => 'opponent'] + array_diff_key($effect, ['sameTarget' => true]);
+            }
+        }
+
+        return $effects;
+    }
+
+    /**
      * Sentences of which each is about CARDNAME or about the one an event is
      * about, but none about both.
      *
@@ -892,6 +920,10 @@ trait TriggerText
         if (preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line)) {
             $text = (string) preg_replace(["/^if it(?: isn't|'s not) a token, /", '/^it becomes a copy of /', '/ gains control of it(?=\.|$)/', '/\b(target creature[^.,]*? blocks?) it (?=this (?:turn|combat) if able)/'], ["if CARDNAME isn't a token, ", 'CARDNAME becomes a copy of ', ' gains control of CARDNAME', '$1 CARDNAME '], $text);
         }
+        // `When CARDNAME dies, exile it and …`: the card it is now.
+        if (preg_match('/^(?:[^—]+ — )?When CARDNAME (?:dies|is put into a graveyard)/u', $line)) {
+            $text = (string) preg_replace('/^(you may )?exile it(?=\.|,? and )/', '$1exile CARDNAME', $text);
+        }
         // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
         $if = null;
         if (str_starts_with($text, 'if ') && self::effects($text) === null) {
@@ -939,7 +971,7 @@ trait TriggerText
             $text = str_replace("search that player's library", "search an opponent's library", $text);
         }
         // `Whenever CARDNAME deals combat damage to a player, that player discards a card.`: the opponent, untargeted.
-        if (in_array($event, ['combat_damage', 'attached_combat_damage', 'opponent_cast', 'opponent_cast_kind', 'opponent_first_spell', 'opponent_second_spell'], true) && self::effects($text) === null && preg_match('/^that player (discards|loses|mills|sacrifices) /', $text)) {
+        if (in_array($event, ['combat_damage', 'attached_combat_damage', 'opponent_cast', 'opponent_cast_kind', 'opponent_first_spell', 'opponent_second_spell'], true) && self::effects($text) === null && preg_match('/^that player (discards|loses|mills|sacrifices|reveals) /', $text)) {
             $text = 'each opponent '.substr($text, strlen('that player '));
         }
         // `Whenever an opponent casts a noncreature spell, CARDNAME deals 1 damage to that player.`: two players, so the opponent.
@@ -1028,7 +1060,9 @@ trait TriggerText
         } else {
             $effects = self::effects($text);
         }
-        if ($effects === null && ! $entering && ! str_contains($text, 'target') && ! (preg_match(self::ABOUT_ONE, $event) && preg_match('/\bexile (?:it|that)\b/', $text))) {
+        // `When CARDNAME enters, suspect it.`: with nothing named before it, too.
+        $itself = $effects !== null && ($effects[0]['sameTarget'] ?? false) && preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line) && preg_match('/^[^.,]*\bit\b/', $text);
+        if (($effects === null || $itself) && ! $entering && ! str_contains($text, 'target') && ! (preg_match(self::ABOUT_ONE, $event) && preg_match('/\bexile (?:it|that)\b/', $text))) {
             // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME; but what died and is exiled is not.
             $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
         }
@@ -1036,8 +1070,9 @@ trait TriggerText
             // `When CARDNAME enters, you may have it deal 2 damage to target creature.`
             $effects = self::effects((string) preg_replace('/^you may have it /', 'you may have CARDNAME ', $text));
         }
+        $effects = $effects === null ? null : self::whosePlayer($event, $line, $effects);
         // `… destroy that creature`: of an event that says which one it is about.
-        if ($effects !== null && in_array($effects[0]['type'], ['destroy', 'damage'], true) && ($effects[0]['sameTarget'] ?? false)) {
+        if ($effects !== null && self::aimless($effects, true)) {
             return false;
         }
         if ($effects !== null && self::asksFor($effects, 'sacrificed') && ! $sacrifices && array_filter($effects, fn (array $effect) => $effect['type'] === 'optional_cost' && self::sacrificesOne($effect['items'])) === []) {

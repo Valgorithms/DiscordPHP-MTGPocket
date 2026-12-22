@@ -141,6 +141,23 @@ trait PermanentEffects
         }
     }
 
+    /** `suspect`, or no longer (rule 701.60) */
+    private function effectSuspect(EffectContext $fx): void
+    {
+        $suspects = match (true) {
+            isset($fx->effect['all']) => $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source),
+            $fx->effect['those'] ?? false => array_map(fn (int $id) => $this->objects[$id], $this->handledLast()),
+            default => [$fx->affected],
+        };
+        $on = ! ($fx->effect['off'] ?? false);
+        foreach ($suspects as $object) {
+            if ($object?->zone === GameObject::BATTLEFIELD && $object->suspected !== $on && ($this->isCreature($object) || ! $on)) {
+                $object->suspected = $on;
+                $this->log("{$object->name()} ".($on ? 'is suspected.' : 'is no longer suspected.'));
+            }
+        }
+    }
+
     /** `attach` */
     private function effectAttach(EffectContext $fx): void
     {

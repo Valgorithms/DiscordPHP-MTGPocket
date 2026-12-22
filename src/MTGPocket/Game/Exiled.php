@@ -57,7 +57,7 @@ trait Exiled
      */
     private function paidDeeds(): array
     {
-        $paid = array_filter(array_slice($this->happened, $this->paidFrom), fn (array $fact) => in_array($fact[0], ['discarded', 'revealed', 'milled', 'back', 'tapped', 'uncounted'], true));
+        $paid = array_filter(array_slice($this->happened, $this->paidFrom), fn (array $fact) => in_array($fact[0], ['discarded', 'sacrificed', 'revealed', 'milled', 'back', 'tapped', 'uncounted'], true));
 
         return $paid === [] ? [] : [$this->paidFrom, count($this->happened)];
     }

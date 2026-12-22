@@ -35,7 +35,7 @@ trait Happenings
     private const array COPIES = ['copy_token', 'become_copy'];
 
     /** What a permanent can be that its card does not say. */
-    public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'facedown'];
+    public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown'];
 
     /** @var int[] What has dealt damage already in the damage being dealt at once. */
     private array $hitters = [];

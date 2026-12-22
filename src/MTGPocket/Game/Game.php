@@ -4767,6 +4767,22 @@ final class Game
         $this->settle();
     }
 
+    /**
+     * An effect on all of something as one on as many of them as it says,
+     * picked at random; `-1` for all but one.
+     *
+     * @return array|null Null when there are none.
+     */
+    private function atRandom(array $effect, GameObject $source, int $controller, int $x): ?array
+    {
+        $group = Selector::group($effect['all']);
+        $all = array_map(fn (GameObject $object) => $object->id, array_values($this->selected($group, $controller, $source)));
+        $picked = array_slice($this->random()->shuffleArray($all), 0, $effect['random'] === 'X' ? $x : $effect['random']);
+
+        return $picked === [] ? null
+            : ['all' => (Selector::mentions($group, 'graveyard') ? 'graveyard&' : '').implode('|', array_map(fn (int $id) => "id:{$id}", $picked))] + array_diff_key($effect, ['random' => true]);
+    }
+
     /** Apply an effect's tap or untap to one permanent, including stun replacement. */
     private function setTappedByEffect(GameObject $object, bool $tapped): void
     {
@@ -4819,6 +4835,12 @@ final class Game
                 $effect[$key] = $this->countedOut($value, $source, $controller, $x, $sourceIncarnation, $target);
             }
         }
+        // `Return two cards at random from your graveyard to your hand.`
+        if (isset($effect['random'], $effect['all'])) {
+            if (($effect = $this->atRandom($effect, $source, $controller, $x)) === null) {
+                return false;
+            }
+        }
         // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.
         if (isset($effect['among'])) {
             $cards = array_values(array_map(fn (GameObject $o) => $o->id, $this->selected(Selector::group($effect['among']), $controller, $source)));
@@ -4832,7 +4854,10 @@ final class Game
 
                 return true;
             }
-            $then = array_diff_key($effect, ['among' => true]);
+            $then = array_diff_key($effect, ['among' => true, 'random' => true]);
+            if (isset($effect['random'])) {
+                $cards = array_slice($this->random()->shuffleArray($cards), 0, 1);
+            }
             if (count($cards) > 1) {
                 $this->askForOne($controller, $source, 'one', $cards, false, $then);
 
@@ -5419,7 +5444,7 @@ final class Game
      */
     private function happens(string $what, int $seat, GameObject $object): void
     {
-        $this->happened[] = [$what, $seat, $object->id, ($this->isCreature($object) ? 'c' : '').($object->faceDown ? 'd' : '').($object->transformed ? 't' : '')];
+        $this->happened[] = [$what, $seat, $object->id, ($this->isCreature($object) ? 'c' : '').($object->faceDown ? 'd' : '').($object->transformed ? 't' : '').($object->suspected ? 's' : '')];
     }
 
     /**
@@ -5463,7 +5488,12 @@ final class Game
             default => $card,
         };
 
-        return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => $term === 'facedown' ? str_contains($was, 'd') : ($term === 'creature' && ! in_array($fact[0], ['milled', 'binned', 'discarded', 'revealed', 'back'], true) ? str_contains($was, 'c') : Selector::cardTerm($card, $term)));
+        return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => match (true) {
+            $term === 'facedown' => str_contains($was, 'd'),
+            $term === 'suspected' => str_contains($was, 's'),
+            $term === 'creature' && ! in_array($fact[0], ['milled', 'binned', 'discarded', 'revealed', 'back'], true) => str_contains($was, 'c'),
+            default => Selector::cardTerm($card, $term),
+        });
     }
 
     /** Whether a player controls a creature with the greatest power or toughness, or tied for it. */
@@ -5846,6 +5876,7 @@ final class Game
 
                 continue;
             }
+            $options = $this->optionsAtRandom($options, $trigger['effects']);
             if (array_filter($options, fn (array $some) => count($some) > 1) !== []) {
                 return true;
             }
@@ -5864,6 +5895,25 @@ final class Game
         }
 
         return $this->pendingChoice !== null;
+    }
+
+    /**
+     * One of the legal targets for each that is chosen at random.
+     *
+     * @param array[] $options
+     * @param array[] $effects
+     *
+     * @return array[]
+     */
+    private function optionsAtRandom(array $options, array $effects): array
+    {
+        foreach (array_values(array_filter($effects, fn (array $effect) => isset($effect['target']))) as $i => $effect) {
+            if (($effect['atRandom'] ?? false) && ($options[$i] ?? []) !== []) {
+                $options[$i] = [$this->random()->shuffleArray(array_values($options[$i]))[0]];
+            }
+        }
+
+        return $options;
     }
 
     /**
@@ -10442,6 +10492,9 @@ final class Game
             }
             if ($object->goadedBy !== null) {
                 $keywords[] = 'attacks each combat if able';
+            }
+            if ($object->suspected) {
+                array_push($keywords, 'menace', "can't block");
             }
             foreach ($this->anthems($object) as $anthem) {
                 array_push($keywords, ...$anthem['keywords']);

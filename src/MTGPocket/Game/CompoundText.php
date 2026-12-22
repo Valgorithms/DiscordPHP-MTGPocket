@@ -169,7 +169,8 @@ trait CompoundText
     private static function aboutTheirPlayer(string $sentence, array $effects, string $before): ?array
     {
         // `CARDNAME deals 3 damage to that creature's controller`: said last, not first.
-        if (preg_match("/^(?<does>CARDNAME deals \\w+ damage to )(?<who>that player(?: or that planeswalker's controller)?|(?:its|that \\w+'s) (?:controller|owner))$/i", $sentence, $m)) {
+        $sentence = (string) preg_replace("/^(CARDNAME deals damage) to (that player|(?:its|that \\w+'s) (?:controller|owner))( equal to (?!.*\\b(?:its?|that|their|those)\\b).+)$/", '$1$3 to $2', $sentence);
+        if (preg_match("/^(?<does>CARDNAME deals (?:\\w+ damage|damage equal to (?!.*\\b(?:its?|that|their|those)\\b.* to )[^.]+?) to )(?<who>that player(?: or that planeswalker's controller)?|(?:its|that \\w+'s) (?:controller|owner))$/i", $sentence, $m)) {
             $told = self::aboutTheirPlayer("{$m['who']} loses 1 life", $effects, $before);
             $found = $told === null ? null : self::sentenceEffects("{$m['does']}target player");
 
