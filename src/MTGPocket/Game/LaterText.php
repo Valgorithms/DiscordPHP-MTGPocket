@@ -57,7 +57,7 @@ trait LaterText
      */
     private static function laterEffects(string $text): ?array
     {
-        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |until end of turn, when)/i', $text)) {
+        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |until (?:end of turn|your next turn|the end of your next turn), when)/i', $text)) {
             return null;
         }
         $sentences = self::sentences($text);
@@ -274,6 +274,11 @@ trait LaterText
      */
     private static function waitingAbility(string $sentence): ?array
     {
+        // `Until your next turn, whenever a creature attacks you, …`
+        $lasts = null;
+        if (preg_match('/^Until (?:your next turn|the end of your next turn), (?=whenever )/i', $sentence, $m)) {
+            [$lasts, $sentence] = [stripos($m[0], 'the end of') === false ? 'next turn' : 'end of next turn', 'Until end of turn, '.substr($sentence, strlen($m[0]))];
+        }
         if (! preg_match('/^(?<until>Until end of turn, )?(?<when>when(?:ever)?) (?<rest>.+)$/is', $sentence, $m)) {
             return null;
         }
@@ -305,6 +310,13 @@ trait LaterText
             if (preg_match('/^(?:it|that (?:creature|permanent|token)|an? creature dealt damage this way) (.+)$/', $event, $it)) {
                 [$about, $event] = [true, "enchanted creature {$it[1]}"];
             }
+            // Until the turn is over, only its player's creatures attack.
+            $event = $lasts === null ? (string) preg_replace('/^(one or more (?:nontoken )?creatures) attack$/', '$1 you control attack', $event) : $event;
+            // `… create that many 1/1 white Soldier creature tokens that are tapped and attacking`: as many as attack.
+            $does = preg_match('/^one or more (.*creatures you control) attack$/', $event, $of) ? (string) preg_replace('/^(create) that many ([^.]+)$/', "$1 X $2, where X is the number of attacking {$of[1]}", $does) : $does;
+            [$event, $does] = explode(', ', substr(self::whatAttacks("Whenever {$event}, {$does}"), 9), 2);
+            $orTo = self::alsoTo("Whenever {$event}, ");
+            $event = (string) preg_replace('/^(.+ attacks you) or a planeswalker you control$/', '$1', $event);
             $result = ['triggered' => [], 'keywords' => [], 'kicker' => null, 'altCosts' => [], 'unsupported' => []];
             $telling = self::$telling;
             self::$telling = true;
@@ -318,6 +330,7 @@ trait LaterText
             }
             $ability = array_diff_key($result['triggered'][0], ['text' => true]);
             $ability['text'] = ucfirst($m['when'])." {$m['rest']}.";
+            $ability += $orTo === [] ? [] : ['orTo' => $orTo];
             if ($about) {
                 if (($ability['is'] ?? null) !== 'attached') {
                     return null;
@@ -325,7 +338,7 @@ trait LaterText
                 $ability['is'] = 'those';
             }
 
-            return [...$aimed, ['type' => 'later', 'when' => 'waiting', 'text' => $ability['text'], 'ability' => $ability] + ($once ? ['once' => true] : []) + ($about ? ['those' => true] : [])];
+            return [...$aimed, ['type' => 'later', 'when' => 'waiting', 'text' => $ability['text'], 'ability' => $ability] + ($lasts === null ? [] : ['lasts' => $lasts]) + ($once ? ['once' => true] : []) + ($about ? ['those' => true] : [])];
         }
 
         return null;

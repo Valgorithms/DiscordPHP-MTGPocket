@@ -33,7 +33,7 @@ trait CounterText
      */
     private static function countersOn(string $sentence): ?array
     {
-        if (! preg_match('/^(put|remove) (.+? counters?) (on|from) (.+)$/i', $sentence, $m) || (strtolower($m[1]) === 'put') !== (strtolower($m[3]) === 'on')) {
+        if (! preg_match('/^(put|remove) (.+? counters?(?: from among [a-z ,]+? (?:and|or) [a-z ]+?)?) (on|from) (.+)$/i', $sentence, $m) || (strtolower($m[1]) === 'put') !== (strtolower($m[3]) === 'on')) {
             return null;
         }
         // `… on each creature you control and a loyalty counter on each planeswalker you control`: twice.
@@ -222,6 +222,12 @@ trait CounterText
         // `your choice of a flying counter or a first strike counter`; see ChoiceText.
         if (! $any && preg_match('/^your choice of (.+)$/i', $text, $m)) {
             return ($one = self::oneOfCounters($m[1])) === null ? null : [[1, $one]];
+        }
+        // `a +1/+1 counter and a counter from among flying, first strike, lifelink, or vigilance`
+        if (! $any && preg_match('/^(?:(.+?),? and )?(a counter from among .+)$/', $text, $m)) {
+            $first = $m[1] === '' ? [] : self::counterList($m[1]);
+
+            return $first === null || ($one = self::oneOfCounters($m[2])) === null ? null : [...$first, [1, $one]];
         }
         $kinds = [];
         foreach (preg_split('/, and |, | and /', $text) as $part) {

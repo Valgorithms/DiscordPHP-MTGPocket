@@ -65,6 +65,10 @@ trait ControlText
 
             return $control === null ? null : [['type' => 'untap', 'target' => $control[0]['target']], ['sameTarget' => true] + array_diff_key($control[0], ['target' => 0])];
         }
+        // `Each player gains control of all creatures they own.`
+        if (preg_match('/^each player gains control of (all .+) they own$/i', $sentence, $m) && isset(($what = self::controlled($m[1]))['all'])) {
+            return [['type' => 'control', 'until' => 'always', 'to' => 'owner'] + $what];
+        }
         if (! preg_match('/^(?:(?:you )?gain|(an opponent|target opponent|target player) gains) control of (.+?)( until end of turn| until the end of your next turn| for as long as .+)?$/i', $sentence, $m)
             || ! array_key_exists($m[3] ?? '', self::CONTROL_LASTS) || ($what = self::controlled($m[2])) === null) {
             return null;

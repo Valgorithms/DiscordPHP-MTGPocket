@@ -119,6 +119,10 @@ trait TriggerText
         '/^(When(?:ever)? a creature(?: with(?:out)? \w+)? attacks you) or a planeswalker you control, /' => '$1, ',
         "/^(Whenever you cast) a spell that's ((?:(?:white|blue|black|red|green),? (?:or )?)+(?:white|blue|black|red|green)), /" => '$1 a $2 spell, ',
         '/^(Whenever you cast) a spell, if (?:that spell|it) was kicked, /' => '$1 a kicked spell, ',
+        // `Whenever you attack with two or more non-CARDNAME creatures, put a +1/+1 counter on each of those creatures.`
+        '/^Whenever you attack with (\w+) or more non-CARDNAME creatures, (.+) on each of those creatures\./' => 'Whenever you attack, if you control $1 or more other attacking creatures, $2 on each other attacking creature you control.',
+        // Said by an ability that something else gives it.
+        '/^(Whenever CARDNAME deals (?:combat )?damage(?: to [a-z ]+)?, )its controller gains /' => '$1you gain ',
         '/^When CARDNAME enters untapped, /' => 'When CARDNAME enters, if CARDNAME is untapped, ',
         '/^(Whenever (?:a|another) creature you control) dies, if it had a \\+1\\/\\+1 counter on it, /' => '$1 with a +1/+1 counter on it dies, ',
         // `When you cast CARDNAME while you control a creature, you may copy CARDNAME.`, `When you cast CARDNAME from your hand, …`
@@ -453,8 +457,8 @@ trait TriggerText
             }
         }
         // `Whenever CARDNAME deals combat damage to a player or planeswalker, …`: read as about a player, and `orTo` says what else.
-        $orTo = preg_match('/^When[^.]*? (?:(?:to|attack|attacks) (?:a player|an opponent)|attacks you|dealt to you)((?:,? (?:or )?(?:a )?(?:planeswalker|battle)(?: you control| that player controls)?\b)+)/', $line, $m)
-            ? array_values(array_filter(['planeswalker', 'battle'], fn (string $kind) => str_contains($m[1], $kind))) : [];
+        $orTo = self::alsoTo($line);
+        $line = self::whatAttacks($line);
         foreach (self::REWORDINGS as $from => $to) {
             $line = (string) preg_replace($from, $to, $line);
         }
@@ -465,6 +469,37 @@ trait TriggerText
         }
 
         return $read;
+    }
+
+    /**
+     * `Whenever one or more creatures attack you, those creatures get -1/-0`:
+     * said of what is still attacking as that resolves.
+     *
+     * @param string $line
+     *
+     * @return string
+     */
+    private static function whatAttacks(string $line): string
+    {
+        return (string) preg_replace([
+            '/^(Whenever one or more creatures )attack one of your opponents, /',
+            '/^(Whenever one or more creatures attack )(you|an opponent)(, .*)\bthose creatures (?=gets?\b|gains?\b)/',
+            '/^(Whenever one or more ((?:nontoken |[A-Z][a-z]+ )?creatures you control) attack, .*)\bthose creatures (?=gets?\b|gains?\b)/',
+            '/^(Whenever one or more creatures attack, .*)\beach of those creatures\b/',
+        ], ['$1attack an opponent, ', '$1$2$3creatures attacking $2 ', '$1attacking $2 ', '$1each attacking creature'], $line);
+    }
+
+    /**
+     * What else than a player an event is about: `Whenever a creature attacks you or a planeswalker you control`.
+     *
+     * @param string $line
+     *
+     * @return string[]
+     */
+    private static function alsoTo(string $line): array
+    {
+        return preg_match('/^When(?:ever)? [^.]*? (?:(?:to|attack|attacks) (?:a player|an opponent)|attacks you|dealt to you)((?:,? (?:or )?(?:a )?(?:planeswalker|battle)(?: you control| that player controls)?\b)+)/', $line, $m)
+            ? array_values(array_filter(['planeswalker', 'battle'], fn (string $kind) => str_contains($m[1], $kind))) : [];
     }
 
     /**

@@ -295,8 +295,10 @@ trait ThisWayText
         $other = str_starts_with($what, 'other ');
         $found = ObjectText::read($other ? substr($what, 6) : $what);
         $which = match (true) {
-            preg_match('/^(?:other )?permanents you control$/', $what) === 1 => 'permanent',
-            $found !== null && $found['plural'] && $found['noun'] === '' && $found['rest'] === ' you control' => $found['selector'],
+            preg_match('/^(?:other )?permanents you control$/', $what) === 1 => 'permanent&you',
+            $found !== null && $found['plural'] && $found['noun'] === '' && $found['rest'] === ' you control' => $found['selector'].'&you',
+            // `Untap up to four lands.`: whoever controls them.
+            $found !== null && $found['plural'] && $found['noun'] === '' && $found['rest'] === '' && preg_match('/^(?:un)?tap$/i', $m['does']) === 1 => $found['selector'],
             default => null,
         };
         if ($which === null) {
@@ -304,7 +306,7 @@ trait ThisWayText
         }
         $type = ['tap' => 'tap', 'untap' => 'untap', 'sacrifice' => 'sacrifice', 'exile' => 'exile', 'return' => 'bounce'][strtolower($m['does'])];
 
-        return [['type' => $type, 'among' => "{$which}&you".($other ? '&other' : ''), 'several' => $most ?? 'any']];
+        return [['type' => $type, 'among' => $which.($other ? '&other' : ''), 'several' => $most ?? 'any']];
     }
 
     /**

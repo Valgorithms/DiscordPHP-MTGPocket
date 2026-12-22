@@ -61,6 +61,7 @@ trait ObjectSelection
                 'id' => $object->id === (int) $value,
                 'tapped' => $object->tapped,
                 'attacking' => isset($this->attackers[$object->id]),
+                'attacks' => isset($this->attackers[$object->id]) && ($object->controller !== $controller) === ($value === 'you') && $this->attackedBy($object->id) === null,
                 'blocking' => isset($this->blockers[$object->id]),
                 'goaded' => $object->goadedBy !== null,
                 'transformed' => $object->transformed,
@@ -200,6 +201,7 @@ trait ObjectSelection
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
+                'attacks' => $source !== null && $onField && $this->selects($object, $term, $source->controller, $source),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
                 default => match (Selector::number($term)[0] ?? null) {
                     // X counts on the stack (rule 202.3e).
