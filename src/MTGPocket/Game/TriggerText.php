@@ -377,13 +377,18 @@ trait TriggerText
                 $text = (string) preg_replace($options['reword'][0], $options['reword'][1], $text);
             }
             if ($options['player'] ?? false) {
+                // `At the beginning of each opponent's upkeep, if that player has no cards in hand, …`: with two players, the opponent.
+                if (in_array($event, ['opponent_upkeep', 'opponent_end_step'], true) && str_starts_with($text, 'if that player ')
+                    && ($found = self::describedIf('if an opponent '.substr($text, strlen('if that player ')))) !== null) {
+                    [$extra['if'], $text] = $found;
+                }
                 // `Whenever an opponent draws a card, they lose 1 life.`
                 $text = (string) preg_replace('/^they (lose|discard|mill|sacrifice)\b/', 'that player $1s', $text);
                 if (str_contains($text, 'that player') && ! str_contains($text, 'target')) {
                     if (($effects = self::effects(str_replace('that player', 'target player', $text))) === null) {
                         return false;
                     }
-                    self::addTriggers($result, $line, [$event], array_map(fn (array $effect) => ($effect['target'] ?? null) === 'player' ? ['thatPlayer' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects));
+                    self::addTriggers($result, $line, [$event], array_map(fn (array $effect) => ($effect['target'] ?? null) === 'player' ? ['thatPlayer' => true] + array_diff_key($effect, ['target' => true]) : $effect, $effects), $extra);
 
                     return true;
                 }
@@ -459,6 +464,18 @@ trait TriggerText
             }
 
             return true;
+        }
+        // `Whenever CARDNAME enters or attacks, if you control an artifact, …`: as two abilities, whatever each may ask.
+        if (preg_match('/^When(?:ever)? CARDNAME (enters|attacks|blocks) or (attacks|blocks|dies)(, if .+)$/', $line, $m) && $m[1] !== $m[2]) {
+            $probe = $result;
+            if (self::triggered("Whenever CARDNAME {$m[1]}{$m[3]}", $probe) && self::triggered("Whenever CARDNAME {$m[2]}{$m[3]}", $probe) && count($probe['triggered']) === count($result['triggered']) + 2) {
+                for ($i = count($result['triggered']); $i < count($probe['triggered']); $i++) {
+                    $probe['triggered'][$i]['text'] = $line;
+                }
+                $result = $probe;
+
+                return true;
+            }
         }
         // `Whenever CARDNAME deals damage, you gain that much life.`; see Game::dealDamage().
         if (preg_match('/^Whenever CARDNAME deals damage, (.+)\.$/', $line, $m) && substr_count($m[1], 'that much') === 1
@@ -723,10 +740,18 @@ trait TriggerText
         }
         // `if there are three or more cards in your graveyard`: the same as `if you have …`.
         $text = (string) preg_replace('/^if there are (\w+) or more cards in your graveyard, /', 'if you have $1 or more cards in your graveyard, ', $text);
+        // `When CARDNAME enters, if {R} was spent to cast it, …`: how CARDNAME itself was cast.
+        if ($event === 'enters') {
+            $text = (string) preg_replace(['/^if (.+?) spent to cast it, /', '/^if you cast it from your hand and /'], ['if $1 spent to cast CARDNAME, ', 'if you cast CARDNAME from your hand and '], $text);
+        }
         // An intervening "if" clause (rule 603.4), checked as it triggers; see Game::conditionMet().
         $if = null;
         if (self::effects($text) === null && ($found = self::interveningIf($text)) !== null) {
             if ($found[0] === false) {
+                return false;
+            }
+            // `Whenever a Forest you control enters, if you control at least five other Forests, …`: other than the one that entered, not than CARDNAME.
+            if (preg_match('/\bcontrols_others?\b| other \d/', $found[0]) && preg_match('/^(?:Landfall — )?When(?:ever)? (?:an?|another|one) /u', $line)) {
                 return false;
             }
             [$if, $text] = $found;
@@ -763,6 +788,7 @@ trait TriggerText
         }
         $kicked = false;
         if ($event === 'enters' && ($result['kicker'] !== null && preg_match('/^if it was kicked, (.+)$/', $text, $match)
+            || in_array('bargain', $result['keywords'], true) && preg_match('/^if it was bargained, (.+)$/', $text, $match)
             || isset($result['altCosts']['gift']) && preg_match('/^if the gift was promised, (.+)$/', $text, $match)
             || isset($result['altCosts']['evidence']) && preg_match('/^if evidence was collected, (.+)$/', $text, $match))) {
             [$kicked, $text] = [true, $match[1]];

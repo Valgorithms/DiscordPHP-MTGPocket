@@ -449,7 +449,8 @@ final class CardDefinition
      */
     public function attachmentBonus(): ?array
     {
-        return $this->aura ?? $this->equipment;
+        // Equipment that only triggers, or gives something under a condition, still equips.
+        return $this->aura ?? $this->equipment ?? ($this->isEquipment() ? ['power' => 0, 'toughness' => 0, 'keywords' => []] : null);
     }
 
     /**

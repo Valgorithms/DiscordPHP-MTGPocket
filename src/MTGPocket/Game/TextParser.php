@@ -49,6 +49,7 @@ namespace MTGPocket\Game;
  */
 final class TextParser
 {
+    use ConditionText;
     use DescribedText;
     use TriggerText;
 
@@ -578,10 +579,14 @@ final class TextParser
             }
             // `{2}{B}: Return CARDNAME from your graveyard to your hand.`: see Game::regrow().
             // Also `… to the battlefield tapped.` (Haunted Dead, Tunnel Rats).
-            if (preg_match('/^'.self::COST.': Return CARDNAME from your graveyard to (your hand|the battlefield(?: tapped)?)\.$/', $line, $match) && ! str_contains($match[1], 'X')) {
+            if (preg_match('/^'.self::COST.': Return CARDNAME from your graveyard to (your hand|the battlefield(?: tapped)?)\.(?: Activate only ([^.]+)\.)?$/', $line, $match) && ! str_contains($match[1], 'X')
+                && (! isset($match[3]) || ($limits = self::activationLimits($match[3])) !== null && ! $limits['once'] && ! $limits['ever'])) {
                 $result['altCosts']['regrow'] = $match[1];
                 if ($match[2] !== 'your hand') {
                     $result['altCosts']['regrowTo'] = str_replace(['the ', ' '], ['', '_'], $match[2]);
+                }
+                if (isset($match[3])) {
+                    $result['altCosts']['regrowOnly'] = implode(' AND ', array_filter([$limits['sorcery'] ? 'sorcery' : '', $limits['only'] ?? '']));
                 }
 
                 continue;
@@ -755,6 +760,10 @@ final class TextParser
 
                 continue;
             }
+            if (preg_match('/^(?:This spell|CARDNAME) costs \{(\d+)\} less to cast if (.+)\.$/', $line, $match) && ($if = self::condition($match[2])) !== null) {
+                $result['keywords'][] = "costs {$match[1]} less when {$if}";
+                continue;
+            }
             if (preg_match('/^(?:This spell|CARDNAME) costs \{(\d+)\} less to cast if it targets a tapped creature\.$/', $line, $match)) {
                 $result['keywords'][] = "costs {$match[1]} less if it targets a tapped creature";
 
@@ -867,7 +876,9 @@ final class TextParser
             }
 
             if (! $spell) {
-                $result['unsupported'][] = $line;
+                if (! self::conditional($line, $result, $card)) {
+                    $result['unsupported'][] = $line;
+                }
 
                 continue;
             }
@@ -1585,6 +1596,28 @@ final class TextParser
      */
     private static function manaAbility(string $line, array &$result): bool
     {
+        // Hushwood Verge: `{T}: Add {W}. Activate only if you control a Forest or a Plains.`; see Game::manaOf().
+        if (preg_match('/^(\{T\}(?:, Pay 1 life)?: Add .+?\.) Activate only if (.+)\.$/', $line, $match)) {
+            $probe = ['mana' => null] + $result;
+            $before = array_diff_key($result['mana'] ?? [], ['onlyIf' => true]);
+            if (($before['count'] ?? 0) !== 0 && ! self::isPlainMana($before) || ! is_string($if = self::interveningIf("if {$match[2]}, x")[0] ?? null)
+                || ! self::manaAbility($match[1], $probe) || ! self::isPlainMana($probe['mana'])) {
+                return false;
+            }
+            $result['mana'] ??= ['count' => 0, 'colors' => []];
+            $result['mana']['onlyIf'][] = ['if' => $if] + $probe['mana'];
+
+            return true;
+        }
+        if (isset($result['mana']['onlyIf'])) {
+            $probe = ['mana' => $result['mana']['count'] === 0 ? null : array_diff_key($result['mana'], ['onlyIf' => true])] + $result;
+            if (! self::manaAbility($line, $probe) || ! self::isPlainMana($probe['mana'])) {
+                return false;
+            }
+            $result['mana'] = $probe['mana'] + ['onlyIf' => $result['mana']['onlyIf']];
+
+            return true;
+        }
         // Beastcaller Savant: `{T}: Add one mana of any color. Spend this mana only to cast a creature spell.`; see Game::payFor().
         if (preg_match('/^(.+\.) Spend this mana only to cast (?:an? )?(creature|artifact) spells?\.$/', $line, $match)) {
             if ($result['mana'] !== null) {
@@ -1791,6 +1824,12 @@ final class TextParser
         return true;
     }
 
+    /** Whether a mana ability (or none) taps for one mana and does nothing else, bar hurting. */
+    private static function isPlainMana(?array $mana): bool
+    {
+        return $mana === null || $mana['count'] === 1 && array_diff(array_keys($mana), ['count', 'colors', 'pain']) === [];
+    }
+
     private static function entersTapped(string $line, array &$result): bool
     {
         if (preg_match('/^CARDNAME enters(?: the battlefield)? tapped\.?$/', $line)) {
@@ -1934,7 +1973,7 @@ final class TextParser
         // a condition about the game or the controller, not the creature.
         $line = (string) preg_replace('/^During your turn, ((?:other )?creatures you control (?:get|have) .+?)\.$/', "\$1 as long as it's your turn.", $line);
         if (preg_match('/^(?:[A-Z][a-z]+(?: [a-z]+)? — )?((?:[Oo]ther )?)[Cc]reatures you control (?:get ([+-]\d+)\/([+-]\d+)(?: and have (.+?))?|have (.+?)) as long as (.+?)\.$/u', ucfirst($line), $m)
-            && ($keywords = self::keywordList(($m[5] ?? '') !== '' ? $m[5] : ($m[4] ?? ''))) !== null && ($if = self::staticCondition($m[6])) !== null
+            && ($keywords = self::keywordList(($m[5] ?? '') !== '' ? $m[5] : ($m[4] ?? ''))) !== null && ($if = self::lastingCondition($m[6])) !== null
             && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)) {
             $result['anthem'][] = ['power' => (int) $m[2], 'toughness' => (int) $m[3], 'keywords' => $keywords, 'other' => $m[1] !== '', 'if' => $if];
 
@@ -1942,14 +1981,14 @@ final class TextParser
         }
         // Metalcraft, Threshold: `CARDNAME gets +2/+2 as long as you control three or more artifacts.`; see Game::conditionMet().
         if (preg_match('/^(?:[A-Z][a-z]+(?: [a-z]+)? — )?CARDNAME gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))? as long as (.+?)\.$/u', $line, $m)
-            && ($keywords = self::keywordList($m[3] ?? '')) !== null && ($if = self::staticCondition($m[4])) !== null) {
+            && ($keywords = self::keywordList($m[3] ?? '')) !== null && ($if = self::lastingCondition($m[4])) !== null) {
             $result['anthem'][] = ['power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => $keywords, 'other' => false, 'self' => true, 'if' => $if];
 
             return true;
         }
         // `CARDNAME has hexproof as long as it's untapped.`
         if (preg_match('/^(?:[A-Z][a-z]+(?: [a-z]+)? — )?CARDNAME has (.+?) as long as (.+?)\.$/u', $line, $m)
-            && ($keywords = self::keywordList($m[1])) !== null && ($if = self::staticCondition($m[2])) !== null) {
+            && ($keywords = self::keywordList($m[1])) !== null && ($if = self::lastingCondition($m[2])) !== null) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'other' => false, 'self' => true, 'if' => $if];
 
             return true;
@@ -1988,7 +2027,7 @@ final class TextParser
         }
         // `During your turn, Mounts you control have hexproof.`, `Goblins you control get +1/+0 as long as …`: a condition about the game or the controller.
         if (preg_match('/^(?:During your turn, )?((?:[Oo]ther )?[A-Z][a-z]+ you control (?:get|have) .+?)(?: as long as (.+?))?\.$/', $line, $m)
-            && (isset($m[2]) xor str_starts_with($line, 'During')) && ($if = isset($m[2]) ? self::staticCondition($m[2]) : 'your_turn') !== null && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)) {
+            && (isset($m[2]) xor str_starts_with($line, 'During')) && ($if = isset($m[2]) ? self::lastingCondition($m[2]) : 'your_turn') !== null && ! in_array($if, ['untapped', 'tapped', 'attacking', 'has_counter'], true)) {
             $before = count($result['anthem']);
             if (self::anthem(ucfirst($m[1]).'.', $result) && count($result['anthem']) === $before + 1) {
                 $result['anthem'][$before]['if'] = $if;
@@ -2091,7 +2130,7 @@ final class TextParser
             $text === 'an opponent controls more creatures than you' => 'creatures_behind',
             $text === 'an opponent controls more lands than you' => 'lands_behind',
             (bool) preg_match('/^you control no other (artifacts|enchantments)$/', $text, $m) => 'no_other '.ucfirst(rtrim($m[1], 's')),
-            default => null,
+            default => self::describedCondition($text),
         };
     }
 
@@ -2795,27 +2834,17 @@ final class TextParser
         $text = $match[2];
         $sorcery = $once = false;
         $perTurn = null;
-        if (preg_match('/^(.+?)\s*Activate only as a sorcery\.$/', $text, $limit)) {
-            [$text, $sorcery] = [$limit[1], true];
-        } elseif (preg_match('/^(.+?)\s*Activate only once each turn\.$/', $text, $limit)) {
-            [$text, $once] = [$limit[1], true];
+        // `Activate only as a sorcery.`, `… once each turn.`, `… during your turn and only if you control an artifact.`: when and how often; see Game::conditionMet().
+        $only = null;
+        if (preg_match('/^(.+?)\s*Activate only ([^.]+)\.$/', $text, $limit)) {
+            if (($limits = self::activationLimits($limit[2])) === null) {
+                return false;
+            }
+            [$text, $sorcery, $once, $only] = [$limit[1], $limits['sorcery'], $limits['once'], $limits['only']];
+            $ever = $ever || $limits['ever'];
         } elseif (preg_match('/^(.+?)\s*Activate no more than (twice|three times) each turn\.$/', $text, $limit)) {
             // See Game::whyNotActivate() and GameObject::$activations.
             [$text, $perTurn] = [$limit[1], $limit[2] === 'twice' ? 2 : 3];
-        }
-        if (preg_match('/^(.+?)\s*Activate only once\.$/', $text, $limit)) {
-            [$text, $ever] = [$limit[1], true];
-        }
-        // `Activate only if you control an artifact.`, `Activate only during your turn.`, `… during combat.`: checked as it is activated; see Game::conditionMet().
-        $only = null;
-        $windows = ['during your turn' => 'your_turn', "during an opponent's turn" => 'opponent_turn', 'during combat' => 'combat', 'before blockers are declared' => 'before_blockers', 'during your upkeep' => 'your_upkeep', 'during any upkeep step' => 'upkeep'];
-        if (preg_match('/^(.+?)\s*Activate only (during your turn|during an opponent\'s turn|during combat|before blockers are declared|during your upkeep|during any upkeep step)\.$/', $text, $limit)) {
-            [$text, $only] = [$limit[1], $windows[$limit[2]]];
-        } elseif (preg_match('/^(.+?)\s*Activate only if (.+)\.$/', $text, $limit)) {
-            if (! is_string($only = self::interveningIf("if {$limit[2]}, x")[0] ?? null)) {
-                return false;
-            }
-            $text = $limit[1];
         }
         if (($cost['sacrifice'] ?? false) || (isset($cost['remove']) && array_diff(array_keys($cost), ['mana', 'tap', 'remove']) === [])) {
             // A self-sacrifice or an unambiguous self-counter cost followed by `It deals` refers to the source.
@@ -2833,6 +2862,20 @@ final class TextParser
         return true;
     }
 
+    /** An intervening "if" with any condition of {@see condition()}, which may have commas of its own. */
+    private static function describedIf(string $text): ?array
+    {
+        if (str_starts_with($text, 'if ')) {
+            for ($at = strpos($text, ', '); $at !== false; $at = strpos($text, ', ', $at + 1)) {
+                if (($if = self::condition(substr($text, 3, $at - 3))) !== null) {
+                    return [$if, substr($text, $at + 2)];
+                }
+            }
+        }
+
+        return null;
+    }
+
     /**
      * An intervening "if" clause (rule 603.4) at the start of a trigger's
      * effect text, as a Game::conditionMet() condition and the rest of the
@@ -2846,7 +2889,7 @@ final class TextParser
     {
         if (! preg_match("/^if (CARDNAME isn't prepared|you control three or more creatures with different powers|you control (\\w+) or more lands|(\\w+) or more creatures died this turn|an opponent has more cards in hand than you|you gained (\\w+) or more life this turn|you gained life this turn|a creature died this turn|you attacked this turn|CARDNAME attacked this turn|an opponent lost life this turn|you have (\\w+) or more life|you control a legendary creature|you've committed a crime this turn|you control an? (artifact|enchantment|[A-Z][a-z]+)|you control (\\w+) or more (creatures|artifacts|enchantments)|you have (\\w+) or more cards in your graveyard|you have (no|one or fewer|two or fewer) cards in hand|it's not your turn|it's your turn|you've cast a noncreature spell this turn|CARDNAME is tapped|CARDNAME is untapped|a nonland permanent left the battlefield this turn or a spell was warped this turn|you control no (?:other )?creatures|an opponent controls more (?:lands|creatures) than you|an opponent has more life than you|you control another (?<other>artifact|enchantment|creature|[A-Z][a-z]+)|you control (?<count>\\w+) or more other (?<others>creatures|artifacts|[A-Z][a-z]+)|an opponent controls an? (?<theirs>creature with flying|artifact|enchantment|[A-Z][a-z]+)|you attacked with (?<attackers>\\w+) or more creatures this (?:combat|turn)|you control a creature with power (?<power>\\w+) or greater|you have (?<lifeLe>\\w+) or less life|you have more life than each opponent|you control no other (?<noOther>artifacts|enchantments)|you(?:'ve)? cast (?<spells>\\w+) or more spells this turn|two or more nonland permanents entered the battlefield under your control this turn), (?<rest>.+)$/", $text, $match)) {
             // `if you control two or more Gates`, `if you control no Snakes`
-            return preg_match('/^if (you control (?:\w+ or more|no) (?:other )?[A-Z][a-z]+), (.+)$/s', $text, $match) && ($if = self::staticCondition($match[1])) !== null ? [$if, $match[2]] : null;
+            return preg_match('/^if (you control (?:\w+ or more|no) (?:other )?[A-Z][a-z]+), (.+)$/s', $text, $match) && ($if = self::staticCondition($match[1])) !== null ? [$if, $match[2]] : self::describedIf($text);
         }
         $if = match (true) {
             $match[1] === 'you control no creatures' => 'no_creatures',
@@ -3467,7 +3510,7 @@ final class TextParser
             }
         }
 
-        return null;
+        return self::conditionalEffects($sentence);
     }
 
     /**

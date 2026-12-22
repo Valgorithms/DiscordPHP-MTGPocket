@@ -1,0 +1,465 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads a condition, such as `you control two or more artifacts`, `another
+ * creature died this turn` or `you have the city's blessing`, for
+ * Game::conditionMet(). Every wording that can hold a condition reads it here:
+ * `if …`, `as long as …`, `unless …` and `Activate only if …`.
+ *
+ * A condition is a word and what it needs, or several joined by ` AND ` or
+ * ` OR `, each of which may start with `NOT `. Objects in it are a selector in
+ * braces; see {@see ObjectText}.
+ *
+ * @since 0.8.0
+ */
+trait ConditionText
+{
+    /** Conditions about the object a sentence calls `it`, which only a static ability of that object can mean itself by. */
+    private const array ABOUT_IT = ['untapped', 'tapped', 'attacking', 'has_counter', 'enchanted', 'equipped'];
+
+    /** What a number of things is asked for with; see {@see many()}. */
+    private const string MANY = '(?<many>an?|another|no|no other|(?:at least |exactly )?\w+(?: or more)?(?: other)?) ';
+
+    /** When an ability may be activated: `Activate only during your turn.` */
+    private const array ACTIVATION_WINDOWS = [
+        'during your turn' => 'your_turn',
+        "during an opponent's turn" => 'opponent_turn',
+        'during combat' => 'combat',
+        'before blockers are declared' => 'before_blockers',
+        'during your upkeep' => 'your_upkeep',
+        'during any upkeep step' => 'upkeep',
+    ];
+
+    /**
+     * Whole conditions without a number or a description.
+     */
+    private const array CONDITIONS = [
+        "you have the city's blessing" => 'blessed',
+        'you have max speed' => 'speed 4',
+        'you have a card in hand' => 'hand_ge 1',
+        'a player has no cards in hand' => 'any_hand_le 0',
+        'you have more cards in hand than each opponent' => 'hand_lead',
+        'an opponent has more cards in hand than you' => 'hand_behind',
+        'your life total is greater than or equal to your starting life total' => 'life_over 0',
+        'defending player is poisoned' => 'opp_poison 1',
+        'an opponent is poisoned' => 'opp_poison 1',
+        'you lost life this turn' => 'lost_life',
+        'you gained or lost life this turn' => 'gained 1 OR lost_life',
+        'you gained and lost life this turn' => 'gained 1 AND lost_life',
+        'an opponent was dealt damage this turn' => 'opp_damaged',
+        'an opponent has been dealt damage this turn' => 'opp_damaged',
+        "you didn't cast a spell this turn" => 'NOT spells_cast 1',
+        "you haven't cast a spell from your hand this turn" => 'NOT happened you cast_hand - 1 {any}',
+        'you descended this turn' => 'happened you descended - 1 {any}',
+        'you control the creature with the greatest power or tied for the greatest power' => 'greatest power',
+        'you control the creature with the greatest toughness or tied for the greatest toughness' => 'greatest toughness',
+        'you control a creature with a +1/+1 counter on it' => 'controls {creature&counter:+1/+1}',
+        'CARDNAME entered this turn' => 'entered_self',
+        "CARDNAME didn't enter the battlefield this turn" => 'NOT entered_self',
+        'CARDNAME is renowned' => 'renowned',
+        'CARDNAME is monstrous' => 'monstrous',
+        "you're the defending player" => 'not_your_turn',
+        'no mana was spent to cast CARDNAME' => 'spent_none',
+        "an opponent didn't cast a creature spell this turn" => 'NOT happened opp cast - 1 {creature}',
+        "CARDNAME wasn't cast" => 'NOT cast_it',
+        'you cast CARDNAME' => 'cast_it',
+        'you cast CARDNAME from your hand' => 'cast_hand',
+    ];
+
+    /**
+     * Reads a condition about the game, its controller, or a permanent it names.
+     *
+     * @param string $text Without `if` and the comma after it.
+     *
+     * @return string|null
+     */
+    private static function condition(string $text): ?string
+    {
+        $if = self::staticCondition($text);
+
+        return $if !== null && array_intersect(preg_split('/ (?:AND|OR) /', $if), self::ABOUT_IT) !== [] ? null : $if;
+    }
+
+    /**
+     * A condition of a static ability. One that asks for what the ability
+     * itself may change, such as a power, would have to wait for itself.
+     *
+     * @param string $text
+     *
+     * @return string|null
+     */
+    private static function lastingCondition(string $text): ?string
+    {
+        $if = self::staticCondition($text);
+
+        return $if !== null && preg_match('/\b(?:greatest|total_power|power_ge|coven)\b|(?<!card:)kw:|\b(?:pow|tou)_/', $if) ? null : $if;
+    }
+
+    /**
+     * The conditions {@see staticCondition()} has no row for.
+     *
+     * @param string $text
+     *
+     * @return string|null
+     */
+    private static function describedCondition(string $text): ?string
+    {
+        if (isset(self::CONDITIONS[$text])) {
+            return self::CONDITIONS[$text];
+        }
+        $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
+        $if = match (true) {
+            (bool) preg_match('/^you have (\w+) or more cards in hand$/', $text, $m) => $with('hand_ge', $m[1]),
+            (bool) preg_match('/^you have exactly (\w+) cards? in hand$/', $text, $m) && is_int($n = self::amount($m[1])) => "hand_ge {$n} AND hand_le {$n}",
+            (bool) preg_match('/^(?:defending player|an opponent) has (\w+) or (fewer|more) cards in hand$/', $text, $m) => $with($m[2] === 'fewer' ? 'opp_hand_le' : 'opp_hand_ge', $m[1]),
+            in_array($text, ['defending player has no cards in hand', 'an opponent has no cards in hand'], true) => 'opp_hand_le 0',
+            (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
+            (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
+            (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
+            (bool) preg_match("/^you(?:'ve)? gained (\w+) or more life this turn$/", $text, $m) => $with('gained', $m[1]),
+            (bool) preg_match('/^(\w+) or more creatures died this turn$/', $text, $m) => $with('died', $m[1]),
+            (bool) preg_match('/^(\w+) or more cards are in your graveyard$/', $text, $m) => $with('graveyard', $m[1]),
+            (bool) preg_match('/^creatures you control have total power (\w+) or greater$/', $text, $m) => $with('total_power', $m[1]),
+            // What CARDNAME itself is, as it is now.
+            (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
+            $text === 'CARDNAME is untapped' => 'self {not:tapped}',
+            (bool) preg_match('/^CARDNAME is an? (creature|artifact|enchantment|land)$/', $text, $m) => "self {{$m[1]}}",
+            (bool) preg_match("/^CARDNAME's (power|toughness) is (\d+) or (greater|less)$/", $text, $m) => 'self {'.substr($m[1], 0, 3).'_'.($m[3] === 'greater' ? 'ge' : 'le')."_{$m[2]}}",
+            (bool) preg_match('/^CARDNAME (has|doesn\'t have) an? ([+-]1\/[+-]1|[a-z]+) counter on it$/', $text, $m) => ($m[1] === 'has' ? '' : 'NOT ')."counters {$m[2]} 1",
+            (bool) preg_match('/^CARDNAME has (?:(\w+) or more|(fewer than) (\w+)) ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m)
+                && is_int($n = self::amount($m[1] !== '' ? $m[1] : $m[3])) => ($m[1] !== '' ? '' : 'NOT ')."counters {$m[4]} {$n}",
+            // `{R} was spent to cast CARDNAME`, `at least three red mana was spent to cast CARDNAME` (adamant).
+            (bool) preg_match('/^((?:\{[WUBRG]\})+) was spent to cast CARDNAME$/', $text, $m) => 'spent '.str_replace(['{', '}'], '', $m[1]),
+            (bool) preg_match('/^at least (\w+) (white|blue|black|red|green) mana was spent to cast CARDNAME$/', $text, $m) && is_int($n = self::amount($m[1]))
+                => 'spent '.str_repeat(['white' => 'W', 'blue' => 'U', 'black' => 'B', 'red' => 'R', 'green' => 'G'][$m[2]], $n),
+            default => null,
+        };
+
+        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::joinedCondition($text);
+    }
+
+    /** `you control another Elf`, `an opponent controls four or more lands`, `there is a Mountain on the battlefield`. */
+    private static function controlCondition(string $text): ?string
+    {
+        // `you don't control a Demon`: the same as controlling none.
+        if (preg_match("/^(you|defending player) (?:don't|doesn't) control an? (.+)$/", $text, $m)) {
+            $text = $m[1].($m[1] === 'you' ? ' control' : ' controls')." no {$m[2]}";
+        }
+        $who = match (true) {
+            (bool) preg_match('/^you control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'controls',
+            (bool) preg_match('/^(?:an opponent|defending player) controls '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
+            (bool) preg_match('/^there (?:is|are) '.self::MANY.'(?<what>.+) on the battlefield$/', $text, $m) => 'all_controls',
+            (bool) preg_match('/^(?<many>no) (?<what>.+) are on the battlefield$/', $text, $m) => 'all_controls',
+            // `two or more creatures are attacking`
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:is|are) (?<doing>attacking|blocking)$/', $text, $m) => 'all_controls',
+            default => null,
+        };
+        if ($who === null || ($many = self::many($m['many'])) === null || ($what = self::whatFits($m['what'])) === null) {
+            return null;
+        }
+        $what .= isset($m['doing']) ? "&{$m['doing']}" : '';
+        $some = fn (int $n) => $who.($many['other'] ? ($n === 1 ? '_other' : '_others') : '')." {{$what}}".($n === 1 ? '' : "_{$n}");
+
+        return self::counted($some, $many);
+    }
+
+    /** `there are three or more creature cards in your graveyard`, `there's a Lesson card in your graveyard`. */
+    private static function graveyardCondition(string $text): ?string
+    {
+        if (! preg_match("/^(?:there(?:'s| is| are)|you have) ".self::MANY.'(?<what>.+?) cards? in your graveyard$/', $text, $m)
+            || ($many = self::many($m['many'])) === null || $many['other'] || ($what = self::whatFits(str_replace('and/or', 'or', $m['what']), false)) === null) {
+            return null;
+        }
+
+        return self::counted(fn (int $n) => "gy {$n} {{$what}}", $many);
+    }
+
+    /**
+     * What happened this turn; see Game::happened().
+     */
+    private static function turnCondition(string $text): ?string
+    {
+        $text = (string) preg_replace(
+            ["/^you've /", '/^you had (.+) enter the battlefield under your control this turn$/', '/^an opponent had (.+) enter the battlefield under their control this turn$/', '/^a permanent you controlled left the battlefield this turn$/'],
+            ['you ', '$1 entered the battlefield under your control this turn', '$1 entered the battlefield under an opponent\'s control this turn', 'a permanent left the battlefield under your control this turn'],
+            $text
+        );
+        [$who, $did] = match (true) {
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) entered the battlefield under (?<who>your|an opponent\'s) control this turn$/', $text, $m) => [$m['who'] === 'your' ? 'you' : 'opp', 'entered'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) left the battlefield under your control this turn$/', $text, $m) => ['you', 'left'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) died under your control this turn$/', $text, $m) => ['you', 'buried'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:died|was put into a graveyard from the battlefield|were put into graveyards from the battlefield) this turn$/', $text, $m) => ['any', 'buried'],
+            (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
+            (bool) preg_match('/^you sacrificed '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'sacrificed'],
+            (bool) preg_match('/^you discarded '.self::MANY.'(?:(?<what>.+) )?cards? this turn$/', $text, $m) => ['you', 'discarded'],
+            (bool) preg_match('/^(?<who>you|an opponent) cast '.self::MANY.'(?:(?<what>.+) )?spells? this turn$/', $text, $m) => [$m['who'] === 'you' ? 'you' : 'opp', 'cast'],
+            default => [null, null],
+        };
+        if ($who === null || ($many = self::many($m['many'])) === null
+            || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], in_array($did, ['entered', 'left', 'buried', 'sacrificed'], true))) === null
+            // What it was then is not kept: only what its card says.
+            || preg_match(self::LIVE, $what)) {
+            return null;
+        }
+
+        return self::counted(fn (int $n) => "happened {$who} {$did} ".($many['other'] ? 'other' : '-')." {$n} {{$what}}", $many);
+    }
+
+    /** `you control a Desert or there is a Desert card in your graveyard`: each side a condition of its own. */
+    private static function joinedCondition(string $text): ?string
+    {
+        // `you control an artifact and an enchantment`, `you control a Forest or a Plains`: the subject counts for both.
+        if (preg_match('/^(you control|you cast|you\'ve cast(?: both)?) (an? [\w\' -]+?) (and|or) (an? [\w\' -]+)$/', $text, $m)) {
+            $subject = str_replace(' both', '', $m[1]);
+            $end = preg_match('/ spell this turn$/', $m[4]) ? ' this turn' : '';
+            $sides = [self::describedOnly("{$subject} {$m[2]}".($end !== '' && ! str_ends_with($m[2], ' spell') ? ' spell' : '').$end), self::describedOnly("{$subject} {$m[4]}")];
+            if (! in_array(null, $sides, true)) {
+                return implode($m[3] === 'and' ? ' AND ' : ' OR ', $sides);
+            }
+        }
+        foreach ([' or if ' => ' OR ', ' or ' => ' OR ', ' and ' => ' AND '] as $word => $join) {
+            for ($at = strpos($text, $word); $at !== false; $at = strpos($text, $word, $at + 1)) {
+                $sides = [self::condition(substr($text, 0, $at)), self::condition(substr($text, $at + strlen($word)))];
+                // One kind of join at a time: which comes first would not be said.
+                if (! in_array(null, $sides, true) && ! preg_match('/ (?:AND|OR) /', str_replace($join, ' ', implode($join, $sides)))) {
+                    return implode($join, $sides);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static function describedOnly(string $text): ?string
+    {
+        return self::controlCondition($text) ?? self::turnCondition($text);
+    }
+
+    /**
+     * What a description selects, or null when it is not one from start to end.
+     *
+     * @param string $words
+     * @param bool   $permanents Whether it is about permanents, rather than cards or spells.
+     *
+     * @return string|null
+     */
+    private static function whatFits(string $words, bool $permanents = true): ?string
+    {
+        if ($words === 'permanent' || $words === 'permanents') {
+            return 'permanent';
+        }
+        $read = ObjectText::read($permanents ? $words : "{$words} card");
+        if ($read === null || $read['rest'] !== '' || ($read['noun'] === '') !== $permanents || ! $permanents && preg_match(self::LIVE, $read['selector'])) {
+            return null;
+        }
+
+        return $read['selector'];
+    }
+
+    /**
+     * `another`, `two or more other`, `no`, `exactly one` …
+     *
+     * @return array{least: int|null, most: int|null, other: bool}|null
+     */
+    private static function many(string $words): ?array
+    {
+        $other = $words === 'another' || str_ends_with($words, ' other');
+        $words = $words === 'another' ? 'a' : (string) preg_replace('/ other$/', '', $words);
+
+        return match (true) {
+            $words === 'a' || $words === 'an' => ['least' => 1, 'most' => null, 'other' => $other],
+            $words === 'no' => ['least' => null, 'most' => 0, 'other' => $other],
+            (bool) preg_match('/^(?:at least (\w+)|(\w+) or more)$/', $words, $m) && is_int($n = self::amount($m[2] ?? $m[1])) && $n > 0 => ['least' => $n, 'most' => null, 'other' => $other],
+            (bool) preg_match('/^exactly (\w+)$/', $words, $m) && is_int($n = self::amount($m[1])) && $n > 0 => ['least' => $n, 'most' => $n, 'other' => $other],
+            default => null,
+        };
+    }
+
+    /**
+     * At least and at most so many, given the condition for at least `$n`.
+     *
+     * @param \Closure(int): string $some
+     * @param array                 $many
+     *
+     * @return string
+     */
+    private static function counted(\Closure $some, array $many): string
+    {
+        return implode(' AND ', [...($many['least'] === null ? [] : [$some($many['least'])]), ...($many['most'] === null ? [] : ['NOT '.$some($many['most'] + 1)])]);
+    }
+
+    /**
+     * `Activate only as a sorcery and only if you control an artifact.`: when and how often.
+     *
+     * @param string $limits After `Activate only`.
+     *
+     * @return array{sorcery: bool, once: bool, ever: bool, only: string|null}|null
+     */
+    private static function activationLimits(string $limits): ?array
+    {
+        $found = ['sorcery' => false, 'once' => false, 'ever' => false, 'only' => null];
+        foreach (explode(' and only ', $limits) as $limit) {
+            $flag = ['as a sorcery' => 'sorcery', 'once each turn' => 'once', 'once' => 'ever'][$limit] ?? null;
+            if ($flag !== null) {
+                $found[$flag] = true;
+
+                continue;
+            }
+            $if = self::ACTIVATION_WINDOWS[$limit] ?? (str_starts_with($limit, 'if ') ? self::interveningIf("{$limit}, x")[0] ?? null : null);
+            // Alternatives beside another condition would not say which goes with it.
+            if (! is_string($if) || $found['only'] !== null && str_contains("{$found['only']}{$if}", ' OR ')) {
+                return null;
+            }
+            $found['only'] = $found['only'] === null ? $if : "{$found['only']} AND {$if}";
+        }
+
+        return $found;
+    }
+
+    /** The opposite of a condition, as `unless` asks. */
+    private static function unmet(string $if): string
+    {
+        return implode('', array_map(fn (string $part) => match (true) {
+            $part === ' AND ' => ' OR ',
+            $part === ' OR ' => ' AND ',
+            str_starts_with($part, 'NOT ') => substr($part, 4),
+            default => "NOT {$part}",
+        }, preg_split('/( AND | OR )/', $if, flags: PREG_SPLIT_DELIM_CAPTURE)));
+    }
+
+    /**
+     * A sentence and the condition it holds under, whichever comes first:
+     * `As long as X, …`, `If X, …`, `… as long as X`, `… if X` and `… unless X`.
+     * The condition comes first only in a whole sentence: after a trigger's event it asks as it triggers, too.
+     *
+     * @param string                    $sentence
+     * @param \Closure(string): ?string $condition Reads the condition.
+     * @param string                    $words     The words it may start with, as a pattern.
+     *
+     * @return array{0: string, 1: string}|null The sentence, and the condition.
+     */
+    private static function underCondition(string $sentence, \Closure $condition, string $words = 'as long as|if|unless'): ?array
+    {
+        if (preg_match("/^(?:{$words}) /i", $sentence, $m) && ctype_upper($sentence[0])) {
+            for ($at = strpos($sentence, ', '); $at !== false; $at = strpos($sentence, ', ', $at + 1)) {
+                if (($if = $condition(substr($sentence, strlen($m[0]), $at - strlen($m[0])))) !== null) {
+                    return [substr($sentence, $at + 2), strcasecmp($m[0], 'unless ') === 0 ? self::unmet($if) : $if];
+                }
+            }
+        }
+        if (preg_match_all("/ ({$words}) /", $sentence, $found, PREG_OFFSET_CAPTURE)) {
+            foreach ($found[0] as $i => [$word, $at]) {
+                if (($if = $condition(substr($sentence, $at + strlen($word)))) !== null) {
+                    return [substr($sentence, 0, $at), $found[1][$i][0] === 'unless' ? self::unmet($if) : $if];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A permanent's ability that holds only under a condition, for the lines
+     * nothing else reads: `CARDNAME can't attack unless …`, `As long as …,
+     * creatures you control get +1/+1.`, `Equipped creature has flying as long
+     * as …`, `CARDNAME enters with a +1/+1 counter on it if …`.
+     *
+     * @param string         $line
+     * @param array          $result
+     * @param CardDefinition $card
+     *
+     * @return bool
+     */
+    private static function conditional(string $line, array &$result, CardDefinition $card): bool
+    {
+        $line = (string) preg_replace(
+            ['/^(?:'.self::ABILITY_WORDS.'|Adamant) — /u', '/\.$/', '/^During your turn, /', '/^During turns other than yours, /'],
+            ['', '', "As long as it's your turn, ", "As long as it's not your turn, "],
+            $line
+        );
+        if (str_contains($line, '. ')) {
+            return false;
+        }
+        // `CARDNAME can't attack unless it's equipped.`: with nothing else before it, "it" is CARDNAME.
+        $itself = str_starts_with($line, 'CARDNAME ');
+        $read = fn (\Closure $condition) => fn (string $if) => $condition($itself ? (string) preg_replace(["/^it's (?!your|not your|day|night)/", '/^its /', '/^it /', '/\bcast it\b/'], ['CARDNAME is ', "CARDNAME's ", 'CARDNAME ', 'cast CARDNAME'], $if) : $if);
+        // As it enters.
+        if (preg_match('/(?:^|, )CARDNAME enters /', $line)) {
+            [$does, $if] = self::underCondition($line, $read(self::condition(...))) ?? ['', ''];
+            if ($does === 'CARDNAME enters tapped' && $result['tappedUnless'] === null) {
+                $result['tappedUnless'] = ['if' => self::unmet($if)];
+
+                return true;
+            }
+            if (preg_match('/^CARDNAME enters with (\w+)(?: additional)? ([+-]1)\/\2 counters? on it$/', $does, $m) && is_int($n = self::amount($m[1]))) {
+                $result['keywords'][] = 'enters counters '.($m[2] === '-1' ? "minus {$n}" : $n)." if {$if}";
+
+                return true;
+            }
+
+            return false;
+        }
+        [$does, $if] = self::underCondition($line, $read(self::lastingCondition(...))) ?? [null, ''];
+        if ($does === null || ! $itself && array_intersect(preg_split('/ (?:AND|OR) /', $if), [...self::ABOUT_IT, ...array_map(fn (string $about) => "NOT {$about}", self::ABOUT_IT)]) !== []) {
+            return false;
+        }
+        // About one creature: itself, or what it is attached to.
+        if (preg_match('/^(?:(CARDNAME)|[Ee]nchanted creature|[Ee]quipped creature) (.+)$/', $does, $m)) {
+            if ($m[1] === '' && ! $card->isAura() && ! $card->isEquipment()) {
+                return false;
+            }
+            $bonus = preg_match('/^gets ([+-]\d+)\/([+-]\d+)(?: and (?:has|gains) (.+))?$/', $m[2], $gets) ? [(int) $gets[1], (int) $gets[2], self::keywordList($gets[3] ?? '')]
+                : [0, 0, str_starts_with($m[2], 'has ') ? self::keywordList(substr($m[2], 4)) : self::restrictions($m[2])];
+            // Not a keyword a creature has: how it untaps and is cast is asked of the card.
+            if ($bonus[2] === null || array_intersect($bonus[2], ["can't be countered"]) !== []) {
+                return false;
+            }
+            $result['anthem'][] = ['power' => $bonus[0], 'toughness' => $bonus[1], 'keywords' => $bonus[2], 'other' => false, $m[1] !== '' ? 'self' : 'attached' => true, 'if' => $if];
+
+            return true;
+        }
+        // About several: a bonus of its own, that waits for the condition.
+        $probe = ['anthem' => []] + $result;
+        if (self::anthem(ucfirst($does).'.', $probe) && count($probe['anthem']) === 1 && ! isset($probe['anthem'][0]['if']) && array_diff_key($probe, ['anthem' => true]) == array_diff_key($result, ['anthem' => true])) {
+            $result['anthem'][] = $probe['anthem'][0] + ['if' => $if];
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * What a sentence does only under a condition, checked as it resolves:
+     * `Draw a card if you control an artifact.`, `You lose 1 life unless …`.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function conditionalEffects(string $sentence): ?array
+    {
+        [$does, $if] = self::underCondition($sentence, self::condition(...), 'if|unless') ?? [null, ''];
+        if ($does === null || str_starts_with($does, 'instead') || str_ends_with($does, 'instead') || ($effects = self::sentenceEffects($does)) === null
+            // `Draw a card and lose 1 life unless …` would not say how much waits.
+            || ! str_starts_with($sentence, 'If ') && count($effects) !== 1
+            || array_filter($effects, fn (array $effect) => isset($effect['ifCondition'])) !== []) {
+            return null;
+        }
+
+        return array_map(fn (array $effect) => $effect + ['ifCondition' => $if], $effects);
+    }
+}
