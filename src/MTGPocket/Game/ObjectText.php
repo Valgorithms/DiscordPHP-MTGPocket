@@ -74,7 +74,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?= with (?:mana value|equal|lesser)| that\'s both )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?= with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name)| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name)/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -115,7 +115,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+| that(?:\'s| is|\'re| are) both .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) both .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -155,6 +155,9 @@ final class ObjectText
                     [$name, $value] = explode(':', $term, 2) + [1 => ''];
                     $number = Selector::number($term);
                     [$kind, $words[]] = match (true) {
+                        str_starts_with($term, 'called_') => ['with', 'that name'],
+                        $name === 'named' => ['with', "the name {$value}"],
+                        in_array($number[0] ?? strstr($term, '_', true), ['id', 'seat'], true) => ['adjective', 'other'],
                         $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $name === 'kw' => ['with', $value],
@@ -339,7 +342,7 @@ final class ObjectText
      */
     private static function limit(string $text, bool $counts): ?array
     {
-        if ($counts && ($counted = self::countedLimit($text)) !== null) {
+        if ($counts && ($counted = self::countedLimit($text) ?? NameText::limit($text)) !== null) {
             return $counted;
         }
         if (preg_match('/^ (with|without) ('.self::KEYWORDS.')(?: or ('.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {

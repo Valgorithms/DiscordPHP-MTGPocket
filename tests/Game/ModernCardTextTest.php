@@ -4003,6 +4003,8 @@ final class ModernCardTextTest extends GameTestCase
         $game->addCard(1, self::card('Hill Giant'), GameObject::GRAVEYARD);
         $game->cast(0, $this->put(0, 'Obliteration Lite', GameObject::HAND), 0, ['p:1']);
         $this->resolve();
+        $this->assertSame('Grizzly Bears', $game->choiceAwaiting()['options'][0]);
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], 'grizzly bears');
         foreach ($gone as $id) {
             $this->assertSame(GameObject::EXILE, $this->zone($id));
         }

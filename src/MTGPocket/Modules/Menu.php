@@ -147,7 +147,7 @@ final class Menu implements Module
      *
      * @return array<string, string|string[]>
      */
-    private static function fields(Interaction $interaction): array
+    public static function fields(Interaction $interaction): array
     {
         $raw = json_decode((string) json_encode($interaction->data->getRawAttributes()['components'] ?? []), true);
 

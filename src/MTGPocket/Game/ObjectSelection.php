@@ -47,7 +47,7 @@ trait ObjectSelection
     private function selects(GameObject $object, array|string $selector, int $controller, ?GameObject $source = null): bool
     {
         return Selector::fits($selector, function (string $term) use ($object, $controller, $source): bool {
-            $term = $this->countedOut($term, $source, $controller);
+            $term = $this->countedOut($term, $source, $controller, asked: $object);
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
 
             return match ($name) {
@@ -78,6 +78,8 @@ trait ObjectSelection
                     'mv' => Selector::compare($term, $object->battlefieldManaValue()),
                     'pow' => Selector::compare($term, $this->power($object)),
                     'tou' => Selector::compare($term, $this->toughness($object)),
+                    'id' => Selector::compare($term, $object->id),
+                    'seat' => Selector::compare($term, $object->controller),
                     default => Selector::cardTerm($object->definition(), $term),
                 },
             };
@@ -166,7 +168,7 @@ trait ObjectSelection
         $counters = $gone ? $object->lastKnownDamage[array_key_last($object->lastKnownDamage)]['object']['counters'] ?? [] : $object->counters;
 
         return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters): bool {
-            $term = $source === null ? $term : $this->countedOut($term, $source, $source->controller);
+            $term = $source === null ? $term : $this->countedOut($term, $source, $source->controller, asked: $object);
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
             $onField = $object->zone === GameObject::BATTLEFIELD;
 
@@ -189,6 +191,8 @@ trait ObjectSelection
                     // As printed, or as it is on the battlefield.
                     'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) ($characteristics?->power ?? $known['power'] ?? $card->power)),
                     'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) ($characteristics?->toughness ?? $known['toughness'] ?? $card->toughness)),
+                    'id' => Selector::compare($term, $object->id),
+                    'seat' => Selector::compare($term, $object->controller),
                     default => Selector::cardTerm($card, $term),
                 },
             };

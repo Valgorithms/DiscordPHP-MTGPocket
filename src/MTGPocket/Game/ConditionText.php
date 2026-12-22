@@ -252,6 +252,10 @@ trait ConditionText
         if (preg_match('/^you control (\w+) or more (.+) with different (power|toughness|mana value)s$/', $text, $m)) {
             return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "counts {$n} various ".self::STATS[$m[3]]." board you {{$what}}" : null;
         }
+        // `you control artifacts named Crown of Empires and Throne of Empires`: one of each.
+        if (preg_match('/^you control (\w+?)s named ([^,]+?) and ([^,]+)$/', $text, $m) && ($one = self::controlCondition("you control a {$m[1]} named {$m[2]}")) !== null && ($two = self::controlCondition("you control a {$m[1]} named {$m[3]}")) !== null) {
+            return "{$one} AND {$two}";
+        }
         $who = match (true) {
             (bool) preg_match('/^you control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'controls',
             (bool) preg_match('/^(?:an opponent|defending player) controls '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
@@ -372,7 +376,7 @@ trait ConditionText
         if ($words === 'permanent' || $words === 'permanents') {
             return 'permanent';
         }
-        $read = ObjectText::read($permanents ? $words : "{$words} card");
+        $read = ObjectText::read($permanents ? $words : "{$words} card", str_contains($words, ' named '));
         if ($read === null || $read['rest'] !== '' || ($read['noun'] === '') !== $permanents || ! $permanents && preg_match(self::LIVE, $read['selector'])) {
             return null;
         }

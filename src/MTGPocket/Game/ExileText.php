@@ -48,7 +48,6 @@ trait ExileText
     public const string EXILED_ABILITIES = 'abilities of exiled ';
 
     /** What a keyword starts with that stops spells named as the cards in exile; `opp` or `all` follows. */
-    public const string EXILED_NAMES = "can't cast exiled names ";
 
     /**
      * `CARDNAME has all activated abilities of all creature cards exiled with it`,
@@ -64,9 +63,6 @@ trait ExileText
             $of = $m[1] !== '' ? 'exile one {any}' : self::exiledCards($m[2]);
 
             return $of === null ? null : self::EXILED_ABILITIES.substr($of, 6);
-        }
-        if (preg_match("/^(Your opponents|Players) can't cast spells with the same name as (?:the exiled card|a card exiled with CARDNAME)\\.$/", $line, $m)) {
-            return self::EXILED_NAMES.($m[1] === 'Players' ? 'all' : 'opp');
         }
 
         return null;

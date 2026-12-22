@@ -25,6 +25,7 @@ use MTGPocket\Decks\DeckBuilder;
 use MTGPocket\Matches\MatchRecord;
 use MTGPocket\Matches\MatchService;
 use MTGPocket\Matches\PanelActions;
+use MTGPocket\Panels\Modal;
 use MTGPocket\Panels\Panels;
 use MTGPocket\Pocket;
 use React\Promise\PromiseInterface;
@@ -195,7 +196,7 @@ final class Matches implements Module
         }, $this->historyChoices(...));
 
         $mtg->on(Event::INTERACTION_CREATE, function (Interaction $interaction) use ($mtg): void {
-            if ($interaction->type !== Interaction::TYPE_MESSAGE_COMPONENT) {
+            if (! in_array($interaction->type, [Interaction::TYPE_MESSAGE_COMPONENT, Interaction::TYPE_MODAL_SUBMIT], true)) {
                 return;
             }
             $parts = explode(':', (string) ($interaction->data->custom_id ?? ''));
@@ -233,6 +234,11 @@ final class Matches implements Module
             'log' => self::answer($mtg, $interaction, fn () => MatchMessageBuilder::log($this->find($matchId))),
             'bpass' => self::answer($mtg, $interaction, fn () => MatchMessageBuilder::board($this->actions->run($matchId, $id, 'pass')[0]), true),
 
+            // A card name that is not among those offered is typed in a form, which comes back as `named`.
+            'nameform' => resolve(MatchMessageBuilder::nameForm($matchId, (int) ($args[0] ?? 0)))
+                ->then(fn (Modal $form) => $interaction->showModal($form->title, $form->customId, $form->jsonSerialize()['components']))
+                ->then(null, fn (\Throwable $e) => $mtg->logger->warning('Could not ask for a card name: '.$e->getMessage())),
+
             // Everything else comes from a player's own panel.
             default => $this->panel($mtg, $interaction, $matchId, $id, $action, $args),
         };
@@ -253,7 +259,9 @@ final class Matches implements Module
      */
     private function panel(MTG $mtg, Interaction $interaction, string $matchId, string $playerId, string $action, array $args): PromiseInterface
     {
-        $values = array_map('strval', (array) ($interaction->data->values ?? []));
+        $values = $interaction->type === Interaction::TYPE_MODAL_SUBMIT
+            ? array_filter(array_values(Menu::fields($interaction)), is_string(...))
+            : array_map('strval', (array) ($interaction->data->values ?? []));
 
         return resolve(null)
             ->then(fn () => $this->actions->run($matchId, $playerId, $action, $args, $values))

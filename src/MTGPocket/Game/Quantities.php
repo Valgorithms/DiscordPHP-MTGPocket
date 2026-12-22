@@ -68,18 +68,42 @@ trait Quantities
      * @param int             $controller
      * @param int|null        $x           The X of a cost, or null to leave it.
      * @param int|null        $incarnation The source's.
+     * @param string|null     $target      What an effect before it was aimed at, for `target`.
+     * @param GameObject|null $asked       What a selector is asked about.
      *
      * @return string
      */
-    private function countedOut(string $text, ?GameObject $source, int $controller, ?int $x = 0, ?int $incarnation = null): string
+    private function countedOut(string $text, ?GameObject $source, int $controller, ?int $x = 0, ?int $incarnation = null, ?string $target = null, ?GameObject $asked = null): string
     {
-        return Selector::count($text, function (string $count) use ($source, $controller, $x, $incarnation): ?string {
+        return Selector::count($text, function (string $count) use ($source, $controller, $x, $incarnation, $target, $asked): ?string {
             if ($source === null || $x === null && preg_match('/\bx\b/', $count)) {
                 return null;
             }
+            if (str_starts_with($count, 'names ')) {
+                return $this->namesAmong(substr($count, 6), $source, $controller, $incarnation, $target, $asked);
+            }
 
-            return (string) $this->quantity((string) preg_replace('/\bx\b/', (string) $x, $count), $source, $controller, $incarnation);
+            return (string) $this->quantity((string) preg_replace('/\bx\b/', (string) $x, $count), $source, $controller, $incarnation, $target);
         });
+    }
+
+    /**
+     * The names of some objects, as their numbers: `board you {creature}`,
+     * `grave you {any}`, `exile with {any}`, or `chosen`.
+     *
+     * @return string Joined by `+`; 0 for none.
+     */
+    private function namesAmong(string $of, GameObject $source, int $controller, ?int $incarnation, ?string $target, ?GameObject $asked): string
+    {
+        if ($of === 'chosen') {
+            return (string) Selector::nameNumber($source->chosen ?? '');
+        }
+        $but = str_starts_with($of, 'another ') ? $asked : null;
+        [$where, $who, $kind] = explode(' ', (string) preg_replace('/^another /', '', $of), 3);
+        $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
+        $names = array_map(fn (GameObject $o) => $o->faceDown || $o === $but ? [] : Selector::namesOf($o->name()), $this->among($where, $who, $kind, $controller, $source, $which));
+
+        return implode('+', array_map(Selector::nameNumber(...), array_unique(array_merge([], ...array_values($names))))) ?: '0';
     }
 
     /**
@@ -229,7 +253,7 @@ trait Quantities
         if ($where === 'exile') {
             return $this->exiledCards("{$who} {$kind}", $source, $controller, (int) explode(':', (string) $which('self'))[2]);
         }
-        $selector = Selector::described($kind) ?? 'none';
+        $selector = Selector::described($this->countedOut($kind, $source, $controller)) ?? 'none';
         $seats = $this->seatsOf($who, $controller, $which);
         if ($where === 'grave') {
             $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $this->players[$seat]->graveyard, $seats)));
@@ -292,6 +316,10 @@ trait Quantities
                 default => $object->definition()->cost->manaValue(),
             },
             'colors' => count($object->definition()->colors),
+            // For `with the same name as that creature`; see Selector::nameNumber().
+            'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
+            'id' => $object->id,
+            'seat' => $object->lastKnownDamage[(int) $incarnation]['object']['controller'] ?? $object->controller,
             'spent' => strlen($object->spent),
             'spent_colors' => count(array_intersect(['W', 'U', 'B', 'R', 'G'], str_split($object->spent))),
             default => 0,

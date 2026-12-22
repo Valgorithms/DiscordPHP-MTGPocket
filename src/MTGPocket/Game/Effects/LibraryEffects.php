@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\GameObject;
+use MTGPocket\Game\Selector;
 
 /**
  * Drawing, discarding, milling, searching and looking at cards.
@@ -293,29 +294,53 @@ trait LibraryEffects
         $this->pendingChoice = ['type' => 'look', 'seat' => $fx->controller, 'cards' => $eligible, 'eligible' => $eligible, 'take' => min($count, count($eligible)), 'may' => $fx->effect['filter'] !== 'any', 'rest' => 'library', 'to' => $fx->effect['to'], 'reveal' => (bool) ($fx->effect['reveal'] ?? false)];
     }
 
-    /** `exile_named` */
-    private function effectExileNamed(EffectContext $fx): void
+    /** `named_cards`: every card with a name in a player's hand, and perhaps their graveyard and library, is exiled or discarded; see {@see NameText::namedCards()}. */
+    private function effectNamedCards(EffectContext $fx): void
     {
-        // Surgical Extraction, Crumble to Dust: every card with that card's name from its owner's graveyard, hand and library.
-        // A countered spell is what the step before moved.
-        $named = $fx->target === null ? null : ($this->objects[str_starts_with($fx->target, 'o:') ? (int) explode(':', $fx->target)[1] : ($this->handledLast()[0] ?? -1)] ?? null);
-        if ($named !== null) {
-            $owner = $this->players[$named->owner];
-            $found = array_values(array_filter([...$owner->graveyard, ...$owner->hand, ...$owner->library], fn (int $id) => $id !== $named->id && $this->objects[$id]->name() === $named->name()));
-            foreach ($found as $id) {
-                $this->moveTo($this->objects[$id], GameObject::EXILE);
-            }
-            $this->shuffle($named->owner);
-            $this->log("{$this->players[$fx->controller]->name} exiles ".count($found)." card(s) named {$named->name()} from {$owner->name}'s graveyard, hand and library.");
+        if ($fx->target === null) {
+            return;
         }
-    }
+        // As games saved before 0.8.0 have it: `exile_named` for a target's name, `name_exile` for a chosen one.
+        $effect = $fx->effect + ['do' => 'exile', 'from' => ['graveyard', 'hand', 'library'], 'owner' => true, 'chosen' => $fx->effect['type'] === 'name_exile', 'count' => $fx->effect['amount'] ?? null];
+        // A countered spell is what the step before moved.
+        $about = isset($effect['target']) ? null : ($this->objects[str_starts_with($fx->target, 'o:') ? (int) explode(':', $fx->target)[1] : ($this->handledLast()[0] ?? -1)] ?? null);
+        $seat = match (true) {
+            str_starts_with($fx->target, 'p:') => (int) substr($fx->target, 2),
+            $about === null => null,
+            $effect['owner'] => $about->owner,
+            default => $this->statistic('seat', str_starts_with($fx->target, 'o:') ? $fx->target : "o:{$about->id}"),
+        };
+        $name = $effect['chosen'] && $fx->source->chosen !== null ? $fx->source->chosen : $about?->name();
+        if ($seat === null || $name === null) {
+            return;
+        }
+        $player = $this->players[$seat];
+        $numbers = array_map(Selector::nameNumber(...), Selector::namesOf($name));
+        $zones = ['graveyard' => $player->graveyard, 'hand' => $player->hand, 'library' => $player->library];
+        $found = array_values(array_filter(
+            array_merge(...array_map(fn (string $zone) => $zones[$zone], $effect['from'])),
+            fn (int $id) => $id !== $about?->id && array_intersect(array_map(Selector::nameNumber(...), Selector::namesOf($this->objects[$id]->printed()->name)), $numbers) !== []
+        ));
+        $found = array_slice($found, 0, $effect['count']);
+        $inHand = count(array_intersect($found, $player->hand));
+        if ($effect['from'] !== ['graveyard', 'hand', 'library']) {
+            $this->log("{$player->name} reveals their hand: ".(implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $player->hand)) ?: 'no cards').'.');
+        }
+        if ($effect['do'] === 'discard') {
+            $this->discardCards($seat, $found);
 
-    /** `name_exile` */
-    private function effectNameExile(EffectContext $fx): void
-    {
-        // `Choose a card name. Search target opponent's graveyard, hand, and library for … cards with that name and exile them.`
-        $seat = (int) substr((string) $fx->target, 2);
-        $this->nameExile($seat, $fx->effect['filter'], (int) $fx->effect['amount'], $fx->source);
+            return;
+        }
+        foreach ($found as $id) {
+            $this->moveTo($this->objects[$id], GameObject::EXILE);
+        }
+        $this->log("{$fx->source->name()} exiles ".count($found).' card'.(count($found) === 1 ? '' : 's')." named {$name} from {$player->name}'s ".implode(', ', $effect['from']).'.');
+        if (in_array('library', $effect['from'], true)) {
+            $this->shuffle($seat);
+        }
+        if (($effect['draws'] ?? false) && $inHand > 0) {
+            $this->draw($seat, $inHand);
+        }
     }
 
     /** `shuffle` */

@@ -139,7 +139,9 @@ final class GameMode
                 // A printed basic land, as rental decks hold them.
                 continue;
             }
-            $names[mb_strtolower($name)] = [$name, ($names[mb_strtolower($name)][1] ?? 0) + $count];
+            // `A deck can have any number of cards named Relentless Rats.`, `A deck can have up to seven cards named Seven Dwarves.`
+            $most = preg_match('/A deck can have (?:(any number of)|up to (seven|nine)) cards named/', (string) ($data['text'] ?? ''), $own) ? (isset($own[2]) ? ['seven' => 7, 'nine' => 9][$own[2]] : null) : $this->copies;
+            $names[mb_strtolower($name)] = [$name, ($names[mb_strtolower($name)][1] ?? 0) + $count, $most];
             if (in_array(mb_strtolower($name), $this->banned, true)) {
                 $problems[] = "**{$name}** is banned in {$this->label}.";
             }
@@ -148,9 +150,9 @@ final class GameMode
         }
 
         if ($this->copies !== null) {
-            foreach ($names as [$name, $count]) {
-                if ($count > $this->copies) {
-                    $problems[] = "{$count} copies of **{$name}**; {$this->label} allows ".($this->copies === 1 ? 'one' : $this->copies).'.';
+            foreach ($names as [$name, $count, $most]) {
+                if ($most !== null && $count > $most) {
+                    $problems[] = "{$count} copies of **{$name}**; {$this->label} allows ".($most === 1 ? 'one' : $most).'.';
                 }
             }
         }

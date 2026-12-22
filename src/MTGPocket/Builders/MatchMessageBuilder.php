@@ -35,6 +35,7 @@ use MTGPocket\Matches\MatchRecord;
 use MTGPocket\Matches\PanelActions;
 use MTGPocket\Modes\GameMode;
 use MTGPocket\Modes\GameModes;
+use MTGPocket\Panels\Modal;
 use MTGPocket\Tutorial\Tutorial;
 
 /**
@@ -71,10 +72,28 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'enchant' => ['status' => 'choose what to enchant with', 'select' => 'Enchant…', 'prompt' => 'it enters as an Aura. Choose what it enchants.'],
     ];
 
+    /** Discord's limit on the text of a menu option. */
+    private const int OPTION_LENGTH = 100;
+
     /** What is said when a word is to be chosen; the reasons are those of {@see Game::WORDS}. */
     private const array WORDS = [
         'mana' => ['status' => 'choose what mana to add with', 'select' => 'Add mana of this color…', 'prompt' => 'choose what mana it adds. The mana stays in your pool until the step ends, unless the card says otherwise.'],
+        'name' => ['status' => 'choose a card name for', 'select' => 'Choose a card name…', 'prompt' => 'choose a card name. Pick one of these, or type any other.'],
     ];
+
+    /**
+     * The form a card name is typed in, when it is not one of those offered.
+     *
+     * @param string $matchId
+     * @param int    $choice  The choice it answers.
+     *
+     * @return Modal
+     */
+    public static function nameForm(string $matchId, int $choice): Modal
+    {
+        return (new Modal('Choose a card name', self::id($matchId, 'named', (string) $choice)))
+            ->text('name', 'Card name', null, true, false, 'As it is written on the card', 150);
+    }
 
     /**
      * A custom id for a match action.
@@ -757,10 +776,16 @@ class MatchMessageBuilder extends PocketMessageBuilder
             case 'word':
                 $word = $game->choiceAwaiting();
                 $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
-                foreach (array_slice($word['options'], 0, 25) as $option) {
-                    $select->addOption(Option::new(Game::WORDS[$word['why']][$option], $option));
+                foreach (array_slice(array_filter($word['options'], fn (string $option) => mb_strlen($option) <= self::OPTION_LENGTH), 0, 25) as $option) {
+                    $select->addOption(Option::new(Game::WORDS[$word['why']][$option] ?? $option, $option));
                 }
-                $message->addComponent(ActionRow::new()->addComponent($select));
+                if ($select->getOptions() !== []) {
+                    $message->addComponent(ActionRow::new()->addComponent($select));
+                }
+                if ($word['why'] === 'name') {
+                    $message->addComponent(ActionRow::new()
+                        ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('nameform', (string) $word['id']))->setLabel('Type another name')));
+                }
                 break;
 
             case 'optional_madness':
@@ -988,7 +1013,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
 
         return match ($decision) {
             'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
-            'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt'],
+            'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt']
+                .(isset($game->choiceAwaiting()['seen']) ? "\nTheir hand: ".(implode(', ', $game->choiceAwaiting()['seen']) ?: 'no cards').'.' : ''),
             'sacrifice' => self::sacrificePrompt($game, $choice),
             'ward_payment' => '**'.$game->choiceAwaiting()['label'].'**: you may pay this cost. Declining counters only the referenced spell or ability if it is still counterable. This ability does not target.',
             'trigger_order' => 'Choose the next ability to put on the stack from your simultaneous group. Earlier selections resolve later; other controllers keep their active-player order.',

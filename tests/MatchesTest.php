@@ -68,6 +68,34 @@ final class MatchesTest extends PocketTestCase
         return $this->pocket->matches->accept($match->id, self::BOB, 'Bob');
     }
 
+    /** A card name is picked from those offered, or typed in a form. */
+    public function testChoosingACardNameInThePanel(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        $ids = [self::ALICE, self::BOB];
+        $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $player = $ids[$active = $match->game->active];
+        $match = $this->modifyGame($match, function (Game $game) use ($active, &$needle): void {
+            $game->addCard(1 - $active, $this->pocket->deckBuilder->cardData('bears'), GameObject::BATTLEFIELD);
+            $needle = $game->addCard($active, ['uuid' => 'needle', 'name' => 'Pithing Needle', 'type' => 'Artifact', 'manaCost' => '{0}', 'text' => "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities."], GameObject::HAND)->id;
+        });
+        [$match] = $panel->run($match->id, $player, 'play', [], [(string) $needle]);
+        while ($match->game->decision($active) !== 'word') {
+            [$match] = $panel->run($match->id, $ids[$match->game->priority], 'pass');
+        }
+        $json = json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $choice = (string) $match->game->choiceAwaiting()['id'];
+        foreach (['Pithing Needle**: choose a card name', '"value":"Grizzly Bears"', 'Type another name', "nameform:{$choice}"] as $shown) {
+            $this->assertStringContainsString($shown, $json);
+        }
+        $this->assertStringContainsString("named:{$choice}", (string) json_encode(MatchMessageBuilder::nameForm($match->id, (int) $choice)));
+        [$match, $changed] = $panel->run($match->id, $player, 'named', [$choice], ['Prodigal Pyromancer']);
+        $this->assertTrue($changed);
+        $this->assertSame('Prodigal Pyromancer', $match->game->objects[$needle]->chosen);
+    }
+
     public function testChallengeRules(): void
     {
         $matches = $this->pocket->matches;

@@ -144,7 +144,7 @@ trait CostText
         if ($cards && preg_match('/^cards?$/', $words)) {
             return '';
         }
-        $read = ObjectText::read($words);
+        $read = ObjectText::read($words, str_contains($words, ' named '));
         if ($read !== null && $read['rest'] === $end && $read['noun'] === ($cards ? 'card' : '') && ! preg_match('/\bopp\b/', $read['selector'])) {
             return "{{$read['selector']}}";
         }
@@ -348,8 +348,8 @@ trait CostText
             $m[3] = "{$nth[2]} you cast";
         }
         // `Creature spells with flying you cast`: who casts them first.
-        $m[3] = (string) preg_replace('/^(.*\bspells?)( with .+?)( you cast| your opponents cast)/i', '$1$3$2', $m[3]);
-        if (! preg_match("/^(.*?)( you cast| your opponents cast)?( with .+?)?(?: from (your graveyard|exile|your graveyard or from exile|anywhere other than your hand))?(?: that(?:'s| are) (.+?))?(?: that targets? (.+))?$/", (string) preg_replace('/^[Ee]ach /', '', $m[3]), $of)) {
+        $m[3] = (string) preg_replace('/^(.*\bspells?)( with .+?)( you cast| your opponents cast| enchanted player casts)/i', '$1$3$2', $m[3]);
+        if (! preg_match("/^(.*?)( you cast| your opponents cast| enchanted player casts)?( with .+?)?(?: from (your graveyard|exile|your graveyard or from exile|anywhere other than your hand))?(?: that(?:'s| are) (.+?))?(?: that targets? (.+))?$/", (string) preg_replace('/^[Ee]ach /', '', $m[3]), $of)) {
             return false;
         }
         $of += [2 => '', 3 => '', 4 => '', 5 => '', 6 => ''];
@@ -380,14 +380,15 @@ trait CostText
                 // `Creature spells with flying`, `spells … with flash`
                 $words = (string) preg_replace('/\bspells\b/i', 'spell', $words).$of[3];
                 $words = (string) preg_replace('/^spell with/i', 'permanent with', $words);
-                $read = ObjectText::read($words) ?? ObjectText::read(lcfirst($words));
+                $named = str_contains($words, ' chosen name');
+                $read = ObjectText::read($words, $named) ?? ObjectText::read(lcfirst($words), $named);
                 if ($read === null || $read['rest'] !== '') {
                     return false;
                 }
                 $kinds[] = $read['selector'] === 'permanent' ? 'any' : '{'.preg_replace('/^permanent&/', '', $read['selector']).'}';
             }
         }
-        $result['costReductions'][] = ['kind' => $kinds[0], 'who' => [' you cast' => 'yours', ' your opponents cast' => 'opponents', '' => 'all'][$of[2]]] + (isset($kinds[1]) ? ['orKind' => $kinds[1]] : []) + $change;
+        $result['costReductions'][] = ['kind' => $kinds[0], 'who' => [' you cast' => 'yours', ' your opponents cast' => 'opponents', ' enchanted player casts' => 'worn', '' => 'all'][$of[2]]] + (isset($kinds[1]) ? ['orKind' => $kinds[1]] : []) + $change;
 
         return true;
     }
@@ -409,7 +410,7 @@ trait CostText
         if ($m['equip'] !== '') {
             $change += ['equip' => true, 'who' => 'yours'] + ($m['others'] !== '' ? ['other' => true] : []);
         } else {
-            $read = $m['of'] === '' ? ['selector' => 'permanent', 'noun' => '', 'rest' => ''] : ObjectText::read($m['of']);
+            $read = $m['of'] === '' ? ['selector' => 'permanent', 'noun' => '', 'rest' => ''] : ObjectText::read((string) preg_replace('/^sources (?=with the chosen name)/', 'permanents ', $m['of']), str_contains($m['of'], ' chosen name'));
             $who = [' you control' => '&you', ' your opponents control' => '&opp', '' => ''][$read['rest'] ?? 'none'] ?? null;
             if ($read === null || $who === null || $read['noun'] !== '') {
                 return false;

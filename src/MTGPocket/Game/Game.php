@@ -67,6 +67,7 @@ final class Game
     use WordChoices;
     use Permissions;
     use Exiled;
+    use CastLimits;
     use OnStack;
     use OtherAbilities;
     use Searches;
@@ -795,6 +796,7 @@ final class Game
         }
         $this->endEffects('next turn');
         $this->endBarriers('next turn');
+        $this->endBans('next turn');
         $this->step = Step::Untap;
         $this->log("Turn {$this->turn}: {$this->players[$this->active]->name}.", $this->active);
         $this->enterStep(Step::Untap);
@@ -1048,6 +1050,7 @@ final class Game
         }
         $this->endEffects('turn');
         $this->endBarriers('turn');
+        $this->endBans('turn');
         $this->endControlThisTurn();
         $this->advance();
     }
@@ -1608,6 +1611,9 @@ final class Game
         if (! (($allowed['lasts'] ?? null) === 'now' ? $this->active === $seat && $this->priority === $seat : $this->sorcerySpeed($seat))) {
             return 'You can play a land only in your own main phase, when the stack is empty.';
         }
+        if (($holder = $this->forbiddenBy('land', $seat, $object)) !== null) {
+            return "{$holder} stops you playing {$object->name()}.";
+        }
         if ($this->players[$seat]->landsPlayed >= 1 + count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'additional land')))) {
             return 'You have already played a land this turn.';
         }
@@ -1735,8 +1741,8 @@ final class Game
         if ($card->isLand()) {
             return 'Lands are played, not cast.';
         }
-        if (($holder = $this->namedInExile($seat, $card->name)) !== null) {
-            return "{$holder->name()} stops you casting {$card->name}.";
+        if (($holder = $this->forbiddenBy('cast', $seat, $object)) !== null) {
+            return "{$holder} stops you casting {$card->name}.";
         }
         // Miracle: while its reveal trigger would be resolving, at any speed.
         if ($options['alt'] === 'miracle' && ($object->zone !== GameObject::HAND || $object->miracle !== $this->turn.':'.$this->step->name)) {
@@ -2188,6 +2194,7 @@ final class Game
                     'self' => ! $own,
                     'yours' => $own || $permanent->controller !== $seat,
                     'opponents' => $own || $permanent->controller === $seat,
+                    'worn' => $own || $permanent->enchantedPlayer !== $seat,
                     default => $own,
                 } || isset($reduction['from']) && ! in_array($this->objects[$id]->zone, $reduction['from'], true) || isset($reduction['way']) && ! $options[$reduction['way']] || isset($reduction['nth']) && $this->castThisTurn($seat, $reduction['kind']) !== $reduction['nth'] - 1) {
                     continue;
@@ -4220,44 +4227,6 @@ final class Game
     }
 
     /**
-     * Names a card for the caster and exiles up to that many cards with
-     * the name from a player's graveyard, hand and library. The name is
-     * the one seen most among their battlefield and graveyard, else among
-     * their other cards.
-     *
-     * @param int        $seat
-     * @param string     $filter `any`, `nonland`, `creature` or `artifact`.
-     * @param int        $amount
-     * @param GameObject $source
-     *
-     * @return void
-     */
-    private function nameExile(int $seat, string $filter, int $amount, GameObject $source): void
-    {
-        $player = $this->players[$seat];
-        $names = fn (array $ids) => array_count_values(array_map(fn (int $id) => $this->objects[$id]->printed()->name, array_filter($ids, fn (int $id) => $this->matchesFilter($this->objects[$id]->printed(), $filter))));
-        $seen = $names([...array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), fn (GameObject $o) => $o->owner === $seat && ! $o->printed()->isToken())), ...$player->graveyard]);
-        if ($seen === []) {
-            $seen = $names([...$player->hand, ...$player->library]);
-        }
-        if ($seen === []) {
-            $this->log("{$source->name()} names nothing.");
-
-            return;
-        }
-        arsort($seen);
-        $name = (string) array_key_first($seen);
-        $exiled = 0;
-        foreach ([...$player->graveyard, ...$player->hand, ...$player->library] as $id) {
-            if ($exiled < $amount && $this->objects[$id]->printed()->name === $name) {
-                $this->moveTo($this->objects[$id], GameObject::EXILE);
-                $exiled++;
-            }
-        }
-        $this->log("{$source->name()} names {$name} and exiles {$exiled} card".($exiled === 1 ? '' : 's').'.');
-    }
-
-    /**
      * Gift (rule 702.174): what the promised opponent gets.
      *
      * @param int        $seat   The opponent.
@@ -4681,7 +4650,7 @@ final class Game
         // `Destroy each creature with mana value X or less.`: what a selector counts, as it is now.
         foreach ($effect as $key => $value) {
             if (is_string($value) && str_contains($value, '_#')) {
-                $effect[$key] = $this->countedOut($value, $source, $controller, $x, $sourceIncarnation);
+                $effect[$key] = $this->countedOut($value, $source, $controller, $x, $sourceIncarnation, $target);
             }
         }
         // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.
@@ -5271,7 +5240,7 @@ final class Game
                 }
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors)\b|\bcounters that\b/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors|named|id|seat)\b|\bcounters that\b/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -6026,6 +5995,9 @@ final class Game
         }
         if (! self::isSpecialAction($ability) && ! self::isManaAbility($ability) && $this->hasKeyword($object, "nonmana abilities can't be activated")) {
             return "{$card->name}'s activated abilities can't be activated unless they're mana abilities.";
+        }
+        if (! self::isSpecialAction($ability) && ($holder = $this->forbiddenBy('activate', $seat, $object, $ability)) !== null) {
+            return "{$holder} stops you activating abilities of {$card->name}.";
         }
         if (($ability['prepare'] ?? false) && ! $object->prepared) {
             return "{$card->name} is not prepared.";
@@ -8407,11 +8379,17 @@ final class Game
      */
     private function putOntoBattlefield(GameObject $object, int $controller, bool $triggers = true, bool $faceDown = false, bool $kicked = false, int $x = 0, bool $transformed = false, bool $tapped = false, ?bool $payLife = null, array $entryState = []): void
     {
+        // `Creature cards in graveyards and libraries can't enter the battlefield.`: it stays where it is.
+        if ($this->stage === self::PLAYING && in_array($object->zone, [GameObject::GRAVEYARD, GameObject::LIBRARY], true) && ($holder = $this->forbiddenBy('enter', $controller, $object)) !== null) {
+            $this->log("{$holder} keeps {$object->printed()->name} from entering the battlefield.");
+
+            return;
+        }
         // A land's optional payment is chosen before it changes zones. Other
         // entries in this batch wait too; no entry triggers fire prematurely.
         $card = $object->printed();
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || (! $faceDown && ($card->entersAs !== null || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksName($card, $entryState) || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -8494,7 +8472,9 @@ final class Game
             }
         }
         $this->soulbond($object);
-        if ($card->chooses !== null) {
+        if (isset($entryState['chosen'])) {
+            $object->chosen = $entryState['chosen'];
+        } elseif ($card->chooses !== null && ! str_starts_with($card->chooses, 'name ')) {
             $object->chosen = $this->choiceFor($controller, $card->chooses);
             $this->log("{$this->players[$controller]->name} chooses {$object->chosen} for {$object->name()}.");
         }
@@ -8849,6 +8829,11 @@ final class Game
 
                 continue;
             }
+            if (! $entry['faceDown'] && self::asksName($card, $entry['entryState'])) {
+                $this->askForName($entry['controller'], $object, substr((string) $card->chooses, 5), null);
+
+                return;
+            }
             $life = $entry['faceDown'] ? null : ($card->entersTappedUnless['life'] ?? null);
             if ($life !== null && $card->isLand()) {
                 $this->pendingChoice = [
@@ -8863,6 +8848,12 @@ final class Game
             array_shift($this->pendingEntries);
             $this->finishEntry($entry, false);
         }
+    }
+
+    /** Whether a name is chosen for a card as it enters, and has not been yet. */
+    private static function asksName(CardDefinition $card, array $entryState): bool
+    {
+        return str_starts_with((string) $card->chooses, 'name ') && ! isset($entryState['chosen']);
     }
 
     /** Whether it is an Aura card that something other than being cast puts onto the battlefield, attached to nothing yet. */
@@ -10591,6 +10582,7 @@ final class Game
             'happenedBefore' => $this->happenedBefore,
             'later' => $this->later,
             'barriers' => $this->barriers,
+            'bans' => $this->bans,
             'handled' => [$this->touched, $this->handled, $this->handledBefore, $this->exiledNow, $this->lastDid, $this->exiler],
             'startingLife' => $this->startingLife,
             'spellsTurn' => $this->spellsTurn,
@@ -10768,6 +10760,7 @@ final class Game
         $game->happenedBefore = array_values((array) ($data['happenedBefore'] ?? []));
         $game->later = $game->savedLater($data['later'] ?? []);
         $game->barriers = $game->savedBarriers($data['barriers'] ?? []);
+        $game->bans = $game->savedBans($data['bans'] ?? []);
         [$game->touched, $game->handled, $game->handledBefore, $game->exiledNow, $game->lastDid, $game->exiler] = $game->savedHandled($data['handled'] ?? [[], [], [], [], null]);
         // A game saved before this was kept: only Commander starts elsewhere.
         $game->startingLife = (int) ($data['startingLife'] ?? (($data['commanders'] ?? []) !== [] ? 40 : GamePlayer::STARTING_LIFE));

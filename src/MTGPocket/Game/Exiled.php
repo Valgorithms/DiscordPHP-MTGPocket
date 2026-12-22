@@ -158,21 +158,6 @@ trait Exiled
         return array_values(array_unique($lines));
     }
 
-    /** What stops a player casting a spell with this name: a permanent that exiled a card named so. */
-    private function namedInExile(int $seat, string $name): ?GameObject
-    {
-        foreach ($this->permanents() as $permanent) {
-            foreach (preg_grep('/^'.TextParser::EXILED_NAMES.'/', $permanent->definition()->keywords) as $keyword) {
-                if ((str_ends_with($keyword, 'all') || $permanent->controller !== $seat)
-                    && array_filter($this->exiledCards('with {any}', $permanent, $permanent->controller), fn (GameObject $card) => $card->printed()->name === $name) !== []) {
-                    return $permanent;
-                }
-            }
-        }
-
-        return null;
-    }
-
     /**
      * Copies of cards, in exile, to be cast from there (rule 707.12). One that is not is gone at once.
      *
