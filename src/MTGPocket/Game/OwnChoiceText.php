@@ -143,6 +143,7 @@ trait OwnChoiceText
             $verb === 'return' && preg_match('/^(.+) to (?:its|their) owners?\'s? hands?$/', $text, $m) === 1 => ['hand', null, []],
             $verb === 'put' && preg_match('/^(.+) from their graveyard onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', 'graveyard', isset($m[2]) ? ['tapped' => true] : []],
             $verb === 'put' && preg_match('/^(.+) from their (hand|graveyard) on (?:the )?(top|bottom) of their library$/', $text, $m) === 1 => [$m[3], $m[2], []],
+            $verb === 'shuffle' && preg_match('/^(.+) from their (hand|graveyard) into their library$/', $text, $m) === 1 => ['library', $m[2], []],
             in_array($verb, ['exile', 'tap', 'untap'], true) => [$verb, null, []],
             default => [null, null, []],
         };

@@ -443,7 +443,7 @@ final class PanelActions
                 $blocker = (int) $blocker;
                 if (isset($blocks[$blocker])) {
                     // `can block an additional creature each combat`: Game::declareBlockers() checks it.
-                    if (! $game->hasKeyword($game->objects[$blocker], 'can block an additional creature each combat')) {
+                    if (! isset($game->objects[$blocker]) || $game->mostBlocks($game->objects[$blocker]) < 2) {
                         throw new GameException(($game->objects[$blocker] ?? null)?->name().' can block only one attacker.');
                     }
                     $blocks[$blocker] = [...(array) $blocks[$blocker], (int) $attacker];

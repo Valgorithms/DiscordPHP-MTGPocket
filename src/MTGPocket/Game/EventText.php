@@ -78,18 +78,22 @@ trait EventText
     }
 
     /**
-     * The two events that one says, each as it would stand alone.
+     * The two events, or more, that one says, each as it would stand alone.
      *
      * @param string $event  Such as `Whenever you scry or surveil`.
      * @param string $does   What happens then, from the comma on.
      * @param array  $result
      *
-     * @return array{0: string, 1: string}|null
+     * @return string[]|null
      */
     private static function eventsIn(string $event, string $does, array $result): ?array
     {
         if (preg_match('/^(.+?) and (when(?:ever)?) (.+)$/', $event, $m)) {
             return [$m[1], ucfirst($m[2]).' '.preg_replace(['/^it /', '/ it$/'], ['CARDNAME ', ' CARDNAME'], $m[3])];
+        }
+        // `Whenever another creature dies, or a creature card is put into a graveyard from anywhere …, or a creature card leaves your graveyard`
+        if (count($parts = explode(', or ', $event)) > 1) {
+            return [array_shift($parts), ...array_map(fn (string $part) => "Whenever {$part}", $parts)];
         }
         for ($at = strpos($event, ' or '); $at !== false; $at = strpos($event, ' or ', $at + 1)) {
             [$left, $right] = [substr($event, 0, $at), substr($event, $at + 4)];

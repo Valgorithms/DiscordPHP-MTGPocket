@@ -293,6 +293,10 @@ trait OwnChoices
                 $this->log("{$name($o)} puts ".($does['zone'] === GameObject::HAND ? 'a card' : $o->name())."{$from} on ".($does['do'] === 'top' ? 'top' : 'the bottom').' of their library.');
                 $this->backToLibrary($o->id, $does['do'] === 'top');
             },
+            'library' => function (GameObject $o) use ($name, $from, $does): void {
+                $this->log("{$name($o)} shuffles ".($does['zone'] === GameObject::HAND ? 'a card' : $o->name())."{$from} into their library.");
+                $this->shuffleIn([$o]);
+            },
             'destroy' => fn (GameObject $o) => $this->destroy($o),
             default => function (GameObject $o) use ($name): void {
                 $this->log("{$name($o)} sacrifices {$o->name()}.");
@@ -315,8 +319,8 @@ trait OwnChoices
         $resume = $choice['resume'] ?? null;
         $does = $choice['does'] ?? ['do' => 'sacrifice'];
         if ($version < 5 || $this->stage !== self::PLAYING || ! is_array($group) || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id'] ||
-            ! is_array($does) || ! in_array($does['do'] ?? null, ['sacrifice', 'destroy', 'exile', 'hand', 'battlefield', 'tap', 'untap', 'top', 'bottom'], true) ||
-            ! in_array($does['zone'] ?? null, in_array($does['do'], ['battlefield', 'top', 'bottom'], true) ? [GameObject::HAND, GameObject::GRAVEYARD] : [null, GameObject::HAND, GameObject::GRAVEYARD], true) ||
+            ! is_array($does) || ! in_array($does['do'] ?? null, ['sacrifice', 'destroy', 'exile', 'hand', 'battlefield', 'tap', 'untap', 'top', 'bottom', 'library'], true) ||
+            ! in_array($does['zone'] ?? null, in_array($does['do'], ['battlefield', 'top', 'bottom', 'library'], true) ? [GameObject::HAND, GameObject::GRAVEYARD] : [null, GameObject::HAND, GameObject::GRAVEYARD], true) ||
             ! is_int($choice['count'] ?? null) || $choice['count'] < 1 ||
             ! array_key_exists('selected', $group) || $group['selected'] !== null || ($choice['seat'] ?? null) !== ($group['seat'] ?? null) ||
             ($choice['cards'] ?? null) !== ($group['cards'] ?? null) || $choice['count'] !== ($group['count'] ?? null) ||

@@ -33,10 +33,10 @@ trait CombatText
     private const string RULED = 'zr[a-p]{12}';
 
     /** What a keyword about combat starts with; none of them changes what a description asks for. */
-    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
+    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|untargetable |can\'t (?:attack|block|be blocked)\b|blockable only|can block |attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block)/';
 
     /** How a phrase about combat starts. */
-    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked)\b|can block (?:only|an additional)\b|must be blocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
+    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of)\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
 
     /** Who a phrase is about when it is one creature. */
     private const string ONE = '/^(?:CARDNAME|it|that|each|target|another|up to one|enchanted|equipped|a|an)\b/i';
@@ -303,6 +303,40 @@ trait CombatText
     }
 
     /**
+     * What something can't be the target of, as keywords for {@see Game::isLegalTarget()}: `spells`,
+     * `blue or black spells your opponents control`, `nongreen spells or abilities from nongreen sources`.
+     * Each says `spell` or `ability`, whether only an opponent's (or `seat:1`, once a spell has
+     * said whose opponents it means), and what its source is.
+     *
+     * @param string $text
+     *
+     * @return string[]|null
+     */
+    private static function untargetable(string $text): ?array
+    {
+        $opponents = ' your opponents control';
+        // `spells or abilities your opponents control`: of either.
+        if (preg_match("/^spells or abilities({$opponents})?$/", $text, $m)) {
+            return isset($m[1]) ? ['untargetable spell opp {any}', 'untargetable ability opp {any}'] : ['shroud'];
+        }
+        $found = [];
+        foreach (preg_split('/ or (?=abilities\b)/', $text) as $part) {
+            [$part, $whose] = str_ends_with($part, $opponents) ? [substr($part, 0, -strlen($opponents)), 'opp'] : [$part, 'any'];
+            $what = match (true) {
+                in_array($part, ['spells', 'abilities'], true) => 'any',
+                (bool) preg_match('/^(.+) spells$/', $part, $m), (bool) preg_match('/^abilities from (.+) sources$/', $part, $m) => self::whatFits($m[1], false),
+                default => null,
+            };
+            if ($what === null) {
+                return null;
+            }
+            $found[] = 'untargetable '.(str_starts_with($part, 'abilities') ? 'ability' : 'spell')." {$whose} {{$what}}";
+        }
+
+        return $found;
+    }
+
+    /**
      * Phrases about combat that name creatures or a cost, as keywords.
      *
      * @param string $text
@@ -311,6 +345,15 @@ trait CombatText
      */
     private static function combatRule(string $text): ?array
     {
+        if (preg_match("/^can't be the targets? of (.+)$/", $text, $m)) {
+            return self::untargetable($m[1]);
+        }
+        // `can block an additional seven creatures each combat`, `can block any number of creatures`; see Combat::mostBlocks().
+        if (preg_match('/^can block (?:(any number of)|(an) additional|an additional ([\w-]+)|up to (\w+) additional) creatures?(?: each combat)?$/', $text, $m)) {
+            $n = ($m[1] !== '') ? 99 : ($m[2] !== '' ? 1 : ($m[3] === 'ninety-nine' ? 99 : self::amount($m[3] !== '' ? $m[3] : $m[4])));
+
+            return is_int($n) ? [$n === 1 ? 'can block an additional creature each combat' : "can block {$n} additional creatures each combat"] : null;
+        }
         // `can't block and can't be blocked`
         if (preg_match('/^(.+?) and ((?:can\'t|attacks?|blocks?|must) .+)$/', $text, $m) && ($first = self::restrictions($m[1])) !== null && ($second = self::restrictions($m[2])) !== null) {
             return [...$first, ...$second];
