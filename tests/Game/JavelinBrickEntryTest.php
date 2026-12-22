@@ -131,11 +131,11 @@ final class JavelinBrickEntryTest extends GameTestCase
         $this->assertSame($expected, $this->game->objects[$id]->counter($kind));
     }
 
-    public function testUnknownNamedCounterStillStaysUnread(): void
+    public function testAnyOtherNamedCounterIsReadTheSameWay(): void
     {
         $card = new CardDefinition(['name' => 'Unknown Counter Fixture', 'type' => 'Artifact', 'text' => 'This artifact enters with a mystery counter on it.']);
-        $this->assertNotSame([], $card->unsupported);
-        $this->assertSame([], $card->entersWithOther);
+        $this->assertSame([], $card->unsupported);
+        $this->assertSame(['mystery' => 1], $card->entersWithOther);
     }
 
     public static function seats(): array

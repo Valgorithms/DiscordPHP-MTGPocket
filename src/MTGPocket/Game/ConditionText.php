@@ -410,8 +410,14 @@ trait ConditionText
 
                 return true;
             }
-            if (preg_match('/^CARDNAME enters with (\w+)(?: additional)? ([+-]1)\/\2 counters? on it$/', $does, $m) && is_int($n = self::amount($m[1]))) {
-                $result['keywords'][] = 'enters counters '.($m[2] === '-1' ? "minus {$n}" : $n)." if {$if}";
+            if (preg_match('/^CARDNAME enters with (.+ counters?) on it$/', $does, $m) && ($kinds = self::counterList($m[1])) !== null && ! in_array('X', array_column($kinds, 0), true)) {
+                foreach ($kinds as [$n, $kind]) {
+                    $result['keywords'][] = 'enters counters '.match ($kind) {
+                        '+1/+1' => $n,
+                        '-1/-1' => "minus {$n}",
+                        default => "{$n} {$kind}",
+                    }." if {$if}";
+                }
 
                 return true;
             }

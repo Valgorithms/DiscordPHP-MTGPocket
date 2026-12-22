@@ -145,7 +145,36 @@ trait CounterEffects
 
             return;
         }
+        // Each lore counter put on a Saga starts its chapter (rule 714.2b).
+        if ($fx->affected !== null && ($fx->effect['kind'] ?? '') === 'lore' && $this->keywordAmount($fx->affected, 'saga') > 0) {
+            for ($i = 0; $i < $fx->amount; $i++) {
+                $this->addLore($fx->affected);
+            }
+
+            return;
+        }
         $fx->affected?->addCounters($fx->effect['kind'] ?? '+1/+1', $fx->amount);
+    }
+
+    /** `remove_counters`: of a kind, or of any: what hurts from its controller's own, what helps from others'. */
+    private function effectRemoveCounters(EffectContext $fx): void
+    {
+        $from = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
+        foreach ($from as $object) {
+            for ($left = $fx->amount; $left > 0; $left--) {
+                $kind = $fx->effect['kind'] ?? '+1/+1';
+                if ($kind === 'any') {
+                    $kinds = array_keys(array_filter($object->counters));
+                    $harmful = array_intersect($kinds, ['-1/-1', 'stun', 'finality', 'age', 'doom']);
+                    $kinds = $object->controller === $fx->controller ? [...$harmful, ...array_diff($kinds, $harmful)] : [...array_diff($kinds, $harmful), ...$harmful];
+                    $kind = $kinds[0] ?? null;
+                }
+                if ($kind === null || $object->counter($kind) === 0) {
+                    break;
+                }
+                $object->addCounters($kind, -1);
+            }
+        }
     }
 
     /** `double_counters` */

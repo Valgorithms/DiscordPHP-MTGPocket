@@ -124,7 +124,7 @@ final class PracticeBot
 
                 return true;
             case 'pick':
-                // The best of them: the biggest creature, or what costs the most.
+                // The best of them: the biggest creature, or what costs the most; the least of them for a counter that hurts it.
                 $choice = $game->choiceAwaiting();
                 $worth = function (int $id) use ($game, $seat): array {
                     $object = $game->objects[$id];
@@ -134,7 +134,8 @@ final class PracticeBot
                 };
                 $cards = $choice['cards'];
                 usort($cards, fn (int $a, int $b) => $worth($b) <=> $worth($a));
-                $game->choosePick($seat, $choice['id'], $cards[0]);
+                $hurts = ($choice['then']['type'] ?? '') === 'counters' && in_array($choice['then']['kind'] ?? '', ['-1/-1', 'stun', 'finality'], true);
+                $game->choosePick($seat, $choice['id'], $hurts ? $cards[count($cards) - 1] : $cards[0]);
 
                 return true;
             case 'optional_madness':

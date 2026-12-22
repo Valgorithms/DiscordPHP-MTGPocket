@@ -137,6 +137,7 @@ final class EffectTable
         'crewed' => 'effectCrewed',
         'choose_target' => 'effectChooseTarget',
         'reflexive' => 'effectReflexive',
+        'remove_counters' => 'effectRemoveCounters',
 
         // {@see ZoneEffects}
         'destroy' => 'effectDestroy',

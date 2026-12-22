@@ -4755,6 +4755,18 @@ final class Game
             $target = $this->followed[$target];
         }
         $effect = $this->settled($effect, $source, $controller, $target, $sourceIncarnation);
+        // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.
+        if (isset($effect['among'])) {
+            $cards = array_values(array_map(fn (GameObject $o) => $o->id, $this->selected(Selector::group($effect['among']), $controller, $source)));
+            $then = array_diff_key($effect, ['among' => true]);
+            if (count($cards) > 1) {
+                $this->askForOne($controller, $source, 'one', $cards, false, $then);
+
+                return true;
+            }
+
+            return $cards !== [] && $this->applyEffect($then, $source, $self, $controller, $x, "o:{$cards[0]}:{$this->objects[$cards[0]]->incarnation}", $sourceIncarnation);
+        }
         $sameSource = $source->zone === GameObject::BATTLEFIELD && ($sourceIncarnation === null || $source->incarnation === $sourceIncarnation);
         $sourceStatistics = $source->lastKnownStatistics[$sourceIncarnation ?? $source->incarnation] ?? null;
         $amount = match ($effect['amount'] ?? 0) {
@@ -8189,8 +8201,11 @@ final class Game
             $card = CardDefinition::of($copy);
         }
         // `… a +1/+1 counter on it for each creature you control`: counted before it enters, so it never counts itself.
-        $perCounters = ! $faceDown && is_string($card->entersWithCounters) && str_starts_with($card->entersWithCounters, 'per:')
-            ? max(0, $this->quantity(substr($card->entersWithCounters, 4), $object, $controller)) : null;
+        $counted = array_map(fn (int|string $n): int => match (true) {
+            $n === 'X' => $x,
+            is_string($n) && str_starts_with($n, 'per:') => $faceDown ? 0 : max(0, $this->quantity(substr($n, 4), $object, $controller)),
+            default => (int) $n,
+        }, ['' => $card->entersWithCounters] + $card->entersWithOther);
         // The mana spent to cast it, for what its abilities ask as it enters.
         [$spent, $kicks] = $object->zone === GameObject::STACK ? [$object->spent, $object->kicks] : ['', 0];
         $this->removeFromZone($object);
@@ -8229,24 +8244,19 @@ final class Game
         if ($card->isPlaneswalker() && $card->loyalty !== null) {
             $object->addCounters('loyalty', $card->loyalty);
         }
-        $counters = match (true) {
-            $card->entersWithCounters === 'X' => $x,
-            is_string($card->entersWithCounters) && str_starts_with($card->entersWithCounters, 'per:') => $perCounters ?? 0,
-            default => (int) $card->entersWithCounters,
-        } + ($kicked ? $card->kickerCounters : 0);
+        $counters = $counted[''] + ($kicked ? $card->kickerCounters : 0);
         if ($counters > 0) {
             $object->addCounters('+1/+1', $counters);
         }
         if ($card->entersWithMinusCounters > 0) {
             $object->addCounters('-1/-1', $card->entersWithMinusCounters);
         }
-        // `Each other creature (Elf, non-Human creature) you control enters with an additional +1/+1 counter on it.`, `Creatures you control enter …`: itself too.
-        $sources = array_filter($this->permanents($controller), fn (GameObject $o) => $o->id !== $object->id);
-        foreach ($this->isCreature($object) ? [...$sources, $object] : [] as $permanent) {
+        // `Each other creature you control enters with an additional +1/+1 counter on it.`, `Creatures you control enter …`: itself too.
+        foreach ([...array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $object->id), $object] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
-                if (preg_match('/^(others|creatures) enter with counter (non-)?(\w+)$/', $word, $m) && ($m[1] === 'creatures' || $permanent->id !== $object->id)
-                    && ($m[3] === 'Creature' || (in_array($m[3], $card->subtypes, true) || in_array('changeling', $card->keywords, true)) !== ($m[2] === 'non-'))) {
-                    $object->addCounters('+1/+1', 1);
+                if (preg_match('/^entering \{(.+?)\} gets (\d+) (\S+(?: \S+)?)(?: for each (.+?))?(?: if (.+))?$/', $word, $m) && $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent)
+                    && (! isset($m[5]) || $this->conditionMet($m[5], $permanent, $permanent->controller))) {
+                    $object->addCounters($m[3], (int) $m[2] * (($m[4] ?? '') === '' ? 1 : max(0, $this->quantity($m[4], $permanent, $permanent->controller))));
                 }
             }
         }
@@ -8257,7 +8267,7 @@ final class Game
         }
         // Bloodthirst (rule 702.54): if an opponent was dealt damage this turn.
         foreach ($card->entersWithOther as $kind => $n) {
-            $object->addCounters($kind, $n === 'X' ? $x : (int) $n);
+            $object->addCounters($kind, $counted[$kind]);
         }
         // Devour (rule 702.82): the game feeds it your creature tokens.
         if (($n = $this->keywordAmount($object, 'devour')) > 0) {
@@ -8289,8 +8299,8 @@ final class Game
             if (preg_match('/^raid counters (\d+)$/', $keyword, $m) && $this->players[$controller]->attackedTurn === $this->turn) {
                 $object->addCounters('+1/+1', (int) $m[1]);
             }
-            if (preg_match('/^enters counters (minus )?(\d+) if (.+)$/', $keyword, $m) && $this->conditionMet($m[3], $object, $controller)) {
-                $object->addCounters($m[1] === '' ? '+1/+1' : '-1/-1', (int) $m[2]);
+            if (preg_match('/^enters counters (minus )?(\d+)( .+?)? if (.+)$/', $keyword, $m) && $this->conditionMet($m[4], $object, $controller)) {
+                $object->addCounters(trim($m[3]) ?: ($m[1] === '' ? '+1/+1' : '-1/-1'), (int) $m[2]);
             }
         }
         $object->unearthed = $entryState['unearthed'] ?? false;

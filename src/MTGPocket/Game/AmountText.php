@@ -60,6 +60,7 @@ trait AmountText
         'basic land types? among lands you control' => 'domain',
         'creatures? in your party' => 'party',
         'colors? of mana spent to cast (?:CARDNAME|it)' => 'self spent_colors',
+        'mana spent to cast (?:CARDNAME|it)' => 'self spent',
         'colors? of mana spent to cast that spell' => 'its:spell spent_colors',
         'opponents?(?: you have)?' => 'opponents',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
@@ -492,17 +493,24 @@ trait AmountText
             return false;
         }
         if (preg_match('/^CARDNAME enters with (.+)$/', $line, $m)) {
-            [$n, $count] = match (true) {
-                (bool) preg_match('/^(\w+)(?: additional)? \+1\/\+1 counters? on it for each (.+)$/', $m[1], $c) => [self::amount($c[1]), self::numberOf($c[2])],
-                (bool) preg_match('/^X(?: additional)? \+1\/\+1 counters on it, where X is (.+)$/', $m[1], $c) => [1, self::quantity($c[1])],
-                (bool) preg_match('/^a number of(?: additional)? \+1\/\+1 counters on it equal to (.+)$/', $m[1], $c) => [1, self::quantity($c[1])],
-                default => [null, null],
+            [$n, $kind, $count] = match (true) {
+                (bool) preg_match('/^(\w+)(?: additional)? (\+1\/\+1|-1\/-1|[a-z]+) counters? on it for each (.+)$/', $m[1], $c) => [self::amount($c[1]), $c[2], self::numberOf($c[3])],
+                (bool) preg_match('/^X(?: additional)? (\+1\/\+1|-1\/-1|[a-z]+) counters on it, where X is (.+)$/', $m[1], $c) => [1, $c[1], self::quantity($c[2])],
+                (bool) preg_match('/^a number of(?: additional)? (\+1\/\+1|-1\/-1|[a-z]+) counters on it equal to (.+)$/', $m[1], $c) => [1, $c[1], self::quantity($c[2])],
+                // `a +1/+1 counter on it plus an additional +1/+1 counter on it for each other creature you control`
+                (bool) preg_match('/^an? (\+1\/\+1) counter on it plus an additional \1 counter on it for each (.+)$/', $m[1], $c) => [1, $c[1], ($each = self::numberOf($c[2])) === null ? null : "1 + {$each}"],
+                default => [null, '', null],
             };
             $count = $itself($count);
-            if (! is_int($n) || $count === null || $result['counters'] !== 0 || preg_match('/\b(?:that|sacrificed|counters)\b/', $count) || $n > 1 && str_contains($count, ' + ')) {
+            if (! is_int($n) || $count === null || $kind === '+1/+1' && $result['counters'] !== 0 || $kind === '-1/-1' || isset($result['otherCounters'][$kind]) || preg_match('/\b(?:that|sacrificed|counters)\b/', $count) || $n > 1 && str_contains($count, ' + ')) {
                 return false;
             }
-            $result['counters'] = 'per:'.($n > 1 ? "{$n} * " : '').$count;
+            $count = 'per:'.($n > 1 ? "{$n} * " : '').$count;
+            if ($kind === '+1/+1') {
+                $result['counters'] = $count;
+            } else {
+                $result['otherCounters'][$kind] = $count;
+            }
 
             return true;
         }

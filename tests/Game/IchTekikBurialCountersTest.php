@@ -335,21 +335,30 @@ final class IchTekikBurialCountersTest extends GameTestCase
             ['Goblin', [0, 0, 0, 1, 1, 0, 0, 0]], ['creature', [0, 1, 0, 0, 0, 0, 1, 0]]];
     }
 
-    /** @dataProvider otherWording */
-    public function testNearbyUntestedClausesStayUnread(string $from, string $to): void
+    /**
+     * @dataProvider otherWording
+     *
+     * @param string $from
+     * @param string $to
+     * @param string $kind   Which permanents it waits for.
+     * @param int    $amount How many counters go on the card itself.
+     * @param string $which  On what else.
+     */
+    public function testNearbyWordingsAreReadAsTheySay(string $from, string $to, string $kind, int $amount, string $which): void
     {
         $card = $this->selected();
         $card['text'] = str_replace($from, $to, $card['text']);
         $definition = new CardDefinition($card);
-        $this->assertContains('Partner', $definition->unsupported);
-        $this->assertCount(2, $definition->unsupported);
-        $this->assertSame([], $definition->triggersOn('artifact_to_graveyard_any'));
+        $this->assertSame(['Partner'], $definition->unsupported);
+        $trigger = $definition->triggersOn('permanent_to_graveyard_any')[0];
+        $this->assertSame($kind, $trigger['objectKind']);
+        $this->assertSame([['type' => 'counters', 'amount' => $amount, 'self' => true], ['type' => 'counters', 'amount' => 1, 'all' => $which]], $trigger['effects']);
     }
 
     public static function otherWording(): array
     {
-        return [['Whenever an artifact is', 'Whenever a permanent is'], ['each Golem you control.', 'each Golem.'],
-            ['a +1/+1 counter on Ich-Tekik and', 'two +1/+1 counters on Ich-Tekik and'], ['each Golem you control.', 'each other Golem you control.']];
+        return [['Whenever an artifact is', 'Whenever a permanent is', '{permanent}', 1, 'sub:Golem|changeling&you'], ['each Golem you control.', 'each Golem.', '{artifact}', 1, 'sub:Golem|changeling'],
+            ['a +1/+1 counter on Ich-Tekik and', 'two +1/+1 counters on Ich-Tekik and', '{artifact}', 2, 'sub:Golem|changeling&you'], ['each Golem you control.', 'each other Golem you control.', '{artifact}', 1, 'sub:Golem|changeling&you&other']];
     }
 
     public static function controllers(): array
