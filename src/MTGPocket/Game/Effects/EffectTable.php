@@ -38,6 +38,8 @@ final class EffectTable
 
         // {@see PlayerEffects}
         'gain_life' => 'effectGainLife',
+        'poison' => 'effectPoison',
+        'lose_game' => 'effectLoseGame',
         'lose_life' => 'effectLoseLife',
         'extort' => 'effectExtort',
         'paid_extort' => 'effectPaidExtort',

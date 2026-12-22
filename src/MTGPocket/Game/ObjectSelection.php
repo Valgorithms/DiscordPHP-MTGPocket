@@ -67,7 +67,7 @@ trait ObjectSelection
                 'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),
                 'changeling' => $this->isCreature($object) && Selector::cardTerm($object->definition(), $term),
                 'countered' => $object->counter('+1/+1') > 0,
-                'counter' => $value === 'any' ? array_filter($object->counters) !== [] : $object->counter($value) > 0,
+                'counter' => Selector::hasCounters($object->counters, $value),
                 'enchanted' => array_filter($this->permanents(), fn (GameObject $o) => $o->attachedTo === $object->id && $o->definition()->isAura()) !== [],
                 'equipped' => array_filter($this->attachments($object), fn (GameObject $o) => in_array('Equipment', $o->definition()->subtypes, true)) !== [],
                 // Modified (rule 700.9): counters, or Equipment or an Aura its controller controls.
@@ -174,7 +174,7 @@ trait ObjectSelection
                 'creature' => $creature,
                 'you' => $object->controller === $source?->controller,
                 'opp' => $source !== null && $object->controller !== $source->controller,
-                'counter' => $value === 'any' ? array_sum($counters) > 0 : ($counters[$value] ?? 0) > 0,
+                'counter' => Selector::hasCounters($counters, $value),
                 // `a spell of the chosen type`: as the source entered.
                 'chosen_type' => $source?->chosen !== null && (in_array($source->chosen, $card->subtypes, true) || in_array('changeling', $card->keywords, true)),
                 'chosen_color' => $source?->chosen !== null && in_array($source->chosen, $card->colors, true),

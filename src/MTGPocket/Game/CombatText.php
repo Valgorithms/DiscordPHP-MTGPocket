@@ -57,12 +57,12 @@ trait CombatText
      */
     private static function ruledAgain(CardDefinition $card, array $result): array
     {
-        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, implode("\n", $result['unsupported']))) {
+        if (self::$ruled !== null || ! preg_match(self::RULE_STARTS, $unread = implode("\n", $result['unsupported'])) && ! preg_match(self::OUTCOMES, $unread)) {
             return $result;
         }
         $swaps = [];
         foreach (self::lines($card) as $line) {
-            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutRules($line)) !== $line) {
+            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules($line))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }
@@ -77,7 +77,7 @@ trait CombatText
             self::$ruled = null;
         }
 
-        return count($again['unsupported']) < count($result['unsupported']) ? self::withRules($again) ?? $result : $result;
+        return count($again['unsupported']) < count($result['unsupported']) ? self::withOutcomes(self::withRules($again) ?? $result) ?? $result : $result;
     }
 
     /**

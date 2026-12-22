@@ -159,6 +159,7 @@ trait Quantities
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
                 fn (string $type) => array_filter($this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
             )),
+            'poison' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->poison, $this->seatsOf($first, $controller, $which))),
             'hand' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->hand), $this->seatsOf($first, $controller, $which))),
             'counters' => $this->countersOn($which($first), $second),
             'attached' => ($host = $this->objects[(int) (explode(':', (string) $which($first))[1] ?? -1)] ?? null) === null ? 0

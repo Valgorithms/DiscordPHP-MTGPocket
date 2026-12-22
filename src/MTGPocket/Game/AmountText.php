@@ -141,6 +141,10 @@ trait AmountText
         if (preg_match('/^(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on (CARDNAME|it)$/', $text, $m)) {
             return 'counters '.($m[2] === 'it' ? 'its:' : 'self').' '.($m[1] === '' ? 'any' : $m[1]);
         }
+        // Two players: there is one opponent.
+        if (preg_match('/^poison counters? (your opponents have|an opponent has|they have|that player has)$/', $text, $m)) {
+            return 'poison '.(str_contains($m[1], 'opponent') ? 'opp' : 'its:player');
+        }
         if (preg_match('/^(Auras?|Equipment|Auras? and Equipment) attached to (CARDNAME|it)$/', $text, $m)) {
             return 'attached '.($m[2] === 'it' ? 'its:' : 'self').' '.str_replace([' and ', 'Auras'], ['|', 'Aura'], $m[1]);
         }

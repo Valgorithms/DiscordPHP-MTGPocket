@@ -62,6 +62,7 @@ final class TextParser
     use GraveyardText;
     use HappeningText;
     use LaterText;
+    use OutcomeText;
     use TokenText;
     use TriggerText;
 
@@ -636,6 +637,9 @@ final class TextParser
                 "CARDNAME can't attack alone." => "can't attack alone",
                 "CARDNAME can't block alone." => "can't block alone",
                 // Read by Game::gainLife().
+                // Two players: who can't lose is whose opponent can't win. See Game::cantLose().
+                "You can't lose the game and your opponents can't win the game." => "you can't lose the game",
+                "You can't win the game and your opponents can't lose the game." => "your opponents can't lose the game",
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
@@ -3150,7 +3154,9 @@ final class TextParser
     private static function remembered(string $as, string $text): ?array
     {
         if (! array_key_exists($text, self::$known[$as])) {
-            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text);
+            $said = $as === 'effect' ? $text : self::aboutItsCounters($text);
+            $read = $said !== $text ? self::effects($said) : null;
+            $read ??= $as === 'effect' ? self::readEffect($text) : self::readEffects($text) ?? self::costedEffects($text) ?? self::reflexive($text) ?? self::laterEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
                 self::$known[$as] = [];
@@ -3840,7 +3846,7 @@ final class TextParser
             }
         }
 
-        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::joinedEffects($sentence);
+        return self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence);
     }
 
     /**
@@ -4346,7 +4352,7 @@ final class TextParser
      *
      * @return int|string|null An int, `X`, or null when it is not an amount.
      */
-    private static function amount(string $text): int|string|null
+    public static function amount(string $text): int|string|null
     {
         $text = strtolower($text);
         if (ctype_digit($text)) {

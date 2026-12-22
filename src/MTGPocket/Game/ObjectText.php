@@ -51,7 +51,7 @@ final class ObjectText
     /** Capitalized words that are not subtypes. */
     private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Omen', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
 
-    private const string KEYWORDS = 'flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither';
+    private const string KEYWORDS = 'flying|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic';
 
     /**
      * Reads the description at the start of a text.
@@ -158,6 +158,7 @@ final class ObjectText
                         $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $name === 'kw' => ['with', $value],
+                        $name === 'counter' && str_contains($value, '*') => ['with', preg_replace(['/^(.+)\*(\d+)$/', '/ any /'], ['$2 or more $1 counters', ' '], $value)],
                         $name === 'counter' => ['with', $value === 'any' ? 'a counter' : "a {$value} counter"],
                         $name === 'you' => ['who', 'you control'],
                         $name === 'opp' => ['who', 'an opponent controls'],
@@ -357,6 +358,10 @@ final class ObjectText
         if (preg_match('/^ with (?:an?|one or more) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
             || preg_match('/^ with (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [[($m[1] ?? '') === 'no' ? 'not:counter:any' : 'counter:'.(($m[1] ?? '') === '' ? 'any' : $m[1])], strlen($m[0]), false];
+        }
+
+        if (preg_match('/^ with (\w+) or more (?:([+-]1\/[+-]1|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m) && is_int($n = TextParser::amount($m[1]))) {
+            return [['counter:'.(($m[2] ?? '') === '' ? 'any' : $m[2])."*{$n}"], strlen($m[0]), false];
         }
 
         return null;
