@@ -4773,6 +4773,9 @@ final class Game
         if (! $tapped && $object->tapped && $object->counter('stun') > 0) {
             $object->addCounters('stun', -1);
         } else {
+            if ($tapped && ! $object->tapped) {
+                $this->happens('tapped', $object->controller, $object);
+            }
             $object->tapped = $tapped;
         }
     }
@@ -4819,6 +4822,16 @@ final class Game
         // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.
         if (isset($effect['among'])) {
             $cards = array_values(array_map(fn (GameObject $o) => $o->id, $this->selected(Selector::group($effect['among']), $controller, $source)));
+            // `Tap any number of untapped creatures you control.`: one after another, until its player stops.
+            if (isset($effect['several'])) {
+                $cards = array_values(array_diff($cards, $effect['had'] ?? []));
+                if ($cards === [] || $effect['several'] === 0) {
+                    return false;
+                }
+                $this->askForOne($controller, $source, 'several', $cards, true, $effect);
+
+                return true;
+            }
             $then = array_diff_key($effect, ['among' => true]);
             if (count($cards) > 1) {
                 $this->askForOne($controller, $source, 'one', $cards, false, $then);
@@ -5078,7 +5091,7 @@ final class Game
      *
      * @return array|null The removed entry, or null if absent, stale or uncounterable.
      */
-    private function counterStackItem(int $stackId, bool $exile = false): ?array
+    private function counterStackItem(int $stackId, string $to = GameObject::GRAVEYARD): ?array
     {
         foreach ($this->stack as $index => $item) {
             if ($item['id'] !== $stackId) {
@@ -5093,8 +5106,9 @@ final class Game
             $name = self::isAbility($item) ? $item['label'] : $object->name();
             $this->log("{$name} is countered.", null, "{$name} countered");
             if (! self::isAbility($item)) {
-                if ($exile) {
-                    $this->moveTo($object, GameObject::EXILE);
+                if ($to !== GameObject::GRAVEYARD) {
+                    // One cast from a graveyard for its flashback cost is exiled instead of going anywhere else.
+                    $this->moveTo($object, ($item['flashback'] ?? false) ? GameObject::EXILE : $to);
                 } else {
                     $this->spellLeavesStack($object, $item);
                     $this->touch($object);
@@ -5449,7 +5463,7 @@ final class Game
             default => $card,
         };
 
-        return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => $term === 'facedown' ? str_contains($was, 'd') : ($term === 'creature' && ! in_array($fact[0], ['milled', 'discarded', 'revealed', 'back'], true) ? str_contains($was, 'c') : Selector::cardTerm($card, $term)));
+        return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => $term === 'facedown' ? str_contains($was, 'd') : ($term === 'creature' && ! in_array($fact[0], ['milled', 'binned', 'discarded', 'revealed', 'back'], true) ? str_contains($was, 'c') : Selector::cardTerm($card, $term)));
     }
 
     /** Whether a player controls a creature with the greatest power or toughness, or tied for it. */
@@ -5494,6 +5508,12 @@ final class Game
                     $value = $key === 'xIs' ? str_replace('that_many', (string) $many, $value)
                         : Selector::count($value, fn (string $count) => str_replace('that_many', (string) $many, $count));
                 }
+            });
+        }
+        if (str_contains($said, 'that_excess')) {
+            // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`
+            array_walk_recursive($effects, function (&$value): void {
+                $value = is_string($value) ? str_replace('that_excess', (string) ($this->told['excess'] ?? 0), $value) : $value;
             });
         }
         if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors|named|id|seat)\b|\bcounters that\b|\bthat \{/', $said)) {
@@ -6820,6 +6840,7 @@ final class Game
         }
         if (isset($cost['removeAny']) && ($host = $this->counterHost($seat, $object, $cost['removeAny'])) !== null) {
             $host->addCounters($cost['removeAny'][0], -$cost['removeAny'][1]);
+            $this->tookOff($cost['removeAny'][0], $cost['removeAny'][1], $seat);
             $this->log("{$player->name} removes {$cost['removeAny'][1]} {$cost['removeAny'][0]} counter".($cost['removeAny'][1] === 1 ? '' : 's')." from {$host->name()}.");
         }
         if (($cost['mill'] ?? 0) > 0) {
@@ -6870,6 +6891,7 @@ final class Game
         $this->discardCheapest($seat, $wardDiscard + ($cost['discard'] ?? 0), 0, TextParser::handCounts($ability['effects'], 'discarded'));
         if (isset($cost['remove'])) {
             $object->addCounters($cost['remove'][0], -$cost['remove'][1]);
+            $this->tookOff($cost['remove'][0], $cost['remove'][1], $seat);
         }
 
         if (self::isSpecialAction($ability)) {
@@ -8259,6 +8281,7 @@ final class Game
                 $this->players[(int) $parts[1]]->life -= $amount;
                 $this->lostLife((int) $parts[1], $amount);
             }
+            array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, '']);
             // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
             $this->eventAmount = $amount;
             $yours = $this->permanents((int) $parts[1]);
@@ -8311,7 +8334,10 @@ final class Game
                 $object->damagedBy[] = $source->id;
             }
             $planeswalker = $object->definition()->isPlaneswalker();
-            $how = [$combat ? 'combat' : 'noncombat', ...(in_array($source->id, $this->hitters, true) ? ['again'] : []), ...($this->isCreature($object) && $amount > max(0, in_array('deathtouch', $damageKeywords, true) ? min(1, $this->toughness($object) - $object->damage) : $this->toughness($object) - $object->damage) ? ['excess'] : [])];
+            $excess = $this->excessOf($object, $amount, in_array('deathtouch', $damageKeywords, true));
+            $how = [$combat ? 'combat' : 'noncombat', ...(in_array($source->id, $this->hitters, true) ? ['again'] : []), ...($excess > 0 ? ['excess'] : [])];
+            $this->happens('hurt', $object->controller, $object);
+            array_push($this->happened, ['dealt', $object->controller, $amount, ''], ['excess', $object->controller, $excess, '']);
             if ($planeswalker) {
                 $object->addCounters('loyalty', -$amount);
             }
@@ -8338,7 +8364,7 @@ final class Game
             }
             // Boros Reckoner: `Whenever CARDNAME is dealt damage, it deals that much damage to any target.`: the amount is the context.
             $this->trigger($object, 'dealt_damage', $object->controller, null, $amount);
-            $this->tell('one:hurt', $object->controller, $object, ['to' => $source, 'amount' => $amount, 'how' => $how]);
+            $this->tell('one:hurt', $object->controller, $object, ['to' => $source, 'amount' => $amount, 'how' => $how, 'excess' => $excess]);
             $this->tell('one:hit', $source->controller, $source, ['to' => $object, 'amount' => $amount, 'how' => $how]);
             $this->hitters[] = $source->id;
             foreach ($this->permanents() as $permanent) {
@@ -8362,6 +8388,21 @@ final class Game
         }
 
         return $amount;
+    }
+
+    /** How much more damage than lethal it is, or than its loyalty (rule 120.4a). */
+    private function excessOf(GameObject $object, int $amount, bool $deathtouch): int
+    {
+        $needed = [];
+        if ($this->isCreature($object)) {
+            $lethal = max(0, $this->toughness($object) - $object->damage);
+            $needed[] = $deathtouch ? min(1, $lethal) : $lethal;
+        }
+        if ($object->definition()->isPlaneswalker()) {
+            $needed[] = $object->counter('loyalty');
+        }
+
+        return $needed === [] ? 0 : max(0, $amount - max($needed));
     }
 
     /**
@@ -9265,6 +9306,9 @@ final class Game
         $toGraveyard = $object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD;
         if ($object->zone === GameObject::GRAVEYARD && in_array($zone, [GameObject::HAND, GameObject::BATTLEFIELD], true)) {
             $this->happens('back', $object->owner, $object);
+        }
+        if ($zone === GameObject::GRAVEYARD && $object->zone !== $zone && ! $object->definition()->isToken()) {
+            $this->happens('binned', $object->owner, $object);
         }
         // Capture before movement clears animation, counters, attachments and transform/morph state.
         $departingCharacteristics = $leaves ? new DepartureCharacteristics($object->definition(), $this->isCreature($object), manaValue: $object->battlefieldManaValue()) : null;

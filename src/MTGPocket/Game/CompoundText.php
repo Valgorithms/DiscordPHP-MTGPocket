@@ -256,11 +256,11 @@ trait CompoundText
     {
         if (! preg_match('/^(?<does>.*\bthat many\b.*?)(?: (?<more>plus|minus) (?<n>one|two))?$/', $sentence, $m)
             // Of each player it would be another number.
-            || ! preg_match('/^(?!each )(?:.* )?(?<deed>discard|mill|sacrifice|destroy|exile|return)s? /i', $before, $done)) {
+            || ! preg_match('/^(?!each )(?:.* )?(?<deed>discard|mill|sacrifice|destroy|exile|return|tap)s? /i', $before, $done)) {
             return null;
         }
         [$what, $deed] = ['discard' => ['cards', 'discarded'], 'mill' => ['cards', 'milled'], 'sacrifice' => ['permanents', 'sacrificed'], 'destroy' => ['permanents', 'destroyed'],
-            'exile' => ['cards', 'exiled'], 'return' => ['permanents', 'returned']][strtolower($done['deed'])];
+            'exile' => ['cards', 'exiled'], 'return' => ['permanents', 'returned'], 'tap' => ['permanents', 'tapped']][strtolower($done['deed'])];
         $count = "the number of {$what} {$deed} this way";
 
         return preg_replace('/\bthat many\b/', 'X', $m['does'], 1).', where X is '.match ($m['more'] ?? '') {

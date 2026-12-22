@@ -288,6 +288,10 @@ trait TopCards
         }
         foreach ($to === 'top' ? array_reverse($ids) : $ids as $id) {
             $card = $this->objects[$id];
+            if ($to === 'hand' && $card->zone !== GameObject::GRAVEYARD) {
+                // `If you put a Town card into your hand this way, …`
+                $this->happens('back', $card->owner, $card);
+            }
             match ($to) {
                 'stay' => null,
                 'top', 'bottom' => $this->backToLibrary($id, $to === 'top'),

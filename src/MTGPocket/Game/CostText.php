@@ -199,7 +199,7 @@ trait CostText
         return preg_match('/\bsacrificed[ ,](power|toughness|mv)\b/', (string) json_encode($effects), $m) ? $m[1] : null;
     }
 
-    /** The same of a card from a hand: `the discarded card's mana value`. */
+    /** The same of a card from a hand, or a creature that was tapped: `the discarded card's mana value`. */
     public static function handCounts(array $effects, string $deed): ?string
     {
         return preg_match("/\\bmost[ ,](power|toughness|mv)[ ,]did[ ,]{$deed}\\b/", (string) json_encode($effects), $m) ? $m[1] : null;
@@ -217,6 +217,7 @@ trait CostText
     {
         $most = array_filter([
             'sacrifice' => self::sacrificeCounts($effects), 'discard' => self::handCounts($effects, 'discarded'), 'reveal' => self::handCounts($effects, 'revealed'),
+            'tap' => self::handCounts($effects, 'tapped'),
         ]);
 
         return array_map(fn (array $item) => isset($most[$item['do']]) ? $item + ['most' => $most[$item['do']]] : $item, $items);

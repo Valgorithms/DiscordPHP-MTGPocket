@@ -29,7 +29,7 @@ final class StackEntryCounterTest extends GameTestCase
 
     private function directCounter(int $stackId, bool $exile = false): ?array
     {
-        return (new \ReflectionMethod(Game::class, 'counterStackItem'))->invoke($this->game, $stackId, $exile);
+        return (new \ReflectionMethod(Game::class, 'counterStackItem'))->invoke($this->game, $stackId, $exile ? GameObject::EXILE : GameObject::GRAVEYARD);
     }
 
     private function counter(int $stackId, bool $exile = false): void

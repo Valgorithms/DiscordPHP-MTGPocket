@@ -476,6 +476,10 @@ trait TopText
                 return [['do' => [['type' => 'attach', 'sameTarget' => true]]], $end, true];
             }
             $before = self::effects($first)[0];
+            // `… damage equal to that card's mana value to that creature`: not to the card.
+            if ($where !== 'battlefield' && preg_match('/\bthat (?:creature|permanent)\b/', $said)) {
+                continue;
+            }
             $does = self::effects("{$first} {$said}.");
             if ($does === null || ($does[0]['type'] ?? null) !== $before['type'] || ($does[0]['target'] ?? null) !== $before['target']) {
                 continue;

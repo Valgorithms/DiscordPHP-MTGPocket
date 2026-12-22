@@ -997,6 +997,14 @@ trait TriggerText
         if ($entering) {
             $text = self::copyingThatOne($event, $text);
         }
+        // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`
+        if ($event === 'one:hurt' && ! str_contains($text, ' this way')) {
+            $text = (string) preg_replace('/\bthat excess damage\b/', 'THAT EXCESS', $text);
+        }
+        // `Whenever a creature attacks you, CARDNAME deals 1 damage to it.`
+        if (($entering || in_array($event, ['blocks_creature', 'blocked_by_creature'], true)) && ! str_contains($text, 'target')) {
+            $text = (string) preg_replace('/^((?:CARDNAME|it) deals (?:\w+ damage|damage equal to [^.]+?) to )'.($entering ? '(?:it|that (?:creature|permanent))' : 'that creature').'(?=[.,]|$| and )/', '$1THATONE', $text);
+        }
         if (str_contains($text, 'THATONE') && ($effects = self::effects($text)) !== null) {
             $effects = self::aboutThatOne($effects);
             // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
@@ -1027,6 +1035,10 @@ trait TriggerText
         if ($effects === null && preg_match('/^(?:[^—]+ — )?When(?:ever)? (?:CARDNAME|you cycle CARDNAME)\b/u', $line)) {
             // `When CARDNAME enters, you may have it deal 2 damage to target creature.`
             $effects = self::effects((string) preg_replace('/^you may have it /', 'you may have CARDNAME ', $text));
+        }
+        // `… destroy that creature`: of an event that says which one it is about.
+        if ($effects !== null && in_array($effects[0]['type'], ['destroy', 'damage'], true) && ($effects[0]['sameTarget'] ?? false)) {
+            return false;
         }
         if ($effects !== null && self::asksFor($effects, 'sacrificed') && ! $sacrifices && array_filter($effects, fn (array $effect) => $effect['type'] === 'optional_cost' && self::sacrificesOne($effect['items'])) === []) {
             return false;

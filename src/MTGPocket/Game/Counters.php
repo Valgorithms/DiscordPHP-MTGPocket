@@ -198,6 +198,12 @@ trait Counters
         return array_filter($known);
     }
 
+    /** Writes down how many counters were taken off, for `for each charge counter removed this way`. */
+    private function tookOff(string $kind, int $n, int $seat): void
+    {
+        array_push($this->happened, ['uncounted', $seat, $n, ''], ["uncounted:{$kind}", $seat, $n, '']);
+    }
+
     /**
      * Takes counters off a permanent.
      *
@@ -220,6 +226,7 @@ trait Counters
                 $object->addCounters($one, -$take);
                 $taken[$one] = $take;
                 $this->happens('uncountered', $seat, $object);
+                $this->tookOff($one, $take, $seat);
             }
         }
 

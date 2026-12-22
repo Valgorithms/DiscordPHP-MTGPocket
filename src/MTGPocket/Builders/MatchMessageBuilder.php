@@ -66,6 +66,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'populate' => ['status' => 'choose which token to populate for', 'select' => 'Copy this token…', 'prompt' => 'choose a creature token you control. You create a token that is a copy of it.'],
         'copy' => ['status' => 'choose what to copy with', 'select' => 'Enter as a copy of…', 'prompt' => 'it may enter as a copy of one of these. If you choose none, it enters as itself.'],
         'one' => ['status' => 'choose one permanent for', 'select' => 'Choose…', 'prompt' => 'choose one of these. It is not a target.'],
+        'several' => ['status' => 'choose permanents for', 'select' => 'Choose another…', 'prompt' => 'choose any of these, one after another, and stop when you have enough. They are not targets.'],
         'source' => ['status' => 'choose a source of damage for', 'select' => 'Prevent damage from…', 'prompt' => 'choose the source whose damage is prevented. It is not a target.'],
         'hand' => ['status' => 'choose which card to put onto the battlefield with', 'select' => 'Put onto the battlefield…', 'prompt' => 'choose a card from your hand to put onto the battlefield.'],
         'exile' => ['status' => 'choose an exiled card for', 'select' => 'Choose…', 'prompt' => 'choose one of these exiled cards. It is not a target.'],
@@ -790,7 +791,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                         ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('pickpage', (string) $pick['id'], (string) ($page + 1)))->setLabel('Next page')->setDisabled($page === $lastPage));
                 }
                 if ($pick['may']) {
-                    $row->addComponent(Button::new(Button::STYLE_SECONDARY, $id('picknone', (string) $pick['id']))->setLabel('Choose none'));
+                    $row->addComponent(Button::new(Button::STYLE_SECONDARY, $id('picknone', (string) $pick['id']))->setLabel($pick['why'] === 'several' && isset($pick['then']['had']) ? 'No more' : 'Choose none'));
                 }
                 if ($lastPage > 0 || $pick['may']) {
                     $message->addComponent($row);

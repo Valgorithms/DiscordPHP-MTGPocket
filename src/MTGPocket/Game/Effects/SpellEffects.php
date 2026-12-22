@@ -48,13 +48,22 @@ trait SpellEffects
                 if ($of !== null && $of->zone === GameObject::BATTLEFIELD && $of->incarnation === $item['incarnation']) {
                     $this->touch($of);
                 }
-                if ($this->counterStackItem($stackId, $fx->effect['exileCountered'] ?? false) !== null) {
+                if ($this->counterStackItem($stackId, $this->counteredTo($fx->effect, $item, $fx->source)) !== null) {
                     // `Its controller loses 2 life.` after it: that player.
                     $this->followed[(string) $fx->target] = "p:{$item['controller']}";
                 }
                 break;
             }
         }
+    }
+
+    /** Where a spell goes once it is countered: `If that spell is countered this way, exile it instead …`. */
+    private function counteredTo(array $effect, array $item, GameObject $source): string
+    {
+        $fits = ! isset($effect['counteredKind']) || $this->objectFits($this->objects[$item['object']], $effect['counteredKind'], null, $source);
+
+        // `exileCountered` is what older saved games say.
+        return ! $fits ? GameObject::GRAVEYARD : $effect['counteredTo'] ?? (($effect['exileCountered'] ?? false) ? GameObject::EXILE : GameObject::GRAVEYARD);
     }
 
     /** `cascade` */

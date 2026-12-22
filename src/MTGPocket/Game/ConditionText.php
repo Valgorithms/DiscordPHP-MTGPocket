@@ -214,14 +214,23 @@ trait ConditionText
             // An exiled token is no longer in exile, but has left.
             return $m[1] === 'exiled' ? 'counts 1 exile now {any} OR counts 1 did left {any}' : 'counts 1 did '.self::DEEDS_DONE[$m[1]].' {any}';
         }
+        if (($at = self::wasDoneAtAll($text)) !== null) {
+            return $at;
+        }
+        $text = (string) preg_replace("/^(?:you returned (.+)|(.+) (?:is|was|were) returned) to (?:your hand|(?:its|their) owners?'s? hands?)(?= this way$)/", '$1$2 was returned', $text);
+        // `If that creature dies this way`: the one target of what came before.
+        $text = (string) preg_replace('/^that (creature|artifact|permanent|land) (?:dies|is put into a graveyard|is destroyed|was destroyed) this way$/', 'a $1 was put into a graveyard this way', $text);
+        $text = (string) preg_replace("/ cards? \\K((?:is|are|was|were) )put into (?:your|their|a|that player's) graveyards?(?= this way$)/", '$1binned', $text);
+        // `a creature you controlled was destroyed this way`
+        if (preg_match('/^(.+?) (you|that player|your opponents) controlled ((?:is|are|was|were) (?:destroyed|sacrificed|returned) this way)$/', $text, $m)) {
+            return ($did = self::doneCondition("{$m[1]} {$m[3]}")) === null ? null : preg_replace('/\bdid \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
+        }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        // `you put no cards into your hand this way`
+        $text = (string) preg_replace('/^you put (.+) into your hand this way$/', '$1 were returned this way', $text);
         $text = (string) preg_replace_callback('/^you (discard|mill|reveal|sacrifice|destroy|return|remove)(?:e?d)? (.+) this way$/', fn (array $m) => "{$m[2]} was ".(str_ends_with($m[1], 'e') || $m[1] === 'reveal' ? $m[1] : $m[1]).(str_ends_with($m[1], 'e') ? 'd' : 'ed').' this way', $text);
         if (! preg_match('/^'.self::MANY."(?<what>.+?) (?:is|are|was|were) (?<deed>{$deeds}) this way$/", $text, $m) || ($many = self::many($m['many'])) === null || $many['other']) {
             return null;
-        }
-        // `one or more counters`, of any kind.
-        if ($m['deed'] === 'removed') {
-            return preg_match('/^counters?$/', $m['what']) === 1 ? self::counted(fn (int $n) => "counts {$n} did uncountered {any}", $many) : null;
         }
         $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, $what) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
 
