@@ -81,7 +81,7 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> with [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that\'s both) [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         ['draw a card', 'did:drew'],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],

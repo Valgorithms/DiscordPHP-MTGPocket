@@ -64,14 +64,17 @@ trait PermanentEffects
             $n = isset($fx->effect['amount']) ? $fx->amount : $fx->x;
             $fx->effect = ['power' => $fx->effect['xPump'][0] * $n, 'toughness' => $fx->effect['xPump'][1] * $n] + $fx->effect;
         }
-        $pumped = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : match ($fx->effect['each'] ?? null) {
-            null => $fx->affected === null ? [] : [$fx->affected],
-            'yours' => $this->permanents($fx->controller),
-            'opponents' => array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $fx->controller),
-            'without_flying' => array_filter($this->permanents(), fn (GameObject $o) => ! $this->hasKeyword($o, 'flying')),
-            'attacking' => array_filter($this->permanents(), fn (GameObject $o) => isset($this->attackers[$o->id])),
-            default => $this->permanents(),
-        };
+        // `Creatures target player controls gain …`: whose they are, when that is a target.
+        $seat = isset($fx->effect['all']) && str_starts_with((string) $fx->target, 'p:') && isset($fx->effect['target']) ? (int) substr((string) $fx->target, 2) : null;
+        $pumped = ($fx->effect['those'] ?? false) ? array_filter(array_map(fn (int $id) => $this->objects[$id], $this->handledLast()), fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD)
+            : (isset($fx->effect['all']) ? array_filter($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source), fn (GameObject $o) => $seat === null || $o->controller === $seat) : match ($fx->effect['each'] ?? null) {
+                null => $fx->affected === null ? [] : [$fx->affected],
+                'yours' => $this->permanents($fx->controller),
+                'opponents' => array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $fx->controller),
+                'without_flying' => array_filter($this->permanents(), fn (GameObject $o) => ! $this->hasKeyword($o, 'flying')),
+                'attacking' => array_filter($this->permanents(), fn (GameObject $o) => isset($this->attackers[$o->id])),
+                default => $this->permanents(),
+            });
         $subtype = ($fx->effect['subtype'] ?? null) === 'chosen' ? $this->chosenType ?? $this->choiceFor($fx->controller, 'type') : $fx->effect['subtype'] ?? null;
         foreach ($pumped as $object) {
             if (isset($fx->effect['each']) && ! $this->isCreature($object) && Selector::described($subtype) === null || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
@@ -85,7 +88,10 @@ trait PermanentEffects
                 : $subtype !== null && ! in_array($subtype, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
                 continue;
             }
-            $object->untilEndOfTurn[] = ['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => array_map(fn (string $keyword) => $keyword === 'protection from the color of your choice' ? 'protection from '.$this->colorToFear($fx->controller) : $keyword, $fx->effect['keywords'])] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []);
+            $effect = $this->lastingEffect(['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => array_map(fn (string $keyword) => $keyword === 'protection from the color of your choice' ? 'protection from '.$this->colorToFear($fx->controller) : $keyword, $fx->effect['keywords'])] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
+            if ($effect !== null) {
+                $object->untilEndOfTurn[] = $effect;
+            }
         }
     }
 

@@ -201,6 +201,9 @@ final class GameObject
     /** @var string[] Abilities other cards give it now, written there by Game::giveAbilities(). */
     private array $given = [];
 
+    /** @var array[] What it is now instead of what it says, written there with them; see {@see CardDefinition::changed()}. */
+    private array $changes = [];
+
     /** @var array{0: CardDefinition, 1: CardDefinition}|null Its own definition, and that with what it is given. */
     private ?array $givenDefinition = null;
 
@@ -234,11 +237,12 @@ final class GameObject
     public function definition(): CardDefinition
     {
         $own = $this->ownDefinition();
-        if ($this->given === []) {
+        if ($this->given === [] && $this->changes === []) {
             return $own;
         }
         if (($this->givenDefinition[0] ?? null) !== $own) {
-            $this->givenDefinition = [$own, $own->with($this->given)];
+            $changed = $this->changes === [] ? $own : $own->changed($this->changes);
+            $this->givenDefinition = [$own, $this->given === [] ? $changed : $changed->with($this->given)];
         }
 
         return $this->givenDefinition[1];
@@ -254,14 +258,34 @@ final class GameObject
      * Gives it these abilities, and no others.
      *
      * @param string[] $abilities
+     * @param array[]  $changes   What it becomes, the newest last.
      *
      * @return void
      */
-    public function give(array $abilities): void
+    public function give(array $abilities, array $changes = []): void
     {
-        if ($abilities !== $this->given) {
-            [$this->given, $this->givenDefinition] = [$abilities, null];
+        if ($abilities !== $this->given || $changes !== $this->changes) {
+            [$this->given, $this->changes, $this->givenDefinition] = [$abilities, $changes, null];
         }
+    }
+
+    /** @return array[] What it is made of now that it does not say. */
+    public function changes(): array
+    {
+        return $this->changes;
+    }
+
+    /** Whether something took the abilities its card says it has. */
+    public function losesAbilities(): bool
+    {
+        return $this->changes !== [] && array_filter(array_column($this->changes, 'loses')) !== [];
+    }
+
+    /** @return array{0: int|null, 1: int|null} The base power and toughness something else gives it. */
+    public function base(): array
+    {
+        return $this->changes === [] ? [null, null]
+            : array_map(fn (string $stat) => ($all = array_column($this->changes, $stat)) === [] ? null : (int) end($all), ['power', 'toughness']);
     }
 
     /** What it is by itself, on the face it shows. */
@@ -519,6 +543,7 @@ final class GameObject
             'bestowed' => $this->bestowed,
             'chosen' => $this->chosen,
             'given' => $this->given,
+            'changes' => $this->changes,
         ];
         // Seat 0 is a real value here.
         if ($this->borrowedFrom !== null) {
@@ -592,6 +617,11 @@ final class GameObject
             throw new GameException('Invalid saved abilities.');
         }
         $object->given = $given;
+        $changes = $data['changes'] ?? [];
+        if (! is_array($changes) || ! array_is_list($changes) || array_filter($changes, fn (mixed $change) => ! is_array($change)) !== []) {
+            throw new GameException('Invalid saved changes.');
+        }
+        $object->changes = $changes;
         $object->faceDown = (bool) ($data['faceDown'] ?? false);
         $object->transformed = (bool) ($data['transformed'] ?? false);
         $object->kicked = (bool) ($data['kicked'] ?? false);

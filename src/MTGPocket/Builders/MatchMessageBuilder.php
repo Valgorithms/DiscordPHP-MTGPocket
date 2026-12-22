@@ -1124,10 +1124,17 @@ class MatchMessageBuilder extends PocketMessageBuilder
             ->setDescription(Text::clip($stats.($keywords === [] ? '' : ' · '.ObjectText::say(implode(', ', $keywords))), 100));
     }
 
-    /** @return string[] A permanent's keywords, and the abilities it was given in quotes. */
+    /** @return string[] A permanent's keywords, the abilities it was given in quotes, and what it became. */
     private static function keywordsOf(Game $game, GameObject $object): array
     {
-        return array_map(fn (string $keyword) => str_starts_with($keyword, TextParser::GIVEN) ? '"'.substr($keyword, strlen(TextParser::GIVEN)).'"' : $keyword, $game->keywords($object));
+        $keywords = array_filter($game->keywords($object), fn (string $keyword) => ! str_starts_with($keyword, TextParser::BECOMES));
+        $keywords = array_map(fn (string $keyword) => str_starts_with($keyword, TextParser::GIVEN) ? '"'.substr($keyword, strlen(TextParser::GIVEN)).'"' : $keyword, $keywords);
+
+        return [
+            ...$object->changes() === [] ? [] : ["now {$object->definition()->typeLine}"],
+            ...$object->losesAbilities() ? ['lost its abilities'] : [],
+            ...array_values($keywords),
+        ];
     }
 
     /**

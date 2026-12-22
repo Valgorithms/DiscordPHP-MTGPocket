@@ -50,6 +50,7 @@ namespace MTGPocket\Game;
 final class TextParser
 {
     use AmountText;
+    use BecomeText;
     use EventText;
     use ConditionText;
     use CostText;
@@ -2097,6 +2098,12 @@ final class TextParser
 
             return true;
         }
+        // `CARDNAME is the chosen type in addition to its other types.`: with nothing to wait for.
+        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && str_starts_with(self::$rules[$m[1]]['keywords'][0] ?? '', self::BECOMES)) {
+            $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => [$m[1]], 'other' => false, 'self' => true, 'if' => 'always'];
+
+            return true;
+        }
         // `CARDNAME has hexproof as long as it's untapped.`
         if (preg_match('/^(?:[A-Z][a-z]+(?: [a-z]+)? — )?CARDNAME has (.+?) as long as (.+?)\.$/u', $line, $m)
             && ($keywords = self::keywordList($m[1])) !== null && ($if = self::lastingCondition($m[2])) !== null) {
@@ -2676,16 +2683,6 @@ final class TextParser
 
             return true;
         }
-        // A Zendikon: `Enchanted land is a 2/2 white Knight creature with first strike. It's still a land.`; see Game::isCreature().
-        if (($result['aura']['enchant'] ?? null) !== null && preg_match("/^Enchanted land is an? (\\d+)\\/(\\d+) [A-Za-z ]+? creature(?: with (.+?))?\\. It's still a land\\.$/", $line, $match)
-            && ($keywords = self::keywordList($match[3] ?? '')) !== null) {
-            $result['aura']['power'] += (int) $match[1];
-            $result['aura']['toughness'] += (int) $match[2];
-            $result['aura']['keywords'] = array_values(array_unique([...$result['aura']['keywords'], ...$keywords]));
-            $result['aura']['animates'] = true;
-
-            return true;
-        }
         if (($result['aura']['enchant'] ?? null) !== null && preg_match("/^When enchanted (?:land|creature) dies, return that card to its owner's hand\\.$/", $line)) {
             $result['triggered'][] = ['text' => $line, 'event' => 'enchanted_dies', 'effects' => [['type' => 'return_that', 'each' => 'that']]];
 
@@ -3021,13 +3018,15 @@ final class TextParser
         }
         if (($cost['sacrifice'] ?? false) || (isset($cost['remove']) && array_diff(array_keys($cost), ['mana', 'tap', 'remove']) === [])) {
             // A self-sacrifice or an unambiguous self-counter cost followed by `It deals` refers to the source.
-            $text = preg_replace('/^It deals /', 'CARDNAME deals ', $text);
+            $text = preg_replace('/^It (?=deals |gains zr)/', 'CARDNAME ', $text);
         }
         if (($cost['untap'] ?? false) && array_diff(array_keys($cost), ['mana', 'untap']) !== []) {
             return false;
         }
+        // `X can't be 0.`: Game::abilityPayment() never offers it.
+        $text = $xCost ? (string) preg_replace('/ X can\'t be 0\.$/', '', $text) : $text;
         $effects = self::effects($text);
-        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', (string) json_encode($effects)) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
+        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', $json = (string) json_encode($effects)) && ! self::changesByX($json) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
             || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;
@@ -3639,10 +3638,17 @@ final class TextParser
             && ! in_array($subtype, ['Creature', 'Permanent', 'Nonland', 'Noncreature', 'Aura', 'Equipment', 'Vehicle', 'Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Saga', 'Gate', 'Desert', 'Cave', 'Town', 'Sphere', 'Lesson', 'Class', 'Room', 'Shrine', 'Curse', 'Role', 'Background', 'Case', 'Spacecraft', 'Planet', 'Incubator', 'Powerstone', 'Gold', 'Junk', 'Lander', 'Planeswalker', 'Battle', 'Player', 'Opponent', 'Spell', 'Card'], true)) {
             $kind = ($typed[2] ?? '') !== '' ? 'creature_you_control' : 'creature';
             $effects = self::sentenceEffects((string) preg_replace('/\b([Tt])arget [A-Z][a-z]+'.(($typed[2] ?? '') !== '' ? ' you control' : '').'\b/', '$1arget '.str_replace('_', ' ', $kind), $sentence, 1));
+            // `You may have target Elf get …`: what follows from the choice, and its words, as well.
+            [$swapped, $words] = [str_replace('_', ' ', "target {$kind}"), lcfirst($typed[0])];
             $narrow = fn (array $effect) => in_array($effect['target'] ?? null, [$kind, "?{$kind}", "{$kind}_other", "?{$kind}_other"], true);
 
-            return $effects === null || ! in_array(true, array_map($narrow, $effects), true) ? null
-                : array_map(fn (array $effect) => $narrow($effect) ? ['target' => strtr($effect['target'], ["{$kind}_other" => ($kind === 'creature' ? '' : 'you&')."other&sub:{$subtype}|changeling", $kind => $kind === 'creature' ? "subtype_creature_{$subtype}" : "subtype_you_control_{$subtype}"])] + $effect : $effect, $effects);
+            $narrowed = function (array $effect) use (&$narrowed, $narrow, $kind, $subtype, $swapped, $words): array {
+                return ! $narrow($effect) ? $effect
+                : ['target' => strtr($effect['target'], ["{$kind}_other" => ($kind === 'creature' ? '' : 'you&')."other&sub:{$subtype}|changeling", $kind => $kind === 'creature' ? "subtype_creature_{$subtype}" : "subtype_you_control_{$subtype}"])]
+                + ($effect['type'] !== 'optional_cost' ? [] : ['text' => str_replace($swapped, $words, $effect['text']), 'then' => array_map($narrowed, $effect['then'])]) + $effect;
+            };
+
+            return $effects === null || ! in_array(true, array_map($narrow, $effects), true) ? null : array_map($narrowed, $effects);
         }
         if (($effect = self::effect($sentence)) !== null || ($effect = self::typedEffect($sentence)) !== null) {
             return [$effect];
@@ -3766,8 +3772,8 @@ final class TextParser
             return self::repeatedTargets(['type' => strtolower($m[1]), 'target' => '?'.self::TARGETS[$phrase]], $n);
         }
         // `Up to two target creatures (each) get +2/+2 until end of turn.`: as `… target creatures gets …`.
-        if (preg_match('/^(up to \w+ target creatures(?: [^.]*?)??) (?:each )?get (.+)$/i', $sentence, $m)) {
-            return self::sentenceEffects($m[1].' gets '.preg_replace('/^(\S+ and) gain /', '$1 gains ', $m[2]));
+        if (preg_match('/^((?:up to )?(?:two|three|four|five) (?:other )?target \w+(?: [^.]*?)??) (?:each )?(get|gain) (.+)$/i', $sentence, $m)) {
+            return self::sentenceEffects("{$m[1]} {$m[2]}s ".preg_replace('/^(\S+ and) gain /', '$1 gains ', $m[3]));
         }
         // `Return up to one target creature card and up to one target land card from your graveyard to your hand.`: one after the other.
         if (preg_match('/^((?:return|exile|put) )((?:up to one )?target [^.]*?cards?) and ((?:up to one )?target [^.]*?cards?)( from (?:your|a) graveyard\b[^,.]*)$/i', $sentence, $m)
@@ -3956,9 +3962,6 @@ final class TextParser
             return true;
         }
         // A manland: `… becomes a 3/3 … creature until end of turn. It's still a land.`
-        if (preg_match("/^It's still (?:a land|an artifact)$/", $sentence) && ($effects[$last]['animate'] ?? false)) {
-            return true;
-        }
         // `Create a 0/0 green Fractal creature token. Put X +1/+1 counters on it, where X is …`: before it can die.
         if ($effects[$last]['type'] === 'token' && ! isset($effects[$last]['counters']) && ! isset($effects[$last]['xIs']) && ($effects[$last]['amount'] ?? 1) === 1
             && preg_match('/^Put (\w+) \+1\/\+1 counters? on (?:it|that token)(?:, where X is (.+))?$/', $sentence, $m) && ($n = self::amount($m[1])) !== null) {
@@ -4291,10 +4294,37 @@ final class TextParser
 
             return true;
         }
+        // `If it isn't a creature, it becomes a 0/0 creature …`: asked of what the step before was about, as it is now.
+        if (preg_match("/^If (?:it|that \\w+|the token)(?:'s| is|( isn't| is not)) (?:an? )?([^,]+), ((?:it|that \\w+) )(?:also )?(gains .+)$/", $sentence, $m) && ($about = ObjectText::read($m[2], true)) !== null
+            && $about['length'] === strlen($m[2]) && $about['noun'] === '' && ! preg_match('/#|^other/', $about['selector'])) {
+            $so = $effects;
+            if (self::modifies(ucfirst($m[3]).$m[4], $so)) {
+                $effects = $so;
+                $effects[array_key_last($effects)]['ifIt'] = ($m[1] !== '' ? 'not:' : '').$about['selector'];
+
+                return true;
+            }
+        }
+        // `You may put three +1/+1 counters on target land you control. If you do, that land becomes …`
+        if (preg_match('/^If you do, ((?:it|that \w+) gains .+|put .+ counters? on (?:it|that \w+))$/', $sentence, $m) && self::isFreeChoice($effects[$last]) && isset($effects[$last]['target'])) {
+            $then = $effects[$last]['then'];
+            if (self::modifies(ucfirst($m[1]), $then) && count($then) === count($effects[$last]['then']) + 1) {
+                $effects[$last]['then'] = $then;
+
+                return true;
+            }
+        }
+        // `Return it to the battlefield under your control. That creature becomes …`: what the step before made or moved.
+        if (in_array($effects[$last]['type'], self::MAKERS, true) && ! isset($effects[$last]['target']) && ! ($effects[$last]['sameTarget'] ?? false)
+            && preg_match('/^(?:It|They|(?:That|The|Those) \w+|Each of (?:them|those \w+)) gains? (.+?) until end of turn$/', $sentence, $m) && ($keywords = self::keywordList($m[1])) !== null) {
+            $effects[] = ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'those' => true];
+
+            return true;
+        }
         // "It gains haste until end of turn." after an effect with a target: the same creature. `It must be blocked this turn if able.` reads the same way.
         $sentence = (string) preg_replace('/^(It|That creature) must be blocked this turn if able$/', '$1 gains must be blocked if able until end of turn', $sentence);
         if ((isset($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false))
-            && preg_match('/^(?:Then )?(?:[Ii]t|[Tt]hat creature) (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/', $sentence, $m)
+            && preg_match('/^(?:Then )?(?:[Ii]t|[Tt]hat (?:creature|land|artifact|permanent|enchantment|planeswalker|Vehicle|token)) (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/', $sentence, $m)
             && ($keywords = self::keywordList(($m[3] ?? '') !== '' ? $m[3] : ($m[4] ?? ''), true)) !== null) {
             $effects[] = ['type' => 'pump', 'power' => (int) ($m[1] ?? 0), 'toughness' => (int) ($m[2] ?? 0), 'keywords' => $keywords, 'sameTarget' => true];
 
@@ -4565,11 +4595,6 @@ final class TextParser
         }
         if (preg_match('/^counter (target spell|target creature spell|target noncreature spell|target spell with mana value [1-4] or less|target spell that targets (?:you or )?a creature you control|target spell that targets you)$/i', $s, $m)) {
             return ['type' => 'counter', 'target' => self::TARGETS[strtolower($m[1])]];
-        }
-        // Manlands and animated artifacts: `Until end of turn, CARDNAME becomes a 4/4 white and blue Elemental creature with flying.`; see Game::isCreature().
-        if (preg_match('/^(until end of turn, )?CARDNAME becomes an? (\d+)\/(\d+) [A-Za-z ]+? creature(?: with ([a-z ,]+?))?( until end of turn)?$/i', $s, $m)
-            && ($m[1] !== '') !== (($m[5] ?? '') !== '') && ($keywords = self::keywordList($m[4] ?? '')) !== null) {
-            return ['type' => 'base_pt', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'base' => [(int) $m[2], (int) $m[3]], 'self' => true, 'animate' => true];
         }
         // Signed X: `Target creature gets -X/-X until end of turn.`
         // `…, where X is the number of creatures you control.`: X counted as it resolves.

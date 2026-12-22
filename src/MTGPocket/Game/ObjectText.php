@@ -74,7 +74,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?= with (?:mana value|equal|lesser))/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?= with (?:mana value|equal|lesser)| that\'s both )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -115,7 +115,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> with .+| without .+| that(?:\'s| is|\'re| are) both .+)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -221,7 +221,7 @@ final class ObjectText
     public static function singular(string $word): ?string
     {
         return match (true) {
-            ! preg_match('/^[A-Z][a-z]+$/', $word) => null,
+            ! preg_match('/^[A-Z][a-z]+(?:-[A-Z][a-z]+)?$/', $word) => null,
             in_array($word, ['Plains', 'Bolas', 'Urza', 'Merfolk', 'Pegasus', 'Octopus', 'Fungus', 'Myr', 'Treefolk', 'Homunculus', 'Locus', 'Phoenix', 'Cyclops', 'Hippogriff', 'Colossus', 'Processus', 'Thrull', 'Nautilus', 'Walrus'], true) => $word,
             isset(['Elves' => 1, 'Wolves' => 1, 'Dwarves' => 1, 'Werewolves' => 1][$word]) => substr($word, 0, -3).'f',
             $word === 'Mice' => 'Mouse',
@@ -346,6 +346,9 @@ final class ObjectText
             $any = 'kw:'.$m[2].(isset($m[3]) ? "|kw:{$m[3]}" : '');
 
             return [[$m[1] === 'with' ? $any : "not:{$any}"], strlen($m[0]), true];
+        }
+        if (preg_match('/^ that(?:\'s| is|\'re| are) both (white|blue|black|red|green) and (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
+            return [[self::ADJECTIVES[$m[1]], self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
         }
         if (preg_match('/^ with (power or toughness|power|toughness|mana value) (\d+)(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
             $names = ['power' => ['pow'], 'toughness' => ['tou'], 'power or toughness' => ['pow', 'tou'], 'mana value' => ['mv']][$m[1]];
