@@ -425,9 +425,47 @@ final class PracticeBot
 
     private static function attack(Game $game, int $seat): bool
     {
-        $game->declareAttackers($seat, $game->asItIs(fn (): array => self::attackers($game, $seat)));
+        $ids = $game->asItIs(fn (): array => self::attackers($game, $seat));
+        $game->declareAttackers($seat, $ids, $game->asItIs(fn (): array => self::attacksAt($game, $seat, $ids)));
 
         return true;
+    }
+
+    /**
+     * Which attackers go for a planeswalker or a battle: just enough to be rid
+     * of it, the weakest first, unless all of them would win the game.
+     *
+     * @param Game  $game
+     * @param int   $seat
+     * @param int[] $ids
+     *
+     * @return array<int, int> Attacker id => what it attacks.
+     */
+    private static function attacksAt(Game $game, int $seat, array $ids): array
+    {
+        $power = array_map(fn (int $id) => $game->power($game->objects[$id]), array_combine($ids, $ids));
+        if (array_sum($power) >= $game->players[$game->opponent($seat)]->life) {
+            return [];
+        }
+        asort($power);
+        $at = [];
+        foreach ($game->attackTargets() as $target) {
+            $object = $game->objects[$target];
+            $left = $object->counter($object->definition()->isBattle() ? 'defense' : 'loyalty');
+            if ($left <= 0 || array_sum($power) < $left) {
+                continue;
+            }
+            foreach ($power as $id => $n) {
+                if ($left <= 0) {
+                    break;
+                }
+                $at[$id] = $target;
+                $left -= $n;
+                unset($power[$id]);
+            }
+        }
+
+        return $at;
     }
 
     /** @return int[] */

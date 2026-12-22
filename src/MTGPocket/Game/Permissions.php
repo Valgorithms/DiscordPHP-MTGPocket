@@ -93,7 +93,7 @@ trait Permissions
         foreach ($cards as $card) {
             $by = $owner ? $card->owner : $fx->controller;
             $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, $by)
-                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true]) + $group;
+                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'turned' => true]) + $group;
         }
         if ($lasts === 'now') {
             $this->offer($cards, $rule, $fx, $ids);

@@ -71,6 +71,7 @@ final class EffectTable
         'surveil' => 'effectScry',
         'may_play' => 'effectMayPlay',
         'offered' => 'effectOffered',
+        'defeated' => 'effectDefeated',
         'split_land_search' => 'effectSplitLandSearch',
         'tutor' => 'effectTutor',
         'search' => 'effectSearch',

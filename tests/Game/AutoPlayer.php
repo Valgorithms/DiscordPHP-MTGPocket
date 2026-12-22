@@ -439,7 +439,15 @@ final class AutoPlayer
                 $chosen[] = $attacker->id;
             }
         }
-        $game->declareAttackers($seat, $chosen);
+        // Every other attacker goes for a planeswalker or battle, if there is one.
+        $targets = $lethal ? [] : $game->attackTargets();
+        $at = [];
+        foreach ($targets === [] ? [] : $chosen as $index => $id) {
+            if ($index % 2 === 0) {
+                $at[$id] = $targets[intdiv($index, 2) % count($targets)];
+            }
+        }
+        $game->declareAttackers($seat, $chosen, $at);
 
         return true;
     }

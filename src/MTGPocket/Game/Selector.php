@@ -46,6 +46,8 @@ final class Selector
     public const array KINDS = [
         'any' => 'creature|planeswalker|battle',
         'player_or_planeswalker' => 'planeswalker',
+        'player_or_battle' => 'battle',
+        'opponent_or_battle' => 'battle',
         'creature_other' => 'creature&other',
         'creature_opponent' => 'creature&opp',
         'creature_opponents' => 'creature&opp',
@@ -428,6 +430,8 @@ final class Selector
             'colorless' => $card->colors === [],
             'multicolored' => count($card->colors) > 1,
             'monocolored' => count($card->colors) === 1,
+            'adventure' => ($card->card['layout'] ?? null) === 'adventure',
+            'hues' => count($card->colors) === (int) $value,
             // As printed: only for a card that is not on the battlefield.
             'kw' => in_array($value, $card->keywords, true) || $value === 'toxic' && preg_grep('/^toxic \d+$/', $card->keywords) !== [],
             // Rule 700.6.

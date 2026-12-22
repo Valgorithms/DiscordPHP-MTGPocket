@@ -277,6 +277,40 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame(GameObject::GRAVEYARD, $match->game->objects[$blocker]->zone);
     }
 
+    public function testAttackingAPlaneswalkerThroughThePanel(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        $ids = [self::ALICE, self::BOB];
+        $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        [$first, $second, $jace] = [0, 0, 0];
+        $match = $this->modifyGame($match, function (Game $game) use (&$first, &$second, &$jace): void {
+            $first = $game->addCard($game->active, $this->pocket->deckBuilder->cardData('bears'), GameObject::BATTLEFIELD)->id;
+            $second = $game->addCard($game->active, $this->pocket->deckBuilder->cardData('bears'), GameObject::BATTLEFIELD)->id;
+            $jace = $game->addCard($game->defender(), ['name' => 'Jace of the Test', 'type' => 'Legendary Planeswalker — Jace', 'text' => '[+1]: Draw a card.', 'loyalty' => '5', 'manaCost' => '{0}'], GameObject::BATTLEFIELD)->id;
+            $game->setAutoPass(0, false);
+            $game->setAutoPass(1, false);
+        });
+        $active = $match->game->active;
+        while ($match->game->decision($active) !== 'attack') {
+            [$match] = $panel->run($match->id, $ids[$match->game->priority], 'pass');
+        }
+        // Nobody attacks yet, so there is nobody to send there.
+        $this->assertStringNotContainsString('Attack Jace', json_encode(MatchMessageBuilder::actions($match, $ids[$active])));
+        [$match] = $panel->run($match->id, $ids[$active], 'atk', [], [(string) $first, (string) $second]);
+        $this->assertStringContainsString('Attack Jace of the Test instead with', json_encode(MatchMessageBuilder::actions($match, $ids[$active]), JSON_UNESCAPED_UNICODE));
+        [$match] = $panel->run($match->id, $ids[$active], 'atkat', [(string) $jace], [(string) $first]);
+        [$match] = $panel->run($match->id, $ids[$active], 'atkgo');
+        $this->assertSame([$jace, null], [$match->game->attackedBy($first)->id, $match->game->attackedBy($second)]);
+        $life = $match->game->players[1 - $active]->life;
+        while ($match->game->step !== Step::PostcombatMain) {
+            $defender = $match->game->defender();
+            [$match] = $match->game->decision($defender) === 'block' ? $panel->run($match->id, $ids[$defender], 'noblk') : $panel->run($match->id, $ids[$match->game->priority], 'pass');
+        }
+        $this->assertSame([3, $life - 2], [$match->game->objects[$jace]->counter('loyalty'), $match->game->players[1 - $active]->life]);
+    }
+
     public function testNewTargetsForACopyThroughThePanel(): void
     {
         $match = $this->startMatch();

@@ -61,6 +61,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
      */
     public const int MAX_BLOCK_PICKERS = 8;
 
+    /** How many planeswalkers and battles get a menu of their own as attackers are declared. */
+    public const int MAX_ATTACK_PICKERS = 6;
+
     /** How a choice of one object is asked, by what it is for; see {@see Game::choosePick()}. */
     private const array PICKS = [
         'populate' => ['status' => 'choose which token to populate for', 'select' => 'Copy this token…', 'prompt' => 'choose a creature token you control. You create a token that is a copy of it.'],
@@ -555,6 +558,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
         if ($card->isPlaneswalker()) {
             $text .= ' ◇'.$object->counter('loyalty');
         }
+        if ($card->isBattle()) {
+            $text .= ' 🛡️'.$object->counter('defense');
+        }
 
         $notes = [];
         if ($object->chosen !== null) {
@@ -568,7 +574,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $notes[] = ObjectText::say(implode(', ', $keywords));
         }
         foreach ($object->counters as $kind => $count) {
-            if ($kind !== 'loyalty') {
+            if ($kind !== 'loyalty' && ! ($kind === 'defense' && $card->isBattle())) {
                 $notes[] = "{$kind} ×{$count}";
             }
         }
@@ -585,7 +591,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $notes[] = "{$object->damage} damage";
         }
         if (isset($game->attackers[$object->id])) {
-            $notes[] = '⚔️ attacking';
+            $notes[] = '⚔️ attacking'.(($attacked = $game->attackedBy($object->id) ?: null) === null ? '' : " {$attacked->name()}");
         }
         if (isset($game->blockers[$object->id])) {
             $notes[] = '🛡️ blocking '.implode(' and ', array_map(fn (int $id) => $game->objects[$id]->name(), [$game->blockers[$object->id], ...$game->extraBlocks[$object->id] ?? []]));
@@ -719,6 +725,18 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $chosen = array_values(array_intersect(array_map('intval', $choice['attack'] ?? []), $candidates));
                 $select = self::cardSelect($id('atk'), 'Choose attackers', $candidates, fn (int $object) => self::permanentOption($game, $object)->setDefault(in_array($object, $chosen, true)), 0, count($candidates));
                 $message->addComponent($select);
+                // The others attack the player.
+                foreach ($chosen === [] ? [] : array_slice($game->attackTargets(), 0, self::MAX_ATTACK_PICKERS) as $target) {
+                    $at = array_map('intval', (array) ($choice['at'][$target] ?? []));
+                    $message->addComponent(self::cardSelect(
+                        $id('atkat', (string) $target),
+                        Text::clip("Attack {$game->objects[$target]->name()} instead with…", 100),
+                        $chosen,
+                        fn (int $object) => self::permanentOption($game, $object)->setDefault(in_array($object, $at, true)),
+                        0,
+                        count($chosen),
+                    ));
+                }
                 $message->addComponent(ActionRow::new()
                     ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen).(($cost = $game->combatCost($chosen, 'attack')) === '' ? '' : Text::clip(" (pay {$cost})", 40)))->setDisabled($chosen === []))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noatk'))->setLabel('No attack')));
@@ -1097,7 +1115,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 ? 'Keep this hand, or shuffle it away and draw a new seven?'
                 : "Mulligan {$player->mulligans}: if you keep, you put {$player->mulligans} card".($player->mulligans === 1 ? '' : 's').' on the bottom.',
             'bottom' => "Choose {$player->toBottom} card".($player->toBottom === 1 ? '' : 's').' to put on the bottom of your library.',
-            'attack' => 'Choose your attackers, then **Attack**. They attack '.$game->players[$game->defender()]->name.'.',
+            'attack' => 'Choose your attackers, then **Attack**. They attack '.$game->players[$game->defender()]->name.($game->attackTargets() === [] ? '.' : ', or the planeswalkers and battles you choose them for.'),
             'block' => 'For each attacker, choose the creatures that block it, then **Confirm blocks**. Each creature blocks one attacker.',
             'discard' => match (true) {
                 $game->choiceAwaiting() === null => 'You have more than seven cards. Choose what to discard.',

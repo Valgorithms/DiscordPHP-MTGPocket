@@ -188,7 +188,7 @@ trait CompoundText
         if ($last === null || count(array_filter($aimed, fn (array $effect) => isset($effect['distinctTargets']))) > 0) {
             return null;
         }
-        $isPlayer = in_array(ltrim($last['target'], '?'), ['player', 'opponent', 'player_or_planeswalker', 'opponent_or_planeswalker'], true);
+        $isPlayer = in_array(ltrim($last['target'], '?'), ['player', 'opponent', 'player_or_planeswalker', 'opponent_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true);
         $whose = match (true) {
             ($m['whose'] ?? '') !== '' => $isPlayer || in_array(ltrim($last['target'], '?'), ['any', 'any_other'], true) ? null : $m['whose'],
             $isPlayer => 'player',

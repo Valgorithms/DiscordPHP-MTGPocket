@@ -188,6 +188,9 @@ final class GameObject
     /** The seat that goaded it, until that player's next turn (rule 701.15). */
     public ?int $goadedBy = null;
 
+    /** Whether a battle has lost its last defense counter; see {@see Battles}. */
+    public bool $defeated = false;
+
     /** Whether it is suspected (rule 701.60), until it leaves or something says it no longer is. */
     public bool $suspected = false;
 
@@ -537,7 +540,7 @@ final class GameObject
         $this->echoPaid = false;
         $this->frozen = false;
         $this->goadedBy = null;
-        $this->suspected = false;
+        $this->suspected = $this->defeated = false;
         $this->renowned = false;
         $this->monstrous = false;
         $this->prepared = false;
@@ -674,6 +677,9 @@ final class GameObject
         if ($this->goadedBy !== null) {
             $data['goadedBy'] = $this->goadedBy;
         }
+        if ($this->defeated) {
+            $data['defeated'] = true;
+        }
         if ($this->suspected) {
             $data['suspected'] = true;
         }
@@ -764,6 +770,7 @@ final class GameObject
         $object->frozen = (bool) ($data['frozen'] ?? false);
         $object->goadedBy = isset($data['goadedBy']) ? (int) $data['goadedBy'] : null;
         $object->suspected = (bool) ($data['suspected'] ?? false);
+        $object->defeated = (bool) ($data['defeated'] ?? false);
         $object->renowned = (bool) ($data['renowned'] ?? false);
         $object->monstrous = (bool) ($data['monstrous'] ?? false);
         $object->prepared = (bool) ($data['prepared'] ?? false);

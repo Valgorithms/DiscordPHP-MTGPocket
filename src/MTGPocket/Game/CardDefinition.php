@@ -73,6 +73,9 @@ final class CardDefinition
     public readonly ?int $power;
     public readonly ?int $toughness;
     public readonly ?int $loyalty;
+
+    /** How many defense counters a battle enters with. */
+    public readonly ?int $defense;
     public readonly string $text;
 
     /** @var string[] Lowercase, from {@see KEYWORDS}. */
@@ -463,6 +466,7 @@ final class CardDefinition
         $this->power = self::stat($card['power'] ?? null);
         $this->toughness = self::stat($card['toughness'] ?? null);
         $this->loyalty = self::stat($card['loyalty'] ?? null);
+        $this->defense = self::stat($card['defense'] ?? null);
         $this->text = (string) ($card['text'] ?? '');
 
         $parsed = TextParser::withAim($this, TextParser::withTokenNames($this, TextParser::parse($this)));
@@ -529,7 +533,7 @@ final class CardDefinition
         $this->triggered = $parsed['triggered'];
         // Transforming changes characteristics, not whether this object is a token.
         $this->back = is_array($card['back'] ?? null) ? new CardDefinition(['uuid' => $this->key, 'token' => $this->isToken()] + $card['back']) : null;
-        $this->faces = array_map(self::of(...), $doors) + (($card['layout'] ?? null) === 'modal_dfc' && $this->back !== null ? ['back' => $this->back] : []);
+        $this->faces = array_map(self::of(...), $doors) + ((($card['layout'] ?? null) === 'modal_dfc' || $this->isBattle()) && $this->back !== null ? ['back' => $this->back] : []);
         $this->prepare = is_array($card['prepare'] ?? null) ? new CardDefinition(['uuid' => $this->key.'-prepare'] + $card['prepare']) : null;
         $activated = $parsed['activated'];
         $prepareUnsupported = [];
@@ -634,6 +638,11 @@ final class CardDefinition
     public function isCreature(): bool
     {
         return $this->is('Creature');
+    }
+
+    public function isBattle(): bool
+    {
+        return $this->is('Battle');
     }
 
     public function isPlaneswalker(): bool

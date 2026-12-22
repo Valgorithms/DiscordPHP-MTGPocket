@@ -108,7 +108,11 @@ final class PanelActions
             'keeptargets' => $this->finish($matchId, $playerId, 'trigger', fn (Game $game, int $seat) => $game->keepTargets($seat)),
             'cancel' => $choose(fn (array $choice) => array_diff_key($choice, ['cast' => true, 'activate' => true, 'trigger' => true])),
             'atk' => $choose(fn (array $choice) => ['attack' => $ints] + $choice),
-            'atkgo' => $act(fn (Game $game, int $seat, MatchRecord $match) => $game->declareAttackers($seat, array_map('intval', (array) ($match->choice($playerId)['attack'] ?? [])))),
+            'atkat' => $choose(fn (array $choice) => ['at' => [(int) ($args[0] ?? 0) => $ints] + (array) ($choice['at'] ?? [])] + $choice),
+            'atkgo' => $act(function (Game $game, int $seat, MatchRecord $match) use ($playerId): void {
+                $choice = $match->choice($playerId);
+                $game->declareAttackers($seat, $ids = array_map('intval', (array) ($choice['attack'] ?? [])), self::attacksAt($game, $ids, (array) ($choice['at'] ?? [])));
+            }),
             'noatk' => $act(fn (Game $game, int $seat) => $game->declareAttackers($seat, [])),
             'blk' => $choose(function (array $choice) use ($args, $ints) {
                 $choice['blocks'] = (array) ($choice['blocks'] ?? []);
@@ -425,6 +429,30 @@ final class PanelActions
 
             throw $e;
         }
+    }
+
+    /**
+     * Picks per planeswalker or battle => which attacker attacks which.
+     *
+     * @param Game              $game
+     * @param int[]             $ids   The attackers.
+     * @param array<int, int[]> $picks
+     *
+     * @return array<int, int>
+     */
+    private static function attacksAt(Game $game, array $ids, array $picks): array
+    {
+        $at = [];
+        foreach ($picks as $target => $attackers) {
+            foreach (array_intersect(array_map('intval', (array) $attackers), $ids) as $attacker) {
+                if (isset($at[$attacker])) {
+                    throw new GameException(($game->objects[$attacker] ?? null)?->name().' can attack only one of them.');
+                }
+                $at[$attacker] = (int) $target;
+            }
+        }
+
+        return $at;
     }
 
     /**

@@ -56,6 +56,7 @@ Continue card functionality through coherent ability families. Small wording fix
 - Put counters on a permanent with `putCounters()` in [Counters](../src/MTGPocket/Game/Counters.php), never with `addCounters()`, which only takes them off or fills in a new object: doubling and triggers happen there.
 - What is shuffled into whose library is read by [ShuffleText](../src/MTGPocket/Game/ShuffleText.php): objects as `shuffle_in`, zones as `gy_shuffle`, a player's own choice as an `edict`. Teach a new zone in `zonesShuffled()`, and shuffle in with `shuffleIn()`, which writes the fact down.
 - What can't be the target of what is the keyword `untargetable spell|ability any|opp {…}`, read in `CombatText::untargetable()` and asked by `Game::isUntargetable()`. How many attackers a creature can block is `mostBlocks()`; ask it, never a keyword.
+- What each attacker attacks (the player, a planeswalker, a battle) is asked with `attackedBy()` of [Battles](../src/MTGPocket/Game/Battles.php), which also keeps what a battle and a Siege do. A trigger that is also about a planeswalker or a battle says so with `orTo`; tell an event about one inside `insteadOfAPlayer()`.
 - What is copied, and how the copy differs, is read by [CopyText](../src/MTGPocket/Game/CopyText.php) for every wording that copies a permanent or card, and made by [Copies](../src/MTGPocket/Game/Copies.php). A choice of one object as something resolves or enters goes through `Game::askForOne()`; add a reason to it, not a new kind of choice.
 - A new trigger event is a row in [TriggerText](../src/MTGPocket/Game/TriggerText.php); the first row that fits wins. Another wording of an event that is read already goes in `REWORDINGS`. `TriggerTextTest` fails when a row waits for an event the engine never announces. Two events for one ability, and `during your turn` or `while …`, are taken apart by [EventText](../src/MTGPocket/Game/EventText.php): never write a row for a combination.
 - A trigger no row reads is read by [HappeningText](../src/MTGPocket/Game/HappeningText.php): who does what to whom. A new verb is a row in `DEEDS` (an object) or `DOINGS` (a player) and one `tell()` of [Happenings](../src/MTGPocket/Game/Happenings.php) where it happens. A condition on what the event is about goes in `ConditionText::aboutIt()`.
@@ -87,6 +88,7 @@ These substitute engine policy for a player decision and are candidates for expl
 - `Counters::countersBecome()` adds what adds counters before it doubles, instead of asking for the order.
 - `Costs::costCandidates()` picks what any other cost takes in the same way: the least worth first, the card itself last. Of two ways to pay, the first that can be paid is used.
 - `Prevention::afterPrevention()` picks the order in which several rules prevent the same damage: everything first, then a part, then what is used up; after doubling.
+- What can't attack a player, or costs mana to, is taken to be so for that player's planeswalkers and battles too, also when the card says only `you`.
 - The devour entry path sacrifices the controller's other creature tokens automatically.
 
 ## Open milestones
