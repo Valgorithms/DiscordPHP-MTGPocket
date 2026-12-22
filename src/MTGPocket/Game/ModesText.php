@@ -51,7 +51,8 @@ trait ModesText
         return (string) preg_replace_callback('/^(?<cost>[^\n:•"]+: )Choose (?<how>one(?: that hasn\'t been chosen(?: this turn)?)?)(?: —|\.(?: X is (?<x>[^\n.]+)\.)?(?<limits>(?: Activate only [^\n.]+\.)*))(?<modes>(?:\n• [^\n]+)+)/mu', function (array $m): string {
             // `Choose one. X is the number of spells you've cast this turn.`
             $x = ($m['x'] ?? '') === '' ? '' : ", where X is {$m['x']}.";
-            $limit = ($m['limits'] ?? '').match ($m['how']) {
+            // `Choose one. Activate only once each turn.`: once for all of them together.
+            $limit = preg_replace('/ (once(?: each turn)?)(?=\.| and only)/', ' $1 and only one of them', $m['limits'] ?? '').match ($m['how']) {
                 'one' => '',
                 'one that hasn\'t been chosen' => ' Activate only once.',
                 default => ' Activate only once each turn.',

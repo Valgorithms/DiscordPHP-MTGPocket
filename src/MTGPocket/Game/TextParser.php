@@ -3406,6 +3406,8 @@ final class TextParser
             }
             $text = $costs[1].$costs[3];
         }
+        // Modes with one limit for all of them; see ModesText::eachModeForItsCost().
+        $together = false;
         // `Any player may activate this ability but only as a sorcery.`: who else may; see Game::mayActivate().
         $who = null;
         if (preg_match('/^(.+?)\s*(Any player|Only your opponents|Any opponent) may activate this ability(?:(?: but| and) (only [^.]+))?\.$/', $text, $limit)) {
@@ -3418,6 +3420,7 @@ final class TextParser
             }
             [$text, $sorcery, $once, $only] = [$limit[1], $limits['sorcery'], $limits['once'], $limits['only']];
             $ever = $ever || $limits['ever'];
+            $together = $limits['together'];
         } elseif (preg_match('/^(.+?)\s*Activate no more than (twice|three times) each turn\.$/', $text, $limit)) {
             // See Game::whyNotActivate() and GameObject::$activations.
             [$text, $perTurn] = [$limit[1], $limit[2] === 'twice' ? 2 : 3];
@@ -3451,7 +3454,7 @@ final class TextParser
         if ($who !== null && (Game::isManaAbility(['effects' => $effects, 'cost' => $cost]) || array_diff(array_keys($cost), ['mana', 'items', 'life', 'discard', 'fodder', 'fodderCount']) !== [] || array_filter($cost['items'] ?? [], fn (array $item) => isset($item['self'])) !== [])) {
             return false;
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($who !== null ? ['who' => $who] : []) + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? in_array(GameObject::HAND, array_column($cost['items'] ?? [], 'self'), true)) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) || in_array(GameObject::GRAVEYARD, array_column($cost['items'] ?? [], 'self'), true) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($together ? ['together' => -2 - (crc32($match[1]) % 1000000000)] : []) + ($who !== null ? ['who' => $who] : []) + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? in_array(GameObject::HAND, array_column($cost['items'] ?? [], 'self'), true)) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) || in_array(GameObject::GRAVEYARD, array_column($cost['items'] ?? [], 'self'), true) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }

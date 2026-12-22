@@ -6718,14 +6718,15 @@ final class Game
         if (($ability['cost']['station'] ?? false) && $this->stationCrew($object) === null) {
             return "{$card->name} needs another untapped creature you control to station it.";
         }
-        // How often loyalty abilities may be activated is asked below.
-        if ($ability['once'] && ! isset($ability['cost']['loyalty']) && ($object->used[$index] ?? 0) === $this->turn) {
+        // How often loyalty abilities may be activated is asked below. Modes with one limit share a key of their own, under a negative one.
+        $counted = $ability['together'] ?? $index;
+        if ($ability['once'] && ! isset($ability['cost']['loyalty']) && ($object->used[$counted] ?? 0) === $this->turn) {
             return "You have already activated that ability of {$card->name} this turn.";
         }
         if (isset($ability['perTurn']) && ($object->used[$index] ?? 0) === $this->turn && ($object->activations[$index] ?? 0) >= $ability['perTurn']) {
             return "You have already activated that ability of {$card->name} ".($ability['perTurn'] === 2 ? 'twice' : 'three times').' this turn.';
         }
-        if (($ability['ever'] ?? false) && isset($object->used[$index])) {
+        if (($ability['ever'] ?? false) && isset($object->used[$counted])) {
             return "You have already activated that ability of {$card->name}.";
         }
         $cost = $ability['cost'];
@@ -7314,6 +7315,9 @@ final class Game
         }
         $object->activations[$index] = ($object->used[$index] ?? 0) === $this->turn ? ($object->activations[$index] ?? 0) + 1 : 1;
         $object->used[$index] = $this->turn;
+        if (isset($ability['together'])) {
+            $object->used[$ability['together']] = $this->turn;
+        }
         // `If this ability has been activated four or more times this turn, …`; see TextParser::countingItself().
         if (preg_match('/\btimes (activated \d+)/', (string) json_encode($ability['effects']), $counts)) {
             $this->happens("{$counts[1]} {$object->incarnation}", $seat, $object);

@@ -117,6 +117,36 @@ final class ModesTest extends GameTestCase
         $this->game->activate(0, $ever, 0);
     }
 
+    private function cannotActivate(int $id, int $index): void
+    {
+        try {
+            $this->game->activate(0, $id, $index);
+        } catch (GameException $e) {
+            $this->assertStringContainsString('already activated', $e->getMessage());
+
+            return;
+        }
+        $this->fail('Activated again.');
+    }
+
+    public function testOneLimitForAllModes(): void
+    {
+        $turn = $this->made(0, 'Artifact', "{0}: Choose one. Activate only once each turn.\n• You gain 1 life.\n• You gain 10 life.");
+        $ever = $this->made(0, 'Artifact', "{0}: Choose one. Activate only once.\n• You gain 100 life.\n• You gain 1000 life.");
+        foreach ([$turn, $ever] as $id) {
+            $this->game->activate(0, $id, 0);
+            $this->settle();
+            $this->cannotActivate($id, 1);
+        }
+        $this->restore();
+        $this->passUntil(Step::PrecombatMain, 3);
+        $this->cannotActivate($ever, 1);
+        $this->game->activate(0, $turn, 1);
+        $this->settle();
+        $this->assertSame(131, $this->life(0));
+        $this->cannotActivate($turn, 0);
+    }
+
     public function testThePactRunsOut(): void
     {
         $this->made(0, 'Enchantment', "At the beginning of your upkeep, choose one that hasn't been chosen —\n• You gain 4 life.\n• Draw two cards.\n• You lose the game.");
