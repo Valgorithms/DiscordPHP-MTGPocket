@@ -191,6 +191,7 @@ final class EffectTable
         'return_card' => 'effectReturnCard',
         'return_that' => 'effectReturnThat',
         'exile_graveyard' => 'effectExileGraveyard',
+        'shuffle_in' => 'effectShuffleIn',
         'shuffle_self' => 'effectShuffleSelf',
         'haunt' => 'effectHaunt',
         'exile_transformed' => 'effectExileTransformed',

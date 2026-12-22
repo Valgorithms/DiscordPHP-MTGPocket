@@ -224,28 +224,32 @@ trait LibraryEffects
     /** `gy_shuffle` */
     private function effectGyShuffle(EffectContext $fx): void
     {
-        if ($fx->effect['hand'] ?? false) {
+        if (($fx->effect['amount'] ?? null) === null) {
             $seats = match ($fx->effect['each'] ?? null) {
                 'player' => $this->turnOrderSeats(),
                 'opponent' => array_values($fx->opponents),
-                default => [$fx->target === null ? $fx->controller : (int) substr($fx->target, 2)],
+                default => [($fx->effect['owner'] ?? false) ? $fx->source->owner : ($fx->target === null || ! str_starts_with($fx->target, 'p:') ? $fx->controller : (int) substr($fx->target, 2))],
             };
+            $from = $fx->effect['from'] ?? (($fx->effect['hand'] ?? false) ? ['hand', 'graveyard'] : ['graveyard']);
+            $kind = $fx->effect['kind'] ?? null;
             foreach ($seats as $seat) {
-                foreach ([...$this->players[$seat]->hand, ...$this->players[$seat]->graveyard] as $id) {
-                    $this->moveTo($this->objects[$id], GameObject::LIBRARY);
-                }
-                $this->shuffle($seat);
-                $this->log("{$this->players[$seat]->name} shuffles their hand and graveyard into their library.");
+                $objects = array_merge([], ...array_map(fn (string $zone) => match ($zone) {
+                    'battlefield' => array_values(array_filter($this->permanents(), fn (GameObject $o) => $o->owner === $seat)),
+                    default => array_map(fn (int $id) => $this->objects[$id], $this->players[$seat]->{$zone}),
+                }, $from));
+                $this->shuffleIn($kind === null ? $objects : array_filter($objects, fn (GameObject $o) => $this->objectFits($o, $kind, null, $fx->source)), $seat);
+                $what = $kind === null ? implode(' and ', str_replace('battlefield', 'permanents', $from)) : 'cards from graveyard';
+                $this->log("{$this->players[$seat]->name} shuffles their ".($from === [] ? 'library.' : "{$what} into their library."));
             }
 
             return;
         }
-        // The best cards back: highest mana value nonlands first.
+        // Memory's Journey: the best cards back, highest mana value nonlands first.
         $seat = (in_array($fx->effect['target'] ?? null, ['player', 'opponent'], true) || isset($fx->effect['player'])) && $fx->target !== null ? (int) substr($fx->target, 2) : $fx->controller;
         $player = $this->players[$seat];
         $cards = $player->graveyard;
         usort($cards, fn (int $a, int $b) => [$this->objects[$a]->printed()->isLand(), $this->objects[$b]->definition()->cost->manaValue()] <=> [$this->objects[$b]->printed()->isLand(), $this->objects[$a]->definition()->cost->manaValue()]);
-        foreach (array_slice($cards, 0, $fx->effect['amount'] ?? count($cards)) as $id) {
+        foreach (array_slice($cards, 0, $fx->effect['amount']) as $id) {
             $this->moveTo($this->objects[$id], GameObject::LIBRARY);
         }
         $this->shuffle($seat);

@@ -82,6 +82,7 @@ final class TextParser
     use GroupText;
     use UntapText;
     use SearchText;
+    use ShuffleText;
     use PlayText;
     use ExileText;
     use FaceDownText;
@@ -659,7 +660,9 @@ final class TextParser
                 'You may cast creature spells from the top of your library.' => 'creatures from top',
                 // Daybound sets it to day as it enters when it is neither (rule 702.145); see Game::dayNight().
                 "If it's neither day nor night, it becomes day as CARDNAME enters." => 'daybound',
+                "Cards in graveyards can't be the targets of spells or abilities." => "cards in graveyards can't be targets",
                 'If CARDNAME would be put into a graveyard from anywhere, exile it instead.' => 'exile instead of graveyard',
+                "If CARDNAME would be put into a graveyard from anywhere, reveal CARDNAME and shuffle it into its owner's library instead." => 'shuffle instead of graveyard',
                 // A preparation card; see CardDefinition::$prepare.
                 'CARDNAME enters prepared.' => 'enters prepared',
                 // Both halves of a split card at once; see CardDefinition::$split.
@@ -697,7 +700,7 @@ final class TextParser
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
             ];
-            if (! $spell && isset($statics[$line])) {
+            if (isset($statics[$line]) && (! $spell || str_ends_with($statics[$line], ' instead of graveyard'))) {
                 $result['keywords'][] = $statics[$line];
 
                 continue;
@@ -1401,6 +1404,7 @@ final class TextParser
         $text = (string) preg_replace('/\b(target [\w ]+ cards) each (?=with )/', '$1 ', $text);
         // `As long as …, you may play the top card of your library.`
         $text = (string) preg_replace('/\b(you may) play the top card of your library\.$/im', '$1 play lands and cast spells from the top of your library.', $text);
+        $text = implode("\n", array_map(self::shufflingItself(...), explode("\n", $text)));
         // `sacrifice CARDNAME unless it attacked this turn`: nothing else can be meant.
         $text = (string) preg_replace('/\b(sacrifice CARDNAME unless) it (?=(?:attacked|entered|blocked)\b)/', '$1 CARDNAME ', $text);
         // `… if this is the first time this ability has resolved this turn. If it's the second time, …`
@@ -2778,7 +2782,6 @@ final class TextParser
             "can't be blocked by more than one creature" => ["can't be blocked by more than one creature"],
             // Read by Game::minBlockers().
             "can't be blocked except by two or more creatures" => ['menace'],
-            "can't be the target of spells or abilities your opponents control" => ['hexproof'],
             "can't be blocked except by three or more creatures" => ["can't be blocked except by 3 or more creatures"],
             "can't be blocked except by four or more creatures" => ["can't be blocked except by 4 or more creatures"],
             "attacks each combat if able" => ["attacks each combat if able"],
@@ -3702,6 +3705,9 @@ final class TextParser
     {
         $sentence = (string) preg_replace('/\b([Dd]iscards?) all the cards in (your|their) hand\b/', '$1 $2 hand', $sentence);
         $sentence = self::sayingWhatIsPaid($sentence);
+        if (str_contains($sentence, 'huffle') && ($shuffled = self::shufflesIn((string) preg_replace('/^[Tt]hen /', '', $sentence))) !== null) {
+            return $shuffled;
+        }
         // `Draw a card and you gain 2 life unless …`: neither of them, then.
         if (preg_match(self::UNLESS_PAYS, $sentence, $m) && str_contains($m['does'], ' and ')) {
             return self::unlessPaid($sentence);
@@ -5208,18 +5214,9 @@ final class TextParser
                 return ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $restriction, 'target' => self::TARGETS[strtolower($m[1])]];
             }
         }
-        // `Each player shuffles their hand and graveyard into their library.`
-        if (preg_match('/^(?:(target player|target opponent|each player|each opponent) shuffles|shuffle) (?:their|your) hand and graveyard into (?:their|your) library$/i', $s, $m)) {
-            $who = strtolower($m[1] ?? '');
-
-            return ['type' => 'gy_shuffle', 'amount' => null, 'hand' => true] + (str_starts_with($who, 'each') ? ['each' => substr($who, 5)] : ($who === '' ? [] : ['target' => self::TARGETS[$who]]));
-        }
         // Memory's Journey: `Target player shuffles up to three target cards from their graveyard into their library.` The caster picks themself.
-        if (preg_match('/^(?:target player shuffles|shuffle) up to (\w+) target cards? from (?:their|your) graveyard into (?:their|your) library$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
+        if (preg_match('/^target player shuffles up to (\w+) target cards? from their graveyard into their library$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
             return ['type' => 'gy_shuffle', 'amount' => $n];
-        }
-        if (preg_match('/^(?:(?:then )?shuffle your graveyard into your library|target player shuffles their graveyard into their library)$/i', $s)) {
-            return ['type' => 'gy_shuffle', 'amount' => null] + (str_starts_with(strtolower($s), 'target player') ? ['target' => 'player'] : []);
         }
         if (preg_match('/^(target player|target opponent) mills (\w+) cards?$/i', $s, $m) && ($n = self::amount($m[2])) !== null) {
             return ['type' => 'mill', 'amount' => $n, 'target' => self::TARGETS[strtolower($m[1])]];

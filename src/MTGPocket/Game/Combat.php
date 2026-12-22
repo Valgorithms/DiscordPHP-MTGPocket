@@ -144,4 +144,26 @@ trait Combat
 
         return $anthems;
     }
+
+    /**
+     * How many attackers a creature can block: one, and more with `can block
+     * an additional creature each combat`, once for each time it was said this turn.
+     *
+     * @param GameObject $object
+     *
+     * @return int
+     */
+    public function mostBlocks(GameObject $object): int
+    {
+        $kept = $this->keywords($object);
+        $now = array_merge([], ...array_column($object->untilEndOfTurn, 'keywords'));
+        $most = 1;
+        foreach (preg_grep('/^can block (?:an|\d+) additional creatures? each combat$/', $kept) as $keyword) {
+            $more = explode(' ', $keyword)[2];
+            $times = count(array_keys($now, $keyword, true)) + (in_array($keyword, $object->definition()->keywords, true) ? 1 : 0);
+            $most += ($more === 'an' ? 1 : (int) $more) * max(1, $times);
+        }
+
+        return $most;
+    }
 }

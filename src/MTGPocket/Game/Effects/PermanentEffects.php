@@ -90,6 +90,8 @@ trait PermanentEffects
             }
             $effect = $this->lastingEffect(['power' => $fx->effect['power'], 'toughness' => $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
             if ($effect !== null) {
+                // `Target creature can't be the target of spells your opponents control this turn.`: opponents of who said so, whoever controls it.
+                $effect['keywords'] = preg_replace('/^(untargetable \w+) opp /', '$1 seat:'.$this->opponent($fx->controller).' ', $effect['keywords']);
                 $object->untilEndOfTurn[] = $effect;
             }
         }

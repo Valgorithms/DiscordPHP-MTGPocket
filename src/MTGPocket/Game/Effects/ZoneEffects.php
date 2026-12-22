@@ -409,11 +409,39 @@ trait ZoneEffects
         }
     }
 
+    /** `shuffle_in` */
+    private function effectShuffleIn(EffectContext $fx): void
+    {
+        $objects = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : ($fx->affected === null ? [] : [$fx->affected]);
+        $objects = array_filter($objects, fn (GameObject $o) => in_array($o->zone, [GameObject::BATTLEFIELD, GameObject::GRAVEYARD, GameObject::EXILE], true));
+        foreach ($objects as $object) {
+            $this->log("{$object->name()} is shuffled into {$this->players[$object->owner]->name}'s library.");
+        }
+        $this->shuffleIn($objects);
+    }
+
+    /**
+     * Shuffles objects into their owners' libraries, each library once.
+     *
+     * @param GameObject[] $objects
+     * @param int|null     $seat    Who shuffles even when there is nothing to shuffle in.
+     */
+    private function shuffleIn(array $objects, ?int $seat = null): void
+    {
+        foreach ($objects as $object) {
+            $this->happens('shuffled_in', $object->owner, $object);
+            $this->moveTo($object, GameObject::LIBRARY);
+        }
+        foreach (array_unique([...($seat === null ? [] : [$seat]), ...array_map(fn (GameObject $o) => $o->owner, $objects)]) as $owner) {
+            $this->shuffle($owner);
+        }
+    }
+
     /** `shuffle_self` */
     private function effectShuffleSelf(EffectContext $fx): void
     {
         // `When CARDNAME is put into a graveyard from anywhere, shuffle it …`: the card while it is still there.
-        $self = $fx->self ?? (($fx->effect['event'] ?? null) === 'to_graveyard_anywhere' && $fx->source->zone === GameObject::GRAVEYARD ? $fx->source : null);
+        $self = $fx->self ?? (in_array($fx->effect['event'] ?? null, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true) && $fx->source->zone === GameObject::GRAVEYARD ? $fx->source : null);
         if ($self !== null && $self->zone !== GameObject::LIBRARY && $self->zone !== GameObject::STACK) {
             $this->log("{$self->name()} is shuffled into {$this->players[$self->owner]->name}'s library.");
             $this->moveTo($self, GameObject::LIBRARY);

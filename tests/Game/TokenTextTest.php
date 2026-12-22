@@ -147,7 +147,7 @@ final class TokenTextTest extends GameTestCase
             'Create a Food token or a Treasure token.',
             'Create a Royal Role token.',
             'Create a Dancer Role token attached to target creature.',
-            'Create a tapped Powerstone token.',
+            'Create a tapped Sunstone token.',
             'Target opponent creates a Royal Role token attached to target creature.',
             'Create a 1/1 white Soldier creature token, then dance with it.',
         ]);

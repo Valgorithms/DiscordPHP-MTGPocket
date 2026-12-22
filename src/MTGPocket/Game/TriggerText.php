@@ -77,6 +77,7 @@ trait TriggerText
         "/^Whenever you cast a spell, if it's the (\\w+) (\\w+ )?spell you cast this turn, /" => 'Whenever you cast your $1 $2spell each turn, ',
         '/^(Whenever (?:a|another) creature(?: you control)? enters), if it entered from (?:your|a) graveyard or you cast it from your graveyard, /' => '$1 or was cast from your graveyard, ',
         // Screams from Within, the Genjus: it has gone there with what it enchanted.
+        '/^(When(?:ever)? [^,]*(?:dies|graveyard[^,]*), (?:you may )?)put (it|that card) onto the battlefield/' => '$1return $2 to the battlefield',
         '/^(When enchanted \w+) is put into a graveyard, /' => '$1 is put into a graveyard from the battlefield, ',
         '/^(When enchanted \w+ (?:dies|is put into a graveyard from the battlefield), (?:you may )?return CARDNAME) from your graveyard to your hand\b/' => "$1 to its owner's hand",
         '/^(When enchanted \w+ (?:dies|is put into a graveyard from the battlefield), (?:you may )?return CARDNAME) from your graveyard /' => '$1 ',
@@ -118,7 +119,7 @@ trait TriggerText
     /** What `When CARDNAME …` waits for. */
     private const array OWN_EVENTS = [
         'enters' => 'enters', 'enters the battlefield' => 'enters', 'leaves the battlefield' => 'leaves', 'dies' => 'dies',
-        'is put into a graveyard from the battlefield' => 'to_graveyard', 'is put into a graveyard from anywhere' => 'to_graveyard_anywhere',
+        'is put into a graveyard from the battlefield' => 'to_graveyard', 'is put into a graveyard from anywhere' => 'to_graveyard_anywhere', 'is put into your graveyard from your library' => 'to_graveyard_from_library',
         'attacks' => 'attacks', 'attacks alone' => 'attacks_alone', 'blocks' => 'blocks', 'becomes blocked' => 'blocked',
         'blocks a creature' => 'blocks_creature', 'becomes blocked by a creature' => 'blocked_by_creature', 'deals combat damage to a player' => 'combat_damage',
         'is turned face up' => 'turned_face_up', 'becomes tapped' => 'becomes_tapped', 'becomes untapped' => 'becomes_untapped', 'exploits a creature' => 'exploits', 'becomes monstrous' => 'monstrous', 'mutates' => 'mutates',
@@ -1109,8 +1110,8 @@ trait TriggerText
             $text = self::foundCards($text);
         }
         // `Whenever a creature you control dies, return that card to its owner's hand.`
-        if ($entering && preg_match('/^one:(?:died|buried|left)$/', $event)) {
-            $text = (string) preg_replace('/\breturn that card\b/', 'return it', $text);
+        if ($entering && preg_match('/^one:(?:died|buried|left|binned)$/', $event)) {
+            $text = (string) preg_replace('/\b(return|exile) that card\b/', '$1 it', $text);
         }
         // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
         if ($entering) {
@@ -1194,7 +1195,7 @@ trait TriggerText
             $effects[0]['amount'] = 'combat_dealt';
         }
         // Returning itself, or the one that died, to the battlefield only makes sense from the graveyard (see Game::trigger()).
-        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! (in_array($event, ['one:died', 'one:buried'], true) && ($effect['entering'] ?? false))) !== []) {
+        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard', 'to_graveyard_from_library'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! (in_array($event, ['one:died', 'one:buried', 'one:binned'], true) && ($effect['entering'] ?? false))) !== []) {
             return false;
         }
         $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + ($kicked ? ['kicked' => true] : []) + ($if !== null ? ['if' => $if] : []) + array_diff_key($extra, ['anyController' => true]);

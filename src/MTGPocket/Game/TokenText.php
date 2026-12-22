@@ -34,6 +34,7 @@ trait TokenText
         'Map' => '{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.',
         'Junk' => '{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.',
         'Gold' => 'Sacrifice this token: Add one mana of any color.',
+        'Powerstone' => "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
         'Mutagen' => '{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.',
     ];
 

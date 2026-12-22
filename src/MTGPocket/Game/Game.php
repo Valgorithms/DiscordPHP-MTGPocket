@@ -190,7 +190,7 @@ final class Game
     private const string ABOUT_SOURCE = '/\b(?:self|counters|tapped|untapped|attacking|has_counter|enchanted|equipped|renowned|monstrous|entered_self|cast_it|cast_as|was_kicked|worn|cast_hand|spent|spent_none|unprepared|self_attacked)\b(?![^{]*\})/';
 
     /** Events of a card itself, wherever it is by then. */
-    private const array OF_THE_CARD = ['cycled', 'madness', 'to_graveyard_anywhere', 'haunted_dies'];
+    private const array OF_THE_CARD = ['cycled', 'madness', 'to_graveyard_anywhere', 'to_graveyard_from_library', 'haunted_dies'];
 
     /** Ways in {@see plays()} that are not casting a spell. */
     public const array SPECIAL_PLAYS = ['cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
@@ -5682,7 +5682,8 @@ final class Game
                     // `copy that spell`, `counter that ability`: as it is then, or as it was when it had left.
                     (bool) ($effect['thatStack'] ?? false) && $this->causing !== null => ['stack' => $this->causing['id']] + ($effect['type'] === 'copy_spell' ? ['was' => $this->causing] : [])
                         + (isset($effect['times']) ? ['times' => str_replace('before:that', "before:{$this->causing['object']}", $effect['times'])] : []) + array_diff_key($effect, ['thatStack' => true]),
-                    $event === 'to_graveyard_anywhere' => ['event' => $event] + $effect,
+                    in_array($event, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true) => ['event' => $event]
+                        + (($effect['self'] ?? false) && $effect['type'] === 'return_self' ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
                     ($effect['target'] ?? null) === 'attacking_lesser' => ['target' => 'attacking_power_lt_'.$this->power($source)] + $effect,
                     in_array($effect['target'] ?? null, ['creature_other', '?creature_other'], true) => ['target' => str_replace('creature_other', "creature_not_{$source->id}", $effect['target'])] + $effect,
                     // `another target creature card from your graveyard`: not the source, even once it is there.
@@ -7134,9 +7135,10 @@ final class Game
                     return false;
                 }
                 if ($inGraveyard) {
-                    return $this->matchesKind($object, $kind, $controller, $source);
+                    // `Cards in graveyards can't be the targets of spells or abilities.`
+                    return array_filter($this->rulers(), fn (GameObject $o) => $this->hasKeyword($o, "cards in graveyards can't be targets")) === [] && $this->matchesKind($object, $kind, $controller, $source);
                 }
-                if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && ($this->hasKeyword($object, 'hexproof') || $source !== null && $this->hexproofFrom($object, $source)))) {
+                if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && ($this->hasKeyword($object, 'hexproof') || $source !== null && $this->hexproofFrom($object, $source))) || $source !== null && $this->isUntargetable($object, $controller, $source)) {
                     return false;
                 }
 
@@ -7709,6 +7711,27 @@ final class Game
         return false;
     }
 
+    /**
+     * Whether a source can't have something as a target: `untargetable spell opp {color:B|color:R}`; see CombatText::untargetable().
+     *
+     * @param GameObject $object
+     * @param int        $controller Who controls the spell or ability.
+     * @param GameObject $source     The spell, or the source of the ability.
+     */
+    private function isUntargetable(GameObject $object, int $controller, GameObject $source): bool
+    {
+        // A card that is no permanent is a spell, unless it is one whose ability works from the graveyard.
+        $is = $source->zone === GameObject::BATTLEFIELD || $source->zone === GameObject::COMMAND || $source->zone === GameObject::GRAVEYARD && $source->printed()->isPermanentCard() ? 'ability' : 'spell';
+        foreach (preg_grep("/^untargetable {$is} /", $this->keywords($object)) as $keyword) {
+            [, , $whose, $what] = explode(' ', $keyword, 4);
+            if (($whose === 'any' || $whose === "seat:{$controller}" || $whose === 'opp' && $controller !== $object->controller) && ($what === '{any}' || Selector::fits(Selector::described($what) ?? '', fn (string $term) => Selector::cardTerm($source->definition(), $term)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function protectedFrom(?GameObject $object, ?GameObject $source): bool
     {
         if ($object === null || $source === null || $object->zone !== GameObject::BATTLEFIELD) {
@@ -7890,7 +7913,7 @@ final class Game
 
     /**
      * Declares blockers: each blocker blocks one attacker (rule 509.1), or
-     * two with `can block an additional creature each combat`.
+     * as many as {@see mostBlocks()} says.
      *
      * @param int                   $seat
      * @param array<int, int|int[]> $blocks Blocker id => attacker id, or attacker ids. May be empty.
@@ -7980,8 +8003,8 @@ final class Game
         }
         foreach ($extra as $blocker => $others) {
             $blockerObject = $this->objects[$blocker];
-            if (count($others) > 1 || ! $this->hasKeyword($blockerObject, 'can block an additional creature each combat')) {
-                throw new GameException("{$blockerObject->name()} can block only one attacker.");
+            if (count($others) >= ($most = $this->mostBlocks($blockerObject))) {
+                throw new GameException("{$blockerObject->name()} can block only ".($most === 1 ? 'one attacker' : "{$most} attackers").'.');
             }
             foreach ($others as $attacker) {
                 $attackerObject = $this->objects[$attacker] ?? null;
@@ -9430,6 +9453,12 @@ final class Game
         if ($zone === GameObject::GRAVEYARD && in_array('exile instead of graveyard', $object->definition()->keywords, true)) {
             $zone = GameObject::EXILE;
         }
+        // Darksteel Colossus: `…, reveal CARDNAME and shuffle it into its owner's library instead.`
+        $shuffled = $zone === GameObject::GRAVEYARD && in_array('shuffle instead of graveyard', $object->definition()->keywords, true);
+        if ($shuffled) {
+            $this->log("{$object->name()} is shuffled into {$this->players[$object->owner]->name}'s library instead.");
+            $zone = GameObject::LIBRARY;
+        }
         $leaves = $object->zone === GameObject::BATTLEFIELD && $zone !== GameObject::BATTLEFIELD;
         if ($leaves && ! $object->definition()->is('Land')) {
             $this->nonlandLeftTurn = $this->turn;
@@ -9513,6 +9542,9 @@ final class Game
             GameObject::COMMAND => $this->command[] = $object->id,
             GameObject::GONE => null,
         };
+        if ($shuffled && $zone === GameObject::LIBRARY) {
+            $this->shuffle($object->owner);
+        }
         foreach ($merged as $id) {
             $card = $this->objects[$id];
             $to = $cardIdentities[$id] ? $intended : GameObject::GONE;
@@ -9543,6 +9575,14 @@ final class Game
                         $this->trigger($observer, 'card_to_graveyard_opponent', $observer->controller, null, $card->id);
                     }
                 }
+                $this->whileTold(['seat' => $card->owner, 'how' => ["from:{$from}", ...($from === GameObject::BATTLEFIELD ? [] : ['away'])]], function () use ($card): void {
+                    foreach ($this->watchers() as $observer) {
+                        if ($this->deathObserverBatch?->characteristicsOf($observer) === null) {
+                            $this->trigger($observer, 'one:binned', $observer->controller, null, $card->id);
+                        }
+                    }
+                    $this->tellWaiting('one:binned', $card->id);
+                });
             }
         }
         if ($dies) {
@@ -9629,6 +9669,9 @@ final class Game
         // `When CARDNAME is put into a graveyard from anywhere, shuffle it into its owner's library.`: the card in the graveyard.
         if ($zone === GameObject::GRAVEYARD) {
             $this->trigger($object, 'to_graveyard_anywhere', $object->owner);
+            if ($from === GameObject::LIBRARY) {
+                $this->trigger($object, 'to_graveyard_from_library', $object->owner);
+            }
         }
         // What it exiled "until this leaves the battlefield" returns.
         foreach ($held as $id) {
