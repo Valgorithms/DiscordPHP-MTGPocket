@@ -1,0 +1,117 @@
+<?php
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@valgorithms.com>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+declare(strict_types=1);
+
+namespace MTGPocket\Game;
+
+use MTGPocket\Game\Effects\EffectContext;
+
+/**
+ * Attaches Auras and Equipment to permanents and takes them off (rules 701.3
+ * and 701.4), as {@see AttachText} reads it.
+ *
+ * @since 0.8.0
+ */
+trait Attaching
+{
+    /** `attach`: the card itself, or what `with` says, goes to what the effect is about. */
+    private function effectAttach(EffectContext $fx): void
+    {
+        $with = $fx->effect['with'] ?? null;
+        $gear = match (true) {
+            ! array_key_exists('with', $fx->effect) => $fx->self,
+            // What a search found.
+            is_int($with) => $this->objects[$with],
+            default => $this->targetObject((string) $with),
+        };
+        if ($gear !== null && $fx->affected !== null) {
+            $this->attachTo($gear, $fx->affected);
+        }
+    }
+
+    /** `attach_to`: what the effect is about goes to the card itself or to `onto`. */
+    private function effectAttachTo(EffectContext $fx): void
+    {
+        $host = $fx->effect['onto'] === 'self' ? $fx->self : $this->targetObject((string) $fx->effect['onto']);
+        $gear = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
+        foreach ($host === null ? [] : $gear as $one) {
+            $this->attachTo($one, $host);
+        }
+    }
+
+    /** `unattach`: the card itself, a target, or all Equipment on one. */
+    private function effectUnattach(EffectContext $fx): void
+    {
+        $gear = match (true) {
+            ! ($fx->effect['from'] ?? false) => array_filter([$fx->affected]),
+            $fx->affected === null => [],
+            default => array_filter($this->permanents(), fn (GameObject $object) => $object->attachedTo === $fx->affected->id && $object->definition()->isEquipment()),
+        };
+        array_map($this->unattach(...), $gear);
+    }
+
+    /**
+     * Attaches something to a permanent, or leaves it where it is when it
+     * can't be attached to that (rule 701.3b).
+     *
+     * @param GameObject $gear
+     * @param GameObject $host
+     *
+     * @return bool
+     */
+    private function attachTo(GameObject $gear, GameObject $host): bool
+    {
+        if ($gear->attachedTo === $host->id || ! $this->canBeAttached($gear, $host)) {
+            return false;
+        }
+        $before = $this->objects[$gear->attachedTo ?? -1] ?? null;
+        $gear->attachedTo = $host->id;
+        if ($before !== null) {
+            $this->nowUnattached($gear, $before);
+        }
+        $this->nowAttached($gear);
+        $this->log("{$gear->name()} is attached to {$host->name()}.");
+
+        return true;
+    }
+
+    /**
+     * Whether something can be attached to a permanent (rules 301.5 and 303.4).
+     *
+     * @param GameObject $gear
+     * @param GameObject $host
+     *
+     * @return bool
+     */
+    private function canBeAttached(GameObject $gear, GameObject $host): bool
+    {
+        $card = $gear->definition();
+
+        return $gear->zone === GameObject::BATTLEFIELD && $host->zone === GameObject::BATTLEFIELD && $gear->id !== $host->id && match (true) {
+            $card->isAura() => $gear->enchantedPlayer === null && $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $gear->controller),
+            $card->isEquipment() => $this->isCreature($host),
+            default => false,
+        } && ! $this->shedBy($host, $gear);
+    }
+
+    /** Takes something off what it is attached to; an Aura stays on until it is put into the graveyard. */
+    private function unattach(GameObject $gear): void
+    {
+        $host = $this->objects[$gear->attachedTo ?? -1] ?? null;
+        if ($host === null || $gear->definition()->isAura()) {
+            return;
+        }
+        $gear->attachedTo = null;
+        $this->log("{$gear->name()} becomes unattached.");
+        $this->nowUnattached($gear, $host);
+    }
+}

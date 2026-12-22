@@ -75,6 +75,7 @@ final class Game
     use CommandZone;
     use Dungeons;
     use Elsewhere;
+    use Attaching;
     use Chance;
     use Turns;
     use OwnChoices;
@@ -4220,6 +4221,9 @@ final class Game
                     $again = ($effect['with'] ?? null) === 'previous';
                     $dealer = $dealing && $again ? $dealer : $previous;
                     [$effect['with'], $dealing] = [$dealer, $again];
+                    if ($effect['type'] === 'optional_cost') {
+                        $effect['then'][0]['with'] = $dealer;
+                    }
                 } else {
                     $dealing = false;
                 }
@@ -4913,6 +4917,13 @@ final class Game
         if (isset($effect['random'], $effect['all'])) {
             if (($effect = $this->atRandom($effect, $source, $controller, $x)) === null) {
                 return false;
+            }
+        }
+        // `Attach an Equipment you control to that creature.`: which one that is, before the Equipment is chosen; see AttachText.
+        foreach (in_array($effect['type'], ['attach', 'attach_to'], true) ? ['with', 'onto'] : [] as $key) {
+            if (($effect[$key] ?? null) === 'that') {
+                $effect[$key] = isset($effect['thatObject']) ? "o:{$effect['thatObject']}:".($effect['thatIncarnation'] ?? $this->objects[$effect['thatObject']]->incarnation) : $target;
+                $effect = array_diff_key($effect, ['thatObject' => true, 'thatIncarnation' => true, 'sameTarget' => true]);
             }
         }
         // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.

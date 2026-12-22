@@ -204,23 +204,6 @@ trait PermanentEffects
         }
     }
 
-    /** `attach` */
-    private function effectAttach(EffectContext $fx): void
-    {
-        // Equip (rule 702.6): only while the Equipment is still on the battlefield.
-        // `… put it onto the battlefield, attach it to a creature you control`: what a search found, not what searched.
-        $attached = isset($fx->effect['with']) ? $this->objects[$fx->effect['with']] : $fx->self;
-        if ($attached?->zone === GameObject::BATTLEFIELD && $fx->affected !== null && $fx->affected->id !== $attached->id) {
-            $before = $attached->attachedTo === $fx->affected->id ? null : $this->objects[$attached->attachedTo ?? -1] ?? null;
-            $attached->attachedTo = $fx->affected->id;
-            if ($before !== null) {
-                $this->nowUnattached($attached, $before);
-            }
-            $this->nowAttached($attached);
-            $this->log("{$attached->name()} is attached to {$fx->affected->name()}.");
-        }
-    }
-
     /** `control` */
     private function effectControl(EffectContext $fx): void
     {
@@ -364,17 +347,6 @@ trait PermanentEffects
         if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && ! $fx->self->prepared && $fx->self->printed()->prepare !== null) {
             $fx->self->prepared = true;
             $this->log("{$fx->self->name()} becomes prepared.");
-        }
-    }
-
-    /** `unattach` */
-    private function effectUnattach(EffectContext $fx): void
-    {
-        if ($fx->self !== null && $fx->self->attachedTo !== null) {
-            $host = $this->objects[$fx->self->attachedTo];
-            $fx->self->attachedTo = null;
-            $this->log("{$fx->self->name()} becomes unattached.");
-            $this->nowUnattached($fx->self, $host);
         }
     }
 

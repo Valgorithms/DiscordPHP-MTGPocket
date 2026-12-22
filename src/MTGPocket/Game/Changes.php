@@ -109,6 +109,8 @@ trait Changes
             if (str_starts_with($keyword, TextParser::EXILED_ABILITIES) && $source->zone === GameObject::BATTLEFIELD) {
                 return "{$keyword} by:{$source->id}";
             }
+            // `Equipped creature has "{T}, Unattach CARDNAME: …"`: this one.
+            $keyword = TextParser::givenBy($keyword, $source->id);
             if (str_contains($keyword, '_is_chosen')) {
                 return $this->countedOut($keyword, $source, $controller);
             }

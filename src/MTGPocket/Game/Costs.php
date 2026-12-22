@@ -26,7 +26,7 @@ trait Costs
     /** Everything an item of a cost can have a player do. */
     private const array COST_DOES = [
         'sacrifice', 'exile', 'tap', 'untap', 'return', 'discard', 'discard_hand', 'exile_hand', 'put_back', 'reveal', 'exile_graveyard', 'bury',
-        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold',
+        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach',
     ];
 
     /** Whether something saved is a list of cost items. */
@@ -153,6 +153,16 @@ trait Costs
                 return $cheapest($cards($player->graveyard), true);
             case 'process':
                 return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $this->exile), fn (GameObject $o) => $o->owner !== $seat && ! $o->faceDown));
+        }
+        if ($item['do'] === 'unattach' || isset($item['by'])) {
+            // The Equipment that gives the ability, or the source itself.
+            $gear = isset($item['by']) ? $this->objects[$item['by']] ?? null : $source;
+
+            return $gear !== null && $gear->zone === GameObject::BATTLEFIELD && match ($item['do']) {
+                'unattach' => $gear->attachedTo !== null,
+                'tap' => $gear->controller === $seat && ! $gear->tapped,
+                default => $gear->controller === $seat,
+            } ? [$gear] : [];
         }
         if ($item['self'] ?? false) {
             return $source->zone === GameObject::BATTLEFIELD && ! $source->tapped ? [$source] : [];
@@ -311,6 +321,9 @@ trait Costs
                     }
                     $say("collects evidence {$item['n']}");
                     $this->tell('did:evidence', $seat);
+                    break;
+                case 'unattach':
+                    array_map($this->unattach(...), $picks);
                     break;
                 case 'exert':
                     $source->frozen = true;

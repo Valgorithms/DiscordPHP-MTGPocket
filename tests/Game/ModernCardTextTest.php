@@ -8157,6 +8157,10 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $bears);
         for ($i = 0; $i < 3; $i++) {
             $this->resolve();
+            // `You may attach CARDNAME to it.`
+            if (($asked = $game->choiceAwaiting()) !== null) {
+                $game->chooseOptional(0, 'optional_cost', $asked['id'], 'accept');
+            }
         }
         $this->assertSame([1, 0, $bears], [$game->objects[$bears]->counter('+1/+1'), $welcome->counter('+1/+1'), $sword->attachedTo]);
         $this->assertSame(5, $game->power($game->objects[$bears]));
