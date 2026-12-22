@@ -76,6 +76,17 @@ trait TriggerText
         '/^(Whenever an opponent casts (?:a|an) [a-z ]*spell) during your turn, /' => "\$1, if it's your turn, ",
         // `Whenever CARDNAME attacks while you control a Dragon, …`: an intervening if.
         '/^Whenever CARDNAME attacks while you control (an? [A-Z][a-z]+), /' => 'Whenever CARDNAME attacks, if you control $1, ',
+        '/^Whenever a creature attacks you or a planeswalker you control, /' => 'Whenever a creature attacks you, ',
+        "/^(Whenever you cast) a spell that's ((?:(?:white|blue|black|red|green),? (?:or )?)+(?:white|blue|black|red|green)), /" => '$1 a $2 spell, ',
+        '/^(Whenever you cast) a spell, if (?:that spell|it) was kicked, /' => '$1 a kicked spell, ',
+        '/^When CARDNAME enters untapped, /' => 'When CARDNAME enters, if CARDNAME is untapped, ',
+        '/^(Whenever (?:a|another) creature you control) dies, if it had a \\+1\\/\\+1 counter on it, /' => '$1 with a +1/+1 counter on it dies, ',
+        // Battalion: an intervening if on how many attacked.
+        '/^Whenever CARDNAME and at least one other creature attack, /' => 'Whenever CARDNAME attacks, if you attacked with two or more creatures this combat, ',
+        '/^Whenever CARDNAME and at least two other creatures attack, /' => 'Whenever CARDNAME attacks, if you attacked with three or more creatures this combat, ',
+        "/^At the beginning of each player's end step, (?!.*\\bthat player\\b)/" => 'At the beginning of each end step, ',
+        '/^(Whenever one or more \\+1\\/\\+1 counters are put on CARDNAME, )it /' => '$1CARDNAME ',
+        '/^(Whenever [^,]+ attack) a player, /' => '$1, ',
         // Exert (rule 701.43): `You may exert CARDNAME as it attacks. When you do, …` is an attack trigger.
         '/^You may exert CARDNAME as it attacks\. When you do, /' => 'Whenever CARDNAME attacks, you may exert CARDNAME. When you do, ',
     ];
@@ -86,7 +97,7 @@ trait TriggerText
         'is put into a graveyard from the battlefield' => 'to_graveyard', 'is put into a graveyard from anywhere' => 'to_graveyard_anywhere',
         'attacks' => 'attacks', 'attacks alone' => 'attacks_alone', 'blocks' => 'blocks', 'becomes blocked' => 'blocked',
         'blocks a creature' => 'blocks_creature', 'becomes blocked by a creature' => 'blocked_by_creature', 'deals combat damage to a player' => 'combat_damage',
-        'is turned face up' => 'turned_face_up', 'becomes tapped' => 'becomes_tapped', 'exploits a creature' => 'exploits', 'becomes monstrous' => 'monstrous', 'mutates' => 'mutates',
+        'is turned face up' => 'turned_face_up', 'becomes tapped' => 'becomes_tapped', 'becomes untapped' => 'becomes_untapped', 'exploits a creature' => 'exploits', 'becomes monstrous' => 'monstrous', 'mutates' => 'mutates',
         'becomes the target of a spell or ability' => 'targeted',
         'becomes the target of a spell or ability an opponent controls' => 'targeted_by_opponent',
         'becomes the target of a spell or ability you control' => 'targeted_by_you',
@@ -128,7 +139,8 @@ trait TriggerText
         ['/^When CARDNAME becomes level (\d+), (.+)$/', 'class_level_$1'],
         ['/^(?:When|Whenever) CARDNAME ([^,]+?)( while saddled)?, (.+)$/', [1, self::OWN_EVENTS], ['extra' => ['saddled' => '?$2']]],
         ['/^(?:When|Whenever) CARDNAME (blocks or becomes blocked|attacks or blocks), (.+)$/', 'readTwoCombatEvents'],
-        ['/^Whenever a (nontoken )?creature an opponent controls dies, (.+)$/', 'creature_dies_any', ['extra' => ['nontoken' => '?$1']]],
+        // "That player" is its controller: with two players, the opponent.
+        ['/^Whenever a (nontoken )?creature an opponent controls dies, (.+)$/', 'creature_dies_any', ['reword' => ['/\bthat player\b/', 'each opponent'], 'extra' => ['nontoken' => '?$1']]],
         ['/^When you cycle CARDNAME, (.+)$/', 'cycled'],
         ['/^Whenever you cycle (?:a|another) card, (.+)$/', 'you_cycle'],
         // "That player" is that opponent (or, each player's upkeep, the active player); see Game::trigger().
@@ -141,6 +153,7 @@ trait TriggerText
         ['/^Whenever an opponent loses life, (.+)$/', 'opponent_loses_life', ['player' => true]],
         ["/^Whenever a land enters (?:the battlefield )?under an opponent's control, (.+)$/", 'opponent_landfall', ['player' => true]],
         // Any damage, not only combat; see Game::dealDamage().
+        ['/^Whenever CARDNAME deals damage, (.+)$/', 'deals_damage'],
         ['/^(?:When|Whenever) CARDNAME deals damage to (a player|an opponent), (.+)$/', [1, ['a player' => 'damages_player', 'an opponent' => 'damages_opponent']], ['player' => true]],
         // The card discarded is the context; see Game::discardedBy().
         ['/^Whenever you (?:cycle or )?discard an? (creature|land|artifact|enchantment|instant or sorcery) card, (.+)$/', 'you_discard_kind', ['not' => 'it|that card', 'extra' => ['objectKind' => '$1']]],
@@ -176,6 +189,7 @@ trait TriggerText
         ['/^Whenever CARDNAME or another Ally (?:you control enters|enters the battlefield under your control)(?: the battlefield)?, (.+)$/', '', ['whole' => ['enters', 'ally_enters_other']]],
         // "It" is that creature; see Game::attachedTrigger().
         ['/^(?:When|Whenever) (?:equipped|enchanted) creature (attacks|blocks|deals combat damage to a player|dies), (.+)$/', [1, ['attacks' => 'attached_attacks', 'blocks' => 'attached_blocks', 'deals combat damage to a player' => 'attached_combat_damage', 'dies' => 'attached_dies']]],
+        ['/^(?:When|Whenever) (?:equipped|enchanted) creature (attacks alone|becomes blocked|becomes tapped), (.+)$/', [1, ['attacks alone' => 'attached_attacks_alone', 'becomes blocked' => 'attached_becomes_blocked', 'becomes tapped' => 'attached_becomes_tapped']]],
         ['/^Whenever an? (equipped|enchanted) creature you control (attacks|blocks|deals combat damage to a player), (.+)$/', [2, ['attacks' => 'creature_attacks', 'blocks' => 'creature_blocks', 'deals combat damage to a player' => 'creature_combat_damage']], ['extra' => ['objectKind' => '$1 creature', 'other' => false]]],
         ['/^Whenever (?:an?|another) (?:creature|[A-Z][a-z]+) you control(?: with [a-z0-9 ]+)? (?:attacks alone|attacks|blocks|becomes blocked|deals combat damage to a player), (.+)$/', 'readCreatureInCombat'],
         ['/^Whenever a creature (?:attacks you|an opponent controls attacks), (.+)$/', 'opponent_creature_attacks'],
@@ -184,6 +198,30 @@ trait TriggerText
         ['/^Whenever one or more \+1\/\+1 counters are put on another creature you control, (.+)$/', 'counters_put_creature', ['not' => 'it|its|that creature|that many', 'extra' => ['objectKind' => 'creature', 'other' => true]]],
         ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
         ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
+        ['/^When (you control .+?), (.+)$/', 'readState'],
+        ['/^Whenever day becomes night or night becomes day, (.+)$/', 'day_night'],
+        // Cards moving to and from a graveyard; see Game::moveTo() and Game::removeFromZone().
+        ['/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? leaves? your graveyard, (.+)$/', 'left_graveyard_yours', ['not' => self::THEM.'|that card|those cards', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
+        ["/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? (?:is|are) put into (your|an opponent's) graveyard from anywhere, (.+)$/", [3, ['your' => 'card_to_graveyard_yours', 'an opponent\'s' => 'card_to_graveyard_opponent']], ['not' => self::THEM.'|that card|those cards|that player', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
+        // "One or more": the first of them, while the others wait with it.
+        ['/^Whenever one or more (other )?([A-Z][a-z]+) you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['not' => self::THEM, 'subtype' => 2, 'extra' => ['objectKind' => '$2', 'batch' => true, 'other' => '?$1']]],
+        ['/^Whenever one or more (?:other )?(?!Zz)([A-Z][a-z]+) you control die, (.+)$/', 'creature_dies_other', ['not' => self::THEM, 'on' => 'noncreature', 'subtype' => 1, 'extra' => ['subtype' => '$1', 'batch' => true, 'other' => true]]],
+        ['/^Whenever one or more (other )?([A-Z][a-z]+) you control (?:die|are put into a graveyard from the battlefield), (.+)$/', 'permanent_to_graveyard_yours', ['not' => self::THEM, 'subtype' => 2, 'extra' => ['objectKind' => '$2', 'batch' => true, 'other' => '?$1']]],
+        ['/^Whenever one or more (other )?([A-Z][a-z]+) you control leave the battlefield, (.+)$/', 'permanent_leaves_yours', ['not' => self::THEM, 'subtype' => 2, 'extra' => ['objectKind' => '$2', 'batch' => true, 'other' => '?$1']]],
+        ['/^Whenever one or more (?:other )?(nontoken )?creatures die, (.+)$/', 'creature_dies_other', ['not' => self::THEM, 'on' => 'noncreature', 'extra' => ['anyController' => true, 'batch' => true, 'nontoken' => '?$1']]],
+        ['/^Whenever one or more other (nontoken )?creatures die, (.+)$/', 'creature_dies_other', ['not' => self::THEM, 'extra' => ['anyController' => true, 'batch' => true, 'nontoken' => '?$1']]],
+        ['/^Whenever one or more ([A-Z][a-z]+) you control deal combat damage to a player, (.+)$/', 'creature_combat_damage', ['not' => self::THEM.'|that player', 'subtype' => 1, 'extra' => ['subtype' => '$1', 'batch' => true]]],
+        ['/^Whenever you (sacrifice|discard) one or more (other )?([A-Z][a-z]+)( cards)?, (.+)$/', [1, ['sacrifice' => 'you_sacrifice', 'discard' => 'you_discard_kind']], ['not' => self::THEM.'|that many', 'subtype' => 3, 'extra' => ['objectKind' => '$3', 'batch' => true, 'other' => '?$2']]],
+        ['/^When you sacrifice CARDNAME, (.+)$/', 'sacrificed'],
+        ['/^Whenever you get one or more \{E\}, (.+)$/', 'you_get_energy'],
+        // Damage outside combat, or any; see Game::dealDamage().
+        ['/^Whenever a source you control deals noncombat damage to an opponent, (.+)$/', 'your_source_noncombat_damages_opponent', ['not' => 'it|that source', 'player' => true]],
+        ['/^Whenever (an opponent is|one or more opponents are) dealt (noncombat )?damage, (.+)$/', [2, ['' => 'opponent_dealt_damage', 'noncombat ' => 'opponent_dealt_noncombat_damage']], ['not' => 'they', 'player' => true]],
+        ["/^Whenever you're dealt damage, (.+)$/", 'you_dealt_damage'],
+        ['/^Whenever (a|another) (creature|[A-Z][a-z]+) (you control|an opponent controls) is dealt damage, (.+)$/', [3, ['you control' => 'yours_dealt_damage', 'an opponent controls' => 'opponents_dealt_damage']], ['extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
+        // Whoever controls it.
+        ['/^Whenever a (creature|[A-Z][a-z]+) attacks, (.+)$/', 'any_creature_attacks', ['extra' => ['objectKind' => '$1']]],
+        ['/^Whenever (an?|another) (creature|permanent|artifact|land|[A-Z][a-z]+) you control becomes untapped, (.+)$/', 'permanent_becomes_untapped', ['extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
         // Once, however many; see Game::combatDamage() and Game::declareAttackers().
         ['/^Whenever one or more creatures you control deal combat damage to a player, (.+)$/', 'you_combat_damage_batch', ['not' => 'they|those creatures|that player']],
         ['/^Whenever one or more creatures (?|you control with power (\w+) or greater|with power (\w+) or greater you control) attack, (.+)$/', 'you_attack_strongest', ['not' => self::THEM, 'number' => 1, 'extra' => ['minPower' => '#1']]],
@@ -232,6 +270,7 @@ trait TriggerText
         ['/^Whenever a player casts (?|an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored|[A-Z][a-z]+) spell|a spell with (mana value \d+ or (?:greater|less))), (.+)$/', 'any_cast_kind', ['not' => 'that player|its controller|that spell|it', 'extra' => ['objectKind' => '$1']]],
         // Kor Firewalker, the Crystal Rods.
         ['/^Whenever a player casts an? (white|blue|black|red|green) spell, (.+)$/', [1, ['white' => 'any_cast_color_W', 'blue' => 'any_cast_color_U', 'black' => 'any_cast_color_B', 'red' => 'any_cast_color_R', 'green' => 'any_cast_color_G']], ['reword' => ['/^you may gain (\w+) life\.?$/', 'you gain $1 life.']]],
+        ['/^Whenever a player casts their second spell each turn, (.+)$/', '', ['not' => 'that player|they|it|that spell', 'whole' => ['second_spell', 'opponent_second_spell']]],
         ['/^Whenever you draw a card, (.+)$/', 'you_draw'],
         ['/^Whenever you draw your second card each turn, (.+)$/', 'second_draw'],
         ['/^Whenever you create an? (?:(creature|artifact|[A-Z][a-z]+) )?tokens?, (.+)$/', 'you_create_token', ['not' => 'it|that token|they|those tokens', 'extra' => ['objectKind' => '$1']]],
@@ -248,8 +287,11 @@ trait TriggerText
         ['/^(?:Heroic — )?Whenever you cast a spell that targets CARDNAME, (.+)$/u', 'heroic'],
         // Once for each such spell, however many creatures it targets.
         ["/^Whenever you cast an? (?:(instant or sorcery|noncreature|creature) )?spell that targets (?:a|one or more) creatures? (you control|an opponent controls|your opponents control|you don't control), (.+)$/u", [2, ['you control' => 'heroic_any', 'an opponent controls' => 'cast_targets_opponent_creature', 'your opponents control' => 'cast_targets_opponent_creature', 'you don\'t control' => 'cast_targets_opponent_creature']], ['not' => 'it|its|that creature|that spell|those creatures', 'extra' => ['objectKind' => '$1']]],
+        ['/^Whenever you cast an? (?:(instant or sorcery|noncreature|creature|[A-Z][a-z]+) )?spell that targets (?:an?|one or more) (creature|permanent|[A-Z][a-z]+)s?, (.+)$/', 'you_cast_kind', ['not' => 'that (?:creature|permanent|land|artifact)', 'extra' => ['objectKind' => '$1', 'spellTargets' => '$2']]],
+        ['/^Whenever you copy an instant or sorcery spell, (.+)$/', 'you_copy_kind', ['extra' => ['objectKind' => 'instant or sorcery']]],
+        ['/^Whenever you cast a (creature )?spell of the chosen (type|color), (.+)$/', 'readCastOfChosen'],
         // The kinds of spell are those of Selector::event().
-        ['/^Whenever (you cast|an opponent casts) a spell that has an X in its mana cost, (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => 'x spell']]],
+        ['/^Whenever (you cast|an opponent casts) a spell (?:that has an X|with \{X\}) in its mana cost, (.+)$/', [1, self::CASTER_KIND], ['extra' => ['objectKind' => 'x spell']]],
         ["/^Whenever you cast a spell during (your|an opponent's) turn, (.+)$/", [1, ['your' => 'cast_spell_your_turn', 'an opponent\'s' => 'cast_spell_opponent_turn']]],
         ["/^Whenever you cast your first spell during each opponent's turn, (.+)$/", 'first_spell_opponent_turn'],
         ['/^Whenever you cast your (first|second|third) spell each turn, (.+)$/', [1, ['first' => 'first_spell', 'second' => 'second_spell', 'third' => 'third_spell']]],
@@ -262,6 +304,7 @@ trait TriggerText
         ['/^Whenever (?:you cast|an opponent casts) an? (?:[A-Z][a-z]+, )*[A-Z][a-z]+,? or [A-Z][a-z]+ spell, (.+)$/', 'readCastOfSubtypes'],
         ['/^Whenever you cast ([^,]+), (.+)$/', [1, self::CASTS]],
         // `When you cast this spell, draw a card.` (rule 603.2): it triggers from the stack and resolves even if the spell is countered.
+        ['/^When you cast CARDNAME, if it was kicked, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)', 'extra' => ['kicked' => true]]],
         ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)']],
     ];
 
@@ -270,10 +313,11 @@ trait TriggerText
      *
      * @param string $line
      * @param array  $result
+     * @param bool   $parts  Whether its event may be said in parts; see {@see EventText}.
      *
      * @return bool
      */
-    private static function triggered(string $line, array &$result): bool
+    private static function triggered(string $line, array &$result, bool $parts = true): bool
     {
         // `Whenever you cast a noncreature spell during an opponent's turn, …`: the same trigger, checked against whose turn it is.
         if (preg_match("/^(Whenever you cast an? (?!spell\b)[\w ]+? spell) during (your|an opponent's) turn, (.+)$/", $line, $m)) {
@@ -312,7 +356,7 @@ trait TriggerText
             $line = (string) preg_replace($from, $to, $line);
         }
 
-        return self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result);
+        return self::triggeredWhole($line, $result) ?? self::triggeredByTable($line, $result) ?: ($parts && self::triggeredInParts($line, $result));
     }
 
     /**
@@ -689,14 +733,13 @@ trait TriggerText
     /** `Whenever a Goblin you control dies, …`: another one, and itself when it is one (a nontoken card). */
     private static function readSubtypeDies(string $line, array $m, array &$result): ?bool
     {
-        if (preg_match('/\b(it|its|that creature)\b/', $m[1]) || ($effects = self::effects($m[1])) === null) {
-            return null;
-        }
         preg_match('/^Whenever (an?|another) (nontoken )?([A-Z][a-z]+) /', $line, $words);
         $nontoken = $words[2] !== '' ? ['nontoken' => true] : [];
-        self::addTriggers($result, $line, ['creature_dies_other'], $effects, ['subtype' => $words[3], 'other' => $words[1] === 'another'] + $nontoken);
+        if (preg_match('/\b(it|its|that creature)\b/', $m[1]) || ! self::triggerBody($line, 'creature_dies_other', $m[1], ['subtype' => $words[3], 'other' => $words[1] === 'another'] + $nontoken, $result)) {
+            return null;
+        }
         if ($words[1] !== 'another' && self::$creature && in_array($words[3], self::$subtypes, true)) {
-            self::addTriggers($result, $line, ['dies'], $effects, $nontoken);
+            $result['triggered'][] = ['event' => 'dies'] + array_diff_key($result['triggered'][array_key_last($result['triggered'])], ['subtype' => 0, 'other' => 0]);
         }
 
         return true;
@@ -798,11 +841,15 @@ trait TriggerText
             $text = (string) preg_replace('/^(?:CARDNAME|it) deals (\w+) damage to defending player\b/', 'CARDNAME deals $1 damage to each opponent', $text);
         }
         $kicked = false;
-        if ($event === 'enters' && ($result['kicker'] !== null && preg_match('/^if it was kicked, (.+)$/', $text, $match)
+        if (in_array($event, ['enters', 'cast_self'], true) && ($result['kicker'] !== null && preg_match('/^if it was kicked, (.+)$/', $text, $match)
             || in_array('bargain', $result['keywords'], true) && preg_match('/^if it was bargained, (.+)$/', $text, $match)
             || isset($result['altCosts']['gift']) && preg_match('/^if the gift was promised, (.+)$/', $text, $match)
             || isset($result['altCosts']['evidence']) && preg_match('/^if evidence was collected, (.+)$/', $text, $match))) {
             [$kicked, $text] = [true, $match[1]];
+        }
+        // `Whenever you cast a noncreature spell, if at least four mana was spent to cast it, …`
+        if (str_contains($event, 'cast_') && $event !== 'cast_self' && preg_match('/^if at least (\w+) mana was spent to cast (?:it|that spell), (.+)$/', $text, $match) && is_int($spent = self::amount($match[1]))) {
+            [$extra['minSpent'], $text] = [$spent, $match[2]];
         }
         [$pay, $text] = self::triggerPayment($event, $text);
         // `you may sacrifice another creature. If you do, you gain life equal to that creature's toughness.`
@@ -811,7 +858,7 @@ trait TriggerText
             $text = (string) preg_replace("/\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\b/", "the sacrificed creature's \$1", $text);
         }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
-        $entering = in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other'], true);
+        $entering = in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage'], true);
         // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
         if (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
             $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));

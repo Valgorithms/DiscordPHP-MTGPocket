@@ -71,6 +71,7 @@ trait ConditionText
         "CARDNAME didn't enter the battlefield this turn" => 'NOT entered_self',
         'CARDNAME is renowned' => 'renowned',
         'CARDNAME is monstrous' => 'monstrous',
+        'you have a full party' => 'full_party',
         "you're the defending player" => 'not_your_turn',
         'no mana was spent to cast CARDNAME' => 'spent_none',
         "an opponent didn't cast a creature spell this turn" => 'NOT happened opp cast - 1 {creature}',
@@ -133,6 +134,7 @@ trait ConditionText
             (bool) preg_match('/^(\w+) or more creatures died this turn$/', $text, $m) => $with('died', $m[1]),
             (bool) preg_match('/^(\w+) or more cards are in your graveyard$/', $text, $m) => $with('graveyard', $m[1]),
             (bool) preg_match('/^creatures you control have total power (\w+) or greater$/', $text, $m) => $with('total_power', $m[1]),
+            (bool) preg_match('/^you attacked with creatures with total power (\w+) or greater this combat$/', $text, $m) => $with('attack_power', $m[1]),
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',

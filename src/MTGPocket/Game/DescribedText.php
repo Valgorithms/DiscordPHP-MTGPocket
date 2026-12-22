@@ -209,9 +209,13 @@ trait DescribedText
                 if ($ability['other'] ?? false) {
                     continue;
                 }
-                // Its own mana value is not known yet.
-                if (str_contains($ability['subtype'], 'mv_')) {
-                    return null;
+                // Its own mana value, power and counters are known only as it dies.
+                if (preg_match('/mv_|pow_|tou_|counter/', $ability['subtype'])) {
+                    if (self::$creature) {
+                        $read['triggered'][] = ['event' => 'dies', 'ownKind' => $ability['subtype']] + array_diff_key($ability, ['subtype' => 0, 'other' => 0]);
+                    }
+
+                    continue;
                 }
                 if (self::isDescribed($card, substr($ability['subtype'], 1, -1))) {
                     $read['triggered'][] = ['event' => 'dies'] + array_diff_key($ability, ['subtype' => 0, 'other' => 0]);
@@ -302,9 +306,10 @@ trait DescribedText
         if ($key === 'all' || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
             return self::inSelector($value, $name, $selector, $live);
         }
-        if (in_array($key, ['subtype', 'objectKind'], true)) {
-            // What left the battlefield is no longer tapped, and is its owner's.
+        if (in_array($key, ['subtype', 'objectKind', 'spellTargets'], true)) {
+            // What left the battlefield is no longer tapped, and is its owner's. Its power and counters are as they were.
             $gone = preg_match('/dies|graveyard|leaves|sacrifice/', $in['event'] ?? '') === 1;
+            $live = $gone && ! str_contains($in['event'], 'to_graveyard') && ! str_starts_with($in['event'], 'card_') ? preg_match('/(?:^|[&|:])(?:tapped|attacking|blocking|enchanted|equipped|modified|kw:)/', $selector) === 1 : $live;
 
             return $value !== $name || $gone && ($live || str_ends_with($selector, '&opp')) ? null : $type;
         }

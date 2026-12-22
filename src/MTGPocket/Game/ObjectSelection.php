@@ -154,8 +154,12 @@ trait ObjectSelection
         }
         $card = $characteristics?->definition ?? $object->definition();
         $creature = $characteristics?->isCreature ?? $card->isCreature();
+        // What has just left the battlefield, as it was there.
+        $gone = $characteristics !== null && $object->zone !== GameObject::BATTLEFIELD;
+        $known = $gone ? $object->lastKnownStatistics[array_key_last($object->lastKnownStatistics)] ?? [] : [];
+        $counters = $gone ? $object->lastKnownDamage[array_key_last($object->lastKnownDamage)]['object']['counters'] ?? [] : $object->counters;
 
-        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source): bool {
+        return Selector::fits(Selector::event($kind), function (string $term) use ($object, $card, $creature, $source, $characteristics, $known, $counters): bool {
             [$name, $value] = explode(':', $term, 2) + [1 => ''];
             $onField = $object->zone === GameObject::BATTLEFIELD;
 
@@ -163,14 +167,18 @@ trait ObjectSelection
                 'creature' => $creature,
                 'you' => $object->controller === $source?->controller,
                 'opp' => $source !== null && $object->controller !== $source->controller,
+                'counter' => $value === 'any' ? array_sum($counters) > 0 : ($counters[$value] ?? 0) > 0,
+                // `a spell of the chosen type`: as the source entered.
+                'chosen_type' => $source?->chosen !== null && (in_array($source->chosen, $card->subtypes, true) || in_array('changeling', $card->keywords, true)),
+                'chosen_color' => $source?->chosen !== null && in_array($source->chosen, $card->colors, true),
                 'kw' => $this->hasKeyword($object, $value),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
                 default => match (Selector::number($term)[0] ?? null) {
                     // X counts on the stack (rule 202.3e).
                     'mv' => Selector::compare($term, $card->cost->manaValue($this->xOnStack($object))),
                     // As printed, or as it is on the battlefield.
-                    'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) $card->power),
-                    'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) $card->toughness),
+                    'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) ($characteristics?->power ?? $known['power'] ?? $card->power)),
+                    'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) ($characteristics?->toughness ?? $known['toughness'] ?? $card->toughness)),
                     default => Selector::cardTerm($card, $term),
                 },
             };
