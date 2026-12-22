@@ -268,6 +268,11 @@ trait AmountText
     /** `creatures you control`, `artifacts your opponents control`, `Goblins on the battlefield`, `land cards in all graveyards`. */
     private static function countOf(string $text): ?string
     {
+        // `cards in your graveyard that have an Adventure`, `cards you own in exile and in your graveyard that …`
+        $text = (string) preg_replace("/ that(?:'s| is) an instant card, a sorcery card, or a card that has an Adventure$/", ' that are instant cards, sorcery cards, and/or have an Adventure', $text);
+        if (preg_match('/^(cards?) (you own in exile and )?in your graveyard( that .+)$/', $text, $m) && ($read = ObjectText::read($m[1].$m[3], true)) !== null && $read['rest'] === '' && ! preg_match(self::LIVE, $read['selector'])) {
+            return ($m[2] === '' ? '' : "exile you {{$read['selector']}} + ")."grave you {{$read['selector']}}";
+        }
         if (str_contains($text, 'exile')) {
             // `instant and sorcery cards you own in exile and in your graveyard`
             if (preg_match('/^(.+?) you own in exile and in your graveyard$/', $text, $m)) {

@@ -31,6 +31,7 @@ namespace MTGPocket\Game;
  *   for what it costs besides, `filter` for which of them, and `most` for how
  *   many of them.
  * - `owner` when each card's owner may play it, not who controls the effect.
+ * - `as`: the one face it can be cast as, its Adventure.
  * - `after`: `exile` when the spell goes there and not to a graveyard.
  * - `else`: where a card goes that was not played, with `now` only.
  *
@@ -189,7 +190,7 @@ trait PlayText
         $there = false;
         $within = function (array $part, ?string &$from, bool &$clear) use (&$within, &$there): array {
             if (($part['type'] ?? null) === 'may_play' && ($part['exiled'] ?? false) && $from === null && $there) {
-                // `… if CARDNAME is in your graveyard …, you may cast it from your graveyard this turn.`
+                // `… if CARDNAME is in your graveyard …, you may cast it from your graveyard this turn.`, `When CARDNAME dies, you may cast it …`
                 return ['itself' => true] + array_diff_key($part, ['exiled' => true]);
             }
             if (($part['type'] ?? null) === 'may_play' && ($part['exiled'] ?? false)) {
@@ -212,7 +213,7 @@ trait PlayText
         };
         foreach (['triggered', 'activated', 'modes'] as $kind) {
             foreach ($read[$kind] as $i => $ability) {
-                [$from, $clear, $there] = [null, true, isset($ability['from'])];
+                [$from, $clear, $there] = [null, true, isset($ability['from']) || ($ability['event'] ?? '') === 'dies'];
                 $read[$kind][$i]['effects'] = $within($ability['effects'] ?? [], $from, $clear);
                 if (! $clear) {
                     $read['unsupported'][] = $ability['text'];
@@ -238,7 +239,7 @@ trait PlayText
     private static function mayPlay(string $text): ?array
     {
         $while = self::playWhile();
-        if (! preg_match("/^(?:(?<first>{$while}), )?(?<who>you|its owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b))?(?: (?<second>{$while}))?"
+        if (! preg_match("/^(?:(?<first>{$while}), )?(?<who>you|its owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b| as an Adventure\\b| {$while}))?(?<as> as an Adventure)?(?: (?<second>{$while}))?"
             ."(?<free> without paying (?:its|their) mana costs?)?(?: by (?:(?<more>[^.]+?) in addition to paying its other costs|(?<else>[^.]+?) rather than paying its mana cost))?(?: (?<third>{$while}))?(?: if (?:(?:(?:that|the) spell's|its) (?<mv>mana value is [^.,]+?)|it's (?<kind>an? [^.,]+? spell|a spell with [^.,]+?)|(?<cond>you control [^.,]+?)))?"
             .'(?<any>,? and (?:mana of any type can be spent|you may spend mana as though it were mana of any (?:color|type)) to cast (?:it|them|that spell|those spells|that card))?(?=$|\.(?: |$)|, )/i', $text, $m)) {
             return null;
@@ -257,7 +258,7 @@ trait PlayText
         foreach ($said === [] ? [] : self::PLAY_WHILE as $words => $lasts) {
             $rule = strcasecmp($words, $said[0]) === 0 ? ['lasts' => $lasts] : $rule;
         }
-        $rule += $what;
+        $rule += $what + (($m['as'] ?? '') !== '' ? ['as' => 'adventure'] : []);
         if ($m['kind'] !== '') {
             // `… if it's an instant or sorcery spell`
             $m['mv'] = $m['kind'];

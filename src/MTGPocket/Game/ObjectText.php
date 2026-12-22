@@ -44,13 +44,13 @@ final class ObjectText
     public const array NONCREATURE_SUBTYPES = [
         'Aura', 'Equipment', 'Vehicle', 'Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Saga', 'Gate', 'Desert', 'Cave', 'Town', 'Sphere',
         'Lesson', 'Class', 'Room', 'Shrine', 'Curse', 'Role', 'Background', 'Case', 'Spacecraft', 'Planet', 'Incubator', 'Powerstone', 'Gold', 'Junk', 'Lander', 'Arcane', 'Fortification',
-        'Contraption', 'Locus', 'Lair', 'Urza', 'Mine', 'Tower', 'Trap', 'Cartouche', 'Rune', 'Siege', 'Attraction', 'Stone',
+        'Contraption', 'Adventure', 'Omen', 'Locus', 'Lair', 'Urza', 'Mine', 'Tower', 'Trap', 'Cartouche', 'Rune', 'Siege', 'Attraction', 'Stone',
     ];
 
     private const array BASIC_LAND_TYPES = ['Forest', 'Island', 'Swamp', 'Mountain', 'Plains'];
 
     /** Capitalized words that are not subtypes. */
-    private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Omen', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
+    private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
 
     private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic';
 
@@ -97,7 +97,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -425,6 +425,9 @@ final class ObjectText
         // `creature card with mutate`, `cards with cycling`: said on the card.
         if (preg_match('/^ with (?:an? )?('.self::SAID.')(?: abilit(?:y|ies))?(?![\w\'-])/', $text, $m)) {
             return [["says:{$m[1]}"], strlen($m[0]), false];
+        }
+        if (preg_match('/^ that are instant cards, sorcery cards, and\/or have an Adventure(?![\w\'-])/', $text, $m)) {
+            return [['instant|sorcery|adventure'], strlen($m[0]), false];
         }
         // `a card that has an Adventure`, `a creature that has a -1/-1 counter on it`
         if (preg_match('/^ that ha(?:s|ve) an Adventure(?![\w\'-])/', $text, $m)) {

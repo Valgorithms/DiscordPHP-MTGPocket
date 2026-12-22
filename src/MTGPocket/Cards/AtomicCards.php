@@ -23,8 +23,11 @@ final class AtomicCards
 {
     private const array KEPT = ['manaCost', 'types', 'supertypes', 'subtypes', 'power', 'toughness', 'loyalty', 'defense', 'text', 'keywords', 'layout', 'colorIdentity'];
 
-    /** Where the second face of a layout goes. */
-    private const array SECOND = ['transform' => 'back', 'modal_dfc' => 'back', 'prepare' => 'prepare', 'split' => 'split'];
+    /**
+     * Where the second face of a layout goes: a back (rule 712), or what a flip card turns into (rule 710); a prepare spell; the
+     * right half of a split card (rule 709), and that of one with aftermath (rule 702.127); an Adventure or Omen (rule 715).
+     */
+    public const array SECOND = ['transform' => 'back', 'modal_dfc' => 'back', 'flip' => 'back', 'prepare' => 'prepare', 'split' => 'split', 'aftermath' => 'aftermath', 'adventure' => 'adventure'];
 
     /**
      * @param string  $name

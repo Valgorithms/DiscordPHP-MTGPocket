@@ -212,7 +212,7 @@ trait ConditionText
             in_array($text, ['defending player has no cards in hand', 'an opponent has no cards in hand'], true) => 'opp_hand_le 0',
             (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) || preg_match('/^your life total is at least (\w+) greater than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
             // `you own a card in exile that has an Adventure`
-            (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''))) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
+            (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''), true)) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
             (bool) preg_match('/^you have (\w+) or more unspent mana$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} pool any",
             (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
             (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
@@ -235,6 +235,8 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME (attacked(?: a (?:battle|planeswalker))?|blocked|attacked or blocked|was dealt damage|dealt damage) this turn$/', $text, $m) => 'self {'.(ObjectText::read("permanent that {$m[1]} this turn", true)['selector'] ?? '').'}',
             $text === 'CARDNAME is untapped' => 'self {not:tapped}',
             $text === 'CARDNAME is not suspected' => 'self {not:suspected}',
+            (bool) preg_match('/^CARDNAME is enchanted by (\w+) or more Auras$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} attached self Aura",
+            (bool) preg_match("/^there are no cards in (your graveyard|your opponents' graveyards)$/", $text, $m) => 'NOT counts 1 grave '.($m[1] === 'your graveyard' ? 'you' : 'opp').' {any}',
             $text === 'CARDNAME is enchanted or equipped' => 'self {enchanted|equipped}',
             (bool) preg_match("/^CARDNAME isn't an? (creature|artifact|enchantment|land)$/", $text, $m) => "NOT self {{$m[1]}}",
             (bool) preg_match('/^CARDNAME has no ([+-]1\/[+-]1|[a-z]+) counters on it$/', $text, $m) => "NOT counters {$m[1]} 1",

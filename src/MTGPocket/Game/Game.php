@@ -1363,7 +1363,7 @@ final class Game
             foreach ($this->landWays($seat, $id) as $how) {
                 $plays[] = ['id' => $id, 'how' => $how];
             }
-            if ($card->flashback !== null) {
+            if ($card->flashback !== null || isset($card->faces['aftermath'])) {
                 foreach (self::castWays($card, true) as $how) {
                     if ($this->canCast($seat, $id, $how)) {
                         $plays[] = ['id' => $id, 'how' => $how];
@@ -1448,8 +1448,11 @@ final class Game
         } else {
             $ways = self::castFaceWays($card, $flashback);
         }
-        // The back of a modal double-faced card, or either door of a Room.
+        // The back of a modal double-faced card, either door of a Room, an Adventure, or a half with aftermath.
         foreach ($card->faces as $face => $other) {
+            if ($face === 'aftermath' && ! $flashback) {
+                continue;
+            }
             foreach ($other->isLand() ? [] : self::castFaceWays($other, $flashback) as $how) {
                 $ways[] = implode(',', array_filter([self::FACES[$face], $how]));
             }
@@ -1779,6 +1782,9 @@ final class Game
         }
         if ($object !== null && ($reason = $this->whyNotFace($object, $options['face'])) !== null) {
             return $reason;
+        }
+        if ($options['face'] === 'aftermath' && ! $options['flashback']) {
+            return "{$object?->name()} can be cast only from your graveyard.";
         }
         // A legendary instant or sorcery (rule 205.4e).
         if ($object !== null && $object->printed()->isLegendary() && ! $object->printed()->isPermanentCard()
@@ -4631,6 +4637,11 @@ final class Game
             $this->moveTo($object, GameObject::EXILE);
             $object->rebound = true;
             $this->log("{$object->name()} is exiled with rebound.");
+
+            return;
+        }
+        if ($resolved && $object->face === 'adventure' && ! ($item['flashback'] ?? false)) {
+            $this->leavesOnAdventure($object, $item['controller']);
 
             return;
         }

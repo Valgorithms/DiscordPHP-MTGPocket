@@ -385,7 +385,7 @@ final class GameObject
     public function battlefieldManaValue(): int
     {
         if (! $this->faceDown && $this->mutations === [] && $this->transformed
-            && ($this->printed()->card['layout'] ?? null) === 'transform' && $this->printed()->back !== null) {
+            && in_array($this->printed()->card['layout'] ?? null, ['transform', 'flip'], true) && $this->printed()->back !== null) {
             return $this->printed()->cost->manaValue();
         }
 
@@ -801,7 +801,7 @@ final class GameObject
         $object->transformed = (bool) ($data['transformed'] ?? false);
         $face = $data['face'] ?? null;
         $doors = $data['doors'] ?? [];
-        if (! in_array($face, [null, 'back', 'left', 'right'], true) || ! in_array($doors, [[], ['left'], ['right'], ['left', 'right']], true)) {
+        if (! in_array($face, [null, ...array_keys(Game::FACES)], true) || ! in_array($doors, [[], ['left'], ['right'], ['left', 'right']], true)) {
             throw new GameException('Invalid saved face.');
         }
         [$object->face, $object->doors] = [$face, $doors];

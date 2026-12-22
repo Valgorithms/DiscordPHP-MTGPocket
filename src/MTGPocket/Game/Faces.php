@@ -15,7 +15,9 @@ namespace MTGPocket\Game;
 
 /**
  * Cards that can be played as something else: the back of a modal
- * double-faced card (rule 712.11), or one door of a Room (rule 709.5).
+ * double-faced card (rule 712.11), one door of a Room (rule 709.5), an
+ * Adventure or Omen (rule 715), or from a graveyard the half of a split card
+ * with aftermath (rule 702.127).
  *
  * The way to play it says which face (see {@see FACES}). While that is worked
  * out, and from then on, {@see GameObject::$face} makes the card that face for
@@ -28,7 +30,7 @@ namespace MTGPocket\Game;
 trait Faces
 {
     /** The part of a way to play a card that says which of {@see CardDefinition::$faces} it is. */
-    public const array FACES = ['back' => 'bk', 'left' => 'dl', 'right' => 'dr'];
+    public const array FACES = ['back' => 'bk', 'left' => 'dl', 'right' => 'dr', 'adventure' => 'av', 'aftermath' => 'am'];
 
     /**
      * A card as it is played a given way.
@@ -79,6 +81,9 @@ trait Faces
         return match (true) {
             $turned !== ($face === 'back') && ($turned || ($object->card['layout'] ?? null) === 'transform') => "{$object->name()} can't be cast that way.",
             $face !== '' && $object->face !== $face => "{$object->name()} has no such face.",
+            // On its Adventure already, it is cast from exile as the other half (rule 715.3d).
+            $face === 'adventure' && array_filter($object->mayPlay, fn (array $rule) => $rule['whole'] ?? false) !== [] => "{$object->name()} was on its Adventure.",
+            in_array($object->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) && ($as = current(array_filter(array_column($object->mayPlay, 'as'), fn (string $as) => $as !== $face))) => "{$object->name()} can be cast from there only as its ".ucfirst($as).'.',
             $face === '' && $object->face === null && $object->printed()->isRoom() => "Choose which door of {$object->name()} to cast.",
             default => null,
         };
@@ -107,6 +112,27 @@ trait Faces
     {
         if ($face !== null && isset($object->printed()->faces[$face])) {
             $face === 'back' ? $object->face = $face : $object->doors = [$face];
+        }
+    }
+
+    /**
+     * What becomes of a card that resolved as its Adventure, or as its Omen: exiled, to be cast as the rest of it, or shuffled into its owner's library.
+     *
+     * @param GameObject $object
+     * @param int        $seat   Who cast it.
+     *
+     * @return void
+     */
+    private function leavesOnAdventure(GameObject $object, int $seat): void
+    {
+        $omen = in_array('Omen', $object->printed()->subtypes, true);
+        $this->moveTo($object, $omen ? GameObject::LIBRARY : GameObject::EXILE);
+        if ($omen) {
+            $this->log("{$object->name()} is shuffled into {$this->players[$object->owner]->name}'s library.");
+            $this->shuffle($object->owner);
+        } elseif ($object->zone === GameObject::EXILE) {
+            $object->mayPlay[] = ['by' => $seat, 'lasts' => 'exiled', 'source' => $object->id, 'incarnation' => $object->incarnation, 'cast' => true, 'whole' => true];
+            $this->log("{$object->name()} is exiled, on an Adventure; {$this->players[$seat]->name} may cast it from there.");
         }
     }
 
