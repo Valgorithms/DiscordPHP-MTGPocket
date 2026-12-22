@@ -129,7 +129,7 @@ trait ManaSources
             // What takes mana off takes off generic mana only, so that comes first.
             $generic = (int) (preg_match('/\{(\d+)\}/', $mana, $m) ? $m[1] : 0);
             $off = min($generic, max(0, -$tax));
-            [$mana, $tax] = [(string) preg_replace(['/\{\d+\}/', '/\{(?!\d+\}|[XC]\})[^}]+\}/'], ['{'.($generic - $off).'}', '{1}'], $mana), $tax < 0 && ! str_contains($mana, '{X}') ? 0 : $tax + $off];
+            [$mana, $tax] = [(string) preg_replace(['/\{\d+\}/', '/\{(?!\d+\}|[XCS]\})[^}]+\}/'], ['{'.($generic - $off).'}', '{1}'], $mana), $tax < 0 && ! str_contains($mana, '{X}') ? 0 : $tax + $off];
         }
         if ($life > 0 && $this->lifeIsFixed($seat)) {
             return null;
@@ -141,7 +141,7 @@ trait ManaSources
             $ways = [array_diff_key($source, ['alts' => true]), ...$source['alts'] ?? []];
             $ways = self::mergedWays(array_values(array_filter($ways, fn (array $way) => $this->maySpend($way['only'] ?? null, $this->objects[$id]))));
             if ($ways !== []) {
-                $sources[$id] = $ways;
+                $sources[$id] = self::isSnow($this->objects[$id]) ? array_map(fn (array $way) => ['snow' => true] + (isset($way['filterAs']) ? ['filterAs' => ['snow' => true] + $way['filterAs']] : []) + $way, $ways) : $ways;
             }
         }
         if ($convoke) {
@@ -159,7 +159,8 @@ trait ManaSources
             }
         }
         $limits = fn (array $mana): bool => $this->maySpend($mana['only'], $this->objects[$mana['source']] ?? null);
-        $pool = $player->manaPool->usable($limits);
+        $snow = fn (array $mana): bool => isset($this->objects[$mana['source']]) && self::isSnow($this->objects[$mana['source']]);
+        $pool = $player->manaPool->usable($limits, $snow);
         // The most mana there could be, so that what cannot be paid is known at once.
         $most = $pool->total() + array_sum(array_map(fn (array $ways) => max(array_map(fn (array $way) => max($way['count'], count($way['fixed'] ?? []), $way['filterAs']['count'] ?? ($way['filter'] ?? false ? 1 : 0)), $ways)), $sources));
         foreach (ManaCost::parse($mana)->payments($x) as $payment) {
@@ -179,7 +180,7 @@ trait ManaSources
                 if ($total > 0 && $total > $player->life || array_sum(array_column($chosen, 'energy')) > $player->energy) {
                     continue;
                 }
-                [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits);
+                [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits, $plan['snow'], $snow);
                 $riders = [];
                 foreach ([...array_map(fn (int $id) => [$chosen[$id]['riders'] ?? [], $id], array_keys($chosen)), ...array_map(fn (int $index) => [$player->manaPool->limited()[$index]['riders'], $player->manaPool->limited()[$index]['source']], array_keys($plan['limited']))] as [$all, $id]) {
                     foreach ($all as $rider) {
@@ -203,6 +204,12 @@ trait ManaSources
         return null;
     }
 
+    /** Whether what a permanent makes is snow mana, for {S}. */
+    private static function isSnow(GameObject $object): bool
+    {
+        return in_array('Snow', $object->definition()->supertypes, true);
+    }
+
     /** What a permanent's mana is from, for `mana from a Treasure was spent to cast it`; see GameObject::MANA_FROM. */
     private static function makesManaAs(GameObject $object): string
     {
@@ -212,7 +219,7 @@ trait ManaSources
             GameObject::MANA_FROM['treasure'] => in_array('Treasure', $is->subtypes, true),
             GameObject::MANA_FROM['cave'] => in_array('Cave', $is->subtypes, true),
             GameObject::MANA_FROM['creature'] => $is->isCreature(),
-            GameObject::MANA_FROM['snow'] => in_array('Snow', $is->supertypes, true),
+            GameObject::MANA_FROM['snow'] => self::isSnow($object),
         ])));
     }
 
@@ -604,12 +611,13 @@ trait ManaSources
             $types = array_values(array_unique(array_merge(...$fixed)));
             // Each as often as it is made: that is what is tapped for, before anything else adds to it.
             $fixed = array_merge(...array_fill(0, $taps['times'], $fixed));
+            $own = count($fixed);
             foreach ($taps['adds'] as ['if' => $if, 'adds' => $more]) {
                 if ($if === null || in_array($if, $types, true)) {
                     $fixed[] = $more === 'same' ? $types : $more;
                 }
             }
-            $ways[] = ['fixed' => $fixed, 'count' => count($fixed), 'colors' => array_values(array_unique(array_merge(...$fixed)))] + array_diff_key($ability, ['same' => true]);
+            $ways[] = ['own' => $own, 'fixed' => $fixed, 'count' => count($fixed), 'colors' => array_values(array_unique(array_merge(...$fixed)))] + array_diff_key($ability, ['same' => true]);
         }
 
         return $ways;

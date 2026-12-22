@@ -21,7 +21,8 @@ namespace MTGPocket\Game\Mana;
  * has two (`{U/B}` is one blue or one black, `{2/W}` is two generic or one
  * white) and a Phyrexian one can be paid with 2 life instead (`{W/P}`).
  * `{X}` is generic mana chosen when the spell is cast. Snow mana `{S}` is
- * paid as generic until snow permanents are tracked.
+ * one mana of any type that a snow permanent made (rule 107.4h), and is
+ * paid as `S`.
  *
  * @since 0.3.0
  */
@@ -33,6 +34,9 @@ final class ManaCost implements \Stringable
      * @var string[]
      */
     public const array TYPES = ['W', 'U', 'B', 'R', 'G', 'C'];
+
+    /** Not a type of mana, but where it is from. */
+    public const string SNOW = 'S';
 
     /**
      * @param string[]                     $symbols As printed, without braces.
@@ -100,8 +104,8 @@ final class ManaCost implements \Stringable
         if (ctype_digit($symbol)) {
             return [['generic' => (int) $symbol]];
         }
-        if ($symbol === 'S') {
-            return [['generic' => 1]];
+        if ($symbol === self::SNOW) {
+            return [[self::SNOW => 1]];
         }
         if (in_array($symbol, self::TYPES, true)) {
             return [[$symbol => 1]];
@@ -176,7 +180,7 @@ final class ManaCost implements \Stringable
 
     /**
      * Every way to pay the cost, cheapest in life first: each is the mana
-     * of each type it takes (`generic` for any type) and the life it takes.
+     * of each type it takes (`generic` for any type, `S` for any type from a snow source) and the life it takes.
      *
      * @param int $x       The value of X.
      * @param int $maxWays Stop after this many ways; costs with many hybrid symbols have very many.

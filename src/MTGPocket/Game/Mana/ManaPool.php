@@ -28,9 +28,12 @@ final class ManaPool
 
     /**
      * @var array<int, array{type: string, amount: int, only: string[]|null, riders: array[], source: int, stays: bool}>
-     *      Mana that can only be spent on some things, does something to the spell it is spent on, or does not go away as a step ends.
+     *      Mana that can only be spent on some things, does something to the spell it is spent on, is from a snow source, or does not go away as a step ends.
      */
     private array $limited = [];
+
+    /** @var array<string, int> How much of each type a snow source made, in what {@see usable()} says can be spent. */
+    private array $snow = [];
 
     /**
      * @param array<string, int> $mana
@@ -120,20 +123,30 @@ final class ManaPool
     /**
      * The mana here that can be spent on something.
      *
-     * @param callable(array): bool $fits Whether limited mana can.
+     * @param callable(array): bool      $fits Whether limited mana can.
+     * @param callable(array): bool|null $snow Whether that is from a snow source.
      *
      * @return self
      */
-    public function usable(callable $fits): self
+    public function usable(callable $fits, ?callable $snow = null): self
     {
         $usable = new self($this->mana);
         foreach ($this->limited as $mana) {
             if ($fits($mana)) {
                 $usable->add($mana['type'], $mana['amount']);
+                if ($snow !== null && $snow($mana)) {
+                    $usable->snow[$mana['type']] = $usable->snow($mana['type']) + $mana['amount'];
+                }
             }
         }
 
         return $usable;
+    }
+
+    /** How much mana of a type is from a snow source, of what {@see usable()} found. */
+    public function snow(string $type): int
+    {
+        return $this->snow[$type] ?? 0;
     }
 
     /**
@@ -141,16 +154,26 @@ final class ManaPool
      *
      * @param array<string, int>    $amounts
      * @param callable(array): bool $fits
+     * @param array<string, int>    $snow    How much of each type has to be from a snow source.
+     * @param callable|null         $isSnow  Whether limited mana is.
      *
      * @return array{0: array<string, int>, 1: array<int, int>} From the rest, and from the limited by index.
      */
-    public function split(array $amounts, callable $fits): array
+    public function split(array $amounts, callable $fits, array $snow = [], ?callable $isSnow = null): array
     {
         $limited = [];
-        foreach ($this->limited as $index => $mana) {
-            $taken = min($mana['amount'], $amounts[$mana['type']] ?? 0);
-            if ($taken > 0 && $fits($mana)) {
+        foreach ($snow === [] || $isSnow === null ? [] : $this->limited as $index => $mana) {
+            $taken = min($mana['amount'], $snow[$mana['type']] ?? 0);
+            if ($taken > 0 && $isSnow($mana) && $fits($mana)) {
                 $limited[$index] = $taken;
+                $amounts[$mana['type']] -= $taken;
+                $snow[$mana['type']] -= $taken;
+            }
+        }
+        foreach ($this->limited as $index => $mana) {
+            $taken = min($mana['amount'] - ($limited[$index] ?? 0), $amounts[$mana['type']] ?? 0);
+            if ($taken > 0 && $fits($mana)) {
+                $limited[$index] = ($limited[$index] ?? 0) + $taken;
                 $amounts[$mana['type']] -= $taken;
             }
         }
