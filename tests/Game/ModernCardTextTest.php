@@ -1982,9 +1982,7 @@ final class ModernCardTextTest extends GameTestCase
         $land = $game->addCard(0, self::card('Forest'), GameObject::LIBRARY)->id;
         $game->cast(0, $this->put(0, 'Reveal Lands Lite', GameObject::HAND), 0, []);
         $this->resolve();
-        $this->assertContains($land, $game->choiceAwaiting()['eligible']);
-        $this->assertFalse($game->choiceAwaiting()['may']);
-        $game->take(0, $game->choiceAwaiting()['eligible']);
+        $this->assertNull($game->choiceAwaiting(), 'All of them: nothing to choose.');
         $this->assertSame(GameObject::HAND, $this->zone($land));
 
         $this->lands(0, 'Swamp', 2);
@@ -12458,7 +12456,7 @@ final class ModernCardTextTest extends GameTestCase
             $this->assertSame(GameObject::GRAVEYARD, $this->zone($id));
         }
 
-        $this->assertSame('sub:Dwarf|sub:Equipment', self::read("Dáin's Company Lite")->triggered[0]['effects'][0]['filter']);
+        $this->assertSame('sub:Dwarf|changeling|sub:Equipment', self::read("Dáin's Company Lite")->triggered[0]['effects'][0]['acts'][0]['slots'][0]['filter']);
         $dwarf = $game->addCard(0, self::more("Dáin's Company Lite"), GameObject::LIBRARY)->id;
         $company = $this->put(0, "Dáin's Company Lite", GameObject::HAND);
         $this->lands(0, 'Mountain', 1);
@@ -12474,7 +12472,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Island', 2);
         $game->cast(0, $this->put(0, 'Glimpse Lite', GameObject::HAND));
         $this->resolve();
-        $this->assertSame(0, $game->choiceAwaiting()['take']);
+        $this->assertSame([3, true], [$game->choiceAwaiting()['take'], $game->choiceAwaiting()['may']], 'Their order can be chosen.');
         $game->take(0, []);
         $this->assertContains($top[2], $game->players[0]->hand, 'They stay on top, and then it draws one.');
         $this->assertSame(array_slice($top, 0, 2), array_slice($library, -2));

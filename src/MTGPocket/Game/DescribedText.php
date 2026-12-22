@@ -279,10 +279,12 @@ trait DescribedText
     {
         $clear = true;
         $within = function (array $part, ?string $about, bool $x, bool $many, bool $itself) use (&$clear): array {
+            // `Look at the top X cards of your library, where X is …`: what X is there, too.
+            $x = $x || preg_match('/"type":"top","how":"\w+","(?:count":|until":\{[^{}]*"count":)\{"xIs"/', (string) json_encode($part)) === 1;
             $gives = preg_match('/"fodder"|"do":"sacrifice"|"cost":"sacrifice |"additionalCost":"/', (string) json_encode($part)) === 1;
             array_walk_recursive($part, function (&$value) use (&$clear, $about, $x, $many, $itself, $gives): void {
                 $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $about, $x, $many, $itself, $gives): string {
-                    $count = str_replace('lesser ', $about === null ? 'self ' : 'event ', $count);
+                    $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))
                         && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! str_contains($count, 'sacrificed '));
 

@@ -53,9 +53,16 @@ trait SearchText
      */
     private static function foundCards(string $text): string
     {
+        if (! str_contains($text, 'search') && ! str_contains($text, 'the top')) {
+            return $text;
+        }
         [$before, $search] = preg_split('/(?=\bsearch(?:es)? )/', $text, 2) + [1 => ''];
 
-        return $before.preg_replace('/\b(reveals?|puts?|exiles?|attach) (?:it|them|that card|those cards)\b/i', '$1 the card', $search);
+        $text = $before.preg_replace('/\b(reveals?|puts?|exiles?|attach) (?:it|them|that card|those cards)\b/i', '$1 the card', $search);
+        // The top cards of a library, too; see TopText.
+        [$before, $top] = preg_split('/(?=\b(?:look(?:s)? at|reveals?|exiles?) (?:the top|cards from the top|that many cards from the top)\b)/i', $text, 2) + [1 => ''];
+
+        return $before.preg_replace(['/\b(reveals?|puts?|exiles?|play|cast) (?:it|them|that card|those cards)\b/i', '/\bif it\'s\b/i', '/\bif (?:it|that card) shares\b/i'], ['$1 the card', 'If the card is', 'If that card shares'], $top);
     }
 
     /**

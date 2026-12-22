@@ -67,6 +67,7 @@ final class TextParser
     use ManaText;
     use OutcomeText;
     use SearchText;
+    use TopText;
     use TokenText;
     use TriggerText;
 
@@ -914,17 +915,6 @@ final class TextParser
 
                 continue;
             }
-            if (($look = self::look($line)) === null && preg_match('/^(.+?\.)\s+((?:Look at|Reveal) the top .*)$/s', $line, $split)
-                && ($later = self::look($split[2])) !== null && ($before = self::effects($split[1])) !== null) {
-                array_push($result['effects'], ...$before);
-                $look = $later;
-            }
-            if ($look !== null) {
-                [$result['effects'][], $line] = $look;
-                if ($line === '') {
-                    continue;
-                }
-            }
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
             if (str_starts_with($line, 'When the creature CARDNAME haunts dies, ') && self::triggered($line, $result)) {
                 continue;
@@ -1013,7 +1003,7 @@ final class TextParser
                     // The spell goes to exile instead of its owner's graveyard as it finishes resolving.
                     $result['effects'][] = ['type' => 'exile_spell'];
                 } elseif (! self::kickedSentence($sentence, $result) && ! self::modifies($sentence, $result['effects'])) {
-                    $effects = self::sentenceEffects($sentence);
+                    $effects = self::isAboutTop($sentence, $result['effects']) ? null : self::sentenceEffects($sentence);
                     // `Return those cards to the battlefield … at the beginning of the next end step.`, after what an earlier line exiled.
                     if ($effects === null && ($later = self::laterAmong($sentences, $at)) !== null && ! (end($later[0])['self'] ?? false)
                         && ($whole = self::withLater($result['effects'], $later[0], $sentence)) !== null) {
@@ -1336,7 +1326,7 @@ final class TextParser
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 
-        return self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== '')));
+        return self::topTogether(self::searchesTogether(array_values(array_filter(array_map(fn ($s) => trim($s, " .\t"), preg_split('/(?<=\.)\s+/', $line)), fn ($s) => $s !== ''))));
     }
 
     /**
@@ -3248,20 +3238,6 @@ final class TextParser
             return $before === null ? null : [...$before, $impulse];
         }
         $effects = [];
-        // `Stress Dream deals 5 damage … Look at the top two cards …`: the sentences before the look, then the look.
-        if (preg_match('/^(.+?\.)\s+((?:Look at|Reveal) the top .*)$/s', trim($text), $split) && self::look($split[2]) !== null) {
-            $before = self::effects($split[1]);
-            if ($before === null) {
-                return null;
-            }
-            [$effects, $text] = [$before, $split[2]];
-        }
-        if (($look = self::look($text)) !== null) {
-            [$effects[], $text] = $look;
-            if ($text === '') {
-                return $effects;
-            }
-        }
         if (($reveal = self::revealDiscard($text)) !== null) {
             [$effects[], $text] = $reveal;
             if ($text === '') {
@@ -3277,6 +3253,9 @@ final class TextParser
             // `Whenever CARDNAME attacks, prevent all damage that would be dealt to it this turn.`: with nothing else it could be.
             if (preg_match('/^(prevent .+ (?:to|by) )it\b(.*)$/i', $sentence, $it) && array_filter($effects, fn (array $effect) => isset($effect['target'])) === []) {
                 $sentence = "{$it[1]}CARDNAME{$it[2]}";
+            }
+            if (self::isAboutTop($sentence, $effects)) {
+                return null;
             }
             // In an ability, "it" at the start means the card itself: "When CARDNAME enters, it deals 4 damage …".
             $found = self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $sentence));
@@ -3313,85 +3292,6 @@ final class TextParser
     }
 
     /**
-     * `Look at the top four cards of your library. Put one of them into
-     * your hand and the rest on the bottom of your library in any order.`,
-     * `… You may reveal a creature or land card from among them and put it
-     * into your hand. Put the rest …`, `Reveal the top five cards …`, or
-     * `… then put them back in any order.`
-     *
-     * @param string $text
-     *
-     * @return array|null
-     */
-    private static function look(string $text): ?array
-    {
-        if (! preg_match('/^(Look at|Reveal) the top (\w+) cards of your library(, where X is the number of lands you control)?(.*)$/s', ucfirst(trim($text)), $head) || (! is_int($n = self::amount($head[2])) && $n !== 'X') || $n === 0) {
-            return null;
-        }
-        if ($head[3] !== '') {
-            if ($n !== 'X') {
-                return null;
-            }
-            $n = 'lands';
-        }
-        $head[3] = $head[4];
-        // `Put up to two creature cards with mana value 3 or less from among them onto the battlefield.` (Collected Company)
-        $mv = null;
-        if (preg_match('/^(\. (?:You may put|Put) (?:an?|up to \w+) .+?) cards? with mana value (\d+) or (less|greater)( from among them.*)$/s', $head[3], $w)) {
-            [$head[3], $mv] = [$w[1].' cards'.$w[4], 'mv_'.($w[3] === 'less' ? 'le' : 'ge').'_'.$w[2]];
-        }
-        $head[3] = (string) preg_replace('/^\. Put (up to \w+) /', '. You may put $1 ', $head[3]);
-        $where = '(on the bottom of your library(?: in (?:a random|any) order)?|into your graveyard)';
-        $to = '(into your hand|onto the battlefield tapped|onto the battlefield)';
-        $after = '(?:\.|$)\s*(.*)$/s';
-        $dest = 'hand';
-        if ($head[1] === 'Look at' && preg_match("/^, then put them back in any order{$after}", $head[3], $m)) {
-            [$take, $may, $filter, $rest, $tail] = [0, true, 'any', 'top', $m[1]];
-        } elseif (preg_match("/^\\. Put (up to )?(\\w+)(?: of (?:them|those cards))? into your hand and the (?:rest|other|others) {$where}{$after}", $head[3], $m) && is_int($take = self::amount($m[2]))) {
-            [$may, $filter, $rest, $tail] = [$m[1] !== '', 'any', $m[3], $m[4]];
-        } elseif (preg_match("/^\\. (?:You may (?:reveal|put|choose) (an?|up to \\w+|any number of) (?:(.+?) )?cards? from among them(?: and put (?:it|that card|them|those cards|the revealed cards) {$to}| {$to})?|Put all (.+?) cards revealed this way {$to})(?:\\. (?:Then p|P)ut the rest| and the rest) {$where}{$after}", $head[3], $m)) {
-            if (($m[5] ?? '') !== '') {
-                [$take, $may, $words, $place] = [is_int($n) ? $n : 99, false, $m[5], $m[6]];
-            } else {
-                $take = match (true) {
-                    $m[1] === 'any number of' => is_int($n) ? $n : 99,
-                    str_starts_with($m[1], 'up to') => self::amount(substr($m[1], 6)),
-                    default => 1,
-                };
-                [$may, $words, $place] = [true, $m[2], ($m[3] ?? '') !== '' ? $m[3] : (($m[4] ?? '') !== '' ? $m[4] : 'into your hand')];
-            }
-            if (preg_match('/^(\w+) card and\/or an? (\w+)$/', $words, $pair)) {
-                // `a creature card and/or a land card`: one of each, at most two.
-                [$words, $take] = ["{$pair[1]} or {$pair[2]}", 2];
-            }
-            // `noncreature, nonland permanent`: all of them, not any.
-            $filter = $words === '' ? 'any' : (preg_match('/^non[a-z]+, /', $words) ? self::revealFilter("{$words} cards") : self::cardFilter($words));
-            if ($filter === null || ! is_int($take)) {
-                return null;
-            }
-            if ($mv !== null) {
-                $filter .= "&{$mv}";
-            }
-            [$rest, $tail, $dest] = [$m[7], $m[8], match ($place) {
-                'onto the battlefield tapped' => 'tapped',
-                'onto the battlefield' => 'battlefield',
-                default => 'hand',
-            }];
-        } else {
-            return null;
-        }
-
-        return [[
-            'type' => 'look',
-            'amount' => $n,
-            'take' => $take,
-            'may' => $may,
-            'filter' => $filter,
-            'rest' => $rest === 'top' ? 'top' : (str_starts_with($rest, 'into') ? 'graveyard' : 'bottom'),
-        ] + ($dest === 'hand' ? [] : ['to' => $dest]), trim($tail)];
-    }
-
-    /**
      * `Exile the top two cards of your library. Until the end of your next
      * turn, you may play those cards.`, or `… You may play that card this turn.`
      *
@@ -3405,7 +3305,7 @@ final class TextParser
         if (! preg_match('/^[Ee]xile the top (card|(\w+) cards) of your library\. (.+?)\.?$/', trim($text), $m)) {
             return null;
         }
-        $it = '(?:that card|those cards|them|it|the exiled cards?)';
+        $it = '(?:that card|those cards|them|it|the card|the exiled cards?)';
         $until = match (true) {
             (bool) preg_match("/^(?:Until end of turn, you may play {$it}|You may play {$it} (?:this turn|until end of turn))$/", $m[3]) => 'this',
             (bool) preg_match("/^(?:Until the end of your next turn, you may play {$it}|You may play {$it} until the end of your next turn)$/", $m[3]) => 'next',
@@ -3606,6 +3506,10 @@ final class TextParser
         // `Search your library for up to two Forest cards, put them onto the battlefield tapped, then shuffle.`, after something else or not; see SearchText.
         if (preg_match('/\bsearch(?:es)? /i', $sentence) && self::effect($sentence) === null && ($searching = self::searchEffects($sentence)) !== null) {
             return $searching;
+        }
+        // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe top /i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+            return $top;
         }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
         if (preg_match('/^until end of turn, (?!it becomes a copy)(.+)$/i', $sentence, $m) && ($found = self::sentenceEffects(ucfirst((string) preg_replace('/^it /', 'CARDNAME ', $m[1])).' until end of turn')) !== null) {

@@ -66,6 +66,7 @@ final class Game
     use Copies;
     use WordChoices;
     use Searches;
+    use TopCards;
     use Control;
     use Combat;
     use Happenings;
@@ -4534,9 +4535,8 @@ final class Game
     }
 
     /**
-     * Finishes looking at the top cards of a library: the chosen cards go to
-     * their owner's hand, and the rest go to the bottom in a random order
-     * or into the graveyard. A split land search first selects up to two
+     * Answers which cards of a library are taken: those found by a search
+     * (see {@see Searches}) or among its top cards (see {@see TopCards}). A split land search first selects up to two
      * lands, then chooses which of two enters tapped; the other goes to hand.
      * Then the spell or ability goes on resolving.
      *
@@ -4563,6 +4563,11 @@ final class Game
         }
         if (isset($choice['search'])) {
             $this->takeFound($choice, $ids);
+
+            return;
+        }
+        if (isset($choice['top'])) {
+            $this->takeTop($choice, $ids);
 
             return;
         }
@@ -4602,40 +4607,17 @@ final class Game
 
             return;
         }
-        shuffle($rest);
-        foreach (in_array($choice['rest'], ['top', 'library'], true) ? [] : $rest as $id) {
-            $object = $this->objects[$id];
-            if ($choice['rest'] === 'graveyard') {
-                $this->moveTo($object, GameObject::GRAVEYARD);
-            } else {
-                $this->removeFromZone($object);
-                $object->moveTo(GameObject::LIBRARY);
-                array_unshift($player->library, $id);
-            }
+        // A tutor: the rest stay in the library, which is then shuffled.
+        $found = $ids === [] ? null : $this->objects[$ids[0]]->name();
+        $this->log("{$player->name} searches their library".($found === null ? ' and takes nothing.' : (($choice['reveal'] ?? true) ? ' for '.$found.'.' : '.')), $seat);
+        if ($found !== null && ! ($choice['reveal'] ?? true)) {
+            $this->note("{$player->name} finds {$found}.", $seat);
         }
-        if ($choice['rest'] === 'library') {
-            // A tutor: the rest stay in the library, which is then shuffled.
-            $found = $ids === [] ? null : $this->objects[$ids[0]]->name();
-            $this->log("{$player->name} searches their library".($found === null ? ' and takes nothing.' : (($choice['reveal'] ?? true) ? ' for '.$found.'.' : '.')), $seat);
-            if ($found !== null && ! ($choice['reveal'] ?? true)) {
-                $this->note("{$player->name} finds {$found}.", $seat);
-            }
-            $this->searched($seat, $seat);
-            if ($to === 'top' && $ids !== []) {
-                $player->library = [...array_values(array_diff($player->library, $ids)), ...$ids];
-            }
-            $this->runSteps($choice['resume']['item'], $choice['resume']['steps'], $choice['resume']['self']);
-            $this->settle();
-
-            return;
+        $this->searched($seat, $seat);
+        if ($to === 'top' && $ids !== []) {
+            $player->library = [...array_values(array_diff($player->library, $ids)), ...$ids];
         }
-        $this->log(
-            "{$player->name} looks at the top ".count($choice['cards']).' cards and puts '.($ids === [] ? 'none' : count($ids)).($to === 'hand' ? ' into their hand.' : ' onto the battlefield.'),
-            $seat,
-            'took '.count($ids).'/'.count($choice['cards']),
-        );
-        $resume = $choice['resume'];
-        $this->runSteps($resume['item'], $resume['steps'], $resume['self']);
+        $this->runSteps($choice['resume']['item'], $choice['resume']['steps'], $choice['resume']['self']);
         $this->settle();
     }
 
@@ -10643,7 +10625,7 @@ final class Game
             + (isset($trigger['if']) ? ['if' => (string) $trigger['if']] : [])
             + (array_key_exists('orderId', $trigger) ? ['orderId' => $trigger['orderId']] : [])
             + (($data['wardExecution']['enabled'] ?? false) && array_key_exists('targets', $trigger) ? ['targets' => $trigger['targets']] : []), (array) ($data['pendingTriggers'] ?? [])));
-        $game->pendingChoice = isset($data['pendingChoice']) ? (array) $data['pendingChoice'] : null;
+        $game->pendingChoice = isset($data['pendingChoice']) ? self::newerLook((array) $data['pendingChoice']) : null;
         $game->pendingEntries = array_values((array) ($data['pendingEntries'] ?? []));
         $game->nextChoiceId = (int) ($data['nextChoiceId'] ?? 1);
         self::validateSavedChoice($game, $data, $version);
@@ -10782,6 +10764,11 @@ final class Game
         }
         if (($game->pendingChoice['type'] ?? null) === 'look' && isset($game->pendingChoice['search'])) {
             $game->assertSavedSearch($game->pendingChoice);
+
+            return;
+        }
+        if (($game->pendingChoice['type'] ?? null) === 'look' && isset($game->pendingChoice['top'])) {
+            $game->assertSavedTop($game->pendingChoice);
 
             return;
         }
