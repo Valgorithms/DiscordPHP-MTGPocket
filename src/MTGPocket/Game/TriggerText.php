@@ -62,6 +62,7 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        '/^Whenever you or (a|another) (permanent|creature) you control becomes the target of ([^,]+), /' => 'Whenever you become the target of $3 or $1 $2 you control becomes the target of $3, ',
         '/^(When(?:ever)?) an? ((?:\w+ )?(?:permanent|source|creature)(?: you control)?) other than CARDNAME /' => '$1 another $2 ',
         '/^(Whenever a permanent) owned by another player is put into a graveyard from the battlefield, /' => "$1 is put into an opponent's graveyard from the battlefield, ",
         '/^(Whenever you [^,]+ for the first time) during each of your turns, /' => '$1 each turn during your turn, ',

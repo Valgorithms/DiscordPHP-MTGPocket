@@ -253,6 +253,10 @@ trait HappeningText
             unset($extra['once']);
         }
         $told = $said['player'];
+        // `Whenever CARDNAME becomes the target of a spell, that spell's controller loses 5 life.`
+        if (in_array($event, ['one:targeted', 'did:targeted'], true)) {
+            $does = (string) preg_replace("/\\bthat (?:spell|ability|spell or ability)'s controller\\b/", 'that player', $does);
+        }
         // `Whenever a creature dies, its controller loses 1 life.`
         if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about']) && ! str_contains($does, 'that player')) {
             $about = (string) preg_replace("/\\b(?:its|(?:that|the) (?:creature|permanent|artifact|land|enchantment|spell)'s) controller(?= (?:loses|discards|mills|sacrifices|draws|gains|may)|[.,])/", 'that player', $does);
@@ -281,7 +285,7 @@ trait HappeningText
             [$extra['if'], $does] = [$if, $m[2]];
         }
         if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
-            || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, $told === 'owner' ? 'owner' : (isset($whose) ? 'whose' : true))) === null) {
+            || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whose) ? 'whose' : true))) === null) {
             return false;
         }
         self::addTriggers($result, $line, [$event], $effects, $extra);
@@ -293,7 +297,7 @@ trait HappeningText
      * Effects read with `target player` for the one an event is about.
      *
      * @param array[]     $effects
-     * @param string|true $which   `whose` for whose object it is, `owner` for who owns it, or else whom the event names.
+     * @param string|true $which   `whose` for whose object it is, `owner` for who owns it, `doer` for who did it to it, or else whom the event names.
      *
      * @return array[]|null Null when one could mean someone else.
      */
@@ -494,7 +498,7 @@ trait HappeningText
         }
         if (($m['what'] ?? '') !== '') {
             $how = [...$how, ...self::targetedBy($m['what'], $m['whose'] ?? '')];
-            $player = in_array('theirs', $how, true) ? 'opp' : null;
+            $player = in_array('theirs', $how, true) ? 'opp' : 'doer';
         }
         if (in_array('to:hand', $how, true)) {
             $player = 'owner';

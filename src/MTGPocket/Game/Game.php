@@ -7259,6 +7259,10 @@ final class Game
             }
             $kind = substr($kind, 1);
         }
+        // `target spell or permanent`; see StackText.
+        if (preg_match('/^either\{(.+) \/\/ (.+)\}$/', $kind, $m)) {
+            $kind = str_starts_with($target, 's:') ? "spell{{$m[1]}}" : $m[2];
+        }
         $parts = explode(':', $target);
         switch ($parts[0]) {
             case 'p':

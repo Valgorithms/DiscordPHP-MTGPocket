@@ -398,6 +398,9 @@ trait ConditionText
 
             return $is === null || str_contains($is, '|') && str_contains($is, '&') ? null : substr($is, 0, -1).'&other}';
         }
+        if (preg_match("/^{$it} was under (your|an opponent's) control$/", $text, $m)) {
+            return $m[1] === 'your' ? '{you}' : '{opp}';
+        }
         // `a Human or an Angel`
         $text = (string) preg_replace('/^([^,]*\ban? [A-Z]\w+) or an? (?=[A-Z]\w+$)/', '$1 or ', $text);
         // Said as a description of a permanent that it must fit; `not` for the opposite.

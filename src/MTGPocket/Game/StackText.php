@@ -34,6 +34,8 @@ namespace MTGPocket\Game;
  *   is that: `self`, `player.you`, `player.opp`, `player.any`, or a selector
  *   with `+` for `&`, and `/` between two of these.
  *
+ * `either{SPELLS // PERMANENTS}` is a spell or a permanent, whatever fits its half.
+ *
  * {@see OnStack} finds them.
  *
  * @since 0.15.0
@@ -128,6 +130,85 @@ trait StackText
         }
 
         return 'onstack{'.implode('&', [...$clauses, ...$all]).'}';
+    }
+
+    /**
+     * `target spell`, `up to one other target creature or spell`, `target
+     * spell or nonland permanent an opponent controls` as a target kind.
+     *
+     * @param string $words From `target` or what stands before it to the end.
+     *
+     * @return string|null Null also when no spell is meant.
+     */
+    private static function spellOrPermanent(string $words): ?string
+    {
+        if (! preg_match('/^(up to one )?(other )?target (.*\bspell\b.*)$/i', $words, $m)) {
+            return null;
+        }
+        $some = $m[1] === '' ? '' : '?';
+        if ($m[2] === '' && ($kind = self::onStack($m[3])) !== null) {
+            return $some.$kind;
+        }
+        if (! preg_match("/^(?:spell or (.+?)|(.+?) or spell)( you control| an opponent controls| you don't control)?$/", $m[3], $what)) {
+            return null;
+        }
+        $what += [2 => '', 3 => ''];
+        $words = $what[1].$what[2];
+        // `spell or permanent that's red or green`, `with mana value 1 or greater`: the one and the other.
+        $both = [];
+        if (preg_match("/^(.+?) that(?:'s| is) (white|blue|black|red|green)(?: or (white|blue|black|red|green))?$/", $words, $colors)) {
+            $words = $colors[1];
+            $both[] = implode('|', array_map(fn (string $color) => 'color:'.self::colorLetter($color), array_slice($colors, 2)));
+        }
+        if (($there = self::selectorOf($words)) === null) {
+            return null;
+        }
+        array_push($both, ...array_values(preg_grep('/^(?:not:)?mv_/', explode('&', $there))), ...match ($what[3]) {
+            '' => [],
+            ' you control' => ['you'],
+            default => ['opp'],
+        });
+        $there = array_values(array_unique([...array_diff(explode('&', $there), ['any', ...$both]), ...$both, ...($m[2] === '' ? [] : ['other'])]));
+
+        return $some.'either{'.implode('&', $both ?: ['any']).' // '.implode('&', $there ?: ['permanent']).'}';
+    }
+
+    /**
+     * What is done to a spell, or to a spell or permanent, that takes it from the stack without countering it:
+     * `Return target spell to its owner's hand`, `Exile target spell`, `Put target spell or creature into its owner's library second from the top`.
+     *
+     * @return array|null An effect: `bounce`, `exile`, `airbend` or `tuck`.
+     */
+    private static function offTheStack(string $sentence): ?array
+    {
+        $what = '(?<what>(?:up to one )?(?:other )?target [^.]*?\bspell\b[^.]*?)';
+        if (! preg_match("/^(?:(?<verb>exile|airbend) {$what}|return {$what} to its owner's (?<hand>hand)|put {$what} (?<put>on top of|on the bottom of|into) its owner's library(?: (?<nth>second|third) from the top)?|the owner of {$what} puts it (?<puts>.+))$/iJ", $sentence, $m)
+            || ($kind = self::spellOrPermanent($m['what'])) === null) {
+            return null;
+        }
+        $m += ['verb' => '', 'hand' => '', 'put' => '', 'nth' => '', 'puts' => ''];
+        if ($m['verb'] !== '') {
+            return ['type' => strtolower($m['verb']), 'target' => $kind];
+        }
+        $where = match (true) {
+            $m['hand'] !== '' => [],
+            $m['puts'] !== '' => self::ownersChoice($m['puts']),
+            ($m['put'] === 'into') !== ($m['nth'] !== '') => null,
+            $m['nth'] !== '' => ['nth' => $m['nth'] === 'second' ? 2 : 3],
+            default => ['bottom' => $m['put'] !== 'on top of'],
+        };
+
+        return $where === null ? null : ['type' => $m['hand'] !== '' ? 'bounce' : 'tuck', 'target' => $kind] + $where;
+    }
+
+    /** `on their choice of the top or bottom of their library`, `into their library second from the top or on the bottom`. */
+    private static function ownersChoice(string $where): ?array
+    {
+        return match (true) {
+            preg_match('/^on (?:their choice of )?the top or bottom of their library$/i', $where) === 1 => ['either' => true],
+            preg_match('/^into their library (second|third) from the top or on the bottom$/i', $where, $m) === 1 => ['either' => true, 'nth' => strtolower($m[1]) === 'second' ? 2 : 3],
+            default => null,
+        };
     }
 
     /** What spells `instant or sorcery`, `multicolored instant or sorcery` or `creature` and ` with mana value 2 or less` are, as a selector. */

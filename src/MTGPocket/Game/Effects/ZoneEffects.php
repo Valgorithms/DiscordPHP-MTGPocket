@@ -87,6 +87,11 @@ trait ZoneEffects
 
             return;
         }
+        if (str_starts_with((string) $fx->target, 's:')) {
+            $this->fromTheStack((string) $fx->target, GameObject::EXILE);
+
+            return;
+        }
         // "… until this leaves the battlefield": nothing is exiled if it already has (rule 610.3c).
         if ($fx->effect['until'] ?? false) {
             if ($fx->self === null || $fx->self->zone !== GameObject::BATTLEFIELD || $fx->affected === null) {
@@ -107,11 +112,14 @@ trait ZoneEffects
     private function effectAirbend(EffectContext $fx): void
     {
         // Airbend (TLA): exiled; its owner may cast it for {2} for as long as it remains exiled (see Game::castCost()).
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $this->moveTo($fx->affected, GameObject::EXILE);
-            $fx->affected->exiledBy = 'airbend';
-            $fx->affected->exiledOn = $this->turn;
-            $this->log("{$fx->affected->name()} is airbent.");
+        $object = str_starts_with((string) $fx->target, 's:') ? $this->fromTheStack((string) $fx->target, GameObject::EXILE) : $fx->affected;
+        if ($object !== null && $object->zone === GameObject::BATTLEFIELD) {
+            $this->moveTo($object, GameObject::EXILE);
+        }
+        if ($object !== null && $object->zone === GameObject::EXILE) {
+            $object->exiledBy = 'airbend';
+            $object->exiledOn = $this->turn;
+            $this->log("{$object->name()} is airbent.");
         }
     }
 
@@ -126,7 +134,9 @@ trait ZoneEffects
 
             return;
         }
-        if ($fx->affected !== null) {
+        if (str_starts_with((string) $fx->target, 's:')) {
+            $this->fromTheStack((string) $fx->target, GameObject::HAND);
+        } elseif ($fx->affected !== null) {
             $this->moveTo($fx->affected, GameObject::HAND);
         }
     }
@@ -347,22 +357,31 @@ trait ZoneEffects
     /** `tuck` */
     private function effectTuck(EffectContext $fx): void
     {
-        if ($fx->affected !== null && in_array($fx->affected->zone, [GameObject::BATTLEFIELD, GameObject::GRAVEYARD], true)) {
-            // `… on their choice of the top or bottom of their library`
-            if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said'])) {
-                $this->askForWord($fx->affected->owner, $fx->source, 'end', ['top', 'bottom'], $fx->effect);
-                $this->pendingChoice['aim'] = $fx->target;
+        $spell = str_starts_with((string) $fx->target, 's:') ? $this->stackItem((int) substr((string) $fx->target, 2)) : null;
+        $object = $spell === null ? $fx->affected : $this->objects[$spell['object']];
+        if ($object === null || ! in_array($object->zone, $spell === null ? [GameObject::BATTLEFIELD, GameObject::GRAVEYARD] : [GameObject::STACK], true)) {
+            return;
+        }
+        $nth = $fx->effect['nth'] ?? 1;
+        // `… on their choice of the top or bottom of their library`, `… second from the top or on the bottom`
+        if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said'])) {
+            $this->askForWord($object->owner, $fx->source, 'end', [['top', 'second', 'third'][$nth - 1], 'bottom'], $fx->effect);
+            $this->pendingChoice['aim'] = $fx->target;
 
-                return;
-            }
-            $bottom = ($fx->effect['said'] ?? null) === 'bottom' || ($fx->effect['bottom'] ?? false);
-            $this->moveTo($fx->affected, GameObject::LIBRARY);
-            $library = &$this->players[$fx->affected->owner]->library;
-            if ($bottom && in_array($fx->affected->id, $library, true)) {
-                $library = [$fx->affected->id, ...array_values(array_diff($library, [$fx->affected->id]))];
-            }
-            unset($library);
-            $this->log("{$fx->affected->name()} is put on the ".($bottom ? 'bottom' : 'top')." of {$this->players[$fx->affected->owner]->name}'s library.");
+            return;
+        }
+        $bottom = ($fx->effect['said'] ?? null) === 'bottom' || ($fx->effect['bottom'] ?? false);
+        if ($spell === null) {
+            $this->moveTo($object, GameObject::LIBRARY);
+        } elseif ($this->fromTheStack((string) $fx->target, GameObject::LIBRARY) === null) {
+            return;
+        }
+        $library = $this->players[$object->owner]->library;
+        if ($object->zone === GameObject::LIBRARY && in_array($object->id, $library, true)) {
+            $library = array_values(array_diff($library, [$object->id]));
+            array_splice($library, $bottom ? 0 : max(0, count($library) - $nth + 1), 0, [$object->id]);
+            $this->players[$object->owner]->library = $library;
+            $this->log("{$object->name()} is put ".($bottom ? 'on the bottom of' : ['on the top of', 'second from the top of', 'third from the top of'][$nth - 1])." {$this->players[$object->owner]->name}'s library.");
         }
     }
 

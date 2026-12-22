@@ -285,7 +285,7 @@ trait Happenings
     /**
      * The player `that player` is, in what is being told.
      *
-     * @param string|true $which   `whose` for whose object it is, `owner` for who owns it, or else whom it was done to or who did it.
+     * @param string|true $which   `whose` for whose object it is, `owner` for who owns it, `doer` for who did it, or else whom it was done to or who did it.
      * @param int         $context The object it is about.
      *
      * @return int
@@ -294,6 +294,7 @@ trait Happenings
     {
         return match (true) {
             $which === 'owner' => $this->objects[$context]->owner,
+            $which === 'doer' => $this->told['whose'] ?? $this->told['seat'],
             $which === true && is_int($this->told['to'] ?? null) => $this->told['to'],
             default => $this->told['seat'],
         };
