@@ -33,13 +33,22 @@ trait DamageEffects
             [$fx->amount, $this->players[$fx->controller]->energy] = [$this->players[$fx->controller]->energy, 0];
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
         }
+        // `Target creature you control deals damage equal to its power to …`: that creature, with `amount` times its power.
+        $dealer = $fx->source;
+        if (array_key_exists('with', $fx->effect)) {
+            $dealer = $fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']);
+            if ($dealer?->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($dealer)) {
+                return;
+            }
+            $fx->amount = $fx->effect['amount'] * max(0, $this->power($dealer));
+        }
         $each = $fx->effect['each'] ?? null;
-        $hits = isset($fx->effect['all']) ? array_map(fn (GameObject $o) => "o:{$o->id}", $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source)) : match ($each) {
+        $hits = isset($fx->effect['all']) ? array_map(fn (GameObject $o) => "o:{$o->id}", $this->selected(Selector::group($fx->effect['all']), $fx->controller, $dealer)) : match ($each) {
             'opponent' => array_map(fn (int $seat) => "p:{$seat}", $fx->opponents),
             'player' => array_map(fn (int $seat) => "p:{$seat}", $this->turnOrderSeats()),
             'creature', 'creature_other', 'creature_without_flying', 'creature_with_flying', 'creature_opponents' => array_map(
                 fn (GameObject $o) => "o:{$o->id}",
-                $this->selected($each === 'creature_other' ? ['and', ['creature', 'other']] : Selector::kind($each), $fx->controller, $fx->source),
+                $this->selected($each === 'creature_other' ? ['and', ['creature', 'other']] : Selector::kind($each), $fx->controller, $dealer),
             ),
             // `… deals 2 damage to each creature blocking it.`
             'blocking_self' => array_map(fn (int $id) => "o:{$id}", array_values(array_filter(array_keys($this->blockers, $fx->source->id, true), fn (int $id) => ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD))),
@@ -55,7 +64,7 @@ trait DamageEffects
             if (($fx->effect['noRegen'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null) {
                 $hurt->shields = 0;
             }
-            $damage[] = [$fx->source, (string) $hit, $fx->amount, false, $fx->source->zone === GameObject::BATTLEFIELD ? $fx->source->controller : $fx->controller, $fx->sourceIncarnation ?? $fx->source->incarnation];
+            $damage[] = $dealer !== $fx->source ? [$dealer, (string) $hit, $fx->amount, false] : [$fx->source, (string) $hit, $fx->amount, false, $fx->source->zone === GameObject::BATTLEFIELD ? $fx->source->controller : $fx->controller, $fx->sourceIncarnation ?? $fx->source->incarnation];
             if (($fx->effect['exileIfDies'] ?? false) && ($hurt = $this->targetObject((string) $hit)) !== null) {
                 $hurt->exileIfDies = $this->turn;
             }

@@ -128,6 +128,15 @@ trait LibraryEffects
 
             return;
         }
+        // `Discard any number of cards`: each says how many.
+        if ($fx->effect['upTo'] ?? false) {
+            $seats = array_values(array_filter($seats, fn (int $seat) => $this->players[$seat]->hand !== []));
+            if ($seats !== [] && $fx->amount > 0) {
+                $this->pendingChoice = ['type' => 'discard', 'seat' => array_shift($seats), 'count' => $fx->amount, 'next' => $seats, 'may' => true, 'upTo' => true];
+            }
+
+            return;
+        }
         $choosing = [];
         foreach ($seats as $seat) {
             // With no more cards than they must discard, there is nothing to choose.
@@ -189,8 +198,24 @@ trait LibraryEffects
     /** `gy_shuffle` */
     private function effectGyShuffle(EffectContext $fx): void
     {
+        if ($fx->effect['hand'] ?? false) {
+            $seats = match ($fx->effect['each'] ?? null) {
+                'player' => $this->turnOrderSeats(),
+                'opponent' => array_values($fx->opponents),
+                default => [$fx->target === null ? $fx->controller : (int) substr($fx->target, 2)],
+            };
+            foreach ($seats as $seat) {
+                foreach ([...$this->players[$seat]->hand, ...$this->players[$seat]->graveyard] as $id) {
+                    $this->moveTo($this->objects[$id], GameObject::LIBRARY);
+                }
+                $this->shuffle($seat);
+                $this->log("{$this->players[$seat]->name} shuffles their hand and graveyard into their library.");
+            }
+
+            return;
+        }
         // The best cards back: highest mana value nonlands first.
-        $seat = (($fx->effect['target'] ?? null) === 'player' || isset($fx->effect['player'])) && $fx->target !== null ? (int) substr($fx->target, 2) : $fx->controller;
+        $seat = (in_array($fx->effect['target'] ?? null, ['player', 'opponent'], true) || isset($fx->effect['player'])) && $fx->target !== null ? (int) substr($fx->target, 2) : $fx->controller;
         $player = $this->players[$seat];
         $cards = $player->graveyard;
         usort($cards, fn (int $a, int $b) => [$this->objects[$a]->printed()->isLand(), $this->objects[$b]->definition()->cost->manaValue()] <=> [$this->objects[$b]->printed()->isLand(), $this->objects[$a]->definition()->cost->manaValue()]);

@@ -50,6 +50,7 @@ namespace MTGPocket\Game;
 final class TextParser
 {
     use AmountText;
+    use CompoundText;
     use DivideText;
     use XText;
     use BecomeText;
@@ -1004,6 +1005,7 @@ final class TextParser
                 [$result['effects'][], $line] = $reveal;
             }
             $sentences = self::sentences($line);
+            $soFar = $result;
             $skipTo = 0;
             foreach ($sentences as $at => $sentence) {
                 if ($at < $skipTo) {
@@ -1036,6 +1038,9 @@ final class TextParser
                     [$pointed, $result['unsupported'][]] = [$before, "{$sentence}."];
                 }
                 $result['effects'] = $pointed;
+            }
+            if (count($result['unsupported']) > count($soFar['unsupported']) && ($whole = self::wholeSpell($line, $sentences)) !== null && ! self::asksFor($whole, 'sacrificed')) {
+                $result = ['effects' => [...$soFar['effects'], ...$whole]] + $soFar;
             }
         }
 
@@ -3315,10 +3320,12 @@ final class TextParser
                 return null;
             }
             // In an ability, "it" at the start means the card itself: "When CARDNAME enters, it deals 4 damage …".
-            $found = self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $sentence));
+            $found = self::byThatOne($sentence, $effects) ?? self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $sentence));
             // `You may return target creature card … to the battlefield. It gains haste.`: with more about the target than the choice holds, choosing it is choosing to.
             if (($found === null || $following && self::isFreeChoice($found[0]) && isset($found[0]['target'])) && preg_match('/^you may ((?:return|exile|tap|untap|destroy) (?:up to one )?(?:another )?target .+)$/i', $sentence, $may)) {
                 $found = self::sentenceEffects(ucfirst($may[1]));
+                // Of two targets, neither is the choice.
+                $found = count(array_column($found ?? [], 'target')) > 1 ? null : $found;
             }
             // `Then create a Food token.`: after what the sentence before does, as always.
             if ($found === null && $effects !== [] && str_starts_with($sentence, 'Then ')) {
@@ -3328,10 +3335,27 @@ final class TextParser
             if ($found === null && ($effects[array_key_last($effects) ?? -1]['self'] ?? false) && ($about = (string) preg_replace(['/^(Then )?(?:it|he|she|they) (?=\w)/i', '/\b(on|from) (?:it|him|her|them)$/'], ['CARDNAME ', '$1 CARDNAME'], $sentence)) !== $sentence) {
                 $found = self::sentenceEffects((string) preg_replace('/^CARDNAME (gain|get|have|become)(?= )/', 'CARDNAME $1s', $about));
             }
+            if ($effects !== []) {
+                $found ??= self::aboutTheirPlayer($sentence, $effects, $sentences[$index - 1] ?? '')
+                    ?? (($many = self::thatManyDone($sentence, $sentences[$index - 1] ?? '')) === null ? null : self::sentenceEffects($many));
+                // `CARDNAME deals 2 damage to any target. CARDNAME deals 1 damage to any other target.`
+                $found ??= str_ends_with($sentence, ' any other target') ? self::sentenceEffects(substr($sentence, 0, -strlen(' any other target')).' any target') : null;
+            }
             if ($found === null) {
+                // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
+                foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
+                    $said = [...array_slice($sentences, 0, $index), $apart, ...array_slice($sentences, $index + 1)];
+                    if (($read = self::effects(implode('. ', $said).'.')) !== null && ! self::losesTrack($text, $read)) {
+                        return $read;
+                    }
+                }
+
                 return null;
             }
+            // `Another target creature gets -2/-0 …`, after a target before it: not that one.
+            $another = preg_match('/^(.*?)\b(?:another|(?:any )?other) target\b/i', $sentence, $m) === 1 && (str_contains($m[1], 'target') || array_column($effects, 'target') !== []);
             array_push($effects, ...$found);
+            $effects = $another ? self::allDifferent($effects) : $effects;
         }
 
         foreach ($effects as $index => $effect) {
@@ -3468,6 +3492,7 @@ final class TextParser
      */
     private static function sentenceEffects(string $sentence): ?array
     {
+        $sentence = (string) preg_replace('/\b([Dd]iscards?) all the cards in (your|their) hand\b/', '$1 $2 hand', $sentence);
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
@@ -3837,7 +3862,7 @@ final class TextParser
         $said = self::bonusFirst($sentence);
 
         return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
-            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::paidX($sentence);
+            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence);
     }
 
     /**
@@ -4867,6 +4892,12 @@ final class TextParser
                 return ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $restriction, 'target' => self::TARGETS[strtolower($m[1])]];
             }
         }
+        // `Each player shuffles their hand and graveyard into their library.`
+        if (preg_match('/^(?:(target player|target opponent|each player|each opponent) shuffles|shuffle) (?:their|your) hand and graveyard into (?:their|your) library$/i', $s, $m)) {
+            $who = strtolower($m[1] ?? '');
+
+            return ['type' => 'gy_shuffle', 'amount' => null, 'hand' => true] + (str_starts_with($who, 'each') ? ['each' => substr($who, 5)] : ($who === '' ? [] : ['target' => self::TARGETS[$who]]));
+        }
         // Memory's Journey: `Target player shuffles up to three target cards from their graveyard into their library.` The caster picks themself.
         if (preg_match('/^(?:target player shuffles|shuffle) up to (\w+) target cards? from (?:their|your) graveyard into (?:their|your) library$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
             return ['type' => 'gy_shuffle', 'amount' => $n];
@@ -5040,6 +5071,15 @@ final class TextParser
         }
         if (preg_match('/^sacrifice (?:it|CARDNAME) at end of combat$/i', $s)) {
             return ['type' => 'sacrifice_end_combat', 'self' => true];
+        }
+        // `Discard up to two cards`, `Target player discards any number of cards`.
+        if (preg_match('/^(?:(target (?:player|opponent)|each (?:player|opponent)) discards|discard) (?:up to (\w+)|any number of) cards$/i', $s, $m) && (($m[2] ?? '') === '' || is_int(self::amount($m[2])))) {
+            return ['type' => 'discard', 'amount' => ($m[2] ?? '') === '' ? self::ANY_NUMBER : self::amount($m[2]), 'upTo' => true]
+                + (($m[1] ?? '') === '' ? [] : (str_starts_with(strtolower($m[1]), 'each') ? ['each' => substr($m[1], 5)] : ['target' => self::TARGETS[strtolower($m[1])]]));
+        }
+        // `Target player discards their hand.`
+        if (preg_match('/^(target (?:player|opponent)|each opponent) discards their hand$/i', $s, $m)) {
+            return ['type' => 'discard', 'amount' => 0, 'all' => true] + (str_starts_with(strtolower($m[1]), 'each') ? ['each' => 'opponent'] : ['target' => self::TARGETS[strtolower($m[1])]]);
         }
         if (preg_match('/^discard (\w+) cards?( at random)?$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
             return ['type' => 'discard', 'amount' => $n] + (isset($m[2]) ? ['random' => true] : []);

@@ -1094,8 +1094,8 @@ final class Game
         $this->expect($seat, 'discard');
         $ids = array_values(array_unique(array_map('intval', $ids)));
         $count = $this->discardCount();
-        if ($ids === [] && ($this->pendingChoice['may'] ?? false)) {
-            $count = 0;
+        if ($ids === [] && ($this->pendingChoice['may'] ?? false) || ($this->pendingChoice['upTo'] ?? false) && count($ids) < $count) {
+            $count = count($ids);
         }
         if (count($ids) !== $count) {
             throw new GameException("Choose exactly {$count} card".($count === 1 ? '' : 's').' to discard.');
@@ -4062,6 +4062,10 @@ final class Game
                     continue;
                 }
                 $target = $previous;
+                $effect = $this->toWhom($effect, $target);
+            } elseif (($effect['with'] ?? null) === 'previous') {
+                // `Target creature you control deals damage equal to its power to each other creature.`
+                $effect['with'] = $previous;
             }
             $steps[] = [$effect, $target];
         }
@@ -4087,10 +4091,36 @@ final class Game
             if (isset($effect['target'])) {
                 $previous = $aim;
             }
-            $steps[] = [$effect, isset($effect['target']) || ($effect['sameTarget'] ?? false) ? $aim : null];
+            $steps[] = [$aim === null ? $effect : $this->toWhom($effect, $aim), isset($effect['target']) || ($effect['sameTarget'] ?? false) ? $aim : null];
         }
 
         return $steps;
+    }
+
+    /**
+     * An effect with the player it is about, when that is whose target an
+     * earlier one had: `Its controller discards a card`. See {@see CompoundText}.
+     *
+     * @param array  $effect
+     * @param string $target That target, before anything is done to it.
+     *
+     * @return array
+     */
+    private function toWhom(array $effect, string $target): array
+    {
+        if (! isset($effect['theirs'])) {
+            return $effect;
+        }
+        $object = $this->objects[(int) (explode(':', $this->objectOf($target))[1] ?? -1)] ?? null;
+        $seat = match (true) {
+            str_starts_with($target, 'p:') => (int) substr($target, 2),
+            $effect['theirs'] === 'owner' => $object?->owner,
+            // Who controls a spell or an ability can be someone else than who controls its source.
+            str_starts_with($target, 's:') => array_column($this->stack, 'controller', 'id')[(int) substr($target, 2)] ?? $object?->controller,
+            default => $object?->controller,
+        };
+
+        return ['thatPlayer' => true, 'player' => $seat] + $effect;
     }
 
     /**
@@ -4682,6 +4712,10 @@ final class Game
         if (($effect['sameTarget'] ?? false) && $target !== null && isset($this->followed[$target])) {
             $target = $this->followed[$target];
         }
+        // `Put target creature card … onto the battlefield …. That creature deals damage equal to its power to …`
+        if (is_string($effect['with'] ?? null) && isset($this->followed[$effect['with']])) {
+            $effect['with'] = $this->followed[$effect['with']];
+        }
         $effect = $this->settled(self::knowingX($effect, $x), $source, $controller, $target, $sourceIncarnation);
         // `Destroy each creature with mana value X or less.`: what a selector counts, as it is now.
         foreach ($effect as $key => $value) {
@@ -5062,7 +5096,7 @@ final class Game
     {
         $kinds = self::targetKindsOf($effects);
         $groups = self::targetGroups($effects);
-        for ($slot = count($targets); $slot > 0 && $targets[$slot - 1] === '-' && $slot < count($kinds) && $groups[$slot] === $groups[$slot - 1] && $kinds[$slot][0] === '?'; $slot++) {
+        for ($slot = count($targets); $slot > 0 && $targets[$slot - 1] === '-' && $slot < count($kinds) && $groups[$slot] === $groups[$slot - 1] && $kinds[$slot] === $kinds[$slot - 1] && $kinds[$slot][0] === '?'; $slot++) {
             $targets[] = '-';
         }
 

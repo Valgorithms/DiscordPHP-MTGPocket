@@ -2122,6 +2122,32 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame([true, true], array_map(fn (int $id) => $match->game->objects[$id]->tapped, $theirs));
     }
 
+    /** As many as the player likes, up to a number, or none. */
+    public function testDiscardingUpToANumberInThePanel(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        [$match] = $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $seat = $match->game->active;
+        $player = $match->game->players[$seat]->id;
+        $spell = 0;
+        $match = $this->modifyGame($match, function (Game $game) use ($seat, &$spell): void {
+            $spell = $game->addCard($seat, ['name' => 'Second Thoughts', 'type' => 'Instant', 'text' => 'Discard up to two cards, then draw that many cards.', 'manaCost' => '{0}'], GameObject::HAND)->id;
+        });
+        [$match] = $panel->run($match->id, $player, 'play', [], [(string) $spell]);
+        while ($match->game->stack !== [] && $match->game->choiceAwaiting() === null) {
+            [$match] = $panel->run($match->id, $match->game->players[$match->game->priority]->id, 'pass');
+        }
+        $hand = $match->game->players[$seat]->hand;
+        $offered = json_encode(MatchMessageBuilder::actions($match, $player));
+        $this->assertStringContainsString('Discard up to 2', $offered);
+        $this->assertStringContainsString("Don't discard", $offered);
+        [$match, $changed] = $panel->run($match->id, $player, 'disc', [], [(string) $hand[0]]);
+        $this->assertTrue($changed);
+        $this->assertSame([count($hand), GameObject::GRAVEYARD], [count($match->game->players[$seat]->hand), $match->game->objects[$hand[0]]->zone]);
+    }
+
     /** `No more` once is enough, and then each one's share is asked for. */
     public function testDamageIsDividedInSteps(): void
     {

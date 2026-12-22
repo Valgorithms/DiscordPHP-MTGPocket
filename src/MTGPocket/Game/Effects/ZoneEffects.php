@@ -30,6 +30,14 @@ trait ZoneEffects
     /** `sacrifice` */
     private function effectSacrifice(EffectContext $fx): void
     {
+        if (isset($fx->effect['all'])) {
+            foreach (array_filter($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source), fn (GameObject $o) => $o->controller === $fx->controller) as $object) {
+                $this->log("{$this->players[$object->controller]->name} sacrifices {$object->name()}.");
+                $this->sacrifice($object);
+            }
+
+            return;
+        }
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && (! ($fx->effect['ifYours'] ?? false) || $fx->affected->controller === $fx->controller)) {
             $this->log("{$this->players[$fx->affected->controller]->name} sacrifices {$fx->affected->name()}.");
             $this->sacrifice($fx->affected);
