@@ -7080,7 +7080,7 @@ final class Game
 
     private function ringTrigger(GameObject $bearer, string $text): void
     {
-        $effects = (new CardDefinition(['name' => 'The Ring', 'type' => 'Sorcery', 'text' => $text]))->spellEffects();
+        $effects = CardDefinition::of(['name' => 'The Ring', 'type' => 'Sorcery', 'text' => $text])->spellEffects();
         $this->pendingTriggers[] = [
             'source' => $bearer->id, 'incarnation' => $bearer->incarnation, 'controller' => $bearer->controller,
             'effects' => $effects, 'kinds' => self::targetKindsOf($effects), 'label' => 'The Ring', 'text' => $text,
@@ -9047,7 +9047,14 @@ final class Game
      */
     public function attachments(GameObject $object): array
     {
-        return array_values(array_filter($this->permanents(), fn (GameObject $attached) => $attached->attachedTo === $object->id && $this->bonusOf($attached) !== null));
+        $attachments = [];
+        foreach ($this->battlefield as $id) {
+            if ($this->objects[$id]->attachedTo === $object->id && $this->bonusOf($this->objects[$id]) !== null) {
+                $attachments[] = $this->objects[$id];
+            }
+        }
+
+        return $attachments;
     }
 
     /**
@@ -9359,6 +9366,10 @@ final class Game
         foreach ($this->battlefield as $id) {
             $source = $this->objects[$id];
             $sourceAnthems = $source->definition()->anthem;
+            // Nearly every permanent; keywords are asked for many times a move.
+            if ($sourceAnthems === []) {
+                continue;
+            }
             if ($withWardOrigins) {
                 foreach ($sourceAnthems as $index => $anthem) {
                     $sourceAnthems[$index]['wardObservationOrigin'] = "{$source->id}:{$source->incarnation}:{$index}";

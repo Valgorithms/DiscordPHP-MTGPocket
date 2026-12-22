@@ -351,6 +351,15 @@ final class TextParser
     /** Whether lines() drops leading ability words, for parse()'s second reading. */
     private static bool $withoutAbilityWords = false;
 
+    /** The most texts remembered of each kind; see {@see remembered()}. */
+    private const int KNOWN = 4000;
+
+    /** @var array{effect: array<string, array|null>, effects: array<string, array|null>} */
+    private static array $known = ['effect' => [], 'effects' => []];
+
+    /** Every target phrase, as one regular expression. */
+    private static ?string $targets = null;
+
     /**
      * Ability words (rule 207.2c), which have no rules meaning: the text after the dash says everything.
      * Not saga chapters, `Solved`, `Max speed` or keywords such as Exhaust, whose dash does mean something.
@@ -2909,6 +2918,35 @@ final class TextParser
      */
     public static function effects(string $text): ?array
     {
+        return self::remembered('effects', $text);
+    }
+
+    /**
+     * What a text reads as. An unread line is read again and again in other
+     * ways, and cards share sentences, so each is only worked out once.
+     *
+     * @param string $as   `effect` or `effects`.
+     * @param string $text
+     *
+     * @return array|null
+     */
+    private static function remembered(string $as, string $text): ?array
+    {
+        if (! array_key_exists($text, self::$known[$as])) {
+            $read = $as === 'effect' ? self::readEffect($text) : self::readEffects($text);
+            // Bounded: the bot runs for weeks.
+            if (count(self::$known[$as]) >= self::KNOWN) {
+                self::$known[$as] = [];
+            }
+            self::$known[$as][$text] = $read;
+        }
+
+        return self::$known[$as][$text];
+    }
+
+    /** Reads a text for {@see effects()}. */
+    private static function readEffects(string $text): ?array
+    {
         if (trim($text) === 'If any source you control would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.') {
             return [['type' => 'double_damage_turn']];
         }
@@ -3393,7 +3431,7 @@ final class TextParser
 
             return $found;
         }
-        $targets = implode('|', array_map(fn ($phrase) => preg_quote($phrase, '/'), array_keys(self::TARGETS)));
+        $targets = self::$targets ??= implode('|', array_map(fn ($phrase) => preg_quote($phrase, '/'), array_keys(self::TARGETS)));
         // Fight (rule 701.14), or one-sided: "… deals damage equal to its power to …". The second effect uses the first one's target too.
         if (preg_match("/^target creature you control (fights|deals damage equal to its power to) ({$targets})$/i", $sentence, $m)
             && in_array($kind = self::TARGETS[strtolower($m[2])], ['creature', 'creature_opponent', 'creature_or_planeswalker', 'creature_or_planeswalker_opponent'], true)
@@ -3842,7 +3880,13 @@ final class TextParser
      */
     public static function effect(string $sentence): ?array
     {
-        $targets = implode('|', array_map(fn ($phrase) => preg_quote($phrase, '/'), array_keys(self::TARGETS)));
+        return self::remembered('effect', $sentence);
+    }
+
+    /** Reads a sentence for {@see effect()}. */
+    private static function readEffect(string $sentence): ?array
+    {
+        $targets = self::$targets ??= implode('|', array_map(fn ($phrase) => preg_quote($phrase, '/'), array_keys(self::TARGETS)));
         $s = $sentence;
 
         // `you may draw a card`, `you may mill two cards`: the game always does.

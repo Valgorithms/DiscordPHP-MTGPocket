@@ -216,10 +216,10 @@ final class GameObject
     public function definition(): CardDefinition
     {
         if ($this->faceDown) {
-            return $this->faceDownDefinition ??= new CardDefinition($this->printed()->faceDownCard());
+            return $this->faceDownDefinition ??= CardDefinition::of($this->printed()->faceDownCard());
         }
         if ($this->mutations !== []) {
-            return $this->mutatedDefinition ??= new CardDefinition($this->mergedCard());
+            return $this->mutatedDefinition ??= CardDefinition::of($this->mergedCard());
         }
         if ($this->transformed && $this->printed()->back !== null) {
             return $this->printed()->back;
@@ -287,7 +287,7 @@ final class GameObject
      */
     public function printed(): CardDefinition
     {
-        return $this->definition ??= new CardDefinition($this->card);
+        return $this->definition ??= CardDefinition::of($this->card);
     }
 
     public function name(): string

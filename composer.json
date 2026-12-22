@@ -44,6 +44,7 @@
         "cs": "php-cs-fixer fix",
         "cs-unsupported": "php-cs-fixer fix --allow-unsupported-php-version yes",
         "unit": "phpunit",
+        "unit-parallel": "php bin/parallel-tests.php",
         "coverage": [
             "XDEBUG_MODE=coverage ./vendor/bin/phpunit --coverage-html coverage --testdox"
         ],
@@ -54,6 +55,7 @@
         "phpacker:bot": "phpacker build --src=bot.php --dest=bin/build/bot",
         "import-cards": "php bin/import-cards.php",
         "card-coverage": "php bin/card-coverage.php",
+        "card-diff": "php bin/card-diff.php",
         "pins": "php bin/refresh-source-pins.php",
         "functional-coverage": "php bin/functional-coverage.php"
     },
@@ -62,13 +64,15 @@
         "cs": "Fix code style with php-cs-fixer (.php-cs-fixer.dist.php).",
         "cs-unsupported": "Run php-cs-fixer on a PHP version it does not support yet.",
         "unit": "Run the PHPUnit suite.",
+        "unit-parallel": "Run the PHPUnit suite several files at a time, printing only failures.",
         "coverage": "Write an HTML coverage report to coverage/ (needs Xdebug).",
         "docs": "Build the class reference into build/ with phpDocumentor (install discord-php/phpdoc-tool into phpdoc-tool/ first).",
         "phpacker": "Build a standalone binary for bot.php (all platforms).",
         "phpacker:bot": "Build a standalone binary for bot.php into bin/build/bot.",
         "import-cards": "Import per-set card pools from the MTGJSON build.",
         "card-coverage": "Report how much card text the rules engine understands.",
-        "pins": "Refresh the SHA-256 source pins in config/coverage-evidence.json after editing a pinned file (--check only reports drift).",
+        "card-diff": "Compare how every real card reads before and after a parser change (needs MTGJSON's AtomicCards.json.gz).",
+        "pins": "Refresh the SHA-256 source pins in config/coverage-evidence.json after editing a pinned file (--check only reports drift; paths pin new files).",
         "functional-coverage": "Build a pinned offline evidence ledger from explicit pool/report paths; does not certify whole cards."
     }
 }

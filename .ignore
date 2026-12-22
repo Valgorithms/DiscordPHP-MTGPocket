@@ -1,0 +1,3 @@
+# Searches skip these: single lines of up to 200 KB. Read them with a JSON tool.
+config/coverage-evidence.json
+config/coverage-recognition-*.json
