@@ -74,6 +74,7 @@ final class Game
     use CastLimits;
     use CommandZone;
     use Dungeons;
+    use Turns;
     use Endowing;
     use Unless;
     use OnStack;
@@ -792,7 +793,7 @@ final class Game
             $this->endBarriers('combat');
             $this->attackers = $this->blockers = $this->extraBlocks = $this->blocked = $this->struckFirst = [];
         }
-        $this->enterStep($this->step->next());
+        $this->enterStep($this->stepAfter());
     }
 
     private function nextTurn(): void
@@ -801,8 +802,7 @@ final class Game
         $this->turn++;
         [$this->happenedBefore, $this->happened] = [$this->happened, []];
         $this->stopWaiting();
-        // The most recently created extra turn is taken first (rule 500.7).
-        $this->active = $this->extraTurns !== [] ? array_shift($this->extraTurns) : $this->opponent($this->active);
+        $this->beginTurn();
         foreach ($this->players as $player) {
             $player->landsPlayed = 0;
         }
@@ -830,6 +830,11 @@ final class Game
 
         switch ($step) {
             case Step::Untap:
+                if ($this->skips('untap step', $this->active)) {
+                    $this->enterStep(Step::Upkeep);
+
+                    return;
+                }
                 $this->updateControl();
                 foreach ($this->players as $player) {
                     $player->lifeMark = $player->life;
@@ -859,6 +864,7 @@ final class Game
 
             case Step::Upkeep:
             case Step::End:
+                $this->upkeeps += (int) ($step === Step::Upkeep);
                 $this->updateControl();
                 // Suspend: a time counter off each of the active player's suspended cards; with the last, it can be cast free this upkeep.
                 foreach ($step === Step::Upkeep ? $this->exile : [] as $id) {
@@ -934,11 +940,19 @@ final class Game
                 foreach ($step === Step::Upkeep ? $this->permanents() : [] as $object) {
                     if ($object->enchantedPlayer === $this->active) {
                         $this->trigger($object, 'enchanted_upkeep', $object->controller);
+                        if ($this->upkeeps === 1) {
+                            $this->trigger($object, 'enchanted_first_upkeep', $object->controller);
+                        }
                     }
                 }
                 break;
 
             case Step::Draw:
+                if ($this->skips('draw step', $this->active)) {
+                    $this->enterStep($this->stepAfter());
+
+                    return;
+                }
                 // The player who plays first skips their first draw (rule 103.8a).
                 // Necrodominance: `Skip your draw step.`
                 if (! ($this->turn === 1 && $this->active === $this->startingPlayer) && array_filter($this->permanents($this->active), fn (GameObject $o) => $this->hasKeyword($o, 'skip your draw step')) === []) {
@@ -952,6 +966,7 @@ final class Game
                 break;
 
             case Step::PrecombatMain:
+                $this->mains++;
                 // After your draw step, each of your Sagas gets a lore counter (rule 714.3b).
                 foreach ($this->permanents($this->active) as $object) {
                     if ($this->keywordAmount($object, 'saga') > 0) {
@@ -973,6 +988,13 @@ final class Game
                 break;
 
             case Step::BeginCombat:
+                if ($this->skips('combat phase', $this->active)) {
+                    $this->step = Step::EndCombat;
+                    $this->enterStep($this->stepAfter());
+
+                    return;
+                }
+                $this->combats++;
                 $this->nowIs('combat');
                 // "At the beginning of combat on your turn, …"
                 foreach ($this->watchers($this->active) as $object) {
@@ -989,9 +1011,18 @@ final class Game
                 break;
 
             case Step::PostcombatMain:
-                // "At the beginning of your second main phase, …"
+                $this->mains++;
+                // "At the beginning of your second main phase, …", "At the beginning of each of your postcombat main phases, …"
                 foreach ($this->watchers($this->active) as $object) {
-                    $this->trigger($object, 'second_main', $object->controller);
+                    if ($this->mains === 2) {
+                        $this->trigger($object, 'second_main', $object->controller);
+                    }
+                    $this->trigger($object, 'postcombat_main', $object->controller);
+                }
+                foreach ($this->permanents() as $object) {
+                    if ($object->enchantedPlayer === $this->active) {
+                        $this->trigger($object, 'enchanted_postcombat', $object->controller);
+                    }
                 }
                 break;
 
@@ -5417,7 +5448,10 @@ final class Game
             'opponent_turn' => $this->active !== $controller,
             'your_upkeep' => $this->active === $controller && $this->step === Step::Upkeep,
             'upkeep' => $this->step === Step::Upkeep,
-            'combat' => in_array($this->step, [Step::BeginCombat, Step::DeclareAttackers, Step::DeclareBlockers, Step::FirstStrikeDamage, Step::CombatDamage, Step::EndCombat], true),
+            'combat' => $this->step->isCombat(),
+            // Of the turn, not of each player; see Turns.
+            'first_combat' => $this->combats === 1 && $this->step->isCombat(),
+            'extra_turn' => $this->extraTurn,
             'before_blockers' => in_array($this->step, [Step::Untap, Step::Upkeep, Step::Draw, Step::PrecombatMain, Step::BeginCombat, Step::DeclareAttackers], true),
             'attacked' => $this->players[$controller]->attackedTurn === $this->turn,
             'crime' => $this->players[$controller]->crimeTurn === $this->turn,
@@ -11059,6 +11093,7 @@ final class Game
             'spellsBefore' => $this->spellsBefore,
             'dayNight' => $this->dayNight,
             'extraTurns' => $this->extraTurns,
+            'turns' => $this->savedTurns(),
             'freerun' => $this->freerun,
             'prevent' => $this->prevent,
             'pacts' => $this->pacts,
@@ -11240,6 +11275,7 @@ final class Game
         $game->spellsBefore = (int) ($data['spellsBefore'] ?? 0);
         $game->dayNight = isset($data['dayNight']) ? (string) $data['dayNight'] : null;
         $game->extraTurns = array_map('intval', (array) ($data['extraTurns'] ?? []));
+        $game->restoreTurns($data['turns'] ?? null);
         $game->freerun = array_map('intval', (array) ($data['freerun'] ?? []));
         $game->prevent = array_map('intval', (array) ($data['prevent'] ?? []));
         $game->pacts = array_values((array) ($data['pacts'] ?? []));

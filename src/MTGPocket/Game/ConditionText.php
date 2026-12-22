@@ -54,6 +54,12 @@ trait ConditionText
         'an opponent is the monarch' => 'monarch opp',
         'there is no monarch' => 'monarch none',
         'you have the initiative' => 'initiative you',
+        "it's the first combat phase of the turn" => 'first_combat',
+        "it's the first combat phase of your turn" => 'first_combat AND your_turn',
+        "it's your main phase" => 'main_phase',
+        "it isn't your main phase" => 'NOT main_phase',
+        "it's your combat phase" => 'combat AND your_turn',
+        "it's an extra turn" => 'extra_turn',
         'an opponent has the initiative' => 'initiative opp',
         // Two players: whoever attacks attacks the other.
         "you or a player you're attacking has the initiative" => 'initiative you OR initiative opp',

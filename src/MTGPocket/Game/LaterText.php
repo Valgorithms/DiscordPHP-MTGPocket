@@ -280,6 +280,8 @@ trait LaterText
             if (! $once && $next > 0) {
                 return null;
             }
+            // `When you next attack this turn, …`: with the first of them.
+            $event = $once && $event === 'you attack' ? 'a creature you control attacks' : $event;
             // `When target creature dies this turn, …`: chosen now.
             $aimed = [];
             if (preg_match('/^(target .+?) (dies|is put into (?:a|your) graveyard|deals|attacks|blocks|becomes) ?(.*)$/', $event, $it)) {
