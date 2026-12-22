@@ -194,8 +194,6 @@ trait TriggerText
         ['/^Whenever (?:an?|another) (?:creature|[A-Z][a-z]+) you control(?: with [a-z0-9 ]+)? (?:attacks alone|attacks|blocks|becomes blocked|deals combat damage to a player), (.+)$/', 'readCreatureInCombat'],
         ['/^Whenever a creature (?:attacks you|an opponent controls attacks), (.+)$/', 'opponent_creature_attacks'],
         // More than at the last check; see Game::checkStateBasedActions().
-        ['/^Whenever one or more \+1\/\+1 counters are put on (CARDNAME|a creature you control), (.+)$/', [1, ['CARDNAME' => 'counters_put', 'a creature you control' => 'counters_put_creature']], ['not' => 'it|its|that creature|that many']],
-        ['/^Whenever one or more \+1\/\+1 counters are put on another creature you control, (.+)$/', 'counters_put_creature', ['not' => 'it|its|that creature|that many', 'extra' => ['objectKind' => 'creature', 'other' => true]]],
         ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
         ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
         ['/^When (you control .+?), (.+)$/', 'readState'],
@@ -264,6 +262,7 @@ trait TriggerText
         ['/^Whenever another (nontoken )?creature you control dies, (.+)$/', 'creature_dies_other', ['extra' => ['nontoken' => '?$1']]],
         // `creature_dies_any` fires for other players' creatures, so this listens to both; see triggerBody().
         ['/^Whenever another (nontoken )?creature dies, (.+)$/', 'creature_dies_other', ['extra' => ['anyController' => true, 'nontoken' => '?$1']]],
+        ['/^Whenever (?:you put |one or more |an? )[^,]*?counters? (?:are put |is put )?on (.+)$/', 'readCountersPut'],
         ['/^Whenever a player casts (?:a spell|an? (?:creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell), (CARDNAME deals \w+ damage to that player|that player loses \w+ life)\.$/', 'readAnyCaster'],
         // Any player's spell, the caster's own included; see Game::castSpell().
         ['/^Whenever a player casts a spell, (.+)$/', 'any_cast', ['not' => 'that player|its controller|that spell|it']],
@@ -351,6 +350,20 @@ trait TriggerText
             }
 
             return true;
+        }
+        // `When CARDNAME dies, if it had a +1/+1 counter on it, …`: what it died with; see Game::trigger().
+        if (preg_match('/^(When(?:ever)? [^,]+ dies), if it had (?:(no|an?|one or more|\w+ or more) )?(?:([+-]1\/[+-]1|[a-z]+) )?counters? on it, (.+)$/', $line, $had)
+            && is_int($least = ['' => 1, 'no' => 0][$had[2]] ?? self::amount(explode(' ', $had[2])[0]))) {
+            $found = $result;
+            $before = count($found['triggered'] ?? []);
+            if (self::triggered("{$had[1]}, {$had[4]}", $found) && array_filter($more = array_slice($found['triggered'], $before), fn (array $new) => ! preg_match('/^(?:dies|\w+_dies(?:_\w+)?)$/', $new['event'])) === []) {
+                foreach (array_keys($more) as $i) {
+                    $found['triggered'][$before + $i] = ['text' => $line, 'had' => [$had[3] === '' ? 'any' : $had[3], $least]] + $found['triggered'][$before + $i];
+                }
+                $result = $found;
+
+                return true;
+            }
         }
         foreach (self::REWORDINGS as $from => $to) {
             $line = (string) preg_replace($from, $to, $line);
@@ -904,7 +917,7 @@ trait TriggerText
             $text = (string) preg_replace("/\bthat (?:creature|permanent|artifact|land)'s (power|toughness|mana value)\b/", "the sacrificed creature's \$1", $text);
         }
         // `Whenever another creature you control enters, put a +1/+1 counter on it.`: "it" is the creature that entered.
-        $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage'], true);
+        $entering = preg_match('/^(?:its|that creature\'s) controller creates /', $text) && in_array($event, ['creature_dies_other', 'creature_dies_any'], true) || in_array($event, ['attached_attacks', 'attached_blocks', 'attached_combat_damage', 'permanent_enters_yours', 'permanent_enters_any', 'permanent_enters_opponent', 'creature_enters_other', 'subtype_enters', 'creature_attacks', 'creature_attacks_other', 'creature_attacks_alone', 'creature_blocks', 'creature_becomes_blocked', 'creature_becomes_tapped', 'opponent_creature_becomes_tapped', 'creature_explores', 'permanent_turned_face_up', 'opponent_creature_attacks', 'creature_combat_damage', 'creature_combat_damage_other', 'any_creature_attacks', 'attached_attacks_alone', 'attached_becomes_blocked', 'attached_becomes_tapped', 'permanent_becomes_untapped', 'yours_dealt_damage', 'opponents_dealt_damage', 'counters_put', 'counter_put'], true);
         // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
         if ($entering) {
             $text = self::copyingThatOne($event, $text);

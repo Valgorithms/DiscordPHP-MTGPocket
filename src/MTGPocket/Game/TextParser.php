@@ -639,6 +639,11 @@ final class TextParser
 
                 continue;
             }
+            if (! $spell && ($more = self::moreCounters($line)) !== null) {
+                $result['keywords'][] = $more;
+
+                continue;
+            }
             if (! $spell && ($enter = self::othersEnterWithCounters($line)) !== null) {
                 array_push($result['keywords'], ...$enter);
 
@@ -3594,7 +3599,7 @@ final class TextParser
         if (($effect = self::effect($sentence)) !== null || ($effect = self::typedEffect($sentence)) !== null) {
             return [$effect];
         }
-        if (($effects = self::countersOn($sentence)) !== null) {
+        if (($effects = self::countersOn($sentence) ?? self::countersChanged($sentence)) !== null) {
             return $effects;
         }
         // `When CARDNAME dies, you gain life equal to its toughness.`: its own power or toughness as it last was (a target's is read in modifies()).

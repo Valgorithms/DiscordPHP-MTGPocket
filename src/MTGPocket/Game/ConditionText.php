@@ -211,11 +211,13 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
             (bool) preg_match('/^you sacrificed '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^you discarded '.self::MANY.'(?:(?<what>.+) )?cards? this turn$/', $text, $m) => ['you', 'discarded'],
+            // `you put one or more +1/+1 counters on a creature this turn`
+            (bool) preg_match('/^you put (?:an?|one or more) (?:(?<kind>[+-]1\/[+-]1|[a-z]+) )?counters? on '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'countered'.($m['kind'] === '' ? '' : ":{$m['kind']}")],
             (bool) preg_match('/^(?<who>you|an opponent) cast '.self::MANY.'(?:(?<what>.+) )?spells? this turn$/', $text, $m) => [$m['who'] === 'you' ? 'you' : 'opp', 'cast'],
             default => [null, null],
         };
         if ($who === null || ($many = self::many($m['many'])) === null
-            || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], in_array($did, ['entered', 'left', 'buried', 'sacrificed'], true))) === null
+            || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], in_array(explode(':', $did)[0], ['entered', 'left', 'buried', 'sacrificed', 'countered'], true))) === null
             // What it was then is not kept: only what its card says.
             || preg_match(self::LIVE, $what)) {
             return null;

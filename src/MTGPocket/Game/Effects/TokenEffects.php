@@ -115,7 +115,7 @@ trait TokenEffects
     private function createTokens(int $for, EffectContext $fx, ?array $copy = null, bool $transformed = false, ?GameObject $of = null): void
     {
         $card = $copy ?? (array) $fx->effect['token'];
-        $count = $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount;
+        $count = $this->tokensBecome($for, $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount);
         // Copies that copy themselves double every turn, and all matches share one process.
         $room = max(0, self::MOST_TOKENS - count(array_filter($this->permanents($for), fn (GameObject $permanent) => $permanent->definition()->isToken())));
         if ($count > $room) {
@@ -157,7 +157,7 @@ trait TokenEffects
             $created[] = $token;
             if (isset($fx->effect['counters'])) {
                 $counters = is_array($fx->effect['counters']) ? $this->settled(['type' => 'counter'] + $fx->effect['counters'], $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
-                $token->addCounters('+1/+1', $counters === 'X' ? $fx->x : (int) $counters);
+                $this->putCounters($token, '+1/+1', $counters === 'X' ? $fx->x : (int) $counters, $fx->controller);
             }
             match ($fx->effect['endCombat'] ?? null) {
                 'sacrifice' => $this->sacrificeAtEndOfCombat[$token->id] = $token->incarnation,
@@ -208,7 +208,7 @@ trait TokenEffects
     {
         $incubator = $this->createToken(['name' => 'Incubator Token', 'type' => 'Token Artifact — Incubator', 'types' => ['Artifact'], 'subtypes' => ['Incubator'], 'colors' => [], 'text' => '{2}: Transform Incubator Token.', 'manaCost' => null, 'layout' => 'transform',
             'back' => Tokens::creature(['Phyrexian'], [], '0', '0', true)], $fx->controller);
-        $incubator->addCounters('+1/+1', $fx->amount);
+        $this->putCounters($incubator, '+1/+1', $fx->amount, $fx->controller);
         $this->log("{$this->players[$fx->controller]->name} incubates {$fx->amount}.");
     }
 
@@ -267,7 +267,7 @@ trait TokenEffects
         }
         $kind = $fx->effect['subtype'] ?? 'Zombie';
         $army ??= $this->createToken(['name' => "{$kind} Army Token", 'type' => "Token Creature — {$kind} Army", 'types' => ['Creature'], 'subtypes' => [$kind, 'Army'], 'colors' => ['B'], 'power' => '0', 'toughness' => '0', 'text' => '', 'manaCost' => null], $fx->controller);
-        $army->addCounters('+1/+1', $fx->amount);
+        $this->putCounters($army, '+1/+1', $fx->amount, $fx->controller);
         $this->log("{$this->players[$fx->controller]->name} amasses {$kind} {$fx->amount}.");
     }
 

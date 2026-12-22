@@ -32,6 +32,7 @@ Continue card functionality through coherent ability families. Small wording fix
 - What tokens a card makes is read by [TokenText](../src/MTGPocket/Game/TokenText.php) for every wording that creates them. Teach a new part of a description, or a token known by its name, there once.
 - Where a card goes from a graveyard, and how it arrives, is read by [GraveyardText](../src/MTGPocket/Game/GraveyardText.php) for every wording that moves one. `When you do, …` is the effect `reflexive`, a trigger of its own that chooses its targets once what came before is done.
 - Which counters go on what is read by [CounterText](../src/MTGPocket/Game/CounterText.php) for every wording that puts, removes or enters with them. An effect on one object its controller chooses without targeting says `'among' => <selector>`; the engine asks for it whatever the effect does.
+- Put counters on a permanent with `putCounters()` in [Counters](../src/MTGPocket/Game/Counters.php), never with `addCounters()`, which only takes them off or fills in a new object: doubling and triggers happen there.
 - What is copied, and how the copy differs, is read by [CopyText](../src/MTGPocket/Game/CopyText.php) for every wording that copies a permanent or card, and made by [Copies](../src/MTGPocket/Game/Copies.php). A choice of one object as something resolves or enters goes through `Game::askForOne()`; add a reason to it, not a new kind of choice.
 - A new trigger event is a row in [TriggerText](../src/MTGPocket/Game/TriggerText.php); the first row that fits wins. Another wording of an event that is read already goes in `REWORDINGS`. `TriggerTextTest` fails when a row waits for an event the engine never announces. Two events for one ability, and `during your turn` or `while …`, are taken apart by [EventText](../src/MTGPocket/Game/EventText.php): never write a row for a combination.
 - Effects are associative arrays with string discriminators. Validate new kinds at the parser/engine boundary and extract cohesive families gradually behind existing behavior tests.
@@ -46,6 +47,7 @@ These substitute engine policy for a player decision and are candidates for expl
 - `Game::choiceFor()` picks a creature type or color from owned cards when a permanent enters.
 - `Game::weakest()` picks what is sacrificed as a cost: the weakest, or the one with the most power, toughness or mana value when the effect counts it.
 - `Remove a counter` of no named kind takes what hurts from its controller's own permanents, and what helps from others'.
+- `Counters::countersBecome()` adds what adds counters before it doubles, instead of asking for the order.
 - `Costs::costCandidates()` picks what any other cost takes in the same way: the least worth first, the card itself last. Of two ways to pay, the first that can be paid is used.
 - The devour entry path sacrifices the controller's other creature tokens automatically.
 

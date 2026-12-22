@@ -73,7 +73,7 @@ trait PaymentEffects
     {
         // Cumulative upkeep: an age counter, then its cost once for each, paid when its controller can, or sacrificed (rule 702.24a).
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $fx->affected->addCounters('age', 1);
+            $this->putCounters($fx->affected, 'age', 1, $fx->controller);
             $cost = str_repeat($fx->affected->definition()->altCosts['cumulative'], $fx->affected->counter('age'));
             // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
             $items = array_map(fn (array $item) => ['n' => $item['n'] * $fx->affected->counter('age')] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);

@@ -65,7 +65,7 @@ trait LibraryEffects
             $this->moveTo($this->objects[$top], GameObject::HAND);
             $this->log("{$this->players[$fx->controller]->name} explores and puts {$this->objects[$top]->name()} into their hand.");
         } elseif ($fx->affected !== null) {
-            $fx->affected->addCounters('+1/+1', 1);
+            $this->putCounters($fx->affected, '+1/+1', 1, $fx->controller);
             $this->log("{$fx->affected->name()} explores and gets a +1/+1 counter.");
         }
         // `Whenever a creature you control explores, …`

@@ -9531,9 +9531,6 @@ final class ModernCardTextTest extends GameTestCase
             }
             $this->assertSame($life, $this->life(0), 'Once for two counters, and not for an opponent\'s creature.');
         }
-
-        $saved = Game::fromArray(json_decode(json_encode($game->toArray()), true));
-        $this->assertSame($game->seenCounters, $saved->seenCounters);
     }
 
     public function testSubtypeAndKeywordFilteredAttackAndDeathTriggers(): void
