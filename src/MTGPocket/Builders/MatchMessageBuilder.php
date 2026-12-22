@@ -86,6 +86,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'word' => ['status' => 'choose for', 'select' => 'Choose one…', 'prompt' => 'choose one of these. What it does depends on it.'],
         'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
+        'share' => ['status' => 'divide what is dealt or put by', 'select' => 'How much…', 'prompt' => 'divide it among its targets.'],
     ];
 
     /**
@@ -1027,6 +1028,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         return match ($decision) {
             'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
             'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt']
+                .($game->choiceAwaiting()['why'] === 'share' ? " {$game->choiceAwaiting()['left']} left to divide. How much does **{$game->describeTarget($game->choiceAwaiting()['aim'])}** get? Each target gets at least 1, and the last one gets the rest." : '')
                 .(isset($game->choiceAwaiting()['seen']) ? "\nTheir hand: ".(implode(', ', $game->choiceAwaiting()['seen']) ?: 'no cards').'.' : ''),
             'sacrifice' => self::sacrificePrompt($game, $choice),
             'ward_payment' => '**'.$game->choiceAwaiting()['label'].'**: you may pay this cost. Declining counters only the referenced spell or ability if it is still counterable. This ability does not target.',

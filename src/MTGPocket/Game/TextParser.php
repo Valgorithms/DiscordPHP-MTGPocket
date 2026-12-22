@@ -50,6 +50,7 @@ namespace MTGPocket\Game;
 final class TextParser
 {
     use AmountText;
+    use DivideText;
     use XText;
     use BecomeText;
     use ChoiceText;
@@ -3676,16 +3677,6 @@ final class TextParser
             && ($found = self::effect("{$m[1]} {$m[2]}X/{$m[4]}X until end of turn")) !== null && isset($found['xPump']) && ! isset($found['amount']) && ($per = self::per([2 => $m[6]])) !== null) {
             return [['amount' => 1, 'per' => $per, 'xPump' => [(int) ($m[2].$m[3]), (int) ($m[4].$m[5])]] + $found];
         }
-        // Fire // Ice: `CARDNAME deals 2 damage divided as you choose among one or two targets.`; split evenly, the rest to the first (see Game::runSteps()).
-        if (preg_match('/^CARDNAME deals (\w+) damage divided as you choose among (one or two|one, two, or three|any number of) targets$/i', $sentence, $m) && is_int($n = self::amount($m[1])) && $n >= 1) {
-            $slots = min($n, match (strtolower($m[2])) {
-                'one or two' => 2,
-                'one, two, or three' => 3,
-                default => 5,
-            });
-
-            return array_map(fn (int $i) => ['type' => 'divided', 'total' => $n, 'slot' => $i, 'target' => $i === 0 ? 'any' : '?any'], range(0, $slots - 1));
-        }
         // Peppersmoke: `If you control a Faerie, draw a card.`; checked as it resolves (see Game::runSteps()).
         if (preg_match('/^If you control an? ([A-Z][a-z]+|artifact|enchantment|creature|planeswalker), (.+)$/', $sentence, $m) && ($then = self::sentenceEffects($m[2])) !== null
             && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
@@ -3740,8 +3731,12 @@ final class TextParser
             && count($found) === 1 && $found[0]['type'] === 'token' && ($found[0]['amount'] ?? 1) === 1 && ! isset($found[0]['counters'])) {
             return [$found[0] + ['counters' => $n]];
         }
+        // `CARDNAME deals 2 damage divided as you choose among one or two targets.`; see DivideText.
+        if (($divided = self::dividedEffects($sentence)) !== null) {
+            return $divided;
+        }
         // Strive: `any number of target creatures`, read as up to three (a choice the game offers as optional targets).
-        if (preg_match('/\bany number of target /i', $sentence)) {
+        if (preg_match('/(?<!among )\bany number of target /i', $sentence)) {
             return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three target ', $sentence));
         }
         // "Tap up to two target creatures": optional targets, `?kind` (see Game::isLegalTarget()).

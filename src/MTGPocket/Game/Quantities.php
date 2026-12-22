@@ -36,6 +36,18 @@ trait Quantities
         return $of;
     }
 
+    /** The total of an effect that divides, when the X that was paid is all there is to know. */
+    private static function plainly(array $effect, int $x): ?int
+    {
+        $count = is_string($effect['xIs'] ?? null) ? self::knowingX($effect['xIs'], $x) : '';
+
+        return $effect['total'] !== '#X' ? null : match (true) {
+            ctype_digit($count) => (int) $count,
+            (bool) preg_match('/^(\d+) ([*+-]) (\d+)$/', $count, $m) => ['*' => (int) $m[1] * (int) $m[3], '+' => (int) $m[1] + (int) $m[3], '-' => max(0, (int) $m[1] - (int) $m[3])][$m[2]],
+            default => null,
+        };
+    }
+
     /**
      * An effect with its counts worked out, as the game is now.
      *

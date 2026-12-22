@@ -211,6 +211,8 @@ final class XTextTest extends GameTestCase
     {
         $theirs = [$this->made(1, 'Creature', '', ['toughness' => '9']), $this->made(1, 'Creature', '', ['toughness' => '9'])];
         $this->castsForX(4, 'Sorcery', 'CARDNAME deals X plus 1 damage divided as you choose among any number of targets.', [...$theirs, '-', '-', '-']);
+        $this->game->chooseWord(0, $this->game->choiceAwaiting()['id'], '3');
+        $this->settle();
         $this->assertSame([3, 2], array_map(fn (int $id) => $this->game->objects[$id]->damage, $theirs));
     }
 

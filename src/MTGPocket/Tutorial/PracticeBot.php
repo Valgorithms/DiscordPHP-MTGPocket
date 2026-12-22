@@ -517,7 +517,25 @@ final class PracticeBot
      */
     public static function word(Game $game, int $seat, array $choice): string
     {
-        return $choice['why'] === 'mana' ? self::neededColor($game, $seat, $choice['options']) : $choice['options'][0] ?? 'Lightning Bolt';
+        return match ($choice['why']) {
+            'mana' => self::neededColor($game, $seat, $choice['options']),
+            'share' => (string) self::share($game, $seat, $choice),
+            default => $choice['options'][0] ?? 'Lightning Bolt',
+        };
+    }
+
+    /** How much of what is divided one target gets: what an opponent's creature needs to die, or about half of what is left. */
+    private static function share(Game $game, int $seat, array $choice): int
+    {
+        $most = count($choice['options']);
+        $object = str_starts_with($choice['aim'], 'o:') ? $game->objects[(int) explode(':', $choice['aim'])[1]] : null;
+        if ($object !== null && $object->controller !== $seat && $game->isCreature($object)) {
+            $needs = max(1, $game->toughness($object) - $object->damage);
+
+            return $needs <= $most ? $needs : 1;
+        }
+
+        return intdiv($most + 1, 2);
     }
 
     /**
