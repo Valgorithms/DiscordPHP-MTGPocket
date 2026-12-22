@@ -216,7 +216,7 @@ trait ManaText
         return match (true) {
             $what === 'of any color' && $made === ['count' => 1], $what === 'of any one color' => $made + ['colors' => self::ANY_COLOR] + $one,
             $what === 'of different colors' && $made === ['count' => 2] => $made + ['colors' => self::ANY_COLOR, 'different' => true],
-            $what === 'of the chosen color' && ($result['chooses'] ?? null) === 'color' => $made + ['colors' => self::ANY_COLOR, 'chosen' => true] + $one,
+            $what === 'of the chosen color' && str_starts_with($result['chooses'] ?? '', 'color') => $made + ['colors' => self::ANY_COLOR, 'chosen' => true] + $one,
             $made === ['count' => 1] && preg_match('/^of (?:any (color|type)|one of|any of) (.+)$/', $what, $m) && ($among = self::colorsOf($m[2])) !== null => $made + ['colors' => self::ANY_COLOR, 'among' => ($m[1] === 'type' ? 'types ' : '').$among],
             default => null,
         };
@@ -392,7 +392,7 @@ trait ManaText
             if (! isset($m[1])) {
                 return ['activate'];
             }
-            $kind = self::manaKind((string) preg_replace('/ sources?(?= of the chosen type$|$)/', '', $m[1]));
+            $kind = self::manaKind((string) preg_replace('/(?:^| )sources?(?= of the chosen type$|$)/', '', $m[1]));
 
             return $kind === null ? null : ["activate {$kind}"];
         }
@@ -451,12 +451,15 @@ trait ManaText
         }
         $chosen = str_ends_with($text, ' of the chosen type');
         $text = $chosen ? substr($text, 0, -19) : $text;
+        if ($chosen && in_array($text, ['', 'spell', 'spells'], true)) {
+            return '{kind_is_chosen}';
+        }
         $read = ObjectText::read($text, true);
         if (($read === null || $read['rest'] !== '') && ! str_contains($text, 'spell')) {
             $read = ObjectText::read("{$text} permanent", true);
         }
 
-        return $read === null || $read['rest'] !== '' || $read['selector'] === '' ? null : '{'.$read['selector'].($chosen ? '&chosen_type' : '').'}';
+        return $read === null || $read['rest'] !== '' || $read['selector'] === '' ? null : '{'.$read['selector'].($chosen ? '&kind_is_chosen' : '').'}';
     }
 
     /**

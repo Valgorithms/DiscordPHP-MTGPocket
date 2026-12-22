@@ -82,7 +82,7 @@ final class CastTextTest extends GameTestCase
         return [
             ['Creature', "Noncreature spells with mana value 4 or greater can't be cast.", '"who":"all","deed":"cast","what":"{not:creature&mv_ge_4}"'],
             ['Creature', "Noncreature spells with {X} in their mana costs can't be cast.", 'x_cost'],
-            ['Creature', "Your opponents can't cast spells of the chosen color.", '{chosen_color}'],
+            ['Creature', "Your opponents can't cast spells of the chosen color.", '{hued_is_chosen}'],
             ['Creature', "Your opponents can't cast spells with even mana values.", '{even}'],
             ['Creature', "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.", '"when":"your turn"'],
             ['Artifact', "Creature cards in graveyards and libraries can't enter the battlefield.", '"deed":"enter"'],

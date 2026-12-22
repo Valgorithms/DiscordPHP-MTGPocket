@@ -2728,14 +2728,21 @@ final class ModernCardTextTest extends GameTestCase
         $banner = $this->put(0, 'Patchwork Banner', GameObject::HAND);
         $game->cast(0, $banner);
         $this->resolve();
-        $this->assertSame('Elf', $game->objects[$banner]->chosen, 'The type most of their creatures have.');
+        $this->assertSame('Elf', $game->choiceAwaiting()['options'][0], 'The type most of their creatures have is offered first.');
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], 'Elf');
+        $this->assertSame('Elf', $game->objects[$banner]->chosen);
         $this->assertSame(2, $game->power($game->objects[$elves[0]]));
         $this->assertSame(2, $game->power($game->objects[$bears]));
         $game = $this->game = Game::fromArray(json_decode(json_encode($game->toArray()), true));
         $this->assertSame('Elf', $game->objects[$banner]->chosen);
 
-        $room = $this->put(0, 'Room of Refuge Lite', GameObject::BATTLEFIELD);
+        $room = $this->put(0, 'Room of Refuge Lite', GameObject::HAND);
+        $game->playLand(0, $room);
+        $this->assertSame('G', $game->choiceAwaiting()['options'][0]);
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], 'G');
         $this->assertSame('G', $game->objects[$room]->chosen);
+        $this->assertTrue($game->objects[$room]->tapped);
+        $game->objects[$room]->tapped = false;
         $this->assertSame(['G'], $game->manaSources(0)[$room]['colors']);
     }
 
@@ -3625,13 +3632,16 @@ final class ModernCardTextTest extends GameTestCase
         $game->take(0, [$bears]);
         $this->assertSame(GameObject::HAND, $this->zone($bears));
 
-        // Protection from the color of your choice: the color the opponent plays most.
+        // Protection from the color of your choice: the color the opponent plays most is offered first.
         $mother = $this->put(0, 'Mother Lite', GameObject::BATTLEFIELD);
         $this->assertSame([], self::read('Mother Lite')->unsupported);
         $game->addCard(1, self::card('Hill Giant'), GameObject::BATTLEFIELD);
         $game->activate(0, $mother, 0, ["o:{$mother}"]);
         $this->resolve();
-        $this->assertTrue($game->hasKeyword($game->objects[$mother], 'protection from red'));
+        $this->assertSame('R', $game->choiceAwaiting()['options'][0]);
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], 'R');
+        $this->assertTrue($game->hasKeyword($game->objects[$mother], 'protection from {hued_is_R}'));
+        $this->assertNotContains("o:{$mother}", array_column($game->targetOptions(1, 'any', null, $this->hand(1, 'Lightning Bolt')), 'target'));
     }
 
     public function testBlockAnAdditionalCreature(): void
@@ -7894,10 +7904,15 @@ final class ModernCardTextTest extends GameTestCase
         $bears = [$game->addCard(0, self::card('Grizzly Bears'), GameObject::BATTLEFIELD), $game->addCard(0, self::card('Grizzly Bears'), GameObject::BATTLEFIELD)];
         $elf = $game->addCard(0, self::card('Llanowar Elves'), GameObject::BATTLEFIELD);
         $theirs = $game->addCard(1, self::card('Grizzly Bears'), GameObject::BATTLEFIELD);
-        // The game picks Bear, the type most of your creatures share.
+        // Bear, the type most of your creatures share, is offered first.
+        $bear = function () use ($game): void {
+            $this->assertSame('Bear', $game->choiceAwaiting()['options'][0]);
+            $game->chooseWord(0, $game->choiceAwaiting()['id'], 'Bear');
+        };
         $this->lands(0, 'Plains', 2);
         $game->cast(0, $this->put(0, 'Kinsong Lite', GameObject::HAND));
         $this->resolve();
+        $bear();
         $this->assertSame([4, 4, 1, 2], [$game->power($bears[0]), $game->power($bears[1]), $game->power($elf), $game->power($theirs)]);
 
         $this->lands(0, 'Forest', 1);

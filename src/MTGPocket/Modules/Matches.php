@@ -234,10 +234,10 @@ final class Matches implements Module
             'log' => self::answer($mtg, $interaction, fn () => MatchMessageBuilder::log($this->find($matchId))),
             'bpass' => self::answer($mtg, $interaction, fn () => MatchMessageBuilder::board($this->actions->run($matchId, $id, 'pass')[0]), true),
 
-            // A card name that is not among those offered is typed in a form, which comes back as `named`.
-            'nameform' => resolve(MatchMessageBuilder::nameForm($matchId, (int) ($args[0] ?? 0)))
+            // A card name or a creature type that is not among those offered is typed in a form, which comes back as `named`.
+            'nameform' => resolve(MatchMessageBuilder::nameForm($matchId, (int) ($args[0] ?? 0), $args[1] ?? 'name'))
                 ->then(fn (Modal $form) => $interaction->showModal($form->title, $form->customId, $form->jsonSerialize()['components']))
-                ->then(null, fn (\Throwable $e) => $mtg->logger->warning('Could not ask for a card name: '.$e->getMessage())),
+                ->then(null, fn (\Throwable $e) => $mtg->logger->warning('Could not ask for a card name or creature type: '.$e->getMessage())),
 
             // Everything else comes from a player's own panel.
             default => $this->panel($mtg, $interaction, $matchId, $id, $action, $args),

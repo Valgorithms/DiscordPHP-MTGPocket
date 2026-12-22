@@ -62,7 +62,7 @@ trait CombatText
         }
         $swaps = [];
         foreach (self::lines($card) as $line) {
-            if (array_filter($result['unsupported'], fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line)) !== [] && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans($line)))))) !== $line) {
+            if (self::isUnread($line, $result['unsupported']) && ($swapped = self::withoutOutcomes(self::withoutRules(self::withoutChanges(self::withoutAbilities(self::withoutBans($line)))))) !== $line) {
                 $words = fn (string $text) => (string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $text);
                 $swaps += [$line => $swapped, $words($line) => $words($swapped)];
             }

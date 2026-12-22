@@ -389,7 +389,7 @@ trait SearchText
         if (! preg_match('/^cards?$/', $words)) {
             $filter = preg_match('/^([A-Z][a-z]+) cards?$/', $words, $m) && ($type = self::subtypeOf($m[1])) !== null ? self::typeSelector($type) : null;
             if ($filter === null) {
-                $read = ObjectText::read($words);
+                $read = ObjectText::read($words, str_contains($words, ' the chosen '));
                 $filter = $read === null || $read['rest'] !== '' || $read['noun'] !== 'card' || preg_match(self::MOVING, $read['selector']) || preg_match('/&(?:you|opp)$/', $read['selector']) ? null : $read['selector'];
             }
             if ($filter === null) {

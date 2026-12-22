@@ -105,7 +105,7 @@ final class EventTextTest extends GameTestCase
             // These words say when an ability works.
             'Max speed — Whenever Left Over attacks or sneezes, draw a card.',
             // No type was chosen.
-            'Whenever you cast a spell of the chosen type, draw a card.',
+            'Whenever you cast a spell of the chosen flavor, draw a card.',
         ]);
     }
 
@@ -302,6 +302,7 @@ final class EventTextTest extends GameTestCase
     {
         $this->made(0, 'Creature — Elf');
         $this->play('Artifact', "As this artifact enters, choose a creature type.\nWhenever you cast a creature spell of the chosen type, you gain 1 life.");
+        $this->game->chooseWord(0, $this->game->choiceAwaiting()['id'], 'Elf');
         $this->assertGains(1, fn () => $this->play('Creature — Elf'));
         $this->assertGains(0, fn () => $this->play('Creature — Goblin'));
     }

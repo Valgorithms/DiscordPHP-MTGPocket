@@ -316,9 +316,6 @@ final class Game
     /** Set by `End the turn.`; acted on once the spell finishes resolving, see {@see endTheTurn()}. */
     private bool $endingTurn = false;
 
-    /** The creature type a resolving spell's `Choose a creature type.` picked. */
-    private ?string $chosenType = null;
-
     /** The X {@see abilityPayment()} found for an ability with {X} in its cost. */
     private int $abilityX = 0;
 
@@ -963,6 +960,10 @@ final class Game
                 // "At the beginning of combat on your turn, …"
                 foreach ($this->permanents($this->active) as $object) {
                     $this->trigger($object, 'begin_combat', $object->controller);
+                }
+                // "At the beginning of combat on each opponent's turn, …"
+                foreach ($this->permanents($this->opponent($this->active)) as $object) {
+                    $this->trigger($object, 'opponent_combat', $object->controller, null, $this->active);
                 }
                 // "At the beginning of each combat, …": every turn's.
                 foreach ($this->permanents() as $object) {
@@ -3859,7 +3860,6 @@ final class Game
      */
     private function resolveTop(): void
     {
-        $this->chosenType = null;
         $this->handleNothing(true);
         $item = array_pop($this->stack);
         $object = $this->objects[$item['object']];
@@ -4649,7 +4649,7 @@ final class Game
         $effect = $this->settled($effect, $source, $controller, $target, $sourceIncarnation);
         // `Destroy each creature with mana value X or less.`: what a selector counts, as it is now.
         foreach ($effect as $key => $value) {
-            if (is_string($value) && str_contains($value, '_#')) {
+            if (is_string($value) && (str_contains($value, '_#') || str_contains($value, '_is_chosen'))) {
                 $effect[$key] = $this->countedOut($value, $source, $controller, $x, $sourceIncarnation, $target);
             }
         }
@@ -4664,6 +4664,12 @@ final class Game
             }
 
             return $cards !== [] && $this->applyEffect($then, $source, $self, $controller, $x, "o:{$cards[0]}:{$this->objects[$cards[0]]->incarnation}", $sourceIncarnation);
+        }
+        // `… gains your choice of flying or haste`: chosen as it resolves.
+        if (($oneOf = self::oneOfIn($effect)) !== null) {
+            $this->askForOneOf($controller, $source, $oneOf, $effect, $target);
+
+            return true;
         }
         $sameSource = $source->zone === GameObject::BATTLEFIELD && ($sourceIncarnation === null || $source->incarnation === $sourceIncarnation);
         $sourceStatistics = $source->lastKnownStatistics[$sourceIncarnation ?? $source->incarnation] ?? null;
@@ -4992,6 +4998,10 @@ final class Game
 
                 return ! $enough;
             }
+        }
+        // `if the chosen word is Khans`; see ChoiceText.
+        if (str_starts_with($condition, 'chosen ')) {
+            return $source->chosen === substr($condition, 7);
         }
         // What was so of the turn before: `before happened you lost_life - 1 {any}`.
         if (str_starts_with($condition, 'before ')) {
@@ -6739,7 +6749,7 @@ final class Game
                 if ($inGraveyard) {
                     return $this->matchesKind($object, $kind, $controller, $source);
                 }
-                if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && $this->hasKeyword($object, 'hexproof'))) {
+                if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && ($this->hasKeyword($object, 'hexproof') || $source !== null && $this->hexproofFrom($object, $source)))) {
                     return false;
                 }
 
@@ -7282,28 +7292,16 @@ final class Game
      *
      * @return bool
      */
-    /**
-     * The color a player picks for `protection from the color of your choice`:
-     * the most common one among their opponents' permanents and spells.
-     *
-     * @param int $seat
-     *
-     * @return string
-     */
-    private function colorToFear(int $seat): string
+    /** Whether something has hexproof from a source (rule 702.11d): `hexproof from {color:B}`. */
+    private function hexproofFrom(GameObject $object, GameObject $source): bool
     {
-        $count = ['W' => 0, 'U' => 0, 'B' => 0, 'R' => 0, 'G' => 0];
-        $objects = [...array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $seat), ...array_map(fn (array $item) => $this->objects[$item['object']] ?? null, array_filter($this->stack, fn (array $item) => $item['controller'] !== $seat && isset($item['object'])))];
-        foreach (array_filter($objects) as $object) {
-            foreach ($object->definition()->colors as $color) {
-                if (isset($count[$color])) {
-                    $count[$color] += $object->zone === GameObject::BATTLEFIELD ? 1 : 2;
-                }
+        foreach (preg_grep('/^hexproof from \{/', $this->keywords($object)) as $keyword) {
+            if (Selector::fits(Selector::described(substr($keyword, 14)) ?? '', fn (string $term) => Selector::cardTerm($source->definition(), $term))) {
+                return true;
             }
         }
-        arsort($count);
 
-        return ['W' => 'white', 'U' => 'blue', 'B' => 'black', 'R' => 'red', 'G' => 'green'][array_key_first($count)];
+        return false;
     }
 
     private function protectedFrom(?GameObject $object, ?GameObject $source): bool
@@ -7317,6 +7315,9 @@ final class Game
                 return true;
             }
             $types = ['artifacts' => 'Artifact', 'creatures' => 'Creature', 'enchantments' => 'Enchantment', 'instants' => 'Instant', 'sorceries' => 'Sorcery', 'planeswalkers' => 'Planeswalker'];
+            if ($keyword === 'protection from colorless' && $source->definition()->colors === []) {
+                return true;
+            }
             if (preg_match('/^protection from (\w+)$/', $keyword, $m) && isset($types[$m[1]]) && $source->definition()->is($types[$m[1]])) {
                 return true;
             }
@@ -8389,7 +8390,7 @@ final class Game
         // entries in this batch wait too; no entry triggers fire prematurely.
         $card = $object->printed();
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksName($card, $entryState) || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksWord($card, $entryState) || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -8424,6 +8425,7 @@ final class Game
             $object->becomeCopy($copy);
         }
         [$object->spent, $object->kicks, $object->castX] = [$spent, $kicks, $x];
+        $object->chosen = $entryState['chosen'] ?? null;
         // Celebration: nonland permanents that entered under each player's control this turn.
         if ($faceDown || ! $card->isLand()) {
             $entrant = $this->players[$controller];
@@ -8472,12 +8474,6 @@ final class Game
             }
         }
         $this->soulbond($object);
-        if (isset($entryState['chosen'])) {
-            $object->chosen = $entryState['chosen'];
-        } elseif ($card->chooses !== null && ! str_starts_with($card->chooses, 'name ')) {
-            $object->chosen = $this->choiceFor($controller, $card->chooses);
-            $this->log("{$this->players[$controller]->name} chooses {$object->chosen} for {$object->name()}.");
-        }
         // Bloodthirst (rule 702.54): if an opponent was dealt damage this turn.
         foreach ($card->entersWithOther as $kind => $n) {
             $object->addCounters($kind, $counted[$kind]);
@@ -8829,8 +8825,8 @@ final class Game
 
                 continue;
             }
-            if (! $entry['faceDown'] && self::asksName($card, $entry['entryState'])) {
-                $this->askForName($entry['controller'], $object, substr((string) $card->chooses, 5), null);
+            if (! $entry['faceDown'] && self::asksWord($card, $entry['entryState'])) {
+                $this->askToChoose($entry['controller'], $object, (string) $card->chooses, null);
 
                 return;
             }
@@ -8850,10 +8846,10 @@ final class Game
         }
     }
 
-    /** Whether a name is chosen for a card as it enters, and has not been yet. */
-    private static function asksName(CardDefinition $card, array $entryState): bool
+    /** Whether a name, a color or another word is chosen for a card as it enters, and has not been yet. */
+    private static function asksWord(CardDefinition $card, array $entryState): bool
     {
-        return str_starts_with((string) $card->chooses, 'name ') && ! isset($entryState['chosen']);
+        return $card->chooses !== null && ! isset($entryState['chosen']);
     }
 
     /** Whether it is an Aura card that something other than being cast puts onto the battlefield, attached to nothing yet. */
@@ -8885,42 +8881,6 @@ final class Game
                 $this->followed[$target] = "o:{$object->id}:{$object->incarnation}";
             }
         }
-    }
-
-    /**
-     * What a player chooses as a permanent enters: the creature type most
-     * common among their creature cards, or the color most common in their
-     * cards' mana costs.
-     *
-     * @param int    $seat
-     * @param string $kind `type` or `color`.
-     *
-     * @return string A creature type, or a color letter.
-     */
-    private function choiceFor(int $seat, string $kind): string
-    {
-        $counts = [];
-        foreach ($this->objects as $object) {
-            if ($object->owner !== $seat || $object->definition()->isToken()) {
-                continue;
-            }
-            $card = $object->printed();
-            if ($kind === 'type') {
-                if ($card->isCreature()) {
-                    foreach ($card->subtypes as $subtype) {
-                        $counts[$subtype] = ($counts[$subtype] ?? 0) + 1;
-                    }
-                }
-            } else {
-                preg_match_all('/[WUBRG]/', (string) ($card->card['manaCost'] ?? ''), $symbols);
-                foreach ($symbols[0] as $color) {
-                    $counts[$color] = ($counts[$color] ?? 0) + 1;
-                }
-            }
-        }
-        arsort($counts);
-
-        return (string) (array_key_first($counts) ?? ($kind === 'type' ? 'Human' : 'W'));
     }
 
     /**
@@ -10310,9 +10270,6 @@ final class Game
             }
             foreach ($sourceAnthems as $anthem) {
                 if (($anthem['attached'] ?? false) || ($anthem['enchantedPlayer'] ?? false) || ($anthem['opponents'] ?? false) || ! $this->gained($source, $anthem) || (($anthem['withCounter'] ?? false) && ($anthem['withCounter'] === 'any' ? array_filter($object->counters) === [] : $object->counter('+1/+1') === 0))) {
-                    continue;
-                }
-                if (($anthem['chosenType'] ?? false) && ! in_array($source->chosen, $object->definition()->subtypes, true) && ! in_array('changeling', $object->definition()->keywords, true)) {
                     continue;
                 }
                 // `CARDNAME gets +2/+2 as long as you control three or more artifacts.`

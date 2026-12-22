@@ -256,7 +256,7 @@ final class FromHandTest extends GameTestCase
             'You may put a tapped creature card from your hand onto the battlefield.',
             'You may put a creature card from your hand onto the battlefield face down.',
             'Put a creature card from an opponent\'s hand onto the battlefield.',
-            'Return all creature cards of the chosen type from your graveyard to the battlefield.',
+            'Return all creature cards of the chosen flavor from your graveyard to the battlefield.',
             'Return all instant and sorcery cards from your graveyard to the battlefield blocking.',
         ]);
     }

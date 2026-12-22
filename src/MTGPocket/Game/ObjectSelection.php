@@ -177,9 +177,6 @@ trait ObjectSelection
                 'you' => $object->controller === $source?->controller,
                 'opp' => $source !== null && $object->controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
-                // `a spell of the chosen type`: as the source entered.
-                'chosen_type' => $source?->chosen !== null && (in_array($source->chosen, $card->subtypes, true) || in_array('changeling', $card->keywords, true)),
-                'chosen_color' => $source?->chosen !== null && in_array($source->chosen, $card->colors, true),
                 'kw' => $this->hasKeyword($object, $value),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded' => $onField

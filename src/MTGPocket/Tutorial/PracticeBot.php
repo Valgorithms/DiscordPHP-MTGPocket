@@ -507,7 +507,7 @@ final class PracticeBot
     }
 
     /**
-     * The word it answers with: the color its hand needs most, or the first name offered.
+     * The word it answers with: the mana its hand needs most, or the first one offered, which serves it best.
      *
      * @param Game  $game
      * @param int   $seat
@@ -517,7 +517,7 @@ final class PracticeBot
      */
     public static function word(Game $game, int $seat, array $choice): string
     {
-        return $choice['why'] === 'name' ? $choice['options'][0] ?? 'Lightning Bolt' : self::neededColor($game, $seat, $choice['options']);
+        return $choice['why'] === 'mana' ? self::neededColor($game, $seat, $choice['options']) : $choice['options'][0] ?? 'Lightning Bolt';
     }
 
     /**

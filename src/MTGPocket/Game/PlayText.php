@@ -399,7 +399,7 @@ trait PlayText
         $filters = [];
         // `Spider spells and noncreature spells`, `an Aura or Equipment spell`
         foreach ((array) preg_split('/(?<=spells) and /', $m['spells']) as $kind) {
-            if (! preg_match('/^(?:an? )?((?:[^.]+? )?)spells?((?: with [^.]+)?)$/', $kind, $k)) {
+            if (! preg_match('/^(?:an? )?((?:[^.]+? )?)spells?((?: (?:with|of the chosen) [^.]+)?)$/', $kind, $k)) {
                 return null;
             }
             $filters[] = trim($k[1].$k[2]) === '' ? 'any' : self::searchedKind("{$k[1]}card{$k[2]}");

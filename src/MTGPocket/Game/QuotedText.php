@@ -49,7 +49,7 @@ trait QuotedText
      */
     private static function quotedAgain(CardDefinition $card, array $result): ?array
     {
-        if (self::$requoted !== null || ! str_contains(implode($result['unsupported']), '"')) {
+        if (self::$requoted !== null || ! str_contains($unread = implode("\n", $result['unsupported']), '"') && ! preg_match(self::CHOOSING, $unread)) {
             return null;
         }
         $text = self::requoted($card);
@@ -78,8 +78,8 @@ trait QuotedText
     private static function requoted(CardDefinition $card): ?string
     {
         $names = self::namesOf($card);
-        $swapped = false;
-        $text = (string) preg_replace('/\s*\([^)]*\)/', '', $card->text);
+        $text = self::rechosen($printed = (string) preg_replace('/\s*\([^)]*\)/', '', $card->text));
+        $swapped = $text !== $printed;
         $text = (string) preg_replace_callback('/"([^"]+)"(?=(.?.?))/su', function (array $m) use ($text, $names, &$swapped): string {
             [$quote, $after] = [$m[1], $m[2]];
             $ends = (bool) preg_match('/[.!]$/', $quote);

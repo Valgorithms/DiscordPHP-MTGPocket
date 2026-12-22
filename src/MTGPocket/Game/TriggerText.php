@@ -185,6 +185,8 @@ trait TriggerText
         ['/^Whenever an opponent casts a spell, (.+)$/', 'opponent_cast'],
         ['/^Whenever an opponent casts their (first|second) spell each turn, (.+)$/', [1, ['first' => 'opponent_first_spell', 'second' => 'opponent_second_spell']]],
         ['/^Whenever an opponent casts an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell, (.+)$/', 'opponent_cast_kind', ['extra' => ['objectKind' => '$1']]],
+        ['/^At the beginning of each of your main phases, (.+)$/', '', ['whole' => ['first_main', 'second_main']]],
+        ["/^At the beginning of combat on each opponent's turn, (.+)$/", 'opponent_combat', ['reword' => ['/\bthat player controls\b/', 'an opponent controls']]],
         ['/^At the beginning of your (?:first|precombat) main phase, (you may pay \{.+)$/', 'readPayToTransform'],
         ['/^At the beginning of your (first|precombat|second|postcombat) main phase, (.+)$/', [1, ['first' => 'first_main', 'precombat' => 'first_main', 'second' => 'second_main', 'postcombat' => 'second_main']]],
         ["/^At the beginning of enchanted player's upkeep, (.+)$/", 'readCurse'],
@@ -266,10 +268,10 @@ trait TriggerText
         // `creature_dies_any` fires for other players' creatures, so this listens to both; see triggerBody().
         ['/^Whenever another (nontoken )?creature dies, (.+)$/', 'creature_dies_other', ['extra' => ['anyController' => true, 'nontoken' => '?$1']]],
         ['/^Whenever (?:you put |one or more |an? )[^,]*?counters? (?:are put |is put )?on (.+)$/', 'readCountersPut'],
-        ['/^Whenever a player casts (?:a spell|an? (?:creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell), (CARDNAME deals \w+ damage to that player|that player loses \w+ life)\.$/', 'readAnyCaster'],
+        ['/^Whenever a player casts (?:a spell(?: of the chosen (?:color|type))?|an? (?:creature|noncreature|artifact|enchantment|instant or sorcery|multicolored) spell), (CARDNAME deals \w+ damage to that player|that player loses \w+ life)\.$/', 'readAnyCaster'],
         // Any player's spell, the caster's own included; see Game::castSpell().
         ['/^Whenever a player casts a spell, (.+)$/', 'any_cast', ['not' => 'that player|its controller|that spell|it']],
-        ['/^Whenever a player casts (?|an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored|[A-Z][a-z]+) spell|a spell with (mana value \d+ or (?:greater|less))), (.+)$/', 'any_cast_kind', ['not' => 'that player|its controller|that spell|it', 'extra' => ['objectKind' => '$1']]],
+        ['/^Whenever a player casts (?|an? (creature|noncreature|artifact|enchantment|instant or sorcery|multicolored|[A-Z][a-z]+) spell|a spell with (mana value \d+ or (?:greater|less))|a spell (of the chosen (?:color|type))), (.+)$/', 'any_cast_kind', ['not' => 'that player|its controller|that spell|it', 'extra' => ['objectKind' => '$1']]],
         // Kor Firewalker, the Crystal Rods.
         ['/^Whenever a player casts an? (white|blue|black|red|green) spell, (.+)$/', [1, ['white' => 'any_cast_color_W', 'blue' => 'any_cast_color_U', 'black' => 'any_cast_color_B', 'red' => 'any_cast_color_R', 'green' => 'any_cast_color_G']], ['reword' => ['/^you may gain (\w+) life\.?$/', 'you gain $1 life.']]],
         ['/^Whenever a player casts their second spell each turn, (.+)$/', '', ['not' => 'that player|they|it|that spell', 'whole' => ['second_spell', 'opponent_second_spell']]],
@@ -787,7 +789,7 @@ trait TriggerText
             return null;
         }
         $effects = [['thatPlayer' => true] + array_diff_key($effects[0], ['target' => true])];
-        preg_match('/^Whenever a player casts an? (?:(.+) )?spell, /', $line, $spell);
+        preg_match('/^Whenever a player casts an? (?|(?:(.+) )?spell|spell (of the chosen .+?)), /', $line, $spell);
         self::addTriggers($result, $line, [($spell[1] ?? '') === '' ? 'any_cast' : 'any_cast_kind'], $effects, ($spell[1] ?? '') === '' ? [] : ['objectKind' => $spell[1]]);
 
         return true;

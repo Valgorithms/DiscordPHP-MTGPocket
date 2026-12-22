@@ -278,7 +278,7 @@ trait Permissions
             return ! isset($rule['lands']) || $this->fitsSearch($card, ['filter' => $rule['lands']]);
         }
 
-        return $this->fitsSearch($card, ['filter' => $rule['filter'] ?? 'any'] + $rule);
+        return $this->fitsSearch($card, ['filter' => $this->countedOut($rule['filter'] ?? 'any', $holder, $seat)] + $rule);
     }
 
     /** Whether a card in exile was exiled with a permanent, as it is there now (rule 607). */

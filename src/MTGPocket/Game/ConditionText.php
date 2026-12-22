@@ -167,6 +167,7 @@ trait ConditionText
             // How it was cast; see GameObject::$castAs.
             (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|sneak|blitz|dash|overload) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
             $text === 'CARDNAME was cast using web-slinging' => 'cast_as webslinging',
+            (bool) preg_match('/^the chosen (?:word|type) is (.+)$/', $text, $m) => "chosen {$m[1]}",
             $text === 'CARDNAME was kicked twice' => 'cast_as kicked2',
             in_array($text, ['CARDNAME was cast from your graveyard', 'you cast CARDNAME from your graveyard'], true) => 'cast_as graveyard',
             // `enchanted creature is untapped`, `equipped creature's power is 4 or greater`

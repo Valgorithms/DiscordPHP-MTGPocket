@@ -329,7 +329,7 @@ final class BecomeTextTest extends GameTestCase
     public static function unread(): array
     {
         return [
-            'a choice' => ['Instant', 'Target creature becomes the color of your choice until end of turn.'],
+            'a choice' => ['Instant', 'Target creature becomes the size of your choice until end of turn.'],
             'another time' => ['Instant', 'Target creature becomes a Frog for as long as it remains enchanted.'],
             'a size only its event knows' => ['Instant', "Target creature's base power becomes equal to the sacrificed creature's power until end of turn."],
         ];

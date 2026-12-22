@@ -314,6 +314,10 @@ trait HappeningText
         // `another card`, `a source`: anything.
         $any = preg_match('/^(?:source|permanent)s?\b(?! card)/', $text, $one) ? $one[0] : null;
         $read = $any !== null ? ['selector' => 'any', 'rest' => substr($text, strlen($any)), 'noun' => '', 'plural' => str_ends_with($any, 's')] : ObjectText::read($text, true);
+        // `a source of the chosen color deals damage`
+        if ($any !== null && ($limit = self::chosenLimit($read['rest'])) !== null) {
+            $read = ['selector' => implode('&', $limit[0]), 'rest' => substr($read['rest'], $limit[1])] + $read;
+        }
         if ($read === null || $read['noun'] === 'card' || ! preg_match("/^(?<by> you control| an opponent controls| your opponents control| you don't control| that player controls)?(?<named> named CARDNAME)? (?<does>.+)$/", $read['rest'], $rest)) {
             return null;
         }

@@ -54,6 +54,8 @@ trait AmountText
         // What a trigger is about; see aboutEvent().
         'the amount of damage dealt' => 'that_many',
         'THAT MANY' => 'that_many',
+        // Of numbers, chosen as it enters or by the sentence before; see ChoiceText.
+        'the chosen number' => 'chosen_number',
     ];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
@@ -200,7 +202,7 @@ trait AmountText
         // `attacking creatures you control`, `creatures you control with flying`: the controller stands before or after what else is said.
         $other = str_starts_with($text, 'other ');
         $text = $other ? substr($text, 6) : $text;
-        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! str_starts_with($m[1], 'with') ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text);
+        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, str_contains($text, ' of the chosen '));
         if ($read === null || $read['noun'] !== '') {
             return null;
         }

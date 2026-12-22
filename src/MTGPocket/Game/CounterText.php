@@ -202,6 +202,10 @@ trait CounterText
      */
     private static function counterList(string $text, bool $any = false): ?array
     {
+        // `your choice of a flying counter or a first strike counter`; see ChoiceText.
+        if (! $any && preg_match('/^your choice of (.+)$/i', $text, $m)) {
+            return ($one = self::oneOfCounters($m[1])) === null ? null : [[1, $one]];
+        }
         $kinds = [];
         foreach (preg_split('/, and |, | and /', $text) as $part) {
             if ($any && preg_match('/^(\w+) counters?$/', $part, $m)) {
@@ -263,7 +267,7 @@ trait CounterText
     private static function whichPermanents(string $text): ?string
     {
         $other = (string) preg_replace('/^other |,? other than CARDNAME$/', '', $text);
-        $read = ObjectText::read($other);
+        $read = ObjectText::read($other, str_contains($other, ' the chosen '));
         if ($read === null || $read['noun'] !== '' || ! preg_match('/^(?: (you control)| (you don\'t control|an opponent controls|your opponents control))?$/', $read['rest'], $m)) {
             return null;
         }
@@ -281,8 +285,14 @@ trait CounterText
      */
     private static function entersWithCounters(string $line, array &$result): bool
     {
-        if (! preg_match('/^CARDNAME enters with (.+?) on (?:it|her|him|them)\.?$/', $line, $m) || ($kinds = self::counterList($m[1])) === null) {
+        if (! preg_match('/^CARDNAME enters with (.+?) on (?:it|her|him|them)(?: if the chosen word is ([^.]+))?\.?$/', $line, $m) || ($kinds = self::counterList($m[1])) === null || str_starts_with($kinds[0][1], self::ONE_OF)) {
             return false;
+        }
+        if (isset($m[2])) {
+            // `… with your choice of a flying counter or a first strike counter on it`: `not:other` is itself; see ChoiceText.
+            array_push($result['keywords'], ...array_map(fn (array $one) => "entering {not:other} gets {$one[0]} {$one[1]} if chosen {$m[2]}", $kinds));
+
+            return true;
         }
         foreach ($kinds as [$n, $kind]) {
             if ($kind === '+1/+1' && $result['counters'] === 0) {

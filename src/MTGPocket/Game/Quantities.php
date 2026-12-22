@@ -34,6 +34,8 @@ trait Quantities
      */
     private function settled(array $effect, GameObject $source, int $controller, ?string $target, ?int $incarnation): array
     {
+        // `that player … cards in their hand`: the one the trigger is about.
+        $target ??= isset($effect['thatPlayer'], $effect['player']) ? "p:{$effect['player']}" : null;
         if (isset($effect['xIs'])) {
             // Never less than zero (rule 107.1b).
             $x = max(0, $this->quantity($effect['xIs'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
@@ -75,6 +77,11 @@ trait Quantities
      */
     private function countedOut(string $text, ?GameObject $source, int $controller, ?int $x = 0, ?int $incarnation = null, ?string $target = null, ?GameObject $asked = null): string
     {
+        // `creatures of the chosen type`: as its source entered; see ChoiceText.
+        if ($source !== null && str_contains($text, '_is_chosen')) {
+            $text = str_replace('_is_chosen', '_is_'.($source->chosen ?? 'none'), $text);
+        }
+
         return Selector::count($text, function (string $count) use ($source, $controller, $x, $incarnation, $target, $asked): ?string {
             if ($source === null || $x === null && preg_match('/\bx\b/', $count)) {
                 return null;
@@ -163,6 +170,9 @@ trait Quantities
         [$word, $rest] = explode(' ', $count, 2) + [1 => ''];
         if (in_array($word, ['self', 'host', 'target', 'prior', 'that', 'sacrificed'], true)) {
             return $this->statistic($rest, $which($word));
+        }
+        if ($count === 'chosen_number') {
+            return (int) $source->chosen;
         }
         if ($rest === '' && $word === 'hand') {
             return count($this->players[$controller]->hand);
