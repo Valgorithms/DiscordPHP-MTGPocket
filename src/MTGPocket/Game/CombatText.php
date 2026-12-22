@@ -322,6 +322,8 @@ trait CombatText
             return [str_replace("can't be blocked except by", 'blockable only by', $m[1])." {$whom}"];
         }
         $cost = '((?:\{[^{}]+\})+)';
+        // Myr Prototype: `can't attack or block unless you pay {1} for each +1/+1 counter on it`
+        $text = (string) preg_replace('/ unless you pay \{1\} for each (\S+ counter) on (?:it|CARDNAME)$/', ' unless you pay {X}, where X is the number of $1s on CARDNAME', $text);
         if (preg_match("/^can't (attack|block|attack or block) unless (?:you pay|(?:their|its) controller pays) {$cost}(?: for each (?:of those creatures|creature they control that's attacking you))?(?:, where X is (.+))?$/", $text, $m)
             && str_contains($m[2], 'X') === isset($m[3])) {
             if (isset($m[3])) {

@@ -71,6 +71,7 @@ final class TextParser
     use ManaText;
     use OtherwiseText;
     use InsteadText;
+    use UnlessText;
     use ThisWayText;
     use RandomText;
     use InGraveyardText;
@@ -2096,6 +2097,12 @@ final class TextParser
 
             return true;
         }
+        // Fortified Beachhead: `As CARDNAME enters, you may reveal a Soldier card from your hand. CARDNAME enters tapped unless you revealed a Soldier card this way or you control a Soldier.`
+        if (preg_match('/^As CARDNAME enters, you may reveal an? ([A-Z][a-z]+) card from your hand\. CARDNAME enters tapped unless you revealed an? \1 card this way or you control an? \1\.?$/', $line, $match)) {
+            $result['tappedUnless'] = ['reveal' => $match[1], 'any' => [$match[1]]];
+
+            return true;
+        }
         if (preg_match('/^CARDNAME enters(?: the battlefield)? tapped unless a player has (\d+) or less life\.?$/', $line, $match)) {
             $result['tappedUnless'] = ['player_life' => (int) $match[1]];
 
@@ -3621,10 +3628,15 @@ final class TextParser
     private static function sentenceEffects(string $sentence): ?array
     {
         $sentence = (string) preg_replace('/\b([Dd]iscards?) all the cards in (your|their) hand\b/', '$1 $2 hand', $sentence);
+        $sentence = self::sayingWhatIsPaid($sentence);
+        // `Draw a card and you gain 2 life unless …`: neither of them, then.
+        if (preg_match(self::UNLESS_PAYS, $sentence, $m) && str_contains($m['does'], ' and ')) {
+            return self::unlessPaid($sentence);
+        }
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence);
+        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence);
     }
 
     /** Whether an effect is something its controller may do for nothing. */
