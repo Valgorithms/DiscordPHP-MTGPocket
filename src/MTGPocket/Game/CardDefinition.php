@@ -391,6 +391,11 @@ final class CardDefinition
             if ($change['legendary'] ?? false) {
                 $is['supertypes'] = array_values(array_unique(['Legendary', ...$is['supertypes']]));
             }
+            if (isset($change['creatureTypes'])) {
+                // All of them is what changeling says (rule 702.73a).
+                $is['subtypes'] = $change['creatureTypes'] ? $is['subtypes'] : array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Creature'));
+                $is['text'] = trim(($change['creatureTypes'] ? "Changeling\n" : '').preg_replace('/^Changeling(?: \([^)]*\))?\n?/m', '', $is['text']));
+            }
             if ($change['loses'] ?? false) {
                 $is['text'] = '';
             }

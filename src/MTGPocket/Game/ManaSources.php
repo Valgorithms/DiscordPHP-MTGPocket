@@ -566,4 +566,26 @@ trait ManaSources
 
         return array_values(array_intersect(ColorIdentity::ORDER, array_merge([], ...array_values($colors))));
     }
+
+    /** Mana goes away as each step and phase ends (rule 500.4), but for what a card says stays or becomes something else. */
+    private function emptyPools(): void
+    {
+        foreach ($this->players as $seat => $player) {
+            [$stays, $becomes] = [[], null];
+            foreach ($player->manaPool->total() === 0 ? [] : $this->rulers() as $ruler) {
+                foreach (preg_grep('/^'.TextParser::UNSPENT.'/', $this->keywords($ruler)) ?: [] as $keyword) {
+                    [$who, $how, $type] = explode(' ', substr($keyword, strlen(TextParser::UNSPENT)));
+                    if ($who === 'you' && $ruler->controller !== $seat) {
+                        continue;
+                    }
+                    if ($how === 'becomes') {
+                        $becomes = $type;
+                    } else {
+                        array_push($stays, ...$type === 'any' ? Mana\ManaCost::TYPES : [$type]);
+                    }
+                }
+            }
+            $player->manaPool->empty($this->step === Step::Cleanup, $stays, $becomes);
+        }
+    }
 }

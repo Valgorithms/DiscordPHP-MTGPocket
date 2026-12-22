@@ -749,9 +749,7 @@ final class Game
 
     private function advance(): void
     {
-        foreach ($this->players as $player) {
-            $player->manaPool->empty($this->step === Step::Cleanup); // Rule 500.4.
-        }
+        $this->emptyPools();
 
         if ($this->step === Step::Cleanup) {
             $this->nextTurn();
@@ -10644,6 +10642,7 @@ final class Game
                     $keywords[] = $counter;
                 }
             }
+            $own = count($keywords);
             foreach ($this->attachments($object) as $attached) {
                 array_push($keywords, ...$this->attachedKeywords($object, $attached));
             }
@@ -10656,9 +10655,10 @@ final class Game
             if ($object->suspected) {
                 array_push($keywords, 'menace', "can't block");
             }
-            foreach ($this->anthems($object) as $anthem) {
-                array_push($keywords, ...$anthem['keywords']);
-            }
+            $all = array_merge(...array_column($this->anthems($object), 'keywords'));
+            // What is always so comes before what was attached or done to it since.
+            $keywords = preg_grep('/^(?:'.TextParser::LOSES.'|'.TextParser::NEVER_HAS.')/', [...$keywords, ...$all]) === [] ? [...$keywords, ...$all]
+                : self::withoutLost([...array_slice($keywords, 0, $own), ...$all, ...array_slice($keywords, $own)]);
         } elseif ($object->zone === GameObject::COMMAND) {
             // An emblem that says `Your opponents can't cast noncreature spells.`
             array_push($keywords, ...array_merge(...array_column($this->anthems($object), 'keywords')));

@@ -695,6 +695,11 @@ final class TextParser
 
                 continue;
             }
+            if (! $spell && ($unspent = self::unspentMana($line)) !== null) {
+                $result['keywords'][] = $unspent;
+
+                continue;
+            }
             if (! $spell && ($more = self::moreCounters($line)) !== null) {
                 $result['keywords'][] = $more;
 
@@ -5085,6 +5090,9 @@ final class TextParser
         // Time Stop, Ultima: `End the turn.`; see Game::endTheTurn().
         if (preg_match('/^end the turn$/i', $s)) {
             return ['type' => 'end_turn'];
+        }
+        if (preg_match('/^double the amount of each type of unspent mana you have$/i', $s)) {
+            return ['type' => 'double_mana'];
         }
         // `Other Elves you control get +1/+1 until end of turn.` and `Elves you control gain hexproof until end of turn.`
         if (preg_match('/^([Oo]ther )?([A-Z][a-z]+s?) you control (?:get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))?|gain (.+?)) until end of turn$/', $s, $m) && ($type = self::subtypeOf($m[2])) !== null

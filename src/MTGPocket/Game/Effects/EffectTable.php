@@ -55,6 +55,7 @@ final class EffectTable
         'extra_turn' => 'effectExtraTurn', 'phases' => 'effectPhases', 'skip' => 'effectSkip',
         'extra_land' => 'effectExtraLand',
         'end_turn' => 'effectEndTurn',
+        'double_mana' => 'effectDoubleMana',
         'ring' => 'effectRing',
 
         // {@see LibraryEffects}

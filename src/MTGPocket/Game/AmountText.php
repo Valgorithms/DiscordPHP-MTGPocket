@@ -188,6 +188,10 @@ trait AmountText
         if (preg_match('/^(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on (CARDNAME|it)$/', $text, $m)) {
             return 'counters '.($m[2] === 'it' ? 'its:' : 'self').' '.($m[1] === '' ? 'any' : $m[1]);
         }
+        // `for each unspent green mana you have`
+        if (preg_match('/^unspent (?:(white|blue|black|red|green) )?mana you have$/', $text, $m)) {
+            return 'pool '.(isset($m[1]) ? self::colorLetter($m[1]) : 'any');
+        }
         // Two players: there is one opponent.
         if (preg_match('/^poison counters? (your opponents have|an opponent has|they have|that player has)$/', $text, $m)) {
             return 'poison '.(str_contains($m[1], 'opponent') ? 'opp' : 'its:player');

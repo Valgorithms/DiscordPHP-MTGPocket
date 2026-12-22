@@ -38,6 +38,20 @@ trait ManaText
 {
     private const array ANY_COLOR = ['W', 'U', 'B', 'R', 'G'];
 
+    /** What a keyword about mana nobody spent starts with: `you stays R`, `all stays any`, `you becomes C`; see Game::emptyPools(). */
+    public const string UNSPENT = 'unspent mana ';
+
+    /** `You don't lose unspent red mana as steps and phases end.` */
+    private static function unspentMana(string $line): ?string
+    {
+        if (preg_match('/^(You|Players) don\'t lose unspent (?:(white|blue|black|red|green) )?mana as steps and phases end\.$/', $line, $m)) {
+            return self::UNSPENT.($m[1] === 'You' ? 'you' : 'all').' stays '.(($m[2] ?? '') === '' ? 'any' : self::colorLetter($m[2]));
+        }
+
+        return preg_match('/^If you would lose unspent mana, that mana becomes (white|blue|black|red|green|colorless) instead\.$/', $line, $m)
+            ? self::UNSPENT.'you becomes '.($m[1] === 'colorless' ? 'C' : self::colorLetter($m[1])) : null;
+    }
+
     /**
      * A line that is a mana ability, whichever way it is read.
      */

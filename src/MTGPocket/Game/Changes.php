@@ -258,7 +258,7 @@ trait Changes
                 $keywords[] = 'attacks each combat if able';
             }
 
-            return array_values(array_unique($keywords));
+            return array_values(array_unique(self::withoutLost($keywords)));
         } finally {
             [$this->bonusSources, $this->bonuses] = $kept;
         }
@@ -267,7 +267,31 @@ trait Changes
     /** Whether a keyword only says what its permanent is or may do, so it cannot be lost. */
     private static function isNoAbility(string $keyword): bool
     {
-        return str_starts_with($keyword, TextParser::BECOMES) || $keyword === 'saddled' || in_array($keyword, CardDefinition::RESTRICTIONS, true) || preg_match(TextParser::COMBAT_RULE, $keyword) === 1;
+        return str_starts_with($keyword, TextParser::BECOMES) || str_starts_with($keyword, TextParser::NEVER_HAS) || $keyword === 'saddled' || in_array($keyword, CardDefinition::RESTRICTIONS, true) || preg_match(TextParser::COMBAT_RULE, $keyword) === 1;
+    }
+
+    /**
+     * Keywords, in the order they came to be, without those that were lost by then and those it can't have.
+     *
+     * @param string[] $keywords
+     *
+     * @return string[]
+     */
+    private static function withoutLost(array $keywords): array
+    {
+        $left = $never = [];
+        $without = fn (array $all, string $lost): array => preg_grep('/^(?:'.$lost.')(?: from .+)?$/', $all, PREG_GREP_INVERT) ?: [];
+        foreach ($keywords as $keyword) {
+            if (str_starts_with($keyword, TextParser::LOSES)) {
+                $left = $without($left, substr($keyword, strlen(TextParser::LOSES)));
+            } elseif (str_starts_with($keyword, TextParser::NEVER_HAS)) {
+                $never[] = substr($keyword, strlen(TextParser::NEVER_HAS));
+            } else {
+                $left[] = $keyword;
+            }
+        }
+
+        return $never === [] ? $left : $without($left, implode('|', $never));
     }
 
     /** @return string[] What an Aura or Equipment gives the permanent it is attached to. */
