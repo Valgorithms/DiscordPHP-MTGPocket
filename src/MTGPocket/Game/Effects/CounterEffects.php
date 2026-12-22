@@ -30,7 +30,7 @@ trait CounterEffects
     private function effectAdapt(EffectContext $fx): void
     {
         if ($fx->affected !== null && $fx->affected->counter('+1/+1') === 0) {
-            $fx->affected->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
         }
     }
 
@@ -38,7 +38,7 @@ trait CounterEffects
     private function effectMonstrosity(EffectContext $fx): void
     {
         if ($fx->affected !== null && ! $fx->affected->monstrous) {
-            $fx->affected->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             $fx->affected->monstrous = true;
             $this->log("{$fx->affected->name()} becomes monstrous.");
             $this->trigger($fx->affected, 'monstrous', $fx->affected->controller);
@@ -77,7 +77,7 @@ trait CounterEffects
     {
         // Training: another attacking creature has greater power.
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && array_filter(array_keys($this->attackers), fn (int $id) => $id !== $fx->affected->id && $this->power($this->objects[$id]) > $this->power($fx->affected)) !== []) {
-            $fx->affected->addCounters('+1/+1', 1);
+            $this->putCounters($fx->affected, '+1/+1', 1, $fx->controller);
             $this->log("Training: {$fx->affected->name()} gets a +1/+1 counter.");
         }
     }
@@ -86,7 +86,7 @@ trait CounterEffects
     private function effectRenown(EffectContext $fx): void
     {
         if ($fx->affected !== null && ! $fx->affected->renowned) {
-            $fx->affected->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             $fx->affected->renowned = true;
             $this->log("{$fx->affected->name()} becomes renowned.");
         }
@@ -98,7 +98,7 @@ trait CounterEffects
         $to = $this->objects[(int) ($fx->effect['to'] ?? -1)] ?? null;
         if ($fx->affected !== null && $to !== null && $to->zone === GameObject::BATTLEFIELD && $fx->affected->counter('+1/+1') > 0) {
             $fx->affected->addCounters('+1/+1', -1);
-            $to->addCounters('+1/+1', 1);
+            $this->putCounters($to, '+1/+1', 1, $fx->controller);
             $this->log("{$fx->affected->name()} moves a +1/+1 counter onto {$to->name()}.");
         }
     }
@@ -109,7 +109,7 @@ trait CounterEffects
         // `Put a -1/-1 counter on each attacking creature.`
         if (isset($fx->effect['all'])) {
             foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
-                $object->addCounters($fx->effect['kind'] ?? '+1/+1', $fx->amount);
+                $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
             }
 
             return;
@@ -120,7 +120,7 @@ trait CounterEffects
                     && (! ($fx->effect['other'] ?? false) || $object->id !== $fx->source->id)
                     && (! isset($fx->effect['withKeyword']) || $this->hasKeyword($object, $fx->effect['withKeyword']))
                     && (! isset($fx->effect['withCounter']) || $object->counter('+1/+1') > 0)) {
-                    $object->addCounters('+1/+1', $fx->amount);
+                    $this->putCounters($object, '+1/+1', $fx->amount, $fx->controller);
                 }
             }
 
@@ -129,7 +129,7 @@ trait CounterEffects
         if (($fx->effect['each'] ?? null) === 'attacking') {
             foreach ($this->permanents() as $object) {
                 if (isset($this->attackers[$object->id]) && (! ($fx->effect['other'] ?? false) || $object->id !== $fx->source->id)) {
-                    $object->addCounters('+1/+1', $fx->amount);
+                    $this->putCounters($object, '+1/+1', $fx->amount, $fx->controller);
                 }
             }
 
@@ -139,7 +139,7 @@ trait CounterEffects
         if (in_array($fx->effect['each'] ?? null, ['all', 'opponents'], true)) {
             foreach ($this->permanents() as $object) {
                 if ($this->isCreature($object) && ($fx->effect['each'] === 'all' || $object->controller !== $fx->controller) && (! ($fx->effect['other'] ?? false) || $object->id !== $fx->source->id)) {
-                    $object->addCounters($fx->effect['kind'] ?? '+1/+1', $fx->amount);
+                    $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
                 }
             }
 
@@ -147,44 +147,90 @@ trait CounterEffects
         }
         // Each lore counter put on a Saga starts its chapter (rule 714.2b).
         if ($fx->affected !== null && ($fx->effect['kind'] ?? '') === 'lore' && $this->keywordAmount($fx->affected, 'saga') > 0) {
-            for ($i = 0; $i < $fx->amount; $i++) {
-                $this->addLore($fx->affected);
-            }
+            $this->addLore($fx->affected, $fx->amount, $fx->controller);
 
             return;
         }
-        $fx->affected?->addCounters($fx->effect['kind'] ?? '+1/+1', $fx->amount);
+        if ($fx->affected !== null) {
+            $this->putCounters($fx->affected, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
+        }
     }
 
-    /** `remove_counters`: of a kind, or of any: what hurts from its controller's own, what helps from others'. */
+    /** `remove_counters`: so many (or all) of a kind, or of any. */
     private function effectRemoveCounters(EffectContext $fx): void
     {
-        $from = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
-        foreach ($from as $object) {
-            for ($left = $fx->amount; $left > 0; $left--) {
-                $kind = $fx->effect['kind'] ?? '+1/+1';
-                if ($kind === 'any') {
-                    $kinds = array_keys(array_filter($object->counters));
-                    $harmful = array_intersect($kinds, ['-1/-1', 'stun', 'finality', 'age', 'doom']);
-                    $kinds = $object->controller === $fx->controller ? [...$harmful, ...array_diff($kinds, $harmful)] : [...array_diff($kinds, $harmful), ...$harmful];
-                    $kind = $kinds[0] ?? null;
-                }
-                if ($kind === null || $object->counter($kind) === 0) {
-                    break;
-                }
-                $object->addCounters($kind, -1);
+        foreach ($this->withCounters($fx->effect, $fx) as $object) {
+            $taken = $this->takeCounters($object, $fx->effect['kind'] ?? '+1/+1', ($fx->effect['amount'] ?? 1) === 'all' ? null : $fx->amount, $fx->controller);
+            if ($taken !== []) {
+                $this->log("{$object->name()} loses ".self::countersListed($taken).'.');
             }
         }
     }
 
-    /** `double_counters` */
+    /** `double_counters`: as many again as it has (rule 701.10e), of a kind or of each. */
     private function effectDoubleCounters(EffectContext $fx): void
     {
-        // Rule 701.10e: put as many +1/+1 counters on it as it already has.
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && $fx->affected->counter('+1/+1') > 0) {
-            $fx->affected->addCounters('+1/+1', $fx->affected->counter('+1/+1'));
-            $this->log("{$fx->affected->name()} now has {$fx->affected->counter('+1/+1')} +1/+1 counters.");
+        foreach ($this->withCounters($fx->effect, $fx) as $object) {
+            $kind = $fx->effect['kind'] ?? '+1/+1';
+            $has = array_filter($kind === 'any' ? $object->counters : [$kind => $object->counter($kind)]);
+            foreach ($has as $each => $n) {
+                $this->putCounters($object, (string) $each, $n, $fx->controller);
+                $this->log("{$object->name()} now has {$object->counter((string) $each)} {$each} counters.");
+            }
         }
+    }
+
+    /**
+     * `move_counters`: from the card itself, from a target chosen before, or
+     * those of what died, which are put on another as they were (rule 122.8).
+     */
+    private function effectMoveCounters(EffectContext $fx): void
+    {
+        $from = match ($fx->effect['from']) {
+            'self' => $fx->self,
+            'chosen' => ($fx->effect['with'] ?? null) === null ? null : $this->targetObject($fx->effect['with']),
+            default => $this->objects[(int) $fx->effect['from']] ?? null,
+        };
+        // Onto itself, or onto nothing: they stay where they are.
+        if ($from === null || $fx->affected === null || $from->id === $fx->affected->id) {
+            return;
+        }
+        $moved = is_int($fx->effect['from']) && $from->zone !== GameObject::BATTLEFIELD ? $this->countersOf($from)
+            : $this->takeCounters($from, $fx->effect['kind'] ?? '+1/+1', $fx->effect['amount'] === 'all' ? null : $fx->amount, $fx->controller);
+        foreach ($moved as $kind => $n) {
+            $this->putCounters($fx->affected, (string) $kind, $n, $fx->controller);
+        }
+        if ($moved !== []) {
+            $this->log("{$fx->affected->name()} gets ".self::countersListed($moved)." from {$from->name()}.");
+        }
+    }
+
+    /**
+     * The permanents an effect about counters is about.
+     *
+     * @param array         $effect
+     * @param EffectContext $fx
+     *
+     * @return GameObject[]
+     */
+    private function withCounters(array $effect, EffectContext $fx): array
+    {
+        return array_filter(
+            isset($effect['all']) ? $this->selected(Selector::group($effect['all']), $fx->controller, $fx->source) : [$fx->affected],
+            fn (?GameObject $object) => $object?->zone === GameObject::BATTLEFIELD
+        );
+    }
+
+    /**
+     * `two +1/+1 counters and a flying counter`, for the log.
+     *
+     * @param array<string, int> $counters
+     *
+     * @return string
+     */
+    private static function countersListed(array $counters): string
+    {
+        return implode(' and ', array_map(fn (int $n, string $kind) => "{$n} {$kind} counter".($n === 1 ? '' : 's'), $counters, array_map(strval(...), array_keys($counters))));
     }
 
     /** `endure` */
@@ -192,9 +238,11 @@ trait CounterEffects
     {
         // Endure N: counters while it's here, else an N/N Spirit; a target that became illegal does nothing.
         if (isset($fx->effect['target']) || ($fx->effect['sameTarget'] ?? false)) {
-            $fx->affected?->addCounters('+1/+1', $fx->amount);
+            if ($fx->affected !== null) {
+                $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
+            }
         } elseif ($fx->source->zone === GameObject::BATTLEFIELD) {
-            $fx->source->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($fx->source, '+1/+1', $fx->amount, $fx->controller);
         } else {
             $this->createToken(Tokens::creature(['Spirit'], ['W'], (string) $fx->amount, (string) $fx->amount), $fx->controller);
         }
@@ -209,14 +257,14 @@ trait CounterEffects
             $yours = $object->controller === $fx->controller;
             foreach (array_keys($object->counters) as $kind) {
                 if ($yours !== in_array($kind, ['-1/-1', 'stun', 'age'], true)) {
-                    $object->addCounters($kind, 1);
+                    $this->putCounters($object, $kind, 1, $fx->controller);
                 }
             }
         }
         foreach ($fx->opponents as $seat) {
-            $this->players[$seat]->poison += $this->players[$seat]->poison > 0 ? 1 : 0;
+            $this->players[$seat]->poison += $this->players[$seat]->poison > 0 ? $this->playerCountersBecome(1, 'poison', $fx->controller) : 0;
         }
-        $this->players[$fx->controller]->energy += $this->players[$fx->controller]->energy > 0 ? 1 : 0;
+        $this->players[$fx->controller]->energy += $this->players[$fx->controller]->energy > 0 ? $this->playerCountersBecome(1, 'energy', $fx->controller) : 0;
         $this->log("{$this->players[$fx->controller]->name} proliferates.");
     }
 
@@ -227,7 +275,7 @@ trait CounterEffects
         $creatures = array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->isCreature($o));
         usort($creatures, fn (GameObject $a, GameObject $b) => $this->power($b) <=> $this->power($a));
         if ($creatures !== [] && $fx->amount > 0) {
-            $creatures[0]->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($creatures[0], '+1/+1', $fx->amount, $fx->controller);
             $this->log("{$creatures[0]->name()} gets {$fx->amount} +1/+1 counter".($fx->amount === 1 ? '' : 's').' (scavenge).');
         }
     }
@@ -236,7 +284,7 @@ trait CounterEffects
     private function effectBackup(EffectContext $fx): void
     {
         if ($fx->affected !== null) {
-            $fx->affected->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             if ($fx->affected->id !== $fx->source->id) {
                 $keywords = array_values(array_diff($fx->source->definition()->keywords, ['backup']));
                 $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => $keywords];
@@ -265,7 +313,7 @@ trait CounterEffects
         $creatures = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->isCreature($o)));
         if ($creatures !== []) {
             usort($creatures, fn (GameObject $a, GameObject $b) => $this->toughness($a) <=> $this->toughness($b));
-            $creatures[0]->addCounters('+1/+1', $fx->amount);
+            $this->putCounters($creatures[0], '+1/+1', $fx->amount, $fx->controller);
             $this->log("{$this->players[$fx->controller]->name} bolsters {$fx->amount}: {$creatures[0]->name()}.");
         }
     }
@@ -273,14 +321,16 @@ trait CounterEffects
     /** `level` */
     private function effectLevel(EffectContext $fx): void
     {
-        $fx->self?->addCounters('level', 1);
+        if ($fx->self !== null) {
+            $this->putCounters($fx->self, 'level', 1, $fx->controller);
+        }
     }
 
     /** `charge` */
     private function effectCharge(EffectContext $fx): void
     {
         if ($fx->self !== null && $fx->amount > 0) {
-            $fx->self->addCounters('charge', $fx->amount);
+            $this->putCounters($fx->self, 'charge', $fx->amount, $fx->controller);
             $this->log("{$fx->self->name()} gets {$fx->amount} charge counters.");
         }
     }

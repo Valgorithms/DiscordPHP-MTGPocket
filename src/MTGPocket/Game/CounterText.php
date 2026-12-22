@@ -73,6 +73,126 @@ trait CounterText
     }
 
     /**
+     * `Remove all counters from …`, `Double the number of +1/+1 counters on …`,
+     * `Move a counter from CARDNAME onto …`, `Put its counters on …`.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function countersChanged(string $sentence): ?array
+    {
+        $kinds = '(?:([+-]1\/[+-]1|[a-z]+) )?';
+        $on = fn (string $where): ?array => ($found = self::countersWhere($where)) === null || $found[1] > 1 || isset($found[0]['among']) ? null
+            : (isset($found[0]['target']) && $found[2] === 0 ? ['target' => "?{$found[0]['target']}"] : $found[0]);
+        if (preg_match("/^remove (?:(all)|up to (\\w+)) {$kinds}counters? from (.+)$/i", $sentence, $m) && ($where = $on($m[4])) !== null) {
+            $n = $m[1] !== '' ? 'all' : self::amount($m[2]);
+
+            return $n === null ? null : [['type' => 'remove_counters', 'amount' => $n, 'kind' => $m[3] === '' ? 'any' : $m[3]] + $where];
+        }
+        if (preg_match('/^double the number of (each kind of counter|([+-]1\/[+-]1|[a-z]+) counters) on (.+)$/i', $sentence, $m) && ($where = $on($m[3])) !== null) {
+            return [['type' => 'double_counters'] + ($m[2] === '+1/+1' ? [] : ['kind' => $m[2] === '' ? 'any' : $m[2]]) + $where];
+        }
+        // `Move a counter from target permanent you control onto a second target permanent.`: two targets, that must differ.
+        if (preg_match("/^move (all|\\w+) {$kinds}counters? from (CARDNAME|target .+?) onto (.+)$/i", $sentence, $m) && ($n = $m[1] === 'all' ? 'all' : self::amount($m[1])) !== null) {
+            $moves = ['type' => 'move_counters', 'amount' => $n, 'kind' => $m[2] === '' ? 'any' : $m[2], 'from' => $m[3] === 'CARDNAME' ? 'self' : 'chosen'];
+            if ($m[3] === 'CARDNAME') {
+                return ($where = $on($m[4])) === null || ! isset($where['target']) ? null : [$moves + $where];
+            }
+            $from = $on($m[3]);
+            $to = preg_match('/^(?:an)?other target |^a second target /', $m[4]) ? $on((string) preg_replace('/^(?:another|a second) /', '', $m[4])) : null;
+
+            return $from === null || $to === null ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $from, $moves + $to];
+        }
+        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m) && ($where = $on($m[1])) !== null && (isset($where['target']) || isset($where['self']))) {
+            return [['type' => 'move_counters', 'amount' => 'all', 'kind' => 'any', 'from' => 'that'] + $where];
+        }
+
+        return null;
+    }
+
+    /**
+     * What makes more of the counters or tokens there would be, as a permanent
+     * is written down to do it; see Counters::countersBecome().
+     *
+     * @param string $line
+     *
+     * @return string|null
+     */
+    private static function moreCounters(string $line): ?string
+    {
+        if (preg_match('/^If (?:an effect would create one or more tokens under your control, it creates twice that many of those tokens|one or more tokens would be created under your control, twice that many of those tokens are created) instead\.$/', $line)) {
+            return 'tokens times 2';
+        }
+        $kind = '(?:([+-]1\/[+-]1|[a-z]+) )?counters';
+        $many = "(twice that many|that many plus one)(?: of each of those kinds of| {$kind}|(?= -1\\/-1 counters minus one)| [+-]1\\/[+-]1 counters)?";
+        if (! preg_match("/^If (?:one or more {$kind} would be put on|(you) would put one or more {$kind} on|(an effect) would put one or more {$kind} on) (.+?), (.+) instead\\.$/", $line, $m)) {
+            return null;
+        }
+        $which = $m[1] ?: (($m[3] ?? '') ?: (($m[5] ?? '') ?: 'any'));
+        // Said again in so many words: only how many is new.
+        $how = match (true) {
+            str_contains($m[7], 'twice that many') => 'times 2',
+            str_contains($m[7], 'that many plus one') => 'plus 1',
+            (bool) preg_match('/^that many \S+ counters minus one are put on /', $m[7]) => 'minus 1',
+            default => null,
+        };
+        $where = preg_replace('/ or player$/', '', $m[6]);
+        $selector = $where === 'CARDNAME' ? 'self' : (preg_match('/^(an?|another) (.+)$/', $where, $one) ? self::whichPermanents($one[2]) : null);
+        // Only what doubles what you put on a player is known; see Counters::playerCountersBecome().
+        $players = $where !== $m[6];
+        if ($how === null || $selector === null || $players && ($m[2] === '' || $how !== 'times 2') || preg_match('/\b(?:and|then|when|draw|if)\b|\. /', $m[7])) {
+            return null;
+        }
+
+        return "counters {{$selector}} {$which} {$how}".($m[2] !== '' ? ' you' : '').($m[4] !== '' ? ' effect' : '').($players ? ' players' : '');
+    }
+
+    /**
+     * `Whenever one or more +1/+1 counters are put on a creature you control, …`;
+     * see Counters::countersWerePut().
+     *
+     * @param string $line
+     * @param array  $m
+     * @param array  $result
+     *
+     * @return bool|null
+     */
+    private static function readCountersPut(string $line, array $m, array &$result): ?bool
+    {
+        preg_match('/^Whenever (?:(you) put (one or more|an?)|(one or more|an?)) (?:([+-]1\/[+-]1|[a-z]+) )?counters? (?:(?:are|is) put )?on (.+?)(?<!plus), (.+)$/', $line, $w);
+        if ($w === []) {
+            return null;
+        }
+        $where = $w[5];
+        $text = $w[6];
+        $kind = $w[4] === '' ? 'any' : $w[4];
+        $extra = ['counterKind' => $kind] + ($w[1] === '' ? [] : ['byYou' => true]);
+        if ($where === 'CARDNAME') {
+            $extra['onItself'] = true;
+        } elseif (preg_match('/^(an?|another|one or more(?: other)?) (.+)$/', $where, $one)) {
+            // `one or more Humans you control`: once for all of them.
+            $several = str_starts_with($one[1], 'one or more');
+            $which = self::whichPermanents($one[2]);
+            if ($which === null) {
+                return null;
+            }
+            $extra += ['objectKind' => '{'.$which.(str_contains($one[1], 'other') ? '&other' : '').'}'] + ($several ? ['batch' => true] : []);
+        } else {
+            return null;
+        }
+        if (preg_match("/^if it's the first time (?:([+-]1\/[+-]1) )?counters have been put on that (?:creature|permanent) this turn, (.+)$/", $text, $first)) {
+            if (($first[1] ?: 'any') !== $kind) {
+                return null;
+            }
+            [$extra['firstTime'], $text] = [true, $first[2]];
+        }
+        $each = ($w[2] !== '' ? $w[2] : $w[3]) !== 'one or more';
+
+        return self::triggerBody($line, $each ? 'counter_put' : 'counters_put', $text, $extra, $result) ?: null;
+    }
+
+    /**
      * `a +1/+1 counter, a reach counter, and a deathtouch counter`.
      *
      * @param string $text

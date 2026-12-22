@@ -284,7 +284,7 @@ trait Costs
                     $say("exerts {$source->name()}");
                     break;
                 case 'put':
-                    $picks[0]->addCounters($item['kind'], $item['n']);
+                    $this->putCounters($picks[0], $item['kind'], $item['n'], paid: true);
                     $say("puts {$item['n']} {$item['kind']} on {$names}");
                     break;
                 case 'remove':

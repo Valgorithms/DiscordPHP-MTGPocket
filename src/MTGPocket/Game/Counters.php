@@ -1,0 +1,227 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Puts counters on permanents: how many it becomes, and what triggers on it.
+ *
+ * Every counter put on a permanent goes through {@see putCounters()}, so what
+ * doubles counters and what waits for them see all of them. Taking counters
+ * off changes nothing else and is {@see GameObject::addCounters()}.
+ *
+ * Used by {@see Game}. What a card says about counters is read by {@see CounterText}.
+ *
+ * @since 0.8.0
+ */
+trait Counters
+{
+    /** Counters that are worse for whoever has them. */
+    private const array HARMFUL_COUNTERS = ['-1/-1', 'stun', 'finality', 'age', 'doom'];
+
+    /**
+     * Puts counters on an object, as many as it becomes.
+     *
+     * @param GameObject $object
+     * @param string     $kind
+     * @param int        $n
+     * @param int|null   $by     Whose doing it is; its controller's when null.
+     * @param bool       $paid   Whether they are a cost, which is no effect.
+     *
+     * @return int How many were put on it.
+     */
+    private function putCounters(GameObject $object, string $kind, int $n, ?int $by = null, bool $paid = false): int
+    {
+        if ($n <= 0) {
+            return 0;
+        }
+        if ($object->zone !== GameObject::BATTLEFIELD) {
+            $object->addCounters($kind, $n);
+
+            return $n;
+        }
+        $n = $this->countersBecome($object, $kind, $n, $by ?? $object->controller, $paid);
+        $object->addCounters($kind, $n);
+        $this->countersWerePut($object, $kind, $n, $by ?? $object->controller);
+
+        return $n;
+    }
+
+    /**
+     * How many counters are put on a permanent instead (rule 614.1a): what
+     * adds one is applied before what doubles, which is what a player would
+     * choose for counters that help.
+     *
+     * @param GameObject $object
+     * @param string     $kind
+     * @param int        $n
+     * @param int        $by
+     * @param bool       $paid
+     *
+     * @return int
+     */
+    private function countersBecome(GameObject $object, string $kind, int $n, int $by, bool $paid): int
+    {
+        $more = 0;
+        $times = 1;
+        foreach (in_array($object->id, $this->battlefield, true) ? $this->permanents() : [...$this->permanents(), $object] as $permanent) {
+            foreach ($this->keywords($permanent) as $word) {
+                if (! preg_match('/^counters \{(.+?)\} (\S+(?: \S+)?) (plus|minus|times) (\d)( you)?( effect)?(?: players)?$/', $word, $m)
+                    || $m[2] !== 'any' && $m[2] !== $kind || ($m[5] ?? '') !== '' && $permanent->controller !== $by || isset($m[6]) && $paid
+                    // As it enters, only what a permanent says of itself is about itself (rule 614.12).
+                    || ($m[1] === 'self' ? $permanent->id !== $object->id : ! in_array($permanent->id, $this->battlefield, true) || ! $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent))) {
+                    continue;
+                }
+                match ($m[3]) {
+                    'plus' => $more += (int) $m[4],
+                    'minus' => $more -= (int) $m[4],
+                    'times' => $times *= (int) $m[4],
+                };
+            }
+        }
+
+        // What doubles itself every turn must not hold up the other matches.
+        return min(self::MOST_COUNTERS, max(0, $n + $more) * $times);
+    }
+
+    /**
+     * How many poison or energy counters a player gets instead: `on a permanent or player`.
+     *
+     * @param int    $n
+     * @param string $kind
+     * @param int    $by   Whose doing it is.
+     *
+     * @return int
+     */
+    private function playerCountersBecome(int $n, string $kind, int $by): int
+    {
+        foreach ($n > 0 ? $this->permanents($by) : [] as $permanent) {
+            foreach ($this->keywords($permanent) as $word) {
+                if (preg_match('/^counters \{.+\} (\w+) times (\d) you(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true)) {
+                    $n = min(self::MOST_COUNTERS, $n * (int) $m[2]);
+                }
+            }
+        }
+
+        return $n;
+    }
+
+    /**
+     * How many tokens a player creates instead.
+     *
+     * @param int $seat
+     * @param int $n
+     *
+     * @return int
+     */
+    private function tokensBecome(int $seat, int $n): int
+    {
+        foreach ($n > 0 ? $this->permanents($seat) : [] as $permanent) {
+            foreach (preg_grep('/^tokens times \d$/', $this->keywords($permanent)) as $word) {
+                $n = min(self::MOST_TOKENS, $n * (int) substr($word, -1));
+            }
+        }
+
+        return $n;
+    }
+
+    /**
+     * Writes down that counters were put on a permanent, and triggers what waits for it.
+     *
+     * @param GameObject $object
+     * @param string     $kind
+     * @param int        $n
+     * @param int        $by
+     *
+     * @return void
+     */
+    private function countersWerePut(GameObject $object, string $kind, int $n, int $by): void
+    {
+        if ($n <= 0) {
+            return;
+        }
+        $this->happens('countered', $by, $object);
+        $this->happens("countered:{$kind}", $by, $object);
+        [$before, $this->countersPut] = [$this->countersPut, [$kind, $by]];
+        $amount = $this->eventAmount;
+        $this->eventAmount = $n;
+        $this->announce('counters_put', $this->permanents(), $object->id);
+        // `Whenever a +1/+1 counter is put on CARDNAME, …`: once for each.
+        $waiting = array_filter($this->permanents(), fn (GameObject $permanent) => $permanent->definition()->triggersOn('counter_put') !== []);
+        for ($i = 0; $i < min($n, self::MOST_TOKENS) && $waiting !== []; $i++) {
+            $this->announce('counter_put', $waiting, $object->id);
+        }
+        [$this->countersPut, $this->eventAmount] = [$before, $amount];
+    }
+
+    /**
+     * Whether counters just put on a permanent are those a trigger waits for.
+     *
+     * @param array      $ability
+     * @param GameObject $source
+     * @param int        $context The permanent they were put on.
+     *
+     * @return bool
+     */
+    private function waitsForCounters(array $ability, GameObject $source, int $context): bool
+    {
+        [$kind, $by] = $this->countersPut ?? ['', -1];
+
+        return ($ability['counterKind'] === 'any' || $ability['counterKind'] === $kind)
+            && (! ($ability['byYou'] ?? false) || $by === $source->controller)
+            && (! ($ability['onItself'] ?? false) || $context === $source->id)
+            && (! ($ability['firstTime'] ?? false) || count(array_filter($this->happened, fn (array $fact) => $fact[2] === $context && $fact[0] === 'countered'.($ability['counterKind'] === 'any' ? '' : ":{$kind}"))) === 1);
+    }
+
+    /**
+     * The counters a permanent has, or had as it last was on the battlefield.
+     *
+     * @param GameObject $object
+     *
+     * @return array<string, int>
+     */
+    private function countersOf(GameObject $object): array
+    {
+        $known = $object->zone === GameObject::BATTLEFIELD || $object->lastKnownDamage === [] ? $object->counters
+            : (array) ($object->lastKnownDamage[array_key_last($object->lastKnownDamage)]['object']['counters'] ?? []);
+
+        return array_filter($known);
+    }
+
+    /**
+     * Takes counters off a permanent.
+     *
+     * @param GameObject $object
+     * @param string     $kind   `any` for what hurts first from your own, what helps first from another's.
+     * @param int|null   $n      All of them when null.
+     * @param int        $seat   Who takes them.
+     *
+     * @return array<string, int> Which were taken.
+     */
+    private function takeCounters(GameObject $object, string $kind, ?int $n, int $seat): array
+    {
+        $kinds = array_keys(array_filter($object->counters));
+        $harmful = array_values(array_intersect($kinds, self::HARMFUL_COUNTERS));
+        $helpful = array_values(array_diff($kinds, $harmful));
+        $taken = [];
+        foreach ($kind !== 'any' ? [$kind] : ($object->controller === $seat ? [...$harmful, ...$helpful] : [...$helpful, ...$harmful]) as $one) {
+            $take = min($object->counter($one), $n === null ? PHP_INT_MAX : $n - array_sum($taken));
+            if ($take > 0) {
+                $object->addCounters($one, -$take);
+                $taken[$one] = $take;
+            }
+        }
+
+        return $taken;
+    }
+}

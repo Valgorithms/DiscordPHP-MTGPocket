@@ -62,6 +62,7 @@ final class Game
     use Costs;
     use Quantities;
     use Copies;
+    use Counters;
     use CounterEffects;
     use DamageEffects;
     use LibraryEffects;
@@ -129,6 +130,9 @@ final class Game
 
     /** The most tokens an effect leaves one player with. Not a rule of Magic: it keeps one match from holding up all others. */
     public const int MOST_TOKENS = 100;
+
+    /** The most counters put on a permanent at once, for the same reason. */
+    public const int MOST_COUNTERS = 100000;
 
     /** @var array<int, array> Entries waiting for an as-enters life choice. */
     private array $pendingEntries = [];
@@ -200,9 +204,6 @@ final class Game
     /** @var int[] Permanents with "Whenever CARDNAME becomes tapped" seen tapped at the last check. */
     public array $seenTapped = [];
 
-    /** @var array<int, int> +1/+1 counters on each permanent at the last check, by id, for `Whenever one or more +1/+1 counters are put on …`. */
-    public array $seenCounters = [];
-
     /** @var array<string, int> Who gains life equal to the damage a shield in {@see $prevent} prevents, by target. */
     public array $preventGain = [];
 
@@ -232,6 +233,9 @@ final class Game
 
     /** Whether the creature dying right now last had a +1/+1 counter on the battlefield; read like {@see $diedPower}. */
     private bool $diedWithCounter = false;
+
+    /** @var array{0: string, 1: int}|null The kind of the counters just put on a permanent, and whose doing it was; see Counters::countersWerePut(). */
+    private ?array $countersPut = null;
 
     /** Spells cast in turn `$spellsTurn`, by anyone, for storm (rule 702.40). */
     public int $spellsCast = 0;
@@ -1126,7 +1130,7 @@ final class Game
     {
         if ($creature !== null && $creature->zone === GameObject::BATTLEFIELD
             && array_filter($ids, fn (int $id) => ! $this->objects[$id]->definition()->isLand()) !== []) {
-            $creature->addCounters('+1/+1', 1);
+            $this->putCounters($creature, '+1/+1', 1);
             $this->log("{$creature->name()} gets a +1/+1 counter.");
         }
     }
@@ -3325,7 +3329,7 @@ final class Game
         foreach ($this->permanents($seat) as $permanent) {
             if ($permanent->id !== $spell->id && $this->hasKeyword($permanent, 'increment') && $this->isCreature($permanent)
                 && ($spent > $this->power($permanent) || $spent > $this->toughness($permanent))) {
-                $permanent->addCounters('+1/+1', 1);
+                $this->putCounters($permanent, '+1/+1', 1);
                 $this->log("Increment: {$permanent->name()} gets a +1/+1 counter.");
             }
         }
@@ -4013,21 +4017,24 @@ final class Game
         }
 
         if (! $ability && $card->isPermanentCard()) {
-            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere']);
+            // Multikicker, a counter set for each time it was kicked; escape; sunburst: all together with what it enters with.
+            $with = ['+1/+1' => ($item['kicks'] ?? 0) > 1 ? $card->kickerCounters * ((int) $item['kicks'] - 1) : 0];
+            foreach (($item['escaped'] ?? false) ? $card->keywords : [] as $keyword) {
+                $with['+1/+1'] += preg_match('/^escapes with (\d+)$/', $keyword, $m) ? (int) $m[1] : 0;
+            }
+            $sunburst = $card->isCreature() && ! ($item['bestowed'] ?? false) ? '+1/+1' : 'charge';
+            $with[$sunburst] = ($with[$sunburst] ?? 0) + (int) ($item['sunburst'] ?? 0);
+            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere'] + array_filter(['counters' => array_filter($with)]));
             // It waits for what it enters as.
             if ($object->zone === GameObject::STACK) {
                 return;
-            }
-            // Multikicker: a counter set for each time it was kicked.
-            if (($item['kicks'] ?? 0) > 1 && $card->kickerCounters > 0) {
-                $object->addCounters('+1/+1', $card->kickerCounters * ((int) $item['kicks'] - 1));
             }
             $object->alt = ($item['alt'] ?? '') === '' ? null : $item['alt'];
             // Impending (rule 702.176): with N time counters, not a creature until the last is removed.
             if ($object->alt === 'impending') {
                 foreach ($card->keywords as $keyword) {
                     if (preg_match('/^impending (\d+)$/', $keyword, $m)) {
-                        $object->addCounters('time', (int) $m[1]);
+                        $this->putCounters($object, 'time', (int) $m[1]);
                     }
                 }
             }
@@ -4037,15 +4044,7 @@ final class Game
                 $this->attackers[$object->id] = true;
                 $this->log("{$object->name()} enters tapped and attacking.");
             }
-            foreach (($item['escaped'] ?? false) ? $card->keywords : [] as $keyword) {
-                if (preg_match('/^escapes with (\d+)$/', $keyword, $m)) {
-                    $object->addCounters('+1/+1', (int) $m[1]);
-                }
-            }
             $object->spent = (string) ($item['spent'] ?? '');
-            if (($item['sunburst'] ?? 0) > 0) {
-                $object->addCounters($this->isCreature($object) ? '+1/+1' : 'charge', (int) $item['sunburst']);
-            }
             // Compleated: two fewer loyalty counters for each Phyrexian symbol paid with 2 life.
             if (($item['compleated'] ?? 0) > 0) {
                 $object->addCounters('loyalty', -min($object->counter('loyalty'), (int) $item['compleated']));
@@ -4099,7 +4098,7 @@ final class Game
             if (isset($effect['target'])) {
                 $target = $item['targets'][$slot];
                 // A fight needs both its creatures; it keeps the first one's target, legal or not.
-                if ($effect['type'] === 'fight') {
+                if ($effect['type'] === 'fight' || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen') {
                     $effect['with'] = $previous;
                 }
                 $previous = $legal[$slot] ? $target : null;
@@ -4386,7 +4385,7 @@ final class Game
             return null;
         }
         $land = $lands[0];
-        $land->addCounters('+1/+1', $n);
+        $this->putCounters($land, '+1/+1', $n);
         $land->awakened = true;
         $this->log("Awaken {$n}: {$land->name()} becomes a 0/0 Elemental creature with haste and gets {$n} +1/+1 counters.");
 
@@ -4866,7 +4865,7 @@ final class Game
                 'loyalty' => '0', 'text' => "−1: Surveil 1.\n−3: Draw a card.", 'manaCost' => null,
             ], $seat);
         }
-        $jace->addCounters('loyalty', $amount);
+        $this->putCounters($jace, 'loyalty', $amount);
         $this->log("{$this->players[$seat]->name} empowers Jace {$amount}.");
     }
 
@@ -4957,6 +4956,14 @@ final class Game
             if (! $this->creatingTokens) {
                 $this->trigger($permanent, 'you_create_tokens', $controller);
             }
+        }
+        // One made by itself: twice that many are created all the same.
+        if (! $this->creatingTokens && ($more = $this->tokensBecome($controller, 1) - 1) > 0) {
+            $this->creatingTokens = true;
+            for ($i = 0; $i < $more; $i++) {
+                $this->createToken($token, $controller, $entryState, $transformed);
+            }
+            $this->creatingTokens = false;
         }
 
         return $object;
@@ -5093,7 +5100,7 @@ final class Game
             return $m[1] === 'no_' ? $n === 0 : $n >= (int) ($m[4] ?? 1);
         }
         // `happened you sacrificed other 1 {artifact}`, `gy 2 {instant|sorcery}`, `self {creature}`.
-        if (preg_match('/^happened (you|opp|any) (\w+) (other|-) (\d+) (\{.+\})$/', $condition, $m)) {
+        if (preg_match('/^happened (you|opp|any) ([\w:+\/-]+) (other|-) (\d+) (\{.+\})$/', $condition, $m)) {
             return $this->timesHappened($m[2], $m[1], $m[5], $m[3] === 'other' ? $source->id : null, $controller) >= (int) $m[4];
         }
         if (preg_match('/^gy (\d+) (\{.+\})$/', $condition, $m)) {
@@ -5208,7 +5215,7 @@ final class Game
      * Writes down that something happened this turn, for {@see timesHappened()}.
      *
      * @param string     $what   `entered`, `left`, `buried` (put into a graveyard from the battlefield), `sacrificed`, `discarded`,
-     *                           `descended`, `left_graveyard`, `attacked`, `cast` or `cast_hand`.
+     *                           `descended`, `left_graveyard`, `attacked`, `cast`, `cast_hand`, `countered` or `countered:KIND`.
      * @param int        $seat   Whose doing or whose permanent it was.
      * @param GameObject $object As it was then: before it moves, when it leaves.
      *
@@ -5343,6 +5350,8 @@ final class Game
                     // Freeze battlefield mana value before movement resets the active face.
                     ($effect['amount'] ?? null) === 'departing_mana_value' => ['amount' => $contextCharacteristics?->manaValue ?? $contextCharacteristics?->definition->cost->manaValue() ?? 0] + $effect,
                     ($effect['amount'] ?? null) === 'combat_dealt' => ['amount' => $this->combatDealt[$event === 'combat_damage' ? $source->id : $context] ?? 0] + $effect,
+                    // `… put its counters on target creature you control.`: this one's, or those of the creature that died.
+                    $effect['type'] === 'move_counters' && $effect['from'] === 'that' => ['from' => $event === 'dies' ? $source->id : $context] + $effect,
                     $effect['type'] === 'graft' => ['to' => $context] + $effect,
                     ($effect['each'] ?? null) === 'that' => ['that' => $context] + $effect,
                     $effect['type'] === 'cascade' => ['hit' => $context] + $effect,
@@ -5386,6 +5395,17 @@ final class Game
             // `Whenever a creature token you control dies, …`: the creature that died.
             if (($ability['tokenOnly'] ?? false) && ! ($this->objects[$context] ?? null)?->definition()->isToken()) {
                 continue;
+            }
+            if (isset($ability['counterKind']) && ! $this->waitsForCounters($ability, $source, $context)) {
+                continue;
+            }
+            // `When CARDNAME dies, if it had a +1/+1 counter on it, …`: this one, or the creature that died.
+            if (isset($ability['had'])) {
+                $had = $this->countersOf($event === 'dies' ? $source : $this->objects[$context]);
+                $had = $ability['had'][0] === 'any' ? array_sum($had) : $had[$ability['had'][0]] ?? 0;
+                if ($ability['had'][1] === 0 ? $had > 0 : $had < $ability['had'][1]) {
+                    continue;
+                }
             }
             // `Whenever another creature you control dies, if it had power 3 or greater, …`
             if (isset($ability['diedMinPower']) && $this->diedPower < $ability['diedMinPower']) {
@@ -6444,7 +6464,11 @@ final class Game
             $crew = [$station->id];
         }
         if (isset($cost['loyalty'])) {
-            $object->addCounters('loyalty', $cost['loyalty']);
+            if ($cost['loyalty'] > 0) {
+                $this->putCounters($object, 'loyalty', $cost['loyalty'], $seat, true);
+            } else {
+                $object->addCounters('loyalty', $cost['loyalty']);
+            }
         }
         $player->energy -= $cost['energy'] ?? 0;
         if ($cost['discardSelf'] ?? false) {
@@ -6522,7 +6546,7 @@ final class Game
     {
         $object->faceDown = false;
         if (($object->printed()->morph['kind'] ?? null) === 'megamorph') {
-            $object->addCounters('+1/+1', 1);
+            $this->putCounters($object, '+1/+1', 1);
         }
         $this->passes = 0;
         $this->log("{$this->players[$object->controller]->name} turns a face-down creature face up: it is {$object->name()}.", $object->controller, "unmorph {$object->name()}");
@@ -6707,16 +6731,21 @@ final class Game
      * @return GameObject|null
      */
     /**
-     * Adds a lore counter to a Saga and triggers that chapter (rule 714.2b).
+     * Adds lore counters to a Saga and triggers their chapters (rule 714.2b).
      *
      * @param GameObject $saga
+     * @param int        $n
+     * @param int|null   $by   Whose doing it is; its controller's when null.
      *
      * @return void
      */
-    private function addLore(GameObject $saga): void
+    private function addLore(GameObject $saga, int $n = 1, ?int $by = null): void
     {
-        $saga->addCounters('lore', 1);
-        $this->trigger($saga, 'chapter_'.$saga->counter('lore'), $saga->controller);
+        $before = $saga->counter('lore');
+        $this->putCounters($saga, 'lore', $n, $by);
+        for ($chapter = $before + 1; $chapter <= $saga->counter('lore'); $chapter++) {
+            $this->trigger($saga, "chapter_{$chapter}", $saga->controller);
+        }
     }
 
     /**
@@ -7660,7 +7689,7 @@ final class Game
             if ($target[0] === 'p') {
                 // Toxic (rule 702.164): poison counters too.
                 if (($toxic = $this->keywordAmount($source, 'toxic')) > 0) {
-                    $this->players[(int) substr($target, 2)]->poison += $toxic;
+                    $this->players[(int) substr($target, 2)]->poison += $this->playerCountersBecome($toxic, 'poison', $source->controller);
                 }
                 $hitPlayer[$source->id] = $source;
                 $this->combatDealt[$source->id] = ($this->combatDealt[$source->id] ?? 0) + $amount;
@@ -7798,7 +7827,7 @@ final class Game
             $this->players[(int) $parts[1]]->damagedOnTurn = $this->turn;
             // Infect (rule 702.90b): poison counters instead of life loss.
             if (in_array('infect', $damageKeywords, true)) {
-                $this->players[(int) $parts[1]]->poison += $amount;
+                $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller);
             } else {
                 $this->players[(int) $parts[1]]->life -= $amount;
                 $this->lostLife((int) $parts[1], $amount);
@@ -7858,7 +7887,7 @@ final class Game
             if (! $planeswalker || $this->isCreature($object)) {
                 if (in_array('infect', $damageKeywords, true) || in_array('wither', $damageKeywords, true)) {
                     // Infect and wither (rules 702.90 and 702.80): -1/-1 counters instead of damage.
-                    $object->addCounters('-1/-1', $amount);
+                    $this->putCounters($object, '-1/-1', $amount, $source->controller);
                     if (in_array('deathtouch', $damageKeywords, true)) {
                         $object->deathtouched = true;
                     }
@@ -8316,9 +8345,17 @@ final class Game
         if ($entryState['attacking'] ?? false) {
             $this->attackers[$object->id] = true;
         }
+        // What else is put on it with them, all at once (rule 614.1c).
+        foreach ($object->counters as $kind => $count) {
+            $object->counters[$kind] = $this->countersBecome($object, (string) $kind, $count, $controller, false);
+        }
+        $object->counters = array_filter($object->counters);
         $this->battlefield[] = $object->id;
         $this->giveAbilities();
         if ($triggers) {
+            foreach ($object->counters as $kind => $count) {
+                $this->countersWerePut($object, (string) $kind, $count, $controller);
+            }
             $this->trigger($object, 'enters', $controller);
             if ($x >= 5) {
                 $this->trigger($object, 'ravenous', $controller);
@@ -8445,7 +8482,7 @@ final class Game
         $this->followed = $choice['resume']['followed'];
         $this->pendingChoice = null;
         if ($option === 'counters') {
-            $object->addCounters('+1/+1', $choice['count']);
+            $this->putCounters($object, '+1/+1', $choice['count']);
         } else {
             $this->fabricateServos($object, $seat, $choice['count']);
         }
@@ -9157,20 +9194,6 @@ final class Game
             }
         }
         $this->seenTapped = $tapped;
-        // `Whenever one or more +1/+1 counters are put on CARDNAME (a creature you control), …`: more than at the last check.
-        $counters = [];
-        foreach ($this->permanents() as $object) {
-            if (($now = $object->counter('+1/+1')) > 0) {
-                $counters[$object->id] = $now;
-            }
-            if ($now > ($this->seenCounters[$object->id] ?? 0)) {
-                $this->trigger($object, 'counters_put', $object->controller);
-                foreach ($this->isCreature($object) ? $this->permanents($object->controller) : [] as $permanent) {
-                    $this->trigger($permanent, 'counters_put_creature', $permanent->controller, null, $object->id);
-                }
-            }
-        }
-        $this->seenCounters = $counters;
         // Ascend (rule 702.131): ten or more permanents and one with ascend.
         foreach ($this->players as $seat => $player) {
             $permanents = $this->permanents($seat);
@@ -10340,7 +10363,6 @@ final class Game
             'pacts' => $this->pacts,
             'delayedDraws' => $this->delayedDraws,
             'seenTapped' => $this->seenTapped,
-            'seenCounters' => $this->seenCounters,
             'preventGain' => $this->preventGain,
         ];
     }
@@ -10524,13 +10546,6 @@ final class Game
             ];
         }
         $game->seenTapped = array_map('intval', (array) ($data['seenTapped'] ?? []));
-        // Saved before counters were tracked: the counters already there are not new.
-        $game->seenCounters = array_map('intval', (array) ($data['seenCounters'] ?? []));
-        foreach (isset($data['seenCounters']) ? [] : $game->permanents() as $object) {
-            if ($object->counter('+1/+1') > 0) {
-                $game->seenCounters[$object->id] = $object->counter('+1/+1');
-            }
-        }
         $game->preventGain = array_map('intval', (array) ($data['preventGain'] ?? []));
 
         $effects = $data['damageEffects'] ?? ($version < 17 ? [] : null);

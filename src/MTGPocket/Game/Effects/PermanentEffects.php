@@ -120,7 +120,7 @@ trait PermanentEffects
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             $this->setTappedByEffect($fx->affected, $fx->effect['type'] === 'tap');
             $fx->affected->frozen = $fx->affected->frozen || ($fx->effect['freeze'] ?? false);
-            $fx->affected->addCounters('stun', (int) ($fx->effect['stun'] ?? 0));
+            $this->putCounters($fx->affected, 'stun', (int) ($fx->effect['stun'] ?? 0), $fx->controller);
         }
     }
 
