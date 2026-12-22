@@ -2245,7 +2245,7 @@ final class TextParser
             return true;
         }
         // `CARDNAME is the chosen type in addition to its other types.`: with nothing to wait for.
-        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.'|'.self::FORBIDS.'|'.self::ENDOWS.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
+        if (preg_match('/^CARDNAME has ('.self::RULED.')\.$/', $line, $m) && preg_match('/^(?:'.self::BECOMES.'|'.self::TRIGGERS_AGAIN.'|'.self::NEVER_TRIGGERS.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::VENTURE_ONCE.')/', self::$rules[$m[1]]['keywords'][0] ?? '')) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => [$m[1]], 'other' => false, 'self' => true, 'if' => 'always'];
 
             return true;
@@ -3716,6 +3716,10 @@ final class TextParser
             return [$exiled[0] + ['exile' => true]];
         }
         // `You may play that card this turn.`, `You may cast target instant card from your graveyard without paying its mana cost.`; see PlayText.
+        // `Draw three cards and reveal them.`
+        if (preg_match('/^(draw \w+ cards?) and reveal (?:it|them)$/i', $sentence, $m) && ($draw = self::effects("{$m[1]}.")) !== null) {
+            return [['shows' => true] + $draw[0]];
+        }
         if (preg_match('/ may (?:play|cast) /i', $sentence) && ($plays = self::playEffects($sentence)) !== null) {
             return $plays;
         }

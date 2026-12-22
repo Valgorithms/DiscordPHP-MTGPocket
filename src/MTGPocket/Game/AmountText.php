@@ -82,6 +82,7 @@ trait AmountText
         'times? CARDNAME has mutated' => 'mutated',
         'of its colors' => 'its: colors',
         'attacking creatures?' => 'attacking',
+        'differently named dungeons? you\'ve completed' => 'dungeons',
     ];
 
     /**
@@ -638,6 +639,8 @@ trait AmountText
 
             return true;
         }
+        // `… have trample and haste and get +2/+2 for each …`: the bonus first.
+        $line = (string) preg_replace('/^([^."]+?) have ([^."]+?) and get ([+-]\d+\/[+-]\d+ for each [^."]+)$/', '$1 get $3 and have $2', $line);
         // `Other Elf creatures you control get +1/+1 for each +1/+1 counter on CARDNAME.`: the bonus itself is read as any other.
         if (preg_match('/^(.+ get [+-](?:\d+|X)\/[+-](?:\d+|X))(, where X is | for each )(.+?)( and have [^.]+)?$/', $line, $m)) {
             $x = $m[2] !== ' for each ';

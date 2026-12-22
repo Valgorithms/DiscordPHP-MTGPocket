@@ -51,7 +51,7 @@ trait TopText
     private const string TOP_REST = '(?:the (?:rest|others?|remaining cards|other cards?|rest of (?:the|those) (?:revealed |exiled )?cards|rest of the cards revealed this way)|all other cards revealed this way)';
 
     /** Where a card can go. */
-    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with an? [^.,]+? counters? on it)?"
+    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with \w+ [^.,]+? counters? on it)?"
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
@@ -459,8 +459,8 @@ trait TopText
         $first = $where === 'battlefield' ? 'Return target creature card from your graveyard to the battlefield.' : 'Exile target card from a graveyard.';
         foreach ($ends as $end) {
             $said = ucfirst(rtrim(substr($text, 0, $end), '.'));
-            // Playing the card is an act of its own.
-            if (preg_match('/\. (?:'.self::playWhile().', )?you may (?:play|cast) /i', $said)) {
+            // Playing the card is an act of its own, and so is shuffling, which waits for nothing.
+            if (preg_match('/\. (?:'.self::playWhile().', )?you may (?:play|cast) |\. Then shuffle$/i', $said)) {
                 continue;
             }
             $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);

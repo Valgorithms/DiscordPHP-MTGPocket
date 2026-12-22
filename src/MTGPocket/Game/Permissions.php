@@ -42,6 +42,8 @@ trait Permissions
             $cards = array_map(fn (GameObject $card) => $card->id, $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation));
         } elseif ($fx->effect['milled'] ?? false) {
             $cards = $this->lastMilled;
+        } elseif ($fx->effect['drawn'] ?? false) {
+            $cards = $this->lastDrawn;
         } elseif ($fx->effect['shown'] ?? false) {
             $cards = $this->players[$this->opponent($fx->controller)]->hand;
         } elseif ($fx->effect['linked'] ?? false) {

@@ -130,6 +130,9 @@ trait OtherAbilities
             if ($rule['of'] === 'self') {
                 return $source->id === $permanent->id;
             }
+            if ($rule['of'] === 'dungeon') {
+                return $event === 'room' && $source->owner === $permanent->controller;
+            }
             if ($rule['of'] === 'worn') {
                 return $source->id === $permanent->id || $source->attachedTo === $permanent->id && in_array('Equipment', $source->definition()->subtypes, true);
             }

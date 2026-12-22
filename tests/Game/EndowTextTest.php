@@ -166,7 +166,6 @@ final class EndowTextTest extends GameTestCase
     {
         $this->permanent('The first spell you cast each turn has cascade.');
         $hit = $this->made(0, 'Sorcery', 'You gain 4 life.', ['manaCost' => '{1}'], GameObject::LIBRARY);
-        $this->game->players[0]->library[] = $hit;
         $this->lands(0, 'Forest', 6);
         [$first, $second] = [$this->has('Artifact', '', '{3}'), $this->has('Artifact', '', '{3}')];
         $this->casts($first);
