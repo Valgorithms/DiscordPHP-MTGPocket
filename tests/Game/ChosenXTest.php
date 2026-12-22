@@ -312,6 +312,11 @@ final class ChosenXTest extends GameTestCase
         array_map(fn () => $this->made(1, 'Creature'), range(1, 2));
         array_map(fn () => $this->hand(1, 'Forest'), range(1, 2));
         $this->casts($this->made(0, 'Sorcery', 'Each player loses X life, discards X cards, sacrifices X creatures of their choice, then sacrifices X lands of their choice.', ['manaCost' => '{X}'], GameObject::HAND), 2);
+        // Both choose their lands; there is no choice of creatures.
+        foreach ([0, 1] as $seat) {
+            $choice = $this->game->choiceAwaiting();
+            $this->game->chooseSacrifice($seat, $choice['id'], array_slice($choice['cards'], 0, 2));
+        }
         $board = fn (int $seat) => count(array_filter($this->game->objects, fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD && $o->controller === $seat));
         $this->assertSame([18, 18, 3, 1], [$this->life(0), $this->life(1), $board(0), $board(1)]);
         $this->assertSame([], $this->game->players[1]->hand);

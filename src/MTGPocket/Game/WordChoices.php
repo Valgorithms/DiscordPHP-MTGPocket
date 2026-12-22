@@ -43,6 +43,8 @@ trait WordChoices
         // Which door of a Room is locked or unlocked; see Faces.
         // Which dungeon to go into, and which room comes next; see Dungeons.
         'dungeon' => [], 'room' => [],
+        // Where in their library a player puts something.
+        'end' => ['top' => 'On top', 'bottom' => 'On the bottom'],
         'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
     ];
 
@@ -403,7 +405,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'door', 'dungeon', 'room'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);

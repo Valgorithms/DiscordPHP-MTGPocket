@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Reads what a player does to something of their own, of their choice:
+ * `exiles a creature they control`, `sacrifices half the lands they control,
+ * rounded up`, `puts a card from their hand on top of their library`,
+ * `chooses three permanents they control, then sacrifices the rest`.
+ *
+ * As with the other things a player does ({@see OutcomeText}), the phrase is
+ * swapped for losing an amount of life that stands for it, so that it is read
+ * wherever a player can lose life. All of them are the effect `edict`: `do`
+ * says what is done, `zone` where the choice is made, `kind` among what and
+ * `amount` how many (`half` of them, `upTo` as many, or one of each of
+ * `kinds`); with `rest`, it is done to all the others of `rest`.
+ *
+ * @since 0.8.0
+ */
+trait OwnChoiceText
+{
+    /** Where such a phrase starts, and with whom. */
+    private const string OWN_CHOICE = '/(?<=player |opponent |controller |owner |, then | and |, )(?:sacrifices|exiles|returns|untaps|taps|puts|chooses) |(?<=\bthey )(?:sacrifice|exile|return|untap|tap|put) /';
+
+    /** What is said about them in other words, or of one object: `Each opponent who can't …`, `Its controller sacrifices it.` */
+    private const string OWN_WORDS = '/\bwho can\'t\b|\bplayer can\'t, | sacrifices it\b/';
+
+    /** The life lost that stands for the first of them. */
+    private const int OWN_CHOICES = 80000;
+
+    /** @var array<int, array{0: string, 1: array}> The phrases and what they mean, in the order they were found. */
+    private static array $ownChoices = [];
+
+    /** A line with what players do to something of their own swapped for losing life. */
+    private static function withoutOwnChoices(string $line): string
+    {
+        if (preg_match(self::OWN_WORDS, $line)) {
+            $line = self::inOtherWords($line);
+        }
+        $from = 0;
+        while (preg_match(self::OWN_CHOICE, $line, $m, PREG_OFFSET_CAPTURE, $from)) {
+            [$verb, $at] = $m[0];
+            $from = $at + strlen($verb);
+            $before = substr($line, 0, $at);
+            $clause = (string) preg_replace('/^.*(?:[.:—•] )/su', '', $before);
+            // Not what someone does as a cost, by choice or as an event.
+            if (substr_count($before, '"') % 2 === 1 || preg_match('/\b(?:unless|if|when|whenever|until|who|may|as|would)\b[^,]*$/i', $clause)
+                || ! preg_match('/\b(?:player|opponent|controller|owner|they)\b/i', $clause)) {
+                continue;
+            }
+            $words = (string) preg_split('/\.(?=\s|$)|["•\n]/u', substr($line, $from))[0];
+            $verb = rtrim($verb);
+            $bare = str_ends_with($before, 'they ');
+            // `Each player chooses six lands they control. Destroy all other permanents.`
+            if ($verb === 'chooses' && preg_match('/^\. Destroy all other [^.]+/', substr($line, $from + strlen($words)), $n)) {
+                $words .= $n[0];
+            }
+            while ($words !== '' && ($effect = self::ownChoice($bare ? $verb : substr($verb, 0, -1), $words)) === null) {
+                $words = preg_match('/^(.+)(?:,? and |, then |, | unless | for each )/', $words, $n) ? $n[1] : '';
+            }
+            if ($words === '') {
+                continue;
+            }
+            $before = (string) preg_replace_callback('/\b(each) other player(?= $)/i', fn (array $n) => "{$n[1]} opponent", $before);
+            $swapped = ($bare ? 'lose ' : 'loses ').self::standsFor(($bare ? $verb : substr($verb, 0, -1))." {$words}", $effect).' life';
+            $line = $before.$swapped.substr($line, $from + strlen($words));
+            $from = strlen($before.$swapped);
+        }
+
+        return $line;
+    }
+
+    /**
+     * Such a line as other wordings say it: who can't is asked about, and an
+     * object that its controller sacrifices has a made-up counter put on it.
+     */
+    private static function inOtherWords(string $line): string
+    {
+        // Two players: the one opponent can't, or nothing happens.
+        $line = (string) preg_replace(
+            ['/\bIf (?:the|that) player can\'t, /', '/\bIf that player was unable to, \Kthey (?=lose|discard|sacrifice|exile)([a-z]+)/', '/\bEach opponent who can\'t (?=[a-z])/', '/\bFor each opponent who can\'t, /', '/\bEach player who can\'t discards ([^.]+)/'],
+            ['If that player was unable to, ', 'that player $1s', 'If an opponent was unable to, each opponent ', 'If an opponent was unable to, ', 'If you were unable to, discard $1. If an opponent was unable to, each opponent discards $1'],
+            $line
+        );
+        $one = '(?:up to one )?(?:other )?[Tt]arget [^.,:]+?|[Ee]nchanted \w+|CARDNAME';
+        if (! preg_match("/^(?<lead>(?:.*(?:[.:,—•] ))?)(?:(?<one>{$one})'s controller|[Tt]he controller of (?<of>{$one})) sacrifices it(?<then>\\b.*)$/su", $line, $m) || substr_count($m['lead'], '"') % 2 === 1) {
+            return $line;
+        }
+        $put = (preg_match('/(?:^|[.:—•] )$/u', $m['lead']) ? 'Put' : 'put').' a '.self::FORFEIT.' counter on '.(string) preg_replace('/^(?!CARDNAME)./', strtolower(($m['one'] !== '' ? $m['one'] : $m['of'])[0]), $m['one'] !== '' ? $m['one'] : $m['of']);
+        self::$held[$put] = substr($line, strlen($m['lead']), strlen($line) - strlen($m['lead']) - strlen($m['then']));
+
+        // Who `that player` is, and who goes on.
+        return $m['lead'].$put.preg_replace(['/^,? (?:then|and) (?:that player )?(?=[a-z]+s\b)/', '/\bThat player (?=[a-z])/'], [', then its controller ', 'Its controller '], $m['then']);
+    }
+
+    /** The amount of life that stands for a phrase. */
+    private static function standsFor(string $words, array $effect): int
+    {
+        $index = array_search([$words, $effect], self::$ownChoices, true);
+        if ($index === false) {
+            $index = count(self::$ownChoices);
+            self::$ownChoices[] = [$words, $effect];
+        }
+
+        return self::OWN_CHOICES + $index;
+    }
+
+    /**
+     * What one phrase does.
+     *
+     * @param string $verb  Such as `sacrifice`.
+     * @param string $words What follows it.
+     *
+     * @return array|null
+     */
+    private static function ownChoice(string $verb, string $words): ?array
+    {
+        $theirs = preg_match('/ (?:they|that player) controls?\b| of their choice\b/', $words) === 1;
+        $text = (string) preg_replace('/ (?:they|that player) controls?\b| of their choice\b/', '', $words);
+        if ($verb === 'choose') {
+            // `chooses a creature they control and exiles it`
+            if (preg_match('/^(.+) and (exile|sacrifice|return)s (?:it|them)( to (?:its|their) owner\'s hand)?$/', $text, $m)) {
+                return ! $theirs ? null : self::ownChoice($m[2], "{$m[1]} they control".($m[3] ?? ''));
+            }
+
+            return ! $theirs ? null : self::keptOfTheirs($text);
+        }
+        [$do, $zone, $how] = match (true) {
+            $verb === 'sacrifice' => ['sacrifice', null, []],
+            $verb === 'exile' && preg_match('/^(.+) from their (hand|graveyard)$/', $text, $m) === 1 => ['exile', $m[2], []],
+            $verb === 'return' && preg_match('/^(.+) from their graveyard to (?:(their hand)|the battlefield( tapped)?)$/', $text, $m) === 1 => [($m[2] ?? '') !== '' ? 'hand' : 'battlefield', 'graveyard', isset($m[3]) ? ['tapped' => true] : []],
+            $verb === 'return' && preg_match('/^(.+) to (?:its|their) owners?\'s? hands?$/', $text, $m) === 1 => ['hand', null, []],
+            $verb === 'put' && preg_match('/^(.+) from their graveyard onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', 'graveyard', isset($m[2]) ? ['tapped' => true] : []],
+            $verb === 'put' && preg_match('/^(.+) from their (hand|graveyard) on (?:the )?(top|bottom) of their library$/', $text, $m) === 1 => [$m[3], $m[2], []],
+            in_array($verb, ['exile', 'tap', 'untap'], true) => [$verb, null, []],
+            default => [null, null, []],
+        };
+        if ($do === null || $zone === null && $verb !== 'sacrifice' && ! $theirs) {
+            return null;
+        }
+        $what = self::howManyOfTheirs($m[1] ?? $text, $zone !== null);
+
+        return $what === null ? null : ['type' => 'edict', 'do' => $do] + ($zone === null ? [] : ['zone' => $zone]) + $how + $what;
+    }
+
+    /** `three permanents, then sacrifices the rest`, `any number of creatures with total power 4 or less, then sacrifices all other creatures`. */
+    private static function keptOfTheirs(string $text): ?array
+    {
+        if (! preg_match('/^(?<what>[^.]+?)(?: from among the (?<from>[^,]+))?(?: with total power (?<total>\d+) or less)?(?:,? (?:then|and) sacrifices (?:the rest|all other (?<others>[^,]+))|\. Destroy all other (?<destroyed>[^,]+))$/', $text, $m)) {
+            return null;
+        }
+        $kept = self::howManyOfTheirs($m['what'], false);
+        $rest = match (true) {
+            ($m['destroyed'] ?? '') !== '' => self::kindOfTheirs($m['destroyed'], false),
+            ($m['others'] ?? '') !== '' => self::kindOfTheirs($m['others'], false),
+            ($m['from'] ?? '') !== '' => self::kindOfTheirs($m['from'], false),
+            // `one of each permanent type, and sacrifices the rest`: of what else, it has to say.
+            str_ends_with($m['what'], ' of each permanent type') => 'permanent',
+            default => $kept['kind'] ?? null,
+        };
+
+        return $kept === null || $rest === null || isset($kept['half']) || isset($kept['pick']) ? null
+            : ['type' => 'edict', 'do' => isset($m['destroyed']) ? 'destroy' : 'sacrifice', 'rest' => $rest] + (($m['total'] ?? '') !== '' ? ['total' => (int) $m['total']] : []) + $kept;
+    }
+
+    /**
+     * How many of what: `two lands`, `half the creatures, rounded up`, `a creature and a planeswalker`.
+     *
+     * @param string $text
+     * @param bool   $cards Whether they are cards somewhere else than on the battlefield.
+     *
+     * @return array{kind?: string, kinds?: string[], amount: int, half?: string, upTo?: bool, pick?: string}|null
+     */
+    private static function howManyOfTheirs(string $text, bool $cards): ?array
+    {
+        if (preg_match('/^half the (.+), rounded (up|down)$/', $text, $m)) {
+            return ($kind = self::kindOfTheirs($m[1], $cards)) === null ? null : ['kind' => $kind, 'amount' => 1, 'half' => $m[2]];
+        }
+        if (preg_match('/^(?:an?|the) (.+) with the (greatest|least) (power|toughness|mana value) among (.+)$/', $text, $m)) {
+            $kind = self::kindOfTheirs($m[1], $cards);
+
+            return $kind === null || self::kindOfTheirs($m[4], $cards) !== $kind ? null : ['kind' => $kind, 'amount' => 1, 'pick' => "{$m[2]} {$m[3]}"];
+        }
+        if (preg_match('/^(?:all|each) (other )?(.+)$/', $text, $m)) {
+            return ($kind = self::kindOfTheirs($m[2], $cards)) === null || $m[1] !== '' && $cards ? null : ['kind' => ($m[1] === '' ? '' : 'other&').$kind, 'amount' => self::ANY_NUMBER];
+        }
+        if (preg_match('/^(any number of|up to \w+) (.+)$/', $text, $m)) {
+            $n = $m[1] === 'any number of' ? self::ANY_NUMBER : self::amount(substr($m[1], 6));
+
+            return ! is_int($n) || ($kind = self::kindOfTheirs($m[2], $cards)) === null ? null : ['kind' => $kind, 'amount' => $n, 'upTo' => true];
+        }
+        if ($text === 'a permanent of each permanent type') {
+            return ['kinds' => ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'], 'amount' => 6];
+        }
+        // `an artifact, a creature, an enchantment, and a land`
+        $each = preg_split('/,? and (?=an? )|, (?=an? )/', $text);
+        if (count($each) > 1) {
+            $kinds = array_map(fn (string $one) => preg_match('/^an? (.+)$/', $one, $m) ? self::kindOfTheirs($m[1], $cards) : null, $each);
+
+            return in_array(null, $kinds, true) ? null : ['kinds' => $kinds, 'amount' => count($kinds)];
+        }
+        if (! preg_match('/^(\w+) (.+)$/', $text, $m) || ! is_int($n = self::amount($m[1])) || $n < 1 || ($kind = self::kindOfTheirs($m[2], $cards)) === null) {
+            return null;
+        }
+
+        return ['kind' => $kind, 'amount' => $n];
+    }
+
+    /** What is chosen among, as a selector; for cards, as a search says it. */
+    private static function kindOfTheirs(string $text, bool $cards): ?string
+    {
+        if ($cards && preg_match('/^cards?$/', $text)) {
+            return 'any';
+        }
+        $read = ObjectText::read($text);
+        if ($read === null || ($read['noun'] === 'card') !== $cards || $read['noun'] === 'spell') {
+            return null;
+        }
+
+        return match ($read['rest']) {
+            '' => $read['selector'],
+            ' that are one or more colors', " that's one or more colors" => "{$read['selector']}&not:colorless",
+            default => null,
+        };
+    }
+}

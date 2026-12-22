@@ -265,6 +265,10 @@ trait ConditionText
             // An exiled token is no longer in exile, but has left.
             return $m[1] === 'exiled' ? 'counts 1 exile now {any} OR counts 1 did left {any}' : 'counts 1 did '.self::DEEDS_DONE[$m[1]].' {any}';
         }
+        // `Each opponent sacrifices a creature of their choice. If an opponent was unable to, …`; see OwnChoiceText.
+        if (preg_match('/^(an opponent|you|(?:that|target) player) (?:was|were) unable to$/', $text, $m)) {
+            return 'counts 1 did unable'.(['an opponent' => ':opp', 'you' => ':you'][$m[1]] ?? '').' {any}';
+        }
         if (($at = self::wasDoneAtAll($text)) !== null) {
             return $at;
         }

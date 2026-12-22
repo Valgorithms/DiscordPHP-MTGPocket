@@ -76,6 +76,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
     /** Discord's limit on the text of a menu option. */
     private const int OPTION_LENGTH = 100;
 
+    /** What a player does to something of their own, by the `do` of {@see \MTGPocket\Game\OwnChoices}. */
+    private const array OWN_DEEDS = [
+        'sacrifice' => 'sacrifice', 'keep' => 'keep', 'exile' => 'exile', 'hand' => 'return to hand', 'battlefield' => 'put onto the battlefield',
+        'tap' => 'tap', 'untap' => 'untap', 'top' => 'put on top of your library', 'bottom' => 'put on the bottom of your library',
+    ];
+
     /** What is said when a word is to be chosen; the reasons are those of {@see Game::WORDS}. */
     private const array WORDS = [
         'mana' => ['status' => 'choose what mana to add with', 'select' => 'Add mana of this color…', 'prompt' => 'choose what mana it adds. The mana stays in your pool until the step ends, unless the card says otherwise.'],
@@ -91,6 +97,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
         'dungeon' => ['status' => 'choose a dungeon for', 'select' => 'Venture into…', 'prompt' => 'choose which dungeon to go into.'],
         'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
+        'end' => ['status' => 'choose the top or bottom of their library for', 'select' => 'Top or bottom…', 'prompt' => 'choose whether it goes on the top or the bottom of your library.'],
         'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],
     ];
 
@@ -425,7 +432,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 'optional_madness' => 'choose whether to cast '.$game->objects[$game->choiceAwaiting()['object']]->name().' with Madness',
                 'pick' => self::PICKS[$game->choiceAwaiting()['why']]['status'].' '.$game->choiceAwaiting()['label'],
                 'word' => self::WORDS[$game->choiceAwaiting()['why']]['status'].' '.$game->choiceAwaiting()['label'],
-                'sacrifice' => 'choose creatures to sacrifice',
+                'sacrifice' => 'choose what to '.self::OWN_DEEDS[$game->choiceAwaiting()['does']['keep'] ?? false ? 'keep' : $game->choiceAwaiting()['does']['do'] ?? 'sacrifice'],
                 'mode' => 'choose modes for '.$game->choiceAwaiting()['label'],
                 'attack' => 'declare attackers',
                 'block' => 'declare blockers',
@@ -775,11 +782,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $visible = array_slice($sacrifice['cards'], $page * 25, 25);
                 $message->addComponent(self::cardSelect(
                     $id('sacpick', (string) $sacrifice['id'], (string) $page),
-                    "Choose {$sacrifice['count']} creatures total (page ".($page + 1)."/{$pages})",
+                    'Choose '.($sacrifice['min'] === $sacrifice['count'] ? '' : "{$sacrifice['min']} to ")."{$sacrifice['count']} in total (page ".($page + 1)."/{$pages})",
                     $visible,
                     fn (int $object) => $cardOption($object)->setDefault(in_array($object, $picks['selected'], true)),
                     0,
-                    $sacrifice['count']
+                    min($sacrifice['count'], count($visible))
                 ));
                 $row = ActionRow::new();
                 if ($page > 0) {
@@ -789,7 +796,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     $row->addComponent(Button::new(Button::STYLE_SECONDARY, $id('sacpage', (string) $sacrifice['id'], (string) ($page + 1)))->setLabel('Next page'));
                 }
                 $row->addComponent(Button::new(Button::STYLE_SECONDARY, $id('sacreset', (string) $sacrifice['id']))->setLabel('Clear selections'));
-                $row->addComponent(Button::new(Button::STYLE_DANGER, $id('sacgo', (string) $sacrifice['id']))->setLabel('Confirm sacrifices')->setDisabled(count($picks['selected']) !== $sacrifice['count']));
+                $row->addComponent(Button::new(Button::STYLE_DANGER, $id('sacgo', (string) $sacrifice['id']))->setLabel(($sacrifice['does']['do'] ?? 'sacrifice') === 'sacrifice' && ! isset($sacrifice['does']['keep']) ? 'Confirm sacrifices' : 'Confirm')->setDisabled(count($picks['selected']) < $sacrifice['min'] || count($picks['selected']) > $sacrifice['count']));
                 $message->addComponent($row);
                 break;
 
@@ -1181,11 +1188,17 @@ class MatchMessageBuilder extends PocketMessageBuilder
     {
         $pending = $game->choiceAwaiting();
         $names = fn (array $ids) => implode(', ', array_map(fn (int $id) => $game->objects[$id]->name(), $ids));
-        $lines = ['Choose exactly '.$pending['count'].' creatures to sacrifice. All selections wait until every player has chosen.',
+        $group = $pending['groups'][$pending['group']];
+        $does = $pending['does'] ?? ['do' => 'sacrifice'];
+        $how = $pending['min'] === $pending['count'] ? "exactly {$pending['count']}" : "from {$pending['min']} to {$pending['count']}";
+        $rest = $does['do'] === 'destroy' ? 'Everything else it names is destroyed.' : 'You sacrifice the rest.';
+        $lines = ["Choose {$how} to ".self::OWN_DEEDS[($does['keep'] ?? false) ? 'keep' : $does['do']].'.'.(($does['keep'] ?? false) ? " {$rest}" : '')
+            .(isset($group['kinds']) ? ' One of each kind it names.' : '').(isset($group['total']) ? " Their total power can be at most {$group['total']}." : '').' All selections wait until every player has chosen.',
             'Selected: '.(($choice['sacrifice']['selected'] ?? []) === [] ? 'none' : $names($choice['sacrifice']['selected']))];
         foreach ($pending['groups'] as $group) {
             if ($group['selected'] !== null && $group['selected'] !== []) {
-                $lines[] = 'Already chosen by '.$game->players[$group['seat']]->name.': '.$names($group['selected']);
+                // Nobody else gets to see a card of a hand before it moves.
+                $lines[] = 'Already chosen by '.$game->players[$group['seat']]->name.': '.(($does['zone'] ?? null) === GameObject::HAND ? count($group['selected']).' from their hand' : $names($group['selected']));
             }
         }
 

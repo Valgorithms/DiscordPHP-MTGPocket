@@ -55,7 +55,7 @@ trait OutcomeText
      */
     private static function withoutOutcomes(string $line): string
     {
-        $line = self::withoutTurns($line);
+        $line = self::withoutTurns(self::withoutOwnChoices($line));
         // A quoted ability is read on its own.
         if (! preg_match(self::OUTCOMES, $line) || str_contains($line, '"')) {
             return $line;
@@ -90,7 +90,7 @@ trait OutcomeText
     {
         if (($read['type'] ?? null) === 'lose_life' && is_int($n = $read['amount'] ?? null) && ($n > self::POISON || $n === self::CROWNING || self::deedOfLife($n) !== null)) {
             // `for each`, `where X is …`: not read about these.
-            if (isset($read['per']) || isset($read['times']) && $n < self::TAKING) {
+            if (isset($read['per']) || isset($read['times']) && $n < self::TAKING && $n >= self::ADDING) {
                 return null;
             }
 
@@ -106,11 +106,11 @@ trait OutcomeText
                 if (($read[$key] = self::withOutcomes($value)) === null) {
                     return null;
                 }
-            } elseif (is_string($value) && preg_match('/\b9[0-8]\d{3}\b/', $value)) {
+            } elseif (is_string($value) && preg_match('/\b(?:8\d|9[0-8])\d{3}\b/', $value)) {
                 $read[$key] = (string) preg_replace_callback(
-                    '/(each opponent |you (?=lose 90))?\b(lose(s?)) (9[0-8]\d{3}) life\b/i',
+                    '/(each opponent |you (?=lose 90))?\b(lose(s?)) ((?:8\d|9[0-8])\d{3}) life\b/i',
                     fn (array $m) => match (true) {
-                        (int) $m[4] < self::SKIPPING && ($deed = self::deedOfLife((int) $m[4])) !== null => ($m[1] === 'You ' ? ucfirst($deed[0]) : $deed[0]),
+                        (int) $m[4] >= self::ADDING && (int) $m[4] < self::SKIPPING && ($deed = self::deedOfLife((int) $m[4])) !== null => ($m[1] === 'You ' ? ucfirst($deed[0]) : $deed[0]),
                         ($deed = self::deedOfLife((int) $m[4])) !== null => $m[1].preg_replace('/ /', "{$m[3]} ", $deed[0], 1),
                         (int) $m[4] === self::WINNING => ($m[1][0] === 'E' ? 'You' : 'you').' win the game',
                         (int) $m[4] === self::CROWNING => "{$m[1]}become{$m[3]} the monarch",

@@ -128,8 +128,7 @@ final class PracticeBot
 
                     return true;
                 }
-                usort($cards, fn (int $a, int $b) => [! $game->objects[$a]->definition()->isToken(), $game->power($game->objects[$a]) + $game->toughness($game->objects[$a])] <=> [! $game->objects[$b]->definition()->isToken(), $game->power($game->objects[$b]) + $game->toughness($game->objects[$b])]);
-                $game->chooseSacrifice($seat, $choice['id'], array_slice($cards, 0, $choice['count']));
+                $game->chooseSacrifice($seat, $choice['id'], self::own($game, $choice));
 
                 return true;
             case 'pick':
@@ -530,6 +529,42 @@ final class PracticeBot
         usort($spells, fn (int $a, int $b) => $game->objects[$b]->definition()->cost->manaValue() <=> $game->objects[$a]->definition()->cost->manaValue());
 
         return [...array_slice($lands, 3), ...$spells, ...array_slice($lands, 0, 3)];
+    }
+
+    /**
+     * What it does to something of its own: the least it has to give up, or the best it may keep or get back.
+     *
+     * @param Game  $game
+     * @param array $choice See {@see Game::choiceAwaiting()}.
+     *
+     * @return int[]
+     */
+    private static function own(Game $game, array $choice): array
+    {
+        $group = $choice['groups'][$choice['group']];
+        $does = $choice['does'] ?? ['do' => 'sacrifice'];
+        $gains = ($does['keep'] ?? false) || in_array($does['do'], ['untap', 'battlefield'], true) || $does['do'] === 'hand' && isset($does['zone']);
+        $worth = function (int $id) use ($game): array {
+            $object = $game->objects[$id];
+
+            return [! $object->definition()->isToken(), $game->isCreature($object) ? $game->power($object) + $game->toughness($object) : $object->definition()->cost->manaValue(), -$id];
+        };
+        $inOrder = function (array $cards) use ($worth, $gains): array {
+            usort($cards, fn (int $a, int $b) => $gains ? $worth($b) <=> $worth($a) : $worth($a) <=> $worth($b));
+
+            return $cards;
+        };
+        if (isset($group['kinds'])) {
+            return array_keys(Game::oneOfEach(array_map($inOrder, $group['kinds'])));
+        }
+        $chosen = [];
+        foreach (array_slice($inOrder($choice['cards']), 0, $gains || isset($group['total']) ? null : $choice['min']) as $id) {
+            if (count($chosen) < $choice['max'] && (! isset($group['total']) || array_sum(array_map(fn (int $one) => $game->power($game->objects[$one]), [...$chosen, $id])) <= $group['total'])) {
+                $chosen[] = $id;
+            }
+        }
+
+        return $chosen;
     }
 
     /**

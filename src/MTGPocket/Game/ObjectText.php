@@ -305,7 +305,11 @@ final class ObjectText
         if (count($alternatives) > 1) {
             $adjective = fn (array $alternative) => array_filter($alternative['item'], fn (array $word) => $word['kind'] === 'adjective') !== [];
             $basic = self::every($alternatives, fn (array $a) => array_filter($a['terms'], fn (string $term) => $term !== 'basic' && ! in_array(substr($term, 4), self::BASIC_LAND_TYPES, true)) === []);
-            if ($basic && $alternatives[0]['terms'][0] === 'basic') {
+            if ($alternatives[0]['terms'][0] === 'not:token' && $shared === [] && array_filter(array_slice($alternatives, 1), $adjective) === []) {
+                // `nontoken creature or planeswalker`: neither is a token, or it would say so of the other.
+                $shared[] = 'not:token';
+                array_shift($alternatives[0]['terms']);
+            } elseif ($basic && $alternatives[0]['terms'][0] === 'basic') {
                 // `basic Swamp, Forest, or Island`: each of them basic.
                 $shared[] = 'basic';
                 array_shift($alternatives[0]['terms']);

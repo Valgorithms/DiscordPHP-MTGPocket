@@ -163,6 +163,9 @@ trait LibraryEffects
             if ($fx->amount <= 0) {
                 continue;
             }
+            if ($this->players[$seat]->hand === []) {
+                $this->happens('unable', $seat, $fx->source);
+            }
             if (count($this->players[$seat]->hand) <= $fx->amount) {
                 $exile ? $this->exileFromHand($seat, $this->players[$seat]->hand) : $this->discardCards($seat, $this->players[$seat]->hand);
             } elseif ($fx->effect['random'] ?? false) {
