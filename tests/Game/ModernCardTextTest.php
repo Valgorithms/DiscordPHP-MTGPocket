@@ -1540,7 +1540,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->resolve();
         $top = end($library);
         $this->assertSame(GameObject::EXILE, $this->zone($top));
-        $this->assertSame('impulse', $game->objects[$top]->exiledBy);
+        $this->assertSame('next turn', $game->objects[$top]->mayPlay[0]['lasts']);
         $this->assertContains(['id' => $top, 'how' => ''], $game->plays(0), 'A Forest from exile: played as the land drop.');
         $game = $this->game = Game::fromArray(json_decode(json_encode($game->toArray()), true));
         $this->passUntil(Step::PrecombatMain, 7);
@@ -3598,9 +3598,9 @@ final class ModernCardTextTest extends GameTestCase
         $impulse = $this->put(0, 'Impulse Today Lite', GameObject::HAND);
         $game->cast(0, $impulse);
         $this->resolve();
-        $exiled = array_values(array_filter($game->objects, fn (GameObject $o) => $o->exiledBy === 'impulse'));
+        $exiled = array_values(array_filter($game->objects, fn (GameObject $o) => $o->mayPlay !== []));
         $this->assertCount(3, $exiled);
-        $this->assertSame($game->turn, $exiled[0]->exiledOn, 'Playable this turn only.');
+        $this->assertSame($game->turn, $exiled[0]->mayPlay[0]['until'], 'Playable this turn only.');
     }
 
     public function testTransmuteAndChosenProtection(): void
@@ -3765,7 +3765,7 @@ final class ModernCardTextTest extends GameTestCase
         foreach (['Haste Magic Lite', 'Relay Lite', 'Stirrings Lite', 'Teamwork Lite'] as $name) {
             $this->assertSame([], self::read($name)->unsupported, $name);
         }
-        $this->assertSame('impulse', array_column(self::read('Haste Magic Lite')->effects, 'type')[1] ?? null);
+        $this->assertSame([['play' => ['lasts' => 'end step'], 'all' => 'left']], self::read('Haste Magic Lite')->effects[1]['acts'] ?? null);
 
         // During your next turn only.
         $bolt = $game->addCard(0, self::card('Lightning Bolt'), GameObject::LIBRARY)->id;
@@ -3773,9 +3773,9 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $this->put(0, 'Relay Lite', GameObject::HAND));
         $this->resolve();
         $this->assertSame(GameObject::EXILE, $this->zone($bolt));
-        $this->assertNotContains(['id' => $bolt, 'how' => 'ix'], $game->plays(0), 'Not this turn.');
+        $this->assertNotContains(['id' => $bolt, 'how' => 'mp'], $game->plays(0), 'Not this turn.');
         $this->passUntil(Step::PrecombatMain, 3);
-        $this->assertContains(['id' => $bolt, 'how' => 'ix'], $game->plays(0));
+        $this->assertContains(['id' => $bolt, 'how' => 'mp'], $game->plays(0));
 
         // Teamwork: tap creatures with total power 3 for both modes.
         $giant = $this->battlefield(1, 'Hill Giant');

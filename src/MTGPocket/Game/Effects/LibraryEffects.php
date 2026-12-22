@@ -89,18 +89,21 @@ trait LibraryEffects
             // "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card."
             $victim = (int) substr((string) $fx->target, 2);
             $hand = $this->players[$victim]->hand;
-            $this->log("{$this->players[$victim]->name} reveals ".($hand === [] ? 'an empty hand' : implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $hand))).'.');
+            $may = $fx->effect['may'] ?? false;
+            $this->log($may ? "{$this->players[$fx->controller]->name} looks at {$this->players[$victim]->name}'s hand."
+                : "{$this->players[$victim]->name} reveals ".($hand === [] ? 'an empty hand' : implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $hand))).'.');
             $cards = array_values(array_filter($hand, fn (int $id) => $this->matchesFilter($this->objects[$id]->definition(), $fx->effect['filter'] ?? 'any')));
-            if (count($cards) === 1) {
+            if (count($cards) === 1 && ! $may) {
                 ($fx->effect['exile'] ?? false) ? $this->exileFromHand($victim, $cards) : $this->discardCards($victim, $cards);
             } elseif ($cards !== []) {
-                $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'from' => $victim, 'count' => 1, 'cards' => $cards, 'next' => []] + (($fx->effect['exile'] ?? false) ? ['exile' => true] : []);
+                $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'from' => $victim, 'count' => 1, 'cards' => $cards, 'next' => []] + (($fx->effect['exile'] ?? false) ? ['exile' => true] : []) + ($may ? ['may' => true] : []);
 
                 return;
             }
 
             return;
         }
+        $exile = $fx->effect['exile'] ?? false;
         $seats = match ($fx->effect['each'] ?? null) {
             'opponent' => array_values($fx->opponents),
             'player' => array_keys($this->players),
@@ -131,7 +134,7 @@ trait LibraryEffects
                 continue;
             }
             if (count($this->players[$seat]->hand) <= $fx->amount) {
-                $this->discardCards($seat, $this->players[$seat]->hand);
+                $exile ? $this->exileFromHand($seat, $this->players[$seat]->hand) : $this->discardCards($seat, $this->players[$seat]->hand);
             } elseif ($fx->effect['random'] ?? false) {
                 // `discards a card at random`: from the game's seed, so a replay discards the same card.
                 $this->discardCards($seat, array_slice($this->random()->shuffleArray($this->players[$seat]->hand), 0, $fx->amount));
@@ -140,7 +143,7 @@ trait LibraryEffects
             }
         }
         if ($choosing !== []) {
-            $this->pendingChoice = ['type' => 'discard', 'seat' => array_shift($choosing), 'count' => $fx->amount, 'next' => $choosing];
+            $this->pendingChoice = ['type' => 'discard', 'seat' => array_shift($choosing), 'count' => $fx->amount, 'next' => $choosing] + ($exile ? ['exile' => true] : []);
 
             return;
         }
@@ -243,33 +246,6 @@ trait LibraryEffects
             $this->pendingChoice = ['type' => $fx->effect['type'], 'seat' => $fx->controller, 'cards' => $cards];
 
             return;
-        }
-    }
-
-    /** `impulse` */
-    private function effectImpulse(EffectContext $fx): void
-    {
-        // Exiled from the top; playable until the end of this turn or the controller's next.
-        $until = $this->turn;
-        $window = $fx->effect['until'] === 'end_step' ? ($this->active === $fx->controller ? 'this' : 'next') : $fx->effect['until'];
-        if ($window !== 'this') {
-            for ($seat = $this->active, $until++; ($seat = $this->opponent($seat)) !== $fx->controller && $until < $this->turn + 8; $until++);
-        }
-        $exiled = [];
-        for ($i = 0; $i < $fx->amount && ($top = array_pop($this->players[$fx->controller]->library)) !== null; $i++) {
-            $this->players[$fx->controller]->library[] = $top;
-            $this->moveTo($this->objects[$top], GameObject::EXILE);
-            $this->objects[$top]->exiledBy = 'impulse';
-            $this->objects[$top]->exiledOn = $until;
-            $this->objects[$top]->playableFrom = $window === 'during_next' ? $until : 0;
-            $exiled[] = $this->objects[$top]->name();
-        }
-        if ($exiled !== []) {
-            $this->log("{$this->players[$fx->controller]->name} exiles ".implode(', ', $exiled).' and may play '.(count($exiled) === 1 ? 'it' : 'them').match ($window) {
-                'this' => ' this turn.',
-                'during_next' => ' during their next turn.',
-                default => ' until the end of their next turn.',
-            });
         }
     }
 

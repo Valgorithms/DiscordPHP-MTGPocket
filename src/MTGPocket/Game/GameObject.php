@@ -135,6 +135,15 @@ final class GameObject
     /** The first turn an impulse-exiled card may be played (`During your next turn, you may play that card`). */
     public int $playableFrom = 0;
 
+    /** @var array[] Who may play it from where it is, how and for how long; see {@see Permissions}. */
+    public array $mayPlay = [];
+
+    /** @var array{id: int, incarnation: int, turn: int}|null What it was exiled with (rule 607), and when. */
+    public ?array $exiledWith = null;
+
+    /** The turn its controller last played a card because it says so, for `once each turn`. */
+    public int $playedWith = 0;
+
     /** `warp` or `plot`: why it waits in exile. */
     public ?string $exiledBy = null;
 
@@ -454,6 +463,9 @@ final class GameObject
         $this->exiledOn = 0;
         $this->attackedTurn = 0;
         $this->playableFrom = 0;
+        $this->mayPlay = [];
+        $this->exiledWith = null;
+        $this->playedWith = 0;
         $this->exiledBy = null;
         $this->rebound = false;
         $this->mutations = [];
@@ -535,6 +547,9 @@ final class GameObject
             'alt' => $this->alt,
             'exiledOn' => $this->exiledOn,
             'attackedTurn' => $this->attackedTurn,
+            'mayPlay' => $this->mayPlay,
+            'exiledWith' => $this->exiledWith,
+            'playedWith' => $this->playedWith,
             'playableFrom' => $this->playableFrom,
             'exiledBy' => $this->exiledBy,
             'rebound' => $this->rebound,
@@ -660,6 +675,14 @@ final class GameObject
         $object->attackedTurn = (int) ($data['attackedTurn'] ?? 0);
         $object->playableFrom = (int) ($data['playableFrom'] ?? 0);
         $object->exiledBy = isset($data['exiledBy']) ? (string) $data['exiledBy'] : null;
+        $object->mayPlay = array_values((array) ($data['mayPlay'] ?? []));
+        $object->exiledWith = isset($data['exiledWith']['id'], $data['exiledWith']['incarnation'], $data['exiledWith']['turn']) ? array_map('intval', $data['exiledWith']) : null;
+        $object->playedWith = (int) ($data['playedWith'] ?? 0);
+        if ($object->exiledBy === 'impulse') {
+            // Saved before Permissions: its owner may play it for some turns.
+            $object->mayPlay[] = ['by' => $object->owner, 'lasts' => 'turn', 'source' => $object->id, 'incarnation' => $object->incarnation, 'from' => $object->playableFrom, 'until' => $object->exiledOn];
+            [$object->exiledBy, $object->exiledOn, $object->playableFrom] = [null, 0, 0];
+        }
         $object->rebound = (bool) ($data['rebound'] ?? false);
         $object->mutations = array_values((array) ($data['mutations'] ?? []));
         $copying = $data['copying'] ?? null;

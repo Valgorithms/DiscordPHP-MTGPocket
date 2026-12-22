@@ -81,6 +81,7 @@ trait TriggerText
         '/^Whenever a creature attacks you or a planeswalker you control, /' => 'Whenever a creature attacks you, ',
         "/^(Whenever you cast) a spell that's ((?:(?:white|blue|black|red|green),? (?:or )?)+(?:white|blue|black|red|green)), /" => '$1 a $2 spell, ',
         '/^(Whenever you cast) a spell, if (?:that spell|it) was kicked, /' => '$1 a kicked spell, ',
+        '/^At the beginning of each of your postcombat main phases, /' => 'At the beginning of your second main phase, ',
         '/^When CARDNAME enters untapped, /' => 'When CARDNAME enters, if CARDNAME is untapped, ',
         '/^(Whenever (?:a|another) creature you control) dies, if it had a \\+1\\/\\+1 counter on it, /' => '$1 with a +1/+1 counter on it dies, ',
         // Battalion: an intervening if on how many attacked.

@@ -1,0 +1,412 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * What {@see TextParser} reads about playing cards from exile or a graveyard:
+ * who may play which of them, for how long, for free, with mana of any type,
+ * and what happens to them if nobody does.
+ *
+ * `You may play that card this turn.`, `Until the end of your next turn, you
+ * may play one of those cards.`, `You may cast any number of spells from among
+ * them without paying their mana costs.`, `You may cast target instant card
+ * from your graveyard. If that spell would be put into your graveyard, exile
+ * it instead.`
+ *
+ * A rule is what {@see Permissions} gives the cards:
+ * - `lasts`: one of {@see self::PLAY_WHILE}, or `now` while the spell or
+ *   ability is all there is to do (rule 608.2g).
+ * - `cast` when lands are left out, `free`, `any` for mana of any type, `more`
+ *   for what it costs besides, `filter` for which of them, and `most` for how
+ *   many of them.
+ * - `owner` when each card's owner may play it, not who controls the effect.
+ * - `after`: `exile` when the spell goes there and not to a graveyard.
+ * - `else`: where a card goes that was not played, with `now` only.
+ *
+ * A permanent can say so for as long as it is there, and a card about itself:
+ * `You may cast creature spells from the top of your library.`, `Once during
+ * each of your turns, you may cast an artifact spell from your graveyard.`,
+ * `You may cast CARDNAME from your graveyard by discarding a card in addition
+ * to paying its other costs.` That is a keyword, {@see self::MAY_PLAY} and the
+ * rule, which then says `from` where, and `self`, `once` each turn, `yours`
+ * for in its controller's turn only, `if` a condition holds, what it costs
+ * (`items`, `mana`, `lifeValue`) and with which counters it `enters`.
+ *
+ * @since 0.14.0
+ */
+trait PlayText
+{
+    /** What a keyword starts with that is a rule about playing cards, as JSON. */
+    public const string MAY_PLAY = 'may play ';
+
+    /** How long a card may be played, in words, and as {@see Permissions} knows it. */
+    private const array PLAY_WHILE = [
+        'this turn' => 'turn', 'until end of turn' => 'turn', 'until the end of the turn' => 'turn',
+        'until the end of your next turn' => 'next turn', 'until end of your next turn' => 'next turn',
+        'until your next end step' => 'end step',
+        'until your next turn' => 'before your turn',
+        'during your next turn' => 'your turn',
+        'for as long as it remains exiled' => 'exiled', 'for as long as that card remains exiled' => 'exiled', 'for as long as they remain exiled' => 'exiled', 'for as long as those cards remain exiled' => 'exiled',
+        'for as long as you control CARDNAME' => 'controls',
+        'for as long as CARDNAME remains on the battlefield' => 'stays',
+        'until you exile another card with CARDNAME' => 'another',
+    ];
+
+    /** Which cards, when it is all of those there are. */
+    private const string PLAY_THEM = '(?:it|them|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?cards exiled this way|(?:that|the) card exiled this way)';
+
+    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?cards exiled this way|(?<linked>cards (?:you own )?exiled with (?:CARDNAME|it)))|(?<grave>from your graveyard))';
+
+    /** `you may cast target instant card from your graveyard`: the card a spell or ability aims at. */
+    private const string PLAY_TARGET = '/^(you may cast )((?:up to one )?target .+? card(?: with [^.]+?)? from (?:your|a|an opponent\'s|that player\'s) graveyard)(.*)$/is';
+
+    /** What a sentence after `you may play …` starts with when it is about the same cards. */
+    private const string STILL_PLAYING = '/^(?:If (?:that|a) spell(?: cast this way)? would |If you don\'t(?: (?:cast|play) [^,]+)?, |If you cast a spell this way, pay life |Otherwise, put |(?:Then )?put the exiled cards |(?:A|Each) spell cast this way |Spells (?:you )?cast this way |(?:You may spend )?mana (?:of any type can be spent|as though) )/i';
+
+    /**
+     * Several sentences about playing the same cards, as the one they are.
+     *
+     * @param string[] $sentences
+     *
+     * @return string[]
+     */
+    private static function playsTogether(array $sentences): array
+    {
+        for ($i = 0; $i < count($sentences) - 1; $i++) {
+            if (! preg_match('/^(.*?)((?:'.self::playWhile().', )?(?:you|its owner) may (?:play|cast) .+)$/i', $sentences[$i], $m)) {
+                continue;
+            }
+            for ($most = $i; preg_match(self::STILL_PLAYING, $sentences[$most + 1] ?? '');) {
+                $most++;
+            }
+            for (; $most > $i; $most--) {
+                $whole = $m[2].'. '.implode('. ', array_slice($sentences, $i + 1, $most - $i));
+                $said = (string) preg_replace(self::PLAY_TARGET, '$1that card$3', $whole);
+                if ((self::mayPlay($said)[1] ?? 0) === strlen($said)) {
+                    array_splice($sentences, $i, $most - $i + 1, [$m[1].$whole]);
+
+                    break;
+                }
+            }
+        }
+
+        return $sentences;
+    }
+
+    private static function playWhile(): string
+    {
+        return '(?:'.implode('|', array_keys(self::PLAY_WHILE)).')';
+    }
+
+    /**
+     * An effect of its own: about what was just exiled, or about a card in a graveyard.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function playEffects(string $sentence): ?array
+    {
+        if (preg_match(self::PLAY_TARGET, $sentence, $m)) {
+            // The one just dealt damage, or attacked: there is only one opponent.
+            $target = self::effects('Exile '.str_replace("that player's", "an opponent's", $m[2]).'.');
+            $rule = self::mayPlay("{$m[1]}that card{$m[3]}");
+
+            return count($target ?? []) !== 1 || array_keys($target[0]) !== ['type', 'target'] || $target[0]['type'] !== 'exile' || ($rule[1] ?? null) !== strlen("{$m[1]}that card{$m[3]}") || $rule[0]['lasts'] === 'exiled'
+                ? null : [['type' => 'may_play', 'target' => $target[0]['target']] + $rule[0]];
+        }
+        // That is about the card a hideaway land has.
+        $rule = preg_match('/^you may play the exiled card without paying its mana cost(?: if .+)?$/i', rtrim($sentence, '.')) ? null : self::mayPlay($sentence);
+
+        // A card that comes to the graveyard later could be cast from there too, until the turn ends.
+        return $rule === null || $rule[1] !== strlen(rtrim($sentence, '.')) || isset($rule[0]['grave']) && $rule[0]['lasts'] !== 'now' ? null
+            : [['type' => 'may_play'] + (isset($rule[0]['grave']) || isset($rule[0]['linked']) ? [] : ['exiled' => true]) + $rule[0]];
+    }
+
+    /**
+     * Says for each `you may play that card` which cards those are: what was
+     * exiled before it, or else milled, or shown in a hand.
+     *
+     * @param array $read What {@see TextParser::parse()} read.
+     *
+     * @return array With what nothing comes before as unsupported.
+     */
+    private static function playedFrom(array $read): array
+    {
+        $within = function (array $part, ?string &$from, bool &$clear) use (&$within): array {
+            if (($part['type'] ?? null) === 'may_play' && ($part['exiled'] ?? false)) {
+                $clear = $clear && $from !== null;
+
+                return $from === 'exiled' || $from === null ? $part : [$from => true] + array_diff_key($part, ['exiled' => true]);
+            }
+            $from = match (true) {
+                in_array('exile', [$part['type'] ?? null, $part['to'] ?? null, $part['how'] ?? null], true) || ($part['exile'] ?? false) === true || ($part['exileCountered'] ?? false) => 'exiled',
+                ($part['type'] ?? null) === 'mill' => 'milled',
+                ($part['type'] ?? null) === 'reveal_hand' => 'shown',
+                default => $from,
+            };
+            foreach ($part as $key => $inner) {
+                $part[$key] = is_array($inner) ? $within($inner, $from, $clear) : $inner;
+            }
+
+            return $part;
+        };
+        foreach (['triggered', 'activated', 'modes'] as $kind) {
+            foreach ($read[$kind] as $i => $ability) {
+                [$from, $clear] = [null, true];
+                $read[$kind][$i]['effects'] = $within($ability['effects'] ?? [], $from, $clear);
+                if (! $clear) {
+                    $read['unsupported'][] = $ability['text'];
+                }
+            }
+        }
+        [$from, $clear] = [null, true];
+        $read['effects'] = $within($read['effects'], $from, $clear);
+        if (! $clear && $read['unsupported'] === []) {
+            $read['unsupported'][] = 'You may play that card.';
+        }
+
+        return $read;
+    }
+
+    /**
+     * What the start of a text lets someone play.
+     *
+     * @param string $text Such as `you may play those cards this turn. Put the rest …`.
+     *
+     * @return array{0: array, 1: int}|null The rule, and how much of the text it is.
+     */
+    private static function mayPlay(string $text): ?array
+    {
+        $while = self::playWhile();
+        if (! preg_match("/^(?:(?<first>{$while}), )?(?<who>you|its owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,])+?)(?: from exile)?(?: (?<second>{$while}))?"
+            ."(?<free> without paying (?:its|their) mana costs?)?(?: (?<third>{$while}))?(?: if (?:(?:that|the) spell's (?<mv>mana value is [^.,]+?)|it's (?<kind>an? [^.,]+? spell|a spell with [^.,]+?)|(?<cond>you control [^.,]+?)))?"
+            .'(?<any>,? and (?:mana of any type can be spent|you may spend mana as though it were mana of any (?:color|type)) to cast (?:it|them|that spell|those spells|that card))?(?=$|\.(?: |$)|, )/i', $text, $m)) {
+            return null;
+        }
+        $m += ['second' => '', 'free' => '', 'third' => '', 'mv' => '', 'kind' => '', 'cond' => '', 'any' => ''];
+        $said = array_values(array_filter([$m['first'], $m['second'], $m['third']], fn (string $one) => $one !== ''));
+        $what = self::whatToPlay($m['what'], strtolower($m['verb']) === 'cast');
+        if ($what === null || count($said) > 1) {
+            return null;
+        }
+        $rule = ['lasts' => 'now'];
+        foreach ($said === [] ? [] : self::PLAY_WHILE as $words => $lasts) {
+            $rule = strcasecmp($words, $said[0]) === 0 ? ['lasts' => $lasts] : $rule;
+        }
+        $rule += $what;
+        if ($m['kind'] !== '') {
+            // `… if it's an instant or sorcery spell`
+            $m['mv'] = $m['kind'];
+            $limit = self::searchedKind('nonland '.preg_replace(['/^an? /', '/\bspell\b/'], ['', 'card'], $m['kind']));
+        } elseif ($m['mv'] !== '') {
+            // `… if that spell's mana value is 8 or less`
+            $limit = self::searchedKind('nonland card with '.preg_replace(['/^mana value is /', '/^mana value (less|greater|equal) /'], ['mana value ', 'mana value $1 '], $m['mv']));
+        }
+        if ($m['mv'] !== '') {
+            if ($limit === null || isset($rule['filter'])) {
+                return null;
+            }
+            $rule['filter'] = $limit;
+        }
+        if ($m['cond'] !== '') {
+            if (($rule['if'] = self::condition($m['cond'])) === null) {
+                return null;
+            }
+        }
+        $rule += ($m['free'] !== '' ? ['free' => true] : []) + ($m['any'] !== '' ? ['any' => true] : []) + (strcasecmp($m['who'], 'you') !== 0 ? ['owner' => true] : []);
+        $length = strlen($m[0]);
+        while (preg_match('/^\. (?=\S)(.+)$/s', substr($text, $length), $more) && preg_match(self::STILL_PLAYING, $more[1])) {
+            [$found, $m] = [null, []];
+            if (preg_match('/^If (?:that spell|a spell cast this way) would be put into (?:your|a|its owner\'s|that player\'s) graveyard, exile it instead(?=$|\.)/i', $more[1], $m)) {
+                $found = ['after' => 'exile'];
+            } elseif ($rule['lasts'] === 'now' && preg_match('/^(?:If you don\'t(?: (?:cast|play) (?:it|that card|the card)(?: this way)?)?|Otherwise), put (?:it|that card|the card|the exiled card) ('.self::TOP_PLACE.')(?=$|\.)/i', $more[1], $m)) {
+                $found = ($to = self::topPlace($m[1])) === null || count($to) > 1 || $to['to'] === 'battlefield' ? null : ['else' => $to['to']];
+            } elseif ($rule['lasts'] === 'now' && preg_match('/^If you don\'t(?: (?:cast|play) (?:it|that card|the card)(?: this way)?)?, exile (?:it|that card|the card)(?=$|\.)/i', $more[1], $m)) {
+                $found = ['else' => 'exile'];
+            } elseif (preg_match('/^If you cast a spell this way, pay life equal to its mana value rather than pay(?:ing)? its mana cost(?=$|\.)/i', $more[1], $m)) {
+                $found = ['free' => true, 'lifeValue' => true];
+            } elseif ($rule['lasts'] === 'now' && preg_match('/^(?:Then )?put the exiled cards (?:that weren\'t|not) cast this way (on the bottom of (?:your|that|their) library(?: in a random order| in any order)?)(?=$|\.)/i', $more[1], $m)) {
+                $found = ['else' => 'bottom', 'rest' => true];
+            } elseif (preg_match('/^(?:A|Each) spell cast this way costs \{(\d)\} more to cast(?=$|\.)/i', $more[1], $m)) {
+                $found = ['more' => (int) $m[1]];
+            } elseif (preg_match('/^(?:Mana of any type can be spent|You may spend mana as though it were mana of any (?:color|type)) to cast (?:spells this way|those spells|that spell|it|them)(?=$|\.)/i', $more[1], $m)) {
+                $found = ['any' => true];
+            }
+            if ($found === null || array_intersect_key($found, $rule) !== []) {
+                break;
+            }
+            $rule += $found;
+            $length += 2 + strlen($m[0]);
+        }
+
+        // Nothing is said about a spell paid for in another way, and only a spell costs more.
+        return [$rule, $length];
+    }
+
+    /**
+     * Which of the cards: all, one of them, or `up to two spells from among them`.
+     *
+     * @param string $words
+     * @param bool   $cast  Whether they are cast, so that no land is meant.
+     *
+     * @return array|null
+     */
+    private static function whatToPlay(string $words, bool $cast): ?array
+    {
+        $cast = $cast ? ['cast' => true] : [];
+        [$them, $among] = [self::PLAY_THEM, self::PLAY_AMONG];
+        if (preg_match("/^{$them}$/i", $words)) {
+            return $cast;
+        }
+        if (preg_match('/^an? card exiled with (?:CARDNAME|it)$/i', $words)) {
+            return $cast + ['most' => 1, 'linked' => true];
+        }
+        if (preg_match("/^one of {$them}$/i", $words)) {
+            return $cast + ['most' => 1];
+        }
+        if ($cast === [] && preg_match("/^lands and cast spells {$among}$/i", $words)) {
+            return [];
+        }
+        if ($cast === [] || ! preg_match("/^(?:(?<most>an?|up to \\w+|any number of) )?(?<kind>(?:[\\w\\/ -]+ )?)(?<many>spells?)(?<with> with [^.]+?)? {$among}$/i", $words, $m)) {
+            return null;
+        }
+        $m += ['with' => ''];
+        $most = strtolower($m['most']);
+        // `any number of spells`; `noncreature spells from among those cards`: as many as there are.
+        $most = match (true) {
+            $most === '', $most === 'any number of' => 'any',
+            in_array($most, ['a', 'an'], true) => 1,
+            default => self::amount(substr($most, 6)),
+        };
+        $filter = trim($m['kind'].$m['with']) === '' ? 'any' : self::searchedKind("{$m['kind']}card{$m['with']}");
+        if ($most === null || $most === 'X' || $filter === null || $m['most'] === '' && $m['many'] === 'spell') {
+            return null;
+        }
+
+        return $cast + ($most === 'any' ? [] : ['most' => $most]) + ($filter === 'any' ? [] : ['filter' => $filter])
+            + (($m['linked'] ?? '') !== '' ? ['linked' => true] : []) + (($m['grave'] ?? '') !== '' ? ['grave' => true] : []);
+    }
+
+    /**
+     * What a permanent, or a card about itself, always lets its player play.
+     *
+     * @param string $line
+     *
+     * @return string|null A keyword.
+     */
+    private static function standingPlay(string $line): ?string
+    {
+        $text = rtrim((string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $line), '.');
+        if (! preg_match('/(?:^|, )you may (?:play|cast) /i', $text)) {
+            return null;
+        }
+        [$text, $after] = explode('. ', $text, 2) + [1 => ''];
+        $rule = [];
+        if (preg_match('/^(once each turn|once during each of your turns|during (?:each of )?your turns?), (.+)$/i', $text, $m)) {
+            $rule = (stripos($m[1], 'once') === 0 ? ['once' => true] : []) + (stripos($m[1], 'your turn') !== false ? ['yours' => true] : []);
+            $text = ucfirst($m[2]);
+        }
+        if (preg_match('/^As long as |^If | if | as long as /', $text)) {
+            [$text, $if] = self::underCondition($text, self::condition(...), 'as long as|if') ?? [null, null];
+            if ($text === null) {
+                return null;
+            }
+            $rule['if'] = $if;
+        }
+        if (! preg_match('/^you may (?<what>.+?) from (?<from>the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME)(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
+            .'(?: by (?:(?<more>.+?) in addition to paying (?:its|their) other costs|(?<else>.+?) rather than paying (?:its|their) mana costs?))?$/i', $text, $m)) {
+            return null;
+        }
+        $rule += ['from' => ['the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? 'linked'];
+        $m += ['new' => '', 'free' => '', 'more' => '', 'else' => ''];
+        if ($m['new'] !== '' && $rule['from'] !== 'linked') {
+            return null;
+        }
+        $rule += ($m['new'] !== '' ? ['new' => true] : []) + ($m['free'] !== '' ? ['free' => true] : []);
+        if ($m['what'] === 'cast CARDNAME') {
+            $rule += ['self' => true, 'cast' => true];
+        } elseif ($rule['from'] === 'exile' || str_contains($rule['from'], ' ') || ($what = self::standingKinds($m['what'])) === null) {
+            return null;
+        } else {
+            $rule += $what;
+        }
+        if ($m['more'].$m['else'] !== '') {
+            // `by paying {3}{R} and exiling four other cards from your graveyard`
+            $verbs = ['paying' => 'pay', 'discarding' => 'discard', 'sacrificing' => 'sacrifice', 'exiling' => 'exile', 'removing' => 'remove', 'tapping' => 'tap', 'returning' => 'return', 'foraging' => 'forage'];
+            $cost = self::costOf((string) preg_replace_callback('/\b(?:'.implode('|', array_keys($verbs)).')\b/', fn (array $verb) => $verbs[$verb[0]], $m['more'].$m['else']));
+            if ($cost === null || ($m['more'] !== '') === ($cost['mana'] !== '') || isset($rule['free'])) {
+                return null;
+            }
+            $rule += ($cost['items'] === [] ? [] : ['items' => $cost['items']]) + ($cost['mana'] === '' ? [] : ['mana' => $cost['mana']]);
+        }
+        foreach ($after === '' ? [] : explode('. ', $after) as $sentence) {
+            $also = match (true) {
+                (bool) preg_match('/^If a spell cast this way would be put into (?:your|a) graveyard, exile it instead$/', $sentence) => ['after' => 'exile'],
+                (bool) preg_match('/^If you cast a spell this way, pay life equal to its mana value rather than pay(?:ing)? its mana cost$/', $sentence) => ['free' => true, 'lifeValue' => true],
+                (bool) preg_match('/^If you (?:do|cast a (?:creature )?spell this way), (?:it|CARDNAME|that (?:artifact |creature )*(?:artifact|creature|permanent)) enters with (.+ counters?) on it$/', $sentence, $m) => self::entersThisWay($m[1]),
+                default => null,
+            };
+            if ($also === null || array_intersect_key($also, $rule) !== []) {
+                return null;
+            }
+            $rule += $also;
+        }
+
+        return self::MAY_PLAY.json_encode(['text' => rtrim($line, '.')] + $rule, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** `a finality counter`, `an additional +1/+1 counter`: what a spell cast this way enters with. */
+    private static function entersThisWay(string $words): ?array
+    {
+        $kinds = self::counterList((string) preg_replace('/^an additional /', 'a ', $words));
+
+        return $kinds === null || array_filter($kinds, fn (array $kind) => ! is_int($kind[0])) !== [] ? null : ['enters' => $kinds];
+    }
+
+    /**
+     * `play historic lands and cast historic spells`, `cast artifact spells and colorless spells`: which cards.
+     *
+     * @param string $words
+     *
+     * @return array|null
+     */
+    private static function standingKinds(string $words): ?array
+    {
+        if (! preg_match('/^(?:play (?<lands>(?:[a-z]+ )?)lands)?(?:(?:^| and )cast (?<spells>.+))?$/i', $words, $m, PREG_UNMATCHED_AS_NULL)) {
+            return null;
+        }
+        $lands = $m['lands'] === null ? null : (trim($m['lands']) === '' ? 'any' : self::searchedKind(trim($m['lands']).' card'));
+        if ($m['lands'] !== null && $lands === null) {
+            return null;
+        }
+        $rule = $lands === null ? ['cast' => true] : ($lands === 'any' ? [] : ['lands' => $lands]);
+        if ($m['spells'] === null) {
+            return $lands === null ? null : $rule + ['filter' => 'land'];
+        }
+        $filters = [];
+        // `Spider spells and noncreature spells`, `an Aura or Equipment spell`
+        foreach ((array) preg_split('/(?<=spells) and /', $m['spells']) as $kind) {
+            if (! preg_match('/^(?:an? )?((?:[^.]+? )?)spells?((?: with [^.]+)?)$/', $kind, $k)) {
+                return null;
+            }
+            $filters[] = trim($k[1].$k[2]) === '' ? 'any' : self::searchedKind("{$k[1]}card{$k[2]}");
+        }
+        if (in_array(null, $filters, true) || count($filters) > 2 || preg_grep('/#/', $filters) !== []) {
+            return null;
+        }
+
+        return $rule + ($filters === ['any'] ? [] : ['filter' => $filters[0]]) + (isset($filters[1]) ? ['or' => $filters[1]] : []);
+    }
+}

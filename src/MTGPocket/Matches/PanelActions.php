@@ -255,8 +255,7 @@ final class PanelActions
      */
     public static function xCount(CardDefinition $card, array $options): int
     {
-        return $options['faceDown'] ? 0 : ($options['flashback'] ? 0 : ($options['exiled'] === 'madness'
-            ? \MTGPocket\Game\Mana\ManaCost::parse((string) ($card->altCosts['madness'] ?? ''))->xCount : $card->cost->xCount));
+        return \MTGPocket\Game\Mana\ManaCost::parse(Game::castCost($card, $options))->xCount;
     }
 
     /**

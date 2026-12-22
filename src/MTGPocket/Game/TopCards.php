@@ -118,6 +118,14 @@ trait TopCards
 
             return;
         }
+        if (isset($act['play'])) {
+            // See Permissions. They stay where they are, and are none of `the rest`.
+            $playable = array_values(array_intersect($act['all'] === 'left' ? $left : $state[$act['all']], $state['seen']));
+            array_unshift($this->nextSteps, [['cards' => array_values(array_diff($left, $playable))] + $next, $fx->target]);
+            $this->permit($playable, $act['play'], $fx, $state['x']);
+
+            return;
+        }
         $orders = $act['to'] === 'top' && ($act['all'] ?? null) === 'left';
         if ($picked === null) {
             $may = $act['may'] ?? false;
@@ -263,11 +271,11 @@ trait TopCards
         }
         $names = implode(', ', array_map(fn (int $id) => $this->objects[$id]->printed()->name, $ids));
         // What nobody else gets to see is not named.
-        $seen = $state['how'] !== 'look' || ($act['reveal'] ?? false) || in_array($to, ['battlefield', 'graveyard', 'exile'], true);
+        $seen = $state['how'] !== 'look' || ($act['reveal'] ?? false) || in_array($to, ['battlefield', 'graveyard', 'exile'], true) && ! ($act['down'] ?? false);
         $what = $seen ? $names : (count($ids) === 1 ? 'a card' : count($ids).' cards');
         $player = $this->players[$state['by']]->name;
         $this->log($to === 'stay' ? ($seen ? "{$player} ".($state['how'] === 'look' ? 'reveals' : 'chooses')." {$what}." : "{$player} chooses {$what}.") : "{$player} puts {$what} ".[
-            'hand' => $state['by'] === $state['of'] ? 'into their hand' : "into {$owner->name}'s hand", 'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'top' => 'on top of the library', 'bottom' => 'on the bottom of the library',
+            'hand' => $state['by'] === $state['of'] ? 'into their hand' : "into {$owner->name}'s hand", 'graveyard' => 'into the graveyard', 'exile' => 'into exile'.(($act['down'] ?? false) ? ' face down' : ''), 'top' => 'on top of the library', 'bottom' => 'on the bottom of the library',
             'battlefield' => 'onto the battlefield'.(($act['tapped'] ?? false) ? ' tapped' : ''),
         ][$to].'.', $state['by'], isset($act['slots']) ? 'took '.count($ids).'/'.count($state['seen']) : null);
         if ($to === 'bottom') {
@@ -282,6 +290,9 @@ trait TopCards
                 'battlefield' => $this->putOntoBattlefield($card, $state['by'], tapped: $act['tapped'] ?? false, entryState: $this->arrival($act, $fx)),
                 default => $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]),
             };
+            if ($act['down'] ?? false) {
+                $card->exiledBy = 'face down';
+            }
         }
     }
 

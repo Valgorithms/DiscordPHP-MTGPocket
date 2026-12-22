@@ -1,0 +1,432 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+use MTGPocket\Game\Effects\EffectContext;
+
+/**
+ * Cards someone may play from exile or a graveyard, because of a rule that
+ * {@see PlayText} read (rule 611.2b).
+ *
+ * Each card carries its rules in {@see GameObject::$mayPlay} until it moves,
+ * and {@see Permissions::permission()} says which of them holds now. A card
+ * that may be cast while the spell or ability resolves waits as cascade does:
+ * the ability `offered` stays on the stack until its controller has cast it
+ * or passed.
+ *
+ * @since 0.14.0
+ */
+trait Permissions
+{
+    /** The ways to cast a card that {@see Game::plays()} offers for a rule, as `castOptions()['exiled']`. */
+    private const array PERMITTED = ['mp' => 'permitted', 'ma' => 'any mana', 'mf' => 'free'];
+
+    /** `may_play`: a rule for what was exiled, or for the card in a graveyard that is the target. */
+    private function effectMayPlay(EffectContext $fx): void
+    {
+        if ($fx->effect['exiled'] ?? false) {
+            $cards = array_values(array_unique($this->exiledNow));
+        } elseif ($fx->effect['milled'] ?? false) {
+            $cards = $this->lastMilled;
+        } elseif ($fx->effect['shown'] ?? false) {
+            $cards = $this->players[$this->opponent($fx->controller)]->hand;
+        } elseif ($fx->effect['linked'] ?? false) {
+            $cards = array_values(array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $fx->source, $fx->sourceIncarnation)));
+        } elseif ($fx->effect['grave'] ?? false) {
+            $cards = $this->players[$fx->controller]->graveyard;
+        } else {
+            $cards = $fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD ? [$fx->affected->id] : [];
+        }
+        $this->permit($cards, $fx->effect, $fx);
+    }
+
+    /**
+     * Lets someone play cards.
+     *
+     * @param int[]         $ids
+     * @param array         $rule See {@see PlayText}.
+     * @param EffectContext $fx
+     * @param int|null      $x    What X is in the rule, when it is not that of the spell.
+     *
+     * @return void
+     */
+    private function permit(array $ids, array $rule, EffectContext $fx, ?int $x = null): void
+    {
+        $slot = $this->countedSlot(['filter' => $rule['filter'] ?? 'any'], $fx, $x ?? $fx->x);
+        $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) || $rule['lasts'] === 'now')
+            && $this->fitsSearch($card, $slot) && ! (($rule['cast'] ?? false) && $card->printed()->isLand())));
+        $lasts = $rule['lasts'];
+        $source = $fx->source->id;
+        if ($lasts === 'another') {
+            // `… until you exile another card with CARDNAME.`: now it has.
+            foreach ($this->exile as $id) {
+                $this->objects[$id]->mayPlay = array_values(array_filter($this->objects[$id]->mayPlay, fn (array $one) => $one['lasts'] !== 'another' || $one['source'] !== $source));
+            }
+        }
+        $group = isset($rule['most']) && $rule['most'] < count($cards) ? ['group' => $this->nextChoiceId++, 'most' => $rule['most']] : [];
+        $owner = $rule['owner'] ?? false;
+        foreach ($cards as $card) {
+            $by = $owner ? $card->owner : $fx->controller;
+            $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, $by)
+                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true]) + $group;
+        }
+        if ($lasts === 'now') {
+            $this->offer($cards, $rule, $fx, $ids);
+
+            return;
+        }
+        if ($cards !== []) {
+            $names = implode(', ', array_map(self::openName(...), $cards));
+            $this->log("{$this->players[$owner ? $cards[0]->owner : $fx->controller]->name} may ".(($rule['cast'] ?? false) ? 'cast ' : 'play ').($group === [] ? '' : "{$rule['most']} of ").$names.(($rule['free'] ?? false) ? ' for free' : '').([
+                'turn' => ' this turn', 'next turn' => ' until the end of their next turn', 'end step' => ' until their next end step', 'before your turn' => ' until their next turn', 'your turn' => ' during their next turn',
+                'controls' => " while they control {$fx->source->name()}", 'stays' => " while {$fx->source->name()} stays", 'another' => " until {$fx->source->name()} exiles another card",
+            ][$lasts] ?? '').'.');
+        }
+    }
+
+    /** What everyone may call a card: not by its name when it is face down, or perhaps only looked at. */
+    private static function openName(GameObject $card): string
+    {
+        return $card->exiledBy === 'face down' ? 'a face-down card' : ($card->zone === GameObject::LIBRARY ? 'a card' : $card->name());
+    }
+
+    /** The turns in which a rule holds, as far as they are known now. */
+    private function playUntil(string $lasts, int $by): array
+    {
+        $next = $this->turn + 1;
+        for ($seat = $this->active; ($seat = $this->opponent($seat)) !== $by && $next < $this->turn + 8;) {
+            $next++;
+        }
+
+        return match ($lasts) {
+            'turn' => ['until' => $this->turn],
+            'next turn' => ['until' => $next],
+            'before your turn' => ['until' => $next - 1],
+            'your turn' => ['from' => $next, 'until' => $next],
+            'end step' => ['until' => $this->active === $by && ! in_array($this->step, [Step::End, Step::Cleanup], true) ? $this->turn : $next],
+            default => [],
+        };
+    }
+
+    /**
+     * Cards that can be cast only now: the ability waits on the stack while its controller casts them.
+     *
+     * @param GameObject[]  $cards
+     * @param array         $rule
+     * @param EffectContext $fx
+     * @param int[]         $all   Also those that can't be cast.
+     *
+     * @return void
+     */
+    private function offer(array $cards, array $rule, EffectContext $fx, array $all): void
+    {
+        $else = $rule['else'] ?? null;
+        // What can't be cast doesn't wait.
+        foreach ($else === null ? [] : array_diff($all, array_map(fn (GameObject $card) => $card->id, $cards)) as $id) {
+            $this->notPlayed($this->objects[$id], $else);
+        }
+        if ($cards === []) {
+            return;
+        }
+        $names = implode(', ', array_map(self::openName(...), $cards));
+        $this->log("{$this->players[$fx->controller]->name} may cast {$names}".(($rule['free'] ?? false) ? ' without paying its mana cost.' : '.'));
+        $this->pendingTriggers[] = [
+            'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller,
+            'effects' => [['type' => 'offered', 'cards' => array_map(fn (GameObject $card) => [$card->id, $card->incarnation], $cards)] + ($else === null ? [] : ['else' => $else])], 'kinds' => [],
+            'label' => "{$fx->source->name()}'s offer", 'text' => "Cast {$names} now, or pass.",
+        ];
+    }
+
+    /** `offered`: whoever could cast the cards has not. */
+    private function effectOffered(EffectContext $fx): void
+    {
+        foreach ($fx->effect['cards'] as [$id, $incarnation]) {
+            $card = $this->objects[$id];
+            if ($card->incarnation !== $incarnation || $card->zone === GameObject::STACK) {
+                continue;
+            }
+            $card->mayPlay = array_values(array_filter($card->mayPlay, fn (array $one) => $one['lasts'] !== 'now'));
+            if (isset($fx->effect['else'])) {
+                $this->notPlayed($card, $fx->effect['else']);
+            }
+        }
+    }
+
+    /** Where a card goes that was not played: `If you don't, put it into your hand.` */
+    private function notPlayed(GameObject $card, string $else): void
+    {
+        if (! in_array($else, ['bottom', 'shuffle'], true)) {
+            $this->log(ucfirst(self::openName($card)).' goes '.['hand' => "to {$this->players[$card->owner]->name}'s hand", 'graveyard' => 'to the graveyard', 'exile' => 'into exile', 'top' => 'on top of the library'][$else].'.');
+        }
+        match ($else) {
+            'hand' => $this->moveTo($card, GameObject::HAND),
+            'graveyard' => $this->moveTo($card, GameObject::GRAVEYARD),
+            'exile' => $this->moveTo($card, GameObject::EXILE),
+            default => $this->backToLibrary($card->id, $else === 'top'),
+        };
+        if ($else === 'shuffle') {
+            $this->shuffle($card->owner);
+        }
+    }
+
+    /**
+     * The rule that lets a player play a card now, or null.
+     *
+     * @param int         $seat
+     * @param int         $id
+     * @param string|null $how  One of {@see self::PERMITTED}, or null for any.
+     *
+     * @return array|null
+     */
+    private function permission(int $seat, int $id, ?string $how = null): ?array
+    {
+        $card = $this->objects[$id] ?? null;
+        if ($card === null) {
+            return null;
+        }
+        $land = $card->printed()->isLand();
+        foreach ($card->mayPlay as $rule) {
+            if ($rule['by'] === $seat && ($how === null || self::permitted($rule) === $how) && ! (($rule['cast'] ?? false) && $land)
+                && $this->turn >= ($rule['from'] ?? 0) && $this->turn <= ($rule['until'] ?? PHP_INT_MAX) && $this->permissionHolds($card, $rule)) {
+                return $rule;
+            }
+        }
+        // What the card says of itself, and what permanents say.
+        $own = $card->owner === $seat && in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) ? self::playRules($card->printed()->keywords) : [];
+        foreach ([...array_map(fn (array $rule) => [$rule, $card], array_filter($own, fn (array $rule) => $rule['self'] ?? false)), ...$this->standingRules($seat)] as [$rule, $holder]) {
+            if (($how === null || self::permitted($rule) === $how) && ! (($rule['cast'] ?? false) && $land) && $this->standsFor($rule, $holder, $card, $seat)) {
+                return ['holder' => $holder->id, 'by' => $seat, 'lasts' => 'standing'] + $rule;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The rules among some keywords; see {@see PlayText::standingPlay()}.
+     *
+     * @param string[] $keywords
+     *
+     * @return array[]
+     */
+    private static function playRules(array $keywords): array
+    {
+        return array_values(array_map(fn (string $keyword) => (array) json_decode(substr($keyword, strlen(TextParser::MAY_PLAY)), true), array_filter($keywords, fn (string $keyword) => str_starts_with($keyword, TextParser::MAY_PLAY.'{'))));
+    }
+
+    /**
+     * What a player's permanents let them play.
+     *
+     * @param int $seat
+     *
+     * @return array<int, array{0: array, 1: GameObject}>
+     */
+    private function standingRules(int $seat): array
+    {
+        return $this->asItIs(function () use ($seat): array {
+            $rules = [];
+            foreach ($this->permanents($seat) as $permanent) {
+                foreach (self::playRules($this->keywords($permanent)) as $rule) {
+                    if (! ($rule['self'] ?? false)) {
+                        $rules[] = [$rule, $permanent];
+                    }
+                }
+            }
+
+            return $rules;
+        });
+    }
+
+    /** Whether such a rule is about a card, where it is now. */
+    private function standsFor(array $rule, GameObject $holder, GameObject $card, int $seat): bool
+    {
+        $there = array_filter(explode(' ', $rule['from']), fn (string $from) => match ($from) {
+            'top' => $card->zone === GameObject::LIBRARY && end($this->players[$seat]->library) === $card->id,
+            'graveyard' => $card->zone === GameObject::GRAVEYARD && $card->owner === $seat,
+            'exile' => $card->zone === GameObject::EXILE,
+            'linked' => $this->isLinked($card, $holder) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
+            default => false,
+        }) !== [];
+        if (! $there || ($rule['yours'] ?? false) && $this->active !== $seat || ($rule['once'] ?? false) && $holder->playedWith === $this->turn || isset($rule['if']) && ! $this->conditionMet($rule['if'], $holder, $seat)) {
+            return false;
+        }
+        if ($card->printed()->isLand() && ($rule['filter'] ?? null) !== 'land') {
+            return ! isset($rule['lands']) || $this->fitsSearch($card, ['filter' => $rule['lands']]);
+        }
+
+        return $this->fitsSearch($card, ['filter' => $rule['filter'] ?? 'any'] + $rule);
+    }
+
+    /** Whether a card in exile was exiled with a permanent, as it is there now (rule 607). */
+    private function isLinked(GameObject $card, GameObject $with, ?int $incarnation = null): bool
+    {
+        return $card->zone === GameObject::EXILE && $card->exiledWith !== null && $card->exiledWith['id'] === $with->id && $card->exiledWith['incarnation'] === ($incarnation ?? $with->incarnation);
+    }
+
+    private function permissionHolds(GameObject $card, array $rule): bool
+    {
+        $source = $this->objects[$rule['source']] ?? null;
+        if (isset($rule['if']) && ! $this->conditionMet($rule['if'], $source ?? $card, $rule['by'])) {
+            return false;
+        }
+        $there = $source !== null && $source->zone === GameObject::BATTLEFIELD && $source->incarnation === $rule['incarnation'];
+
+        return match ($rule['lasts']) {
+            'now' => array_filter($this->stack, fn (array $item) => ($item['effects'][0]['type'] ?? null) === 'offered' && in_array([$card->id, $card->incarnation], $item['effects'][0]['cards'], true)) !== [],
+            'end step' => $this->turn < $rule['until'] || ! in_array($this->step, [Step::End, Step::Cleanup], true),
+            'controls' => $there && $source->controller === $rule['by'],
+            'stays' => $there,
+            default => true,
+        };
+    }
+
+    /** How a card is cast with a rule: see {@see self::PERMITTED}. */
+    private static function permitted(array $rule): string
+    {
+        return match (true) {
+            $rule['free'] ?? false => 'free',
+            isset($rule['mana']) => "for {$rule['mana']}",
+            $rule['any'] ?? false => 'any mana',
+            default => 'permitted',
+        };
+    }
+
+    /** Whether a way to cast a card, as `castOptions()['exiled']`, is because of a rule. */
+    private static function isPermitted(string $how): bool
+    {
+        return in_array($how, self::PERMITTED, true) || str_starts_with($how, 'for {');
+    }
+
+    /** The part of a `how` for such a way. */
+    private static function permittedCode(string $how): string
+    {
+        return str_starts_with($how, 'for ') ? 'mc'.substr($how, 4) : (string) array_search($how, self::PERMITTED, true);
+    }
+
+    /**
+     * What casting a card with a rule asks for besides mana.
+     *
+     * @param int        $seat
+     * @param GameObject $card
+     * @param string     $how
+     *
+     * @return array[]
+     */
+    private function permittedItems(int $seat, GameObject $card, string $how): array
+    {
+        $rule = $this->permission($seat, $card->id, $how) ?? [];
+        // `Pay life equal to its mana value rather than pay its mana cost.`
+        $life = ($rule['lifeValue'] ?? false) ? $card->printed()->cost->manaValue() : 0;
+
+        return [...($rule['items'] ?? []), ...($life > 0 ? [['do' => 'life', 'text' => "pay {$life} life", 'n' => $life]] : [])];
+    }
+
+    /**
+     * The cards a player may play with a rule, and how.
+     *
+     * @param int $seat
+     *
+     * @return array<int, string> The part of a `how` for each card.
+     */
+    private function permittedCards(int $seat): array
+    {
+        $found = [];
+        $standing = $this->standingRules($seat) !== [];
+        // What may be cast while something resolves can be in a library or a hand, too.
+        $offered = array_merge(...array_map(fn (array $item) => ($item['effects'][0]['type'] ?? null) === 'offered' ? array_column($item['effects'][0]['cards'], 0) : [], $this->stack));
+        foreach ([$offered, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
+            foreach ($ids as $id) {
+                $card = $this->objects[$id];
+                if (($standing || $card->mayPlay !== [] || self::playRules($card->printed()->keywords) !== []) && ($rule = $this->permission($seat, $id)) !== null) {
+                    $found[$id] = self::permittedCode(self::permitted($rule));
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * A player plays a card with a rule: of `one of those cards`, the others can't be played any more.
+     *
+     * @param int         $seat
+     * @param int         $id
+     * @param string|null $how
+     *
+     * @return array|null The rule.
+     */
+    private function usePermission(int $seat, int $id, ?string $how = null): ?array
+    {
+        $rule = $this->permission($seat, $id, $how);
+        if ($rule['once'] ?? false) {
+            $this->objects[$rule['holder']]->playedWith = $this->turn;
+        }
+        if (! isset($rule['group'])) {
+            return $rule;
+        }
+        foreach ($this->objects as $other) {
+            foreach ($other->id === $id ? [] : $other->mayPlay as $index => $one) {
+                if (($one['group'] ?? null) === $rule['group']) {
+                    $other->mayPlay[$index]['most']--;
+                    if ($other->mayPlay[$index]['most'] === 0) {
+                        array_splice($other->mayPlay, $index, 1);
+                    }
+                }
+            }
+        }
+
+        return $rule;
+    }
+
+    /** A cost when mana of any type can be spent on it: every symbol but numbers and X is one mana of any. */
+    private static function anyMana(string $cost): string
+    {
+        return (string) preg_replace('/\{(?!\d+\}|X\})[^}]+\}/', '{1}', $cost);
+    }
+
+    /**
+     * Checks the rules of a saved card.
+     *
+     * @param GameObject $object
+     *
+     * @throws GameException
+     */
+    private function assertSavedPermissions(GameObject $object): void
+    {
+        foreach ($object->mayPlay as $rule) {
+            if (! is_array($rule) || ! isset($this->players[$rule['by'] ?? -1]) || ! is_string($rule['lasts'] ?? null) || ! is_int($rule['source'] ?? null) || ! is_int($rule['incarnation'] ?? null)
+                || ! is_int($rule['until'] ?? 0) || ! is_int($rule['from'] ?? 0) || ! is_int($rule['more'] ?? 0) || isset($rule['group']) && ! is_int($rule['most'] ?? null)) {
+                throw new GameException('Invalid saved permission to play a card.');
+            }
+        }
+    }
+
+    /**
+     * Effects saved before {@see PlayText} read them: `impulse` is `top` with `play` now.
+     *
+     * @param array $saved
+     *
+     * @return array
+     */
+    private static function newerPlays(array $saved): array
+    {
+        if (($saved['type'] ?? null) === 'impulse' && isset($saved['amount'], $saved['until'])) {
+            $lasts = ['this' => 'turn', 'next' => 'next turn', 'during_next' => 'your turn', 'end_step' => 'end step'][$saved['until']] ?? 'turn';
+
+            return ['type' => 'top', 'how' => 'exile', 'count' => $saved['amount'], 'acts' => [['play' => ['lasts' => $lasts], 'all' => 'left']]] + array_diff_key($saved, ['amount' => true, 'until' => true]);
+        }
+
+        return array_map(fn (mixed $part) => is_array($part) ? self::newerPlays($part) : $part, $saved);
+    }
+}
