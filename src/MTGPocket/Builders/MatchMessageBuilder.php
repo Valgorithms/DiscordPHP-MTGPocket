@@ -414,7 +414,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 'bottom' => 'put cards on the bottom',
                 'trigger' => 'choose targets for '.$game->triggerAwaitingTargets()['label'],
                 'scry', 'surveil' => $game->decision($seat),
-                'look' => 'choose from the top of their library',
+                'look' => ($game->choiceAwaiting()['top']['how'] ?? null) === 'grave' ? 'choose from their graveyard' : 'choose from the top of their library',
                 'ward_payment' => 'choose whether to pay '.$game->choiceAwaiting()['label'],
                 'trigger_order' => 'choose the order for their simultaneous triggered abilities',
                 'ward_unsupported' => 'wait for review of an unsupported Ward interaction',
@@ -1130,7 +1130,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $top = $choice['top'];
         $act = $top['acts'][0] ?? [];
         $whose = $top['by'] === $top['of'] ? 'your library' : $game->players[$top['of']]->name."'s library";
-        $lines = ["From the top of {$whose}, ".(count($choice['cards']) === 1 ? 'this is' : 'these are')];
+        $lines = [($top['how'] === 'grave' ? 'From your graveyard, ' : "From the top of {$whose}, ").(count($choice['cards']) === 1 ? 'this is' : 'these are')];
         array_push($lines, ...array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), array_slice($choice['cards'], 0, 30)), ...(count($choice['cards']) > 30 ? ['- and '.(count($choice['cards']) - 30).' more'] : []));
         if ($choice['take'] === 0) {
             return implode("\n", [...$lines, 'There is nothing to choose.']);

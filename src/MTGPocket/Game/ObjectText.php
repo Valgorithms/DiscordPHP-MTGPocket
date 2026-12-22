@@ -164,6 +164,8 @@ final class ObjectText
                         in_array($number[0] ?? strstr($term, '_', true), ['id', 'seat'], true) => ['adjective', 'other'],
                         $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
+                        $term === 'even' => ['with', $not ? 'an odd mana value' : 'an even mana value'],
+                        $term === 'x_cost' => ['with', '{X} in its mana cost'],
                         $name === 'kw' => ['with', $value],
                         $name === 'counter' && str_contains($value, '*') => ['with', preg_replace(['/^(.+)\*(\d+)$/', '/ any /'], ['$2 or more $1 counters', ' '], $value)],
                         $name === 'counter' => ['with', $value === 'any' ? 'a counter' : "a {$value} counter"],
@@ -363,6 +365,12 @@ final class ObjectText
         }
         if (preg_match('/^ that(?:\'s| is|\'re| are) both (white|blue|black|red|green) and (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
             return [[self::ADJECTIVES[$m[1]], self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
+        }
+        if (preg_match('/^ with (?:an )?(odd|even) mana values?(?![\w\'-])/', $text, $m)) {
+            return [[$m[1] === 'even' ? 'even' : 'not:even'], strlen($m[0]), false];
+        }
+        if (preg_match('/^ with \{X\} in (?:its|their) mana costs?(?![\w\'-])/', $text, $m)) {
+            return [['x_cost'], strlen($m[0]), false];
         }
         if (preg_match('/^ with power (\d+) and toughness (\d+)(?![\w\'-])/', $text, $m)) {
             return [["pow_ge_{$m[1]}", "pow_le_{$m[1]}", "tou_ge_{$m[2]}", "tou_le_{$m[2]}"], strlen($m[0]), true];

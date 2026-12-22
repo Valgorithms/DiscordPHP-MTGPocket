@@ -49,8 +49,13 @@ trait Searches
         if (! isset($search['slots']) || isset($search['first'])) {
             return true;
         }
-        $names = array_map(fn (int $id) => $this->objects[$id]->printed()->name, $ids);
-        if (($search['different'] ?? false) && count(array_unique($names)) < count($names)) {
+        $different = $search['different'] ?? false;
+        $each = array_map(fn (int $id) => match ($different) {
+            'mana value' => $this->objects[$id]->printed()->cost->manaValue(),
+            'power' => $this->objects[$id]->printed()->power,
+            default => $this->objects[$id]->printed()->name,
+        }, $ids);
+        if ($different !== false && count(array_unique($each)) < count($each)) {
             return false;
         }
         if (isset($search['total']) && array_sum(array_map(fn (int $id) => $this->objects[$id]->printed()->cost->manaValue(), $ids)) > $search['total']) {
@@ -58,6 +63,33 @@ trait Searches
         }
 
         return count($search['slots']) < 2 || $this->fillsSlots(array_values($ids), $search['slots']);
+    }
+
+    /** How many of `a creature card and a land card` there are at once among some cards. */
+    private function slotsFilled(array $ids, array $slots): int
+    {
+        $fills = [];
+        $place = function (int $slot, array &$tried) use (&$place, &$fills, $ids, $slots): bool {
+            foreach ($ids as $id) {
+                if (! in_array($id, $tried, true) && $this->fitsSearch($this->objects[$id], $slots[$slot])) {
+                    $tried[] = $id;
+                    // Whatever this card was for may be another one.
+                    if (! isset($fills[$id]) || $place($fills[$id], $tried)) {
+                        $fills[$id] = $slot;
+
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        };
+        foreach (array_keys($slots) as $slot) {
+            $tried = [];
+            $place($slot, $tried);
+        }
+
+        return count($fills);
     }
 
     /** Whether each card can be a different one of `an Aura card and an Equipment card`. */

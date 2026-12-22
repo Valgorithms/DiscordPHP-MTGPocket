@@ -85,7 +85,7 @@ final class CompoundTextTest extends GameTestCase
             ['Sorcery', 'You draw two cards, lose 2 life, then mill two cards.', ['draw', 'lose_life', 'mill']],
             ['Sorcery', 'CARDNAME deals 2 damage to any target and 3 damage to you.', ['damage', 'damage']],
             ['Sorcery', 'CARDNAME deals 4 damage to each creature and each planeswalker.', ['damage', 'damage']],
-            ['Sorcery', 'Mill four cards, then you may return a permanent card from among them to your hand.', ['mill', 'return_card']],
+            ['Sorcery', 'Mill four cards, then you may return a permanent card from among them to your hand.', ['mill', 'top']],
             ['Sorcery', 'Until end of turn, target creature you control gets +1/+1 and target creature an opponent controls gets -1/-1.', ['pump', 'pump']],
             ['Sorcery', 'Counter target spell. Its controller discards a card.', ['counter', 'discard']],
             ['Creature', 'At the beginning of your upkeep, each opponent loses 1 life and you scry 1.', ['lose_life', 'scry']],

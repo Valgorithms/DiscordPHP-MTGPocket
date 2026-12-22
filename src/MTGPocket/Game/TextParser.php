@@ -3707,7 +3707,7 @@ final class TextParser
             return $searching;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe top /i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
@@ -4153,14 +4153,6 @@ final class TextParser
         // `Each opponent loses 3 life. You gain life equal to the life lost this way.`
         if ($sentence === 'You gain life equal to the life lost this way' && $effects[$last]['type'] === 'lose_life' && ($effects[$last]['each'] ?? null) === 'opponent' && is_int($effects[$last]['amount'])) {
             $effects[] = ['type' => 'gain_life', 'amount' => $effects[$last]['amount'], 'perOpponent' => true];
-
-            return true;
-        }
-        // `Mill four cards. You may put a land card from among them into your hand.`: one of the milled cards; see Game's return_card.
-        if (preg_match('/^(?:Then )?(?:you|You) may (?:put|return) (?:a|an|up to one) ((?:(?!target|for each|any number)[^.])*?)? ?card((?: with [^.]+?)?) from among (?:them|the milled cards|cards milled this way) (?:into|to) your hand$/', $sentence, $m)
-            && $effects[$last]['type'] === 'mill' && ! isset($effects[$last]['each']) && ! isset($effects[$last]['target'])
-            && ($kind = in_array($m[1].$m[2], ['', 'creature', 'artifact', 'land', 'enchantment', 'instant or sorcery', 'permanent', 'nonland', 'creature or land'], true) ? $m[1] : self::cardKind($m[1], $m[2])) !== null) {
-            $effects[] = ['type' => 'return_card', 'kind' => $kind ?: 'card', 'fromMilled' => true];
 
             return true;
         }
@@ -5305,10 +5297,6 @@ final class TextParser
 
             return ['type' => 'edict', 'amount' => 1, 'kind' => 'creature', 'pick' => strtolower($m[2]).' '.strtolower($m[3])]
                 + (str_starts_with($who, 'target') ? ['target' => self::TARGETS[$who]] : ['each' => substr($who, 5)]);
-        }
-        // Grisly Salvage-style: `Return a creature card from your graveyard to your hand.`; chosen as it resolves, so cards milled just before count.
-        if (preg_match("/^(?:then )?(?:you may )?return (?:a|an|up to one) (creature|artifact|land|enchantment|instant or sorcery|permanent|nonland|creature or land)? ?card from your graveyard to your hand$/i", $s, $m)) {
-            return ['type' => 'return_card', 'kind' => strtolower($m[1] ?? '') ?: 'card'];
         }
         // Graveyard hate: `Exile target player's graveyard.`, `Exile each opponent's graveyard.`, `Exile all graveyards.`
         if (preg_match("/^exile (?:all cards from )?(target player|target opponent)'s graveyard$/i", $s, $m)) {

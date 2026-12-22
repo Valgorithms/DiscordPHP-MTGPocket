@@ -543,7 +543,7 @@ trait AmountText
      */
     private static function aboutEvent(string $event, string $text): string
     {
-        $text = self::aboutStack($event, $text);
+        $text = (string) preg_replace('/^you mill /', 'mill ', self::aboutStack($event, $text));
         if (preg_match(self::ABOUT_ONE, $event) && ! preg_match('/\btarget (?!player\b|opponent\b)/', $text)) {
             $text = (string) preg_replace("/\\bthat (?:creature|permanent|artifact|enchantment|land|card|token)'s (power|toughness|mana value)\\b/", "THAT's \$1", $text);
             // `… put X +1/+1 counters on it, where X is its power.`: with nothing else named, "it" is the other one.
@@ -567,6 +567,9 @@ trait AmountText
         }
         if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && substr_count(rtrim($text, '.'), '.') === 0 && ! str_contains($text, 'where X')) {
             $text = preg_replace('/\bthat (?:many|much)\b/', 'X', rtrim($text, '.')).', where X is THAT MANY'.($after === '' ? '' : '.');
+        } elseif (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && ! preg_match('/"|\bX\b|\bthat many cards from the top\b/', $text)) {
+            // `mill that many cards. You may put …`: said in the sentence it is in.
+            $text = (string) preg_replace('/^([^.]*)\bthat (?:many|much)\b([^.]*)\. /', '$1X$2, where X is THAT MANY. ', $text);
         }
 
         return $text.$after;
