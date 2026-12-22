@@ -65,6 +65,14 @@ trait ConditionText
      */
     private const array CONDITIONS = [
         "you have the city's blessing" => 'blessed',
+        'you have an enduring story' => 'storied',
+        'there are no cards in your library' => 'library_le 0',
+        'CARDNAME was cast' => 'cast_it',
+        'CARDNAME is your Ring-bearer' => 'ring_bearer',
+        "CARDNAME hasn't dealt damage yet" => 'NOT dealt any',
+        "CARDNAME hasn't dealt combat damage yet" => 'NOT dealt combat',
+        'enchanted creature is attacking alone' => 'worn {attacking} AND NOT counts 2 board all {attacking}',
+        'equipped creature is attacking alone' => 'worn {attacking} AND NOT counts 2 board all {attacking}',
         'you have max speed' => 'speed 4',
         "you're the monarch" => 'monarch you',
         "you're not the monarch" => 'NOT monarch you',
@@ -180,6 +188,10 @@ trait ConditionText
         if (isset(self::CONDITIONS[$text])) {
             return self::CONDITIONS[$text];
         }
+        // `you've lost life this turn`: the same as `you lost`.
+        if (str_starts_with($text, "you've ") && isset(self::CONDITIONS[$plain = 'you '.substr($text, 7)])) {
+            return self::CONDITIONS[$plain];
+        }
         $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
         $if = match (true) {
             // A Case, see TextParser::parse().
@@ -193,7 +205,9 @@ trait ConditionText
             (bool) preg_match('/^there are (\w+) or more ([+-]1\/[+-]1|[a-z]+) counters on CARDNAME$/', $text, $m) && is_int($n = self::amount($m[1])) => "counters {$m[2]} {$n}",
             (bool) preg_match('/^(?:defending player|an opponent) has (\w+) or (fewer|more) cards in hand$/', $text, $m) => $with($m[2] === 'fewer' ? 'opp_hand_le' : 'opp_hand_ge', $m[1]),
             in_array($text, ['defending player has no cards in hand', 'an opponent has no cards in hand'], true) => 'opp_hand_le 0',
-            (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
+            (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) || preg_match('/^your life total is at least (\w+) greater than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
+            // `you own a card in exile that has an Adventure`
+            (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''))) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
             (bool) preg_match('/^you have (\w+) or more unspent mana$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} pool any",
             (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
             (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
@@ -205,6 +219,12 @@ trait ConditionText
             (bool) preg_match('/^you attacked with creatures with total power (\w+) or greater this combat$/', $text, $m) => $with('attack_power', $m[1]),
             // The X that was paid; see XText.
             (bool) preg_match('/^X is (\w+) or (more|greater|less)$/', $text, $m) && is_int($n = self::amount($m[1])) => $m[2] === 'less' ? 'NOT counts '.($n + 1).' x' : "counts {$n} x",
+            (bool) preg_match('/^a library has (\w+) or fewer cards in it$/', $text, $m) && is_int($n = self::amount($m[1])) => "library_le {$n} OR opp_library_le {$n}",
+            (bool) preg_match('/^there are (\w+) or more cards in a single graveyard$/', $text, $m) && is_int($n = self::amount($m[1])) => "graveyard {$n} OR opp_graveyard {$n}",
+            (bool) preg_match('/^(an? \w+ card) and (an? \w+ card) are in your graveyard$/', $text, $m) => self::condition("there's {$m[1]} in your graveyard and there's {$m[2]} in your graveyard"),
+            (bool) preg_match('/^the top card of your library is an? (.+) card$/', $text, $m) && ($what = self::whatFits($m[1], false)) !== null => "top {{$what}}",
+            // `a creature has a -1/-1 counter on it`
+            (bool) preg_match('/^an? (creature|permanent) has an? (.+ counter) on it$/', $text, $m) => self::controlCondition("there is a {$m[1]} with a {$m[2]} on it on the battlefield"),
             // What CARDNAME itself is, as it is now.
             (bool) preg_match('/^CARDNAME is (attacking|blocking|tapped|suspected|enchanted|equipped)$/', $text, $m) => "self {{$m[1]}}",
             (bool) preg_match('/^CARDNAME (attacked(?: a (?:battle|planeswalker))?|blocked|attacked or blocked|was dealt damage|dealt damage) this turn$/', $text, $m) => 'self {'.(ObjectText::read("permanent that {$m[1]} this turn", true)['selector'] ?? '').'}',
@@ -285,7 +305,13 @@ trait ConditionText
             default => null,
         };
 
-        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::doneCondition($text) ?? self::joinedCondition($text) ?? self::amountCondition($text);
+        return $if ?? self::controlCondition($text) ?? self::graveyardCondition($text) ?? self::turnCondition($text) ?? self::exileCondition($text) ?? self::doneCondition($text) ?? self::joinedCondition($text) ?? self::amountCondition($text) ?? self::itselfCondition($text);
+    }
+
+    /** `CARDNAME is modified`, `CARDNAME has defender`: what can be asked of any permanent, of itself. */
+    private static function itselfCondition(string $text): ?string
+    {
+        return preg_match("/^CARDNAME(?= (?:is|isn't|has|doesn't have) |'s )(.+)$/", $text, $m) && ($is = self::aboutIt("that permanent{$m[1]}")) !== null ? "self {$is}" : null;
     }
 
     /**
@@ -356,6 +382,8 @@ trait ConditionText
 
             return $is === null || str_contains($is, '|') && str_contains($is, '&') ? null : substr($is, 0, -1).'&other}';
         }
+        // `a Human or an Angel`
+        $text = (string) preg_replace('/^([^,]*\ban? [A-Z]\w+) or an? (?=[A-Z]\w+$)/', '$1 or ', $text);
         // Said as a description of a permanent that it must fit; `not` for the opposite.
         [$what, $not] = match (true) {
             (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (\\d+)\\/(\\d+)$/", $text, $m) => ["creature with power {$m[1]}", false],
@@ -402,6 +430,8 @@ trait ConditionText
         if (preg_match("/^(you|defending player) (?:don't|doesn't) control an? (.+)$/", $text, $m)) {
             $text = $m[1].($m[1] === 'you' ? ' control' : ' controls')." no {$m[2]}";
         }
+        // `a creature you control has flying`
+        $text = (string) preg_replace('/^an? (creature|permanent) you control has ([a-z ]+)$/', 'you control a $1 with $2', $text);
         // `you control four or more Demons with different names`
         if (preg_match('/^you control (\w+) or more (.+) with different names$/', $text, $m)) {
             return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "names {$n} {{$what}}" : null;
@@ -420,6 +450,7 @@ trait ConditionText
             // Two players: there is one opponent.
             (bool) preg_match('/^your opponents control '.self::MANY.'(?<what>.+)$/', $text, $m) => 'opp_controls',
             (bool) preg_match('/^there (?:is|are) '.self::MANY.'(?<what>.+) on the battlefield$/', $text, $m) => 'all_controls',
+            (bool) preg_match('/^any player controls '.self::MANY.'(?<what>.+)$/', $text, $m) => 'all_controls',
             (bool) preg_match('/^(?<many>no) (?<what>.+) are on the battlefield$/', $text, $m) => 'all_controls',
             // `two or more creatures are attacking`
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:is|are) (?<doing>attacking|blocking)$/', $text, $m) => 'all_controls',
@@ -506,7 +537,7 @@ trait ConditionText
     private static function joinedCondition(string $text): ?string
     {
         // `you control an artifact and an enchantment`, `you control a Forest or a Plains`: the subject counts for both.
-        if (preg_match('/^(you control|you cast|you\'ve cast(?: both)?) (an? [\w\' -]+?) (and|or) (an? [\w\' -]+)$/', $text, $m)) {
+        if (preg_match('/^(you control|you cast|you\'ve cast(?: both)?) ((?:an?|another) [\w\' -]+?) (and|or) (an? [\w\' -]+)$/', $text, $m)) {
             $subject = str_replace(' both', '', $m[1]);
             $end = preg_match('/ spell this turn$/', $m[4]) ? ' this turn' : '';
             $sides = [self::describedOnly("{$subject} {$m[2]}".($end !== '' && ! str_ends_with($m[2], ' spell') ? ' spell' : '').$end), self::describedOnly("{$subject} {$m[4]}")];
@@ -678,7 +709,38 @@ trait ConditionText
         if (str_contains($line, '. ')) {
             return false;
         }
-        $line = (string) preg_replace('/^(As long as CARDNAME(?:\'s)? [^,]+, )it /', '$1CARDNAME ', $line);
+        $line = (string) preg_replace([
+            // `During your turn, as long as CARDNAME is equipped, …`
+            '/^(As long as [^,]+), as long as /',
+            '/^(As long as (?:it\'s (?:not )?your turn and )?CARDNAME(?:\'s)? [^,]+, )it(\'s)? /',
+            // `Creatures you control also get …`, `it gets an additional +1/+1`: it is all added up.
+            '/^((?:As long as [^,]+, )?[^,]+?) also (?=(?:gets?|ha(?:s|ve)) )/',
+            '/\b(gets?) an additional (?=[+-]\d)/',
+            '/^(As long as you control exactly one creature, )that creature gets (.+?) and has /',
+            '/^Each (Vehicle|land) (you control )?gets (\S+) as long as it\'s a creature$/',
+        ], ['$1 and ', '$1CARDNAME$2 ', '$1 ', '$1 ', '$1creatures you control get $2 and have ', 'Each $1 creature $2gets $3'], $line);
+        if (preg_match('/^Each (?:Vehicle|land) creature /', $line)) {
+            return self::anthem("{$line}.", $result);
+        }
+        // `Enchanted creature can't be blocked as long as it's attacking alone.`: "it" is that one.
+        if (preg_match('/^(Enchanted|Equipped) (creature|permanent) [^,]+? as long as it(?:\'s| )/', $line, $m)) {
+            $worn = lcfirst($m[1])." {$m[2]}";
+            $line = (string) preg_replace(["/ as long as it's (?!your|not your|day|night)/", '/ as long as its /', '/ as long as it (?=has |is )/'], [" as long as {$worn} is ", " as long as {$worn}'s ", " as long as {$worn} "], $line);
+        }
+        // `CARDNAME and land creatures you control get +2/+2`, `you and other Heroes you control have hexproof`: each on its own.
+        if (preg_match('/^(?<if>As long as [^,]+, |)(?<one>CARDNAME|you) and (?<all>(?:other )?[\w -]+? you control) (?<do>get|have) (?<what>[^,"]+?)(?<last> as long as .+|)$/i', $line, $m)) {
+            $both = $result;
+            $does = $m['do'] === 'get' ? 'gets' : 'has';
+            $alone = strtolower($m['one']) === 'you' ? "{$m['one']} {$m['do']}" : "CARDNAME {$does}";
+            if (self::conditional("{$m['if']}{$alone} ".str_replace(' and have ', ' and has ', $m['what']).$m['last'].'.', $both, $card)
+                && self::conditional($m['if'].($m['if'] === '' ? ucfirst($m['all']) : $m['all'])." {$m['do']} {$m['what']}{$m['last']}.", $both, $card)) {
+                $result = $both;
+
+                return true;
+            }
+
+            return false;
+        }
         // `CARDNAME can't attack unless it's equipped.`: with nothing else before it, "it" is CARDNAME.
         $itself = str_starts_with($line, 'CARDNAME ');
         $read = fn (\Closure $condition) => fn (string $if) => $condition($itself ? (string) preg_replace(["/^it's (?!your|not your|day|night)/", '/^its /', '/^it /', '/\bcast it\b/'], ['CARDNAME is ', "CARDNAME's ", 'CARDNAME ', 'cast CARDNAME'], $if) : $if);
@@ -707,19 +769,20 @@ trait ConditionText
         [$does, $if] = self::underCondition($line, $read(self::lastingCondition(...))) ?? [null, ''];
         // Who can attack or block may depend on a power or a keyword: neither waits for that.
         if ($does === null && ([$does, $if] = self::underCondition($line, $read(fn (string $text) => self::staticCondition($text) ?? self::aboutOne($text))) ?? [null, '']) && $does !== null) {
-            $asks = ['asks' => 2];
+            $asks = ['asks' => preg_match('/^(?:self|worn) \{(?!.*(?:pow_|tou_|bulky))/', $if) ? 1 : 2];
         }
+        $settled = preg_match('/^(?:self|worn) /', (string) $if) === 1;
         if ($does === null || ! $itself && array_intersect(preg_split('/ (?:AND|OR) /', $if), [...self::ABOUT_IT, ...array_map(fn (string $about) => "NOT {$about}", self::ABOUT_IT)]) !== []) {
             return false;
         }
         // About one creature: itself, or what it is attached to.
-        if (preg_match('/^(?:(CARDNAME)|[Ee]nchanted creature|[Ee]quipped creature) (.+)$/', $does, $m)) {
+        if (preg_match('/^(?:(CARDNAME)|[Ee]nchanted creature|[Ee]quipped creature) (.+)$/', $does, $m) && ! str_contains($does, ', where X is ')) {
             if ($m[1] === '' && ! $card->isAura() && ! $card->isEquipment()) {
                 return false;
             }
             $bonus = array_values(self::bonus($m[2]) ?? [0, 0, self::restrictions($m[2])]);
             // Not a keyword a creature has: how it untaps and is cast is asked of the card.
-            if ($bonus[2] === null || array_intersect($bonus[2], ["can't be countered"]) !== [] || isset($asks) && ! self::onlyCombat(...$bonus)) {
+            if ($bonus[2] === null || array_intersect($bonus[2], ["can't be countered"]) !== [] || isset($asks) && ! $settled && ! self::onlyCombat(...$bonus)) {
                 return false;
             }
             $result['anthem'][] = ['power' => $bonus[0], 'toughness' => $bonus[1], 'keywords' => $bonus[2], 'other' => false, $m[1] !== '' ? 'self' : 'attached' => true, 'if' => $if] + ($asks ?? []);

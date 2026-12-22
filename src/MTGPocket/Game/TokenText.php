@@ -138,7 +138,8 @@ trait TokenText
                 $name = $part[1];
             } elseif (preg_match('/^,? with (.+?)(?= that\'s | that are | named | tapped and |$)/', $rest, $part)) {
                 foreach (preg_split('/,\s*(?:and\s+)?|\s+and\s+/', trim($part[1], ', ')) as $word) {
-                    if (($given = self::keywordList($word)) === null) {
+                    if (($given = self::keywordList($word)) === null || preg_grep('/^'.self::GIVEN.'/', $given) !== []) {
+                        $given = null;
                         // `with training`, `with crew 1`: any line it could have as a card.
                         $kind = trim(implode(' ', $types).' — '.implode(' ', $subtypes), ' —');
                         if (! preg_match('/^[a-z]+ (?:\d+|\{[^ ]+\})$|^[a-z]+$/', $word) || ! self::isRead(ucfirst($word), $kind)) {

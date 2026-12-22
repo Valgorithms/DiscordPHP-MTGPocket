@@ -173,6 +173,10 @@ trait WordChoices
             // `Choose land or nonland`: a kind of card.
             $left = str_replace('kind_is_chosen', "kind_is_{$word}", $left);
         }
+        if ($why === 'color') {
+            // An emblem's text: `You have protection from the chosen color.`
+            $left = str_replace('protection from the chosen color', 'protection from '.strtolower(self::WORDS['color'][$word] ?? $word), $left);
+        }
         [$term, $change] = $why === 'color' ? ['hued', 'colors'] : [$why === 'word' ? 'parity' : 'kind', 'subtypes'];
 
         return str_replace(["{$term}_is_chosen", "\"{$change}\":[\"#chosen\"]"], ["{$term}_is_{$word}", "\"{$change}\":[\"{$word}\"]"], $left);

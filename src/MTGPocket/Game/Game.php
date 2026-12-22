@@ -5429,6 +5429,12 @@ final class Game
             'monarch' => ($n === 'none') === (($monarch = $this->monarch()) === null) && ($n === 'none' || ($n === 'you') === ($monarch === $controller)),
             'initiative' => ($first = $this->initiative()) !== null && ($n === 'you') === ($first === $controller),
             'speed' => $you->speed >= (int) $n,
+            'storied' => $you->storied,
+            // `as long as it hasn't dealt (combat) damage yet`
+            'dealt' => $source->dealt !== '' && ($n === 'any' || $source->dealt === $n),
+            'ring_bearer' => $you->ringBearer !== null && $this->targetObject($you->ringBearer)?->id === $source->id,
+            // `as long as the top card of your library is a creature card`
+            'top' => $you->library !== [] && $this->objectFits($this->objects[$you->library[array_key_last($you->library)]], substr($condition, 4), null, $source),
             'drawn' => $you->drawnTurn === $this->turn && $you->drawn >= (int) $n,
             'lost_life' => $you->lostLifeOnTurn === $this->turn,
             'life_over' => $you->life >= $this->startingLife + (int) $n,
@@ -7134,7 +7140,7 @@ final class Game
                     return false;
                 }
                 // `You have hexproof.`
-                if ($seat !== $controller && array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'you have hexproof')) !== []) {
+                if ($this->isGuarded($seat, $controller, $source)) {
                     return false;
                 }
 
@@ -7757,6 +7763,45 @@ final class Game
         return false;
     }
 
+    /** Whether a player can't be the target of another's, or of anybody's: `You have hexproof.`, `You have protection from everything.` */
+    private function isGuarded(int $seat, int $controller, ?GameObject $source): bool
+    {
+        foreach ($this->rulers($seat) as $ruler) {
+            foreach (preg_grep('/^you (?:have |protected )/', $this->keywords($ruler)) as $keyword) {
+                if (match (true) {
+                    $keyword === 'you have hexproof' => $seat !== $controller,
+                    $keyword === 'you have shroud' => true,
+                    preg_match('/^you protected (spell )?(\{.+\})$/', $keyword, $m) === 1 => $source !== null && ($m[1] === '' || $this->isSpell($source)) && $this->objectFits($source, $m[2], null, $ruler),
+                    default => false,
+                }) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** Remembers that a permanent has dealt damage since it entered: `as long as it hasn't dealt damage yet`. */
+    private function hasDealt(GameObject $source, bool $combat): void
+    {
+        $now = $this->objects[$source->id] ?? null;
+        if ($now?->zone === GameObject::BATTLEFIELD && $now->incarnation === $source->incarnation && $now->dealt !== 'combat') {
+            $now->dealt = $combat ? 'combat' : 'other';
+        }
+    }
+
+    /** Protection, and what else makes an Aura or Equipment fall off (rule 702.16): all but one that says it stays. */
+    private function shedBy(GameObject $host, GameObject $attached): bool
+    {
+        if (! $this->protectedFrom($host, $attached) || $this->hasKeyword($attached, 'stays attached')) {
+            return false;
+        }
+        // `This effect doesn't remove Auras.`
+        return ! $attached->definition()->isAura()
+            || array_filter($this->attachments($host), fn (GameObject $o) => $this->hasKeyword($o, 'keeps auras attached')) === [];
+    }
+
     private function protectedFrom(?GameObject $object, ?GameObject $source): bool
     {
         if ($object === null || $source === null || $object->zone !== GameObject::BATTLEFIELD) {
@@ -7774,10 +7819,7 @@ final class Game
             if (preg_match('/^protection from (\w+)$/', $keyword, $m) && isset($types[$m[1]]) && $source->definition()->is($types[$m[1]])) {
                 return true;
             }
-            if (preg_match('/^protection from (\{.+\})$/', $keyword, $m) && Selector::fits(Selector::described($m[1]) ?? '', fn (string $term) => Selector::cardTerm($source->definition(), $term))) {
-                return true;
-            }
-            if (str_starts_with($keyword, 'protection from sub:') && in_array(substr($keyword, 20), $source->definition()->subtypes, true)) {
+            if (preg_match('/^protection from (spell )?(\{.+\})$/', $keyword, $m) && ($m[1] === '' || $this->isSpell($source)) && $this->objectFits($source, $m[2], null, $object)) {
                 return true;
             }
         }
@@ -8483,6 +8525,7 @@ final class Game
                 $this->lostLife((int) $parts[1], $lost);
             }
             $this->happens('hitter', $source->controller, $source);
+            $this->hasDealt($source, $combat);
             // `target creature that dealt damage to you this turn`
             $this->happens("hitter of {$parts[1]}", $source->controller, $source);
             array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
@@ -8542,6 +8585,7 @@ final class Game
             $how = [$combat ? 'combat' : 'noncombat', ...(in_array($source->id, $this->hitters, true) ? ['again'] : []), ...($excess > 0 ? ['excess'] : [])];
             $this->happens('hurt', $object->controller, $object);
             $this->happens('hitter', $source->controller, $source);
+            $this->hasDealt($source, $combat);
             array_push($this->happened, ['dealt', $object->controller, $amount, ''], ['excess', $object->controller, $excess, '']);
             if ($planeswalker) {
                 $object->addCounters('loyalty', -$amount);
@@ -9941,6 +9985,14 @@ final class Game
             }
         }
         $this->seenTapped = $tapped;
+        // Storied: three or more artifacts, legendary permanents and Sagas, and one with storied.
+        foreach ($this->players as $seat => $player) {
+            if (! $player->storied && array_filter($this->permanents($seat), fn (GameObject $o) => in_array('storied', $o->definition()->keywords, true)) !== []
+                && count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->selects($o, 'historic', $seat))) >= 3) {
+                $player->storied = true;
+                $this->log("{$player->name} has an enduring story.");
+            }
+        }
         // Ascend (rule 702.131): ten or more permanents and one with ascend.
         foreach ($this->players as $seat => $player) {
             $permanents = $this->permanents($seat);
@@ -10017,14 +10069,14 @@ final class Game
                 // An Aura on a player stays while that player is in the game, and the game ends when either one leaves.
                 if ($card->isAura() && $object->enchantedPlayer === null) {
                     $host = $object->attachedTo === null ? null : ($this->objects[$object->attachedTo] ?? null);
-                    if ($host === null || $host->zone !== GameObject::BATTLEFIELD || ! $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $object->controller)) {
+                    if ($host === null || $host->zone !== GameObject::BATTLEFIELD || ! $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $object->controller) || $this->shedBy($host, $object)) {
                         $toGraveyard[$id] = "{$object->name()} is not attached to anything";
                     }
                 }
                 // Equipment attached to something that is not a creature becomes unattached (rule 704.5n).
                 if ($card->isEquipment() && $object->attachedTo !== null) {
                     $host = $this->objects[$object->attachedTo] ?? null;
-                    if ($host === null || $host->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($host)) {
+                    if ($host === null || $host->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($host) || $this->shedBy($host, $object)) {
                         $object->attachedTo = null;
                         $changed = true;
                     }

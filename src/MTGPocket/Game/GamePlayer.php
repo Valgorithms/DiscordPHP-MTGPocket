@@ -60,6 +60,9 @@ final class GamePlayer
     /** The city's blessing (rule 702.131): kept for the rest of the game. */
     public bool $blessed = false;
 
+    /** An enduring story (storied): kept for the rest of the game. */
+    public bool $storied = false;
+
     /** The turn their speed last went up: once each turn. */
     public int $speedTurn = 0;
 
@@ -163,6 +166,7 @@ final class GamePlayer
             'held' => $this->held,
             'ringBearer' => $this->ringBearer,
             'blessed' => $this->blessed,
+            'storied' => $this->storied,
             'speedTurn' => $this->speedTurn,
             'lifeMark' => $this->lifeMark,
             'drawn' => $this->drawn,
@@ -209,6 +213,7 @@ final class GamePlayer
         $player->skips = array_map(intval(...), (array) ($data['skips'] ?? []));
         $player->ringBearer = isset($data['ringBearer']) ? (string) $data['ringBearer'] : null;
         $player->blessed = (bool) ($data['blessed'] ?? false);
+        $player->storied = (bool) ($data['storied'] ?? false);
         $player->speedTurn = (int) ($data['speedTurn'] ?? 0);
         $player->lifeMark = (int) ($data['lifeMark'] ?? $player->life);
         $player->drawn = (int) ($data['drawn'] ?? 0);

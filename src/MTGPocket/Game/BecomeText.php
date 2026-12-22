@@ -41,7 +41,7 @@ trait BecomeText
     public const string LASTS = 'lasts: ';
 
     /** Phrases {@see withoutChanges()} may swap. */
-    private const string CHANGING = '/\b(?:becomes?|(?:is|are) the chosen (?:type|color)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+    private const string CHANGING = '/\b(?:becomes?|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
 
     private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
 

@@ -173,6 +173,9 @@ final class GameObject
     /** Where it was cast from as it entered, `hand` or `elsewhere`; empty when it entered without being cast: `When CARDNAME enters, if you cast it, …`. */
     public string $cast = '';
 
+    /** Whether it has dealt damage since it entered: `combat` once it has in combat, `other` when only otherwise. */
+    public string $dealt = '';
+
     /** How it was cast: the zone it came from, the cost paid (`madness`) and `kicked2` when kicked twice, with spaces between. */
     public string $castAs = '';
 
@@ -438,7 +441,11 @@ final class GameObject
             // `The flashback cost is equal to its mana cost.`: a card without one can't be cast that way.
             $cost = (string) ($card->card['manaCost'] ?? '');
             $lines = $cost === '' ? preg_grep('/#COST/', $this->endowed, PREG_GREP_INVERT) : str_replace('#COST', $cost, $this->endowed);
-            $this->endowedDefinition = [$card, $lines === [] ? $card : $card->with(array_values($lines))];
+            // What it becomes: `creature cards you own that aren't on the battlefield are Elves in addition to their other types`.
+            $changes = TextParser::changesAmong($lines);
+            $lines = preg_grep('/^'.TextParser::BECOMES.'/', $lines, PREG_GREP_INVERT);
+            $changed = $changes === [] ? $card : $card->changed($changes);
+            $this->endowedDefinition = [$card, $lines === [] ? $changed : $changed->with(array_values($lines))];
         }
 
         return $this->endowedDefinition[1];
@@ -550,7 +557,7 @@ final class GameObject
         $this->renowned = false;
         $this->monstrous = false;
         $this->prepared = false;
-        $this->spent = '';
+        $this->spent = $this->dealt = '';
         $this->castAs = '';
         $this->miracle = '';
         $this->pairedWith = null;
@@ -643,6 +650,7 @@ final class GameObject
             'monstrous' => $this->monstrous,
             'prepared' => $this->prepared,
             'spent' => $this->spent,
+            'dealt' => $this->dealt,
             'cast' => $this->cast,
             'castAs' => $this->castAs,
             'endowed' => $this->endowed,
@@ -783,6 +791,7 @@ final class GameObject
         $object->monstrous = (bool) ($data['monstrous'] ?? false);
         $object->prepared = (bool) ($data['prepared'] ?? false);
         $object->spent = (string) ($data['spent'] ?? '');
+        $object->dealt = (string) ($data['dealt'] ?? '');
         $object->cast = (string) ($data['cast'] ?? '');
         $object->castAs = (string) ($data['castAs'] ?? '');
         $object->endowed = array_map(strval(...), array_values((array) ($data['endowed'] ?? [])));

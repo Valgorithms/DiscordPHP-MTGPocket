@@ -79,11 +79,8 @@ final class ConditionTextTest extends GameTestCase
         return [
             ['Creature — Bear', "This creature can't attack unless you control a wingding creature."],
             ['Creature — Bear', "This creature can't attack unless you control two or more Elves that are green."],
-            // Its own power would wait for itself.
-            ['Creature — Bear', 'This creature gets +2/+2 as long as its power is 4 or greater.'],
+            // The power of the others would wait for itself.
             ['Enchantment', 'Creatures you control get +1/+1 as long as creatures you control have total power 8 or greater.'],
-            // "It" is the creature, not the Aura.
-            ['Enchantment — Aura', "Enchanted creature has shroud as long as it's untapped."],
             // Other than the Forest that entered, which the engine does not leave out.
             ['Creature — Bear', 'Whenever a Forest you control enters, if you control at least five other Forests, draw a card.'],
             // Neither "and" nor "or" first is said.
