@@ -82,6 +82,7 @@ final class PanelActions
             'damageorder' => $act(fn (Game $game, int $seat) => $game->chooseDamageOrder($seat, (int) ($args[0] ?? 0), $values[0] ?? '')),
             'entrylife' => $act(fn (Game $game, int $seat) => $game->chooseEntryLife($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
             'pick' => $act(fn (Game $game, int $seat) => $game->choosePick($seat, (int) ($args[0] ?? 0), $ints[0] ?? 0)),
+            'word' => $act(fn (Game $game, int $seat) => $game->chooseWord($seat, (int) ($args[0] ?? 0), (string) ($values[0] ?? ''))),
             'picknone' => $act(fn (Game $game, int $seat) => $game->choosePick($seat, (int) ($args[0] ?? 0), null)),
             'pickpage' => $this->pickPage($matchId, $playerId, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0)),
             'fabricate' => $act(fn (Game $game, int $seat) => $game->chooseFabricate($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),

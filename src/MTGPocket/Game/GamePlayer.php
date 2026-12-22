@@ -206,7 +206,7 @@ final class GamePlayer
         $player->library = array_map('intval', (array) $data['library']);
         $player->hand = array_map('intval', (array) $data['hand']);
         $player->graveyard = array_map('intval', (array) $data['graveyard']);
-        $player->manaPool = new ManaPool((array) ($data['manaPool'] ?? []));
+        $player->manaPool = ManaPool::fromArray((array) ($data['manaPool'] ?? []));
         $player->landsPlayed = (int) ($data['landsPlayed'] ?? 0);
         $player->mulligans = (int) ($data['mulligans'] ?? 0);
         $player->damagedOnTurn = (int) ($data['damagedOnTurn'] ?? 0);

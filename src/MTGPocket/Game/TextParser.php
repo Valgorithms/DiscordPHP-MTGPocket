@@ -63,6 +63,7 @@ final class TextParser
     use GraveyardText;
     use HappeningText;
     use LaterText;
+    use ManaText;
     use OutcomeText;
     use TokenText;
     use TriggerText;
@@ -667,6 +668,11 @@ final class TextParser
 
                 continue;
             }
+            if (! $spell && ($more = self::tappingAdds($line)) !== null) {
+                $result['keywords'][] = $more;
+
+                continue;
+            }
             // `If you would gain life, you gain that much life plus 1 instead.`: see Game::gainLife().
             if (! $spell && preg_match('/^If you would gain life, you gain that much life plus (\w+) instead\.$/', $line, $match) && is_int($n = self::amount($match[1]))) {
                 $result['keywords'][] = "gain life plus {$n}";
@@ -863,7 +869,7 @@ final class TextParser
                 continue;
             }
             if (self::keywords($line, $result, $spell)
-                || self::manaAbility($line, $result)
+                || self::makesMana($line, $result)
                 || self::entersTapped($line, $result)
                 || (! $spell && self::restriction($line, $result))
                 || (! $spell && self::anthem($line, $result))
@@ -1724,7 +1730,7 @@ final class TextParser
 
                 return false;
             }
-            $result['mana']['only'] = ucfirst($match[2]);
+            $result['mana']['only'] = ['cast {'.$match[2].'}'];
 
             return true;
         }
@@ -2933,6 +2939,8 @@ final class TextParser
             } elseif ($part === 'Exile CARDNAME') {
                 // Like sacrificing it, but to exile: it leaves the battlefield as the ability is activated.
                 $cost['exileBattlefield'] = true;
+            } elseif ($part === 'Exile CARDNAME from your hand') {
+                $cost += ['exileSelf' => true, 'fromHand' => true];
             } elseif ($part === 'Exile CARDNAME from your graveyard') {
                 // Renew and the like: activated from your graveyard; see Game::activatable().
                 $cost['exileSelf'] = true;
@@ -3026,7 +3034,8 @@ final class TextParser
         // `X can't be 0.`: Game::abilityPayment() never offers it.
         $text = $xCost ? (string) preg_replace('/ X can\'t be 0\.$/', '', $text) : $text;
         $effects = self::effects($text);
-        if ($effects === null || $xCost && ! preg_match('/"X"|xPump/', $json = (string) json_encode($effects)) && ! self::changesByX($json) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
+        // An X that nothing says is no number.
+        if ($effects === null || ! $xCost && preg_match('/"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects)) || $xCost && ! preg_match('/"X"|xPump/', $json = (string) json_encode($effects)) && ! self::changesByX($json) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
             || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;
@@ -3034,7 +3043,7 @@ final class TextParser
         if (isset($cost['items'])) {
             $cost['items'] = self::itemsFor($cost['items'], $effects);
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($boast ? ['boast' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($boast ? ['boast' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? false) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }
@@ -3926,6 +3935,9 @@ final class TextParser
         if ($last === null) {
             return false;
         }
+        if (self::aboutMana($sentence, $effects)) {
+            return true;
+        }
         // Excess damage (rule 120.4a): `If excess damage was dealt this way, draw a card.`; `Excess damage is dealt to that creature's controller instead.` See Game::runSteps().
         if ($effects[$last]['type'] === 'damage' && is_int($effects[$last]['amount'] ?? null) && in_array($effects[$last]['target'] ?? null, ['creature', 'creature_opponent'], true) && ! isset($effects[$last]['excess'])) {
             if ($sentence === "Excess damage is dealt to that creature's controller instead") {
@@ -4718,6 +4730,9 @@ final class TextParser
         // A ritual: `Add {R}{R}{R}.`
         if (preg_match('/^add ((\{[WUBRGC]\})\2*)$/i', $s, $m)) {
             return ['type' => 'add_mana', 'color' => strtoupper($m[2][1]), 'amount' => intdiv(strlen($m[1]), 3)];
+        }
+        if (($mana = self::manaEffect($s)) !== null) {
+            return $mana;
         }
         if (preg_match("/^(tap|untap) ({$targets})$/i", $s, $m) && self::isPermanentTarget($m[2])) {
             return ['type' => strtolower($m[1]), 'target' => self::TARGETS[strtolower($m[2])]];

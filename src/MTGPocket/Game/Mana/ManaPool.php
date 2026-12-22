@@ -27,6 +27,12 @@ final class ManaPool
     private array $mana;
 
     /**
+     * @var array<int, array{type: string, amount: int, only: string[]|null, riders: array[], source: int, stays: bool}>
+     *      Mana that can only be spent on some things, does something to the spell it is spent on, or does not go away as a step ends.
+     */
+    private array $limited = [];
+
+    /**
      * @param array<string, int> $mana
      */
     public function __construct(array $mana = [])
@@ -66,6 +72,93 @@ final class ManaPool
     }
 
     /**
+     * Adds mana that is not like any other.
+     *
+     * @param string        $type
+     * @param int           $amount
+     * @param int           $source What made it.
+     * @param string[]|null $only   What it can be spent on, null for anything.
+     * @param array[]       $riders What it does to a spell it is spent on.
+     * @param bool          $stays  Whether it stays until the turn ends.
+     *
+     * @return void
+     */
+    public function addLimited(string $type, int $amount, int $source, ?array $only = null, array $riders = [], bool $stays = false): void
+    {
+        if (! isset($this->mana[$type]) || $amount < 0) {
+            throw new \InvalidArgumentException("Cannot add {$amount} {$type} mana.");
+        }
+        if ($amount > 0) {
+            $this->limited[] = ['type' => $type, 'amount' => $amount, 'only' => $only, 'riders' => $riders, 'source' => $source, 'stays' => $stays];
+        }
+    }
+
+    /** @return array<int, array{type: string, amount: int, only: string[]|null, riders: array[], source: int, stays: bool}> */
+    public function limited(): array
+    {
+        return $this->limited;
+    }
+
+    /**
+     * Takes limited mana, how much from each.
+     *
+     * @param array<int, int> $amounts By index in {@see limited()}.
+     *
+     * @return void
+     */
+    public function removeLimited(array $amounts): void
+    {
+        foreach ($amounts as $index => $amount) {
+            if (($this->limited[$index]['amount'] ?? 0) < $amount) {
+                throw new \LogicException('The pool has no such mana.');
+            }
+            $this->limited[$index]['amount'] -= $amount;
+        }
+        $this->limited = array_values(array_filter($this->limited, fn (array $mana) => $mana['amount'] > 0));
+    }
+
+    /**
+     * The mana here that can be spent on something.
+     *
+     * @param callable(array): bool $fits Whether limited mana can.
+     *
+     * @return self
+     */
+    public function usable(callable $fits): self
+    {
+        $usable = new self($this->mana);
+        foreach ($this->limited as $mana) {
+            if ($fits($mana)) {
+                $usable->add($mana['type'], $mana['amount']);
+            }
+        }
+
+        return $usable;
+    }
+
+    /**
+     * Where an amount of each type is taken from, limited mana first.
+     *
+     * @param array<string, int>    $amounts
+     * @param callable(array): bool $fits
+     *
+     * @return array{0: array<string, int>, 1: array<int, int>} From the rest, and from the limited by index.
+     */
+    public function split(array $amounts, callable $fits): array
+    {
+        $limited = [];
+        foreach ($this->limited as $index => $mana) {
+            $taken = min($mana['amount'], $amounts[$mana['type']] ?? 0);
+            if ($taken > 0 && $fits($mana)) {
+                $limited[$index] = $taken;
+                $amounts[$mana['type']] -= $taken;
+            }
+        }
+
+        return [array_filter($amounts), $limited];
+    }
+
+    /**
      * @param string $type
      *
      * @return int
@@ -80,23 +173,51 @@ final class ManaPool
      */
     public function total(): int
     {
-        return array_sum($this->mana);
+        return array_sum($this->mana) + array_sum(array_column($this->limited, 'amount'));
     }
 
     /**
+     * Empties the pool, as a step ends.
+     *
+     * @param bool $turn Whether the turn ends, and with it mana that stays.
+     *
      * @return void
      */
-    public function empty(): void
+    public function empty(bool $turn = true): void
     {
         $this->mana = array_fill_keys(ManaCost::TYPES, 0);
+        $this->limited = $turn ? [] : array_values(array_filter($this->limited, fn (array $mana) => $mana['stays']));
     }
 
     /**
-     * @return array<string, int> Only the types there is some of.
+     * @return array<string, int|array[]> Only the types there is some of, and `limited`.
      */
     public function toArray(): array
     {
-        return array_filter($this->mana);
+        return array_filter($this->mana) + ($this->limited === [] ? [] : ['limited' => $this->limited]);
+    }
+
+    /**
+     * The pool a saved game had.
+     *
+     * @param array<string, mixed> $data See {@see toArray()}.
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return self
+     */
+    public static function fromArray(array $data): self
+    {
+        $pool = new self(array_diff_key($data, ['limited' => true]));
+        foreach ((array) ($data['limited'] ?? []) as $mana) {
+            if (! is_array($mana) || ! is_string($mana['type'] ?? null) || ! is_int($mana['amount'] ?? null) || ! is_int($mana['source'] ?? null)
+                || ! is_array($mana['only'] ?? []) || ! is_array($mana['riders'] ?? null) || ! is_bool($mana['stays'] ?? null)) {
+                throw new \InvalidArgumentException('Invalid saved mana.');
+            }
+            $pool->addLimited($mana['type'], $mana['amount'], $mana['source'], $mana['only'] ?? null, $mana['riders'], $mana['stays']);
+        }
+
+        return $pool;
     }
 
     /**
@@ -109,6 +230,9 @@ final class ManaPool
         $text = '';
         foreach ($this->mana as $type => $amount) {
             $text .= str_repeat('{'.$type.'}', $amount);
+        }
+        foreach ($this->limited as $mana) {
+            $text .= str_repeat('{'.$mana['type'].'}', $mana['amount']).($mana['only'] === null ? '' : '*');
         }
 
         return $text;

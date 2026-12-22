@@ -199,15 +199,11 @@ trait Copies
             || ! is_string($choice['label'] ?? null) || ! in_array($choice['why'] ?? null, $entering ? ['copy', 'enchant'] : ['populate', 'one', 'hand'], true) || ! is_bool($choice['may'] ?? null)
             || ! is_array($cards) || ! array_is_list($cards) || $cards === [] || array_filter($cards, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) !== []
             || ($entering ? ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_array($choice['then']) || ! is_string($choice['then']['type'] ?? null) || $resume === null)
-            || $resume !== null && (! is_array($resume) || ! is_array($resume['item'] ?? null) || ! is_int($resume['item']['object'] ?? null) || ! isset($this->objects[$resume['item']['object']])
-                || ! is_int($resume['item']['controller'] ?? null) || ! isset($this->players[$resume['item']['controller']]) || ! is_array($resume['steps'] ?? null) || ! array_is_list($resume['steps'])
-                || ! array_key_exists('self', $resume) || ($resume['self'] !== null && (! is_array($resume['self']) || ! isset($this->objects[$resume['self'][0] ?? -1]) || ! is_int($resume['self'][1] ?? null)))
-                || ! is_array($resume['followed'] ?? null))) {
+            || $resume !== null && ! is_array($resume)) {
             throw new GameException('Invalid saved choice of one object.');
         }
         if ($resume !== null) {
-            self::assertSavedSteps($resume['steps'], 'Invalid saved choice of one object.');
-            self::assertSavedFollowed($resume['followed'], 'Invalid saved choice of one object.');
+            $this->assertSavedResume($resume, 'Invalid saved choice of one object.');
         }
     }
 

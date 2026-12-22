@@ -69,6 +69,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'enchant' => ['status' => 'choose what to enchant with', 'select' => 'Enchant…', 'prompt' => 'it enters as an Aura. Choose what it enchants.'],
     ];
 
+    /** What is said when a word is to be chosen; the reasons are those of {@see Game::WORDS}. */
+    private const array WORDS = [
+        'mana' => ['status' => 'choose what mana to add with', 'select' => 'Add mana of this color…', 'prompt' => 'choose what mana it adds. The mana stays in your pool until the step ends, unless the card says otherwise.'],
+    ];
+
     /**
      * A custom id for a match action.
      *
@@ -379,6 +384,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 'optional_recover' => 'choose whether to pay recover '.$game->choiceAwaiting()['cost'].' for '.$game->choiceAwaiting()['label'],
                 'optional_madness' => 'choose whether to cast '.$game->objects[$game->choiceAwaiting()['object']]->name().' with Madness',
                 'pick' => self::PICKS[$game->choiceAwaiting()['why']]['status'].' '.$game->choiceAwaiting()['label'],
+                'word' => self::WORDS[$game->choiceAwaiting()['why']]['status'].' '.$game->choiceAwaiting()['label'],
                 'sacrifice' => 'choose creatures to sacrifice',
                 'mode' => 'choose modes for '.$game->choiceAwaiting()['label'],
                 'attack' => 'declare attackers',
@@ -742,6 +748,15 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 }
                 break;
 
+            case 'word':
+                $word = $game->choiceAwaiting();
+                $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
+                foreach (array_slice($word['options'], 0, 25) as $option) {
+                    $select->addOption(Option::new(Game::WORDS[$word['why']][$option], $option));
+                }
+                $message->addComponent(ActionRow::new()->addComponent($select));
+                break;
+
             case 'optional_madness':
                 $optional = $game->choiceAwaiting();
                 if (isset($choice['cast'])) {
@@ -966,6 +981,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
 
         return match ($decision) {
             'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
+            'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt'],
             'sacrifice' => self::sacrificePrompt($game, $choice),
             'ward_payment' => '**'.$game->choiceAwaiting()['label'].'**: you may pay this cost. Declining counters only the referenced spell or ability if it is still counterable. This ability does not target.',
             'trigger_order' => 'Choose the next ability to put on the stack from your simultaneous group. Earlier selections resolve later; other controllers keep their active-player order.',

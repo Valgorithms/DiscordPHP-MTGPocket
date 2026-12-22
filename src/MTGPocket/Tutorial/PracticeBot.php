@@ -205,6 +205,11 @@ final class PracticeBot
                 $game->take($seat, array_slice(array_reverse(self::worstFirst($game, $choice['eligible'])), 0, $choice['take']));
 
                 return true;
+            case 'word':
+                $choice = $game->choiceAwaiting();
+                $game->chooseWord($seat, $choice['id'], self::neededColor($game, $seat, $choice['options']));
+
+                return true;
             case 'mode':
                 $game->chooseMode($seat, 0);
 
@@ -484,5 +489,22 @@ final class PracticeBot
         usort($spells, fn (int $a, int $b) => $game->objects[$b]->definition()->cost->manaValue() <=> $game->objects[$a]->definition()->cost->manaValue());
 
         return [...array_slice($lands, 3), ...$spells, ...array_slice($lands, 0, 3)];
+    }
+
+    /**
+     * The color the cards in a player's hand ask for most.
+     *
+     * @param Game     $game
+     * @param int      $seat
+     * @param string[] $colors
+     *
+     * @return string
+     */
+    public static function neededColor(Game $game, int $seat, array $colors): string
+    {
+        $costs = implode('', array_map(fn (int $id) => (string) $game->objects[$id]->definition()->cost, $game->players[$seat]->hand));
+        usort($colors, fn (string $a, string $b) => substr_count($costs, $b) <=> substr_count($costs, $a));
+
+        return $colors[0];
     }
 }
