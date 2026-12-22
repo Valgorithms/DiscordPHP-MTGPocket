@@ -135,7 +135,7 @@ final class PracticeBot
                 // The best of them: the biggest creature, or what costs the most; the least of them for a counter that hurts it.
                 $choice = $game->choiceAwaiting();
                 // Any number of its own: it taps and untaps all it may, and gives nothing up.
-                if ($choice['why'] === 'several' && ! in_array($choice['then']['type'], ['tap', 'untap'], true)) {
+                if ($choice['why'] === 'several' && $choice['may'] && ! in_array($choice['then']['type'], ['tap', 'untap'], true)) {
                     $game->choosePick($seat, $choice['id'], null);
 
                     return true;
@@ -148,7 +148,8 @@ final class PracticeBot
                 };
                 $cards = $choice['cards'];
                 usort($cards, fn (int $a, int $b) => $worth($b) <=> $worth($a));
-                $hurts = ($choice['then']['type'] ?? '') === 'counters' && in_array($choice['then']['kind'] ?? '', ['-1/-1', 'stun', 'finality'], true);
+                $hurts = ($choice['then']['type'] ?? '') === 'counters' && in_array($choice['then']['kind'] ?? '', ['-1/-1', 'stun', 'finality'], true)
+                    || ($choice['then']['type'] ?? '') === 'sacrifice';
                 $game->choosePick($seat, $choice['id'], $hurts ? $cards[count($cards) - 1] : $cards[0]);
 
                 return true;

@@ -35,7 +35,7 @@ trait PaidActionContinuation
                 $object->castX = $after['x'] ?? 0;
                 // `When you cycle CARDNAME, …` and `Whenever you cycle a card, …`, above the cycling draw.
                 $this->trigger($object, 'cycled', $seat);
-                foreach ($this->permanents($seat) as $permanent) {
+                foreach ($this->watchers($seat) as $permanent) {
                     // Cycling discards the card (rule 702.29a).
                     $this->trigger($permanent, 'you_cycle', $seat);
                     $this->trigger($permanent, 'you_discard', $seat);

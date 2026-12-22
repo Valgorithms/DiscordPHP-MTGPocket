@@ -135,6 +135,16 @@ trait ZoneEffects
     {
         // `When CARDNAME dies, return it to the battlefield tapped under its owner's control.`
         if ($fx->affected !== null && $fx->affected->zone !== GameObject::BATTLEFIELD) {
+            // `… attached to target creature`: an Aura with nothing to be put on stays where it is (rule 303.4g).
+            $host = match ($fx->effect['attachTo'] ?? null) {
+                null => null,
+                'target' => $this->targetObject((string) $fx->target),
+                default => $this->objects[$fx->effect['attachTo']] ?? null,
+            };
+            $host = $host?->zone === GameObject::BATTLEFIELD ? $host : null;
+            if (isset($fx->effect['attachTo']) && ($aura = $fx->affected->printed()->aura) !== null && ($host === null || ! $this->matchesKind($host, $aura['enchant'], $fx->affected->owner))) {
+                return;
+            }
             $this->log("{$fx->affected->name()} returns to the battlefield.");
             $this->putOntoBattlefield(
                 $fx->affected,
@@ -142,6 +152,8 @@ trait ZoneEffects
                 transformed: (bool) ($fx->effect['transformed'] ?? false),
                 tapped: (bool) ($fx->effect['tapped'] ?? false),
                 entryState: array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
+                    + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : [])
+                    + ($host === null ? [] : ['attachedTo' => $host->id])
             );
         }
     }
@@ -156,6 +168,23 @@ trait ZoneEffects
             $library = &$this->players[$fx->affected->owner]->library;
             if ($fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {
                 array_unshift($library, array_pop($library));
+            }
+            unset($library);
+        }
+    }
+
+    /** `top_self` */
+    private function effectTopSelf(EffectContext $fx): void
+    {
+        if ($fx->affected !== null) {
+            $under = (int) ($fx->effect['under'] ?? 0);
+            $this->log("{$fx->affected->name()} is put ".($under > 0 ? 'into' : 'on top of')." {$this->players[$fx->affected->owner]->name}'s library".($under > 0 ? ", under the top {$under} cards." : '.'));
+            $this->moveTo($fx->affected, GameObject::LIBRARY);
+            // `third from the top`: under as many of its cards, or at the bottom.
+            $library = &$this->players[$fx->affected->owner]->library;
+            if ($under > 0 && $fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {
+                $id = array_pop($library);
+                array_splice($library, max(0, count($library) - $under), 0, [$id]);
             }
             unset($library);
         }

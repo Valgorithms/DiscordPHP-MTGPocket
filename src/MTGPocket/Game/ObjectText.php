@@ -364,6 +364,9 @@ final class ObjectText
         if (preg_match('/^ that(?:\'s| is|\'re| are) both (white|blue|black|red|green) and (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
             return [[self::ADJECTIVES[$m[1]], self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
         }
+        if (preg_match('/^ with power (\d+) and toughness (\d+)(?![\w\'-])/', $text, $m)) {
+            return [["pow_ge_{$m[1]}", "pow_le_{$m[1]}", "tou_ge_{$m[2]}", "tou_le_{$m[2]}"], strlen($m[0]), true];
+        }
         if (preg_match('/^ with (power or toughness|power|toughness|mana value) (\d+)(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
             $names = ['power' => ['pow'], 'toughness' => ['tou'], 'power or toughness' => ['pow', 'tou'], 'mana value' => ['mv']][$m[1]];
             if (! isset($m[3])) {

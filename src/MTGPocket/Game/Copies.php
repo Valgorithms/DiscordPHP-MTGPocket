@@ -152,7 +152,7 @@ trait Copies
             $then = $choice['then'];
             array_unshift(
                 $resume['steps'],
-                [array_diff_key($then, ['among' => true, 'several' => true, 'had' => true]), "o:{$card}:{$this->objects[$card]->incarnation}"],
+                [array_diff_key($then, ['among' => true, 'several' => true, 'had' => true, 'must' => true]), "o:{$card}:{$this->objects[$card]->incarnation}"],
                 [['several' => is_int($then['several']) ? $then['several'] - 1 : $then['several'], 'had' => [...$then['had'] ?? [], $card]] + $then, null]
             );
         } elseif ($card !== null && $resume !== null) {

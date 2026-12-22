@@ -190,7 +190,7 @@ trait PlayerEffects
         $this->players[$fx->controller]->energy += $this->playerCountersBecome($fx->amount, 'energy', $fx->controller);
         $this->log("{$this->players[$fx->controller]->name} gets {$fx->amount} energy.");
         if ($fx->amount > 0) {
-            $this->announce('you_get_energy', $this->permanents($fx->controller));
+            $this->announce('you_get_energy', $this->watchers($fx->controller));
         }
     }
 

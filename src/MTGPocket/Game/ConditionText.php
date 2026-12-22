@@ -186,6 +186,9 @@ trait ConditionText
             // What was so last turn, said as it would be of this one.
             str_ends_with($text, ' last turn') && ($then = self::turnCondition(substr($text, 0, -10).' this turn') ?? ['you lost life last turn' => 'lost_life you 1', 'an opponent lost life last turn' => 'lost_life opp 1'][$text] ?? null) !== null && ! str_contains($then, ' AND ') => "before {$then}",
             $text === "CARDNAME isn't a token" => 'nontoken',
+            $text === 'you chose a creature other than CARDNAME as your Ring-bearer' => 'ring_bearer_other',
+            (bool) preg_match("/^(you|an opponent)(?: was| were| has been| have been|'ve been) dealt noncombat damage (this|last) turn$/", $text, $m) => ($m[2] === 'last' ? 'before ' : '').'fact '.($m[1] === 'you' ? 'you' : 'opp').' burned',
+            (bool) preg_match("/^you(?:'ve)? (scried|surveilled)( or surveilled)? this turn$/", $text, $m) => "fact you {$m[1]}".(isset($m[2]) ? ' OR fact you surveilled' : ''),
             (bool) preg_match('/^CARDNAME is an? (creature|artifact|enchantment|land)$/', $text, $m) => "self {{$m[1]}}",
             (bool) preg_match("/^CARDNAME's (power|toughness) is (\d+) or (greater|less)$/", $text, $m) => 'self {'.substr($m[1], 0, 3).'_'.($m[3] === 'greater' ? 'ge' : 'le')."_{$m[2]}}",
             (bool) preg_match('/^CARDNAME (has|doesn\'t have) an? ([+-]1\/[+-]1|[a-z]+) counter on it$/', $text, $m) => ($m[1] === 'has' ? '' : 'NOT ')."counters {$m[2]} 1",

@@ -66,6 +66,10 @@ trait OtherwiseText
      */
     private static function otherwiseEffects(string $text): ?array
     {
+        // `Sacrifice a creature. If you can't, …`: whenever it was not done.
+        if (preg_match("/^[^\"]+\. If you can't, /", $text) && ! preg_match('/\b(?:you may|search|pay) /i', $text)) {
+            return self::effects(str_replace(". If you can't, ", ". If you don't, ", $text));
+        }
         $effects = ($said = self::otherwise($text)) === null ? null : self::effects($said);
         $alone = preg_match('/\bOtherwise, [^."]+\.?$/', $text) === 1 && str_contains((string) $said, 'If untrue: ');
 

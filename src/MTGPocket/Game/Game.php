@@ -183,6 +183,9 @@ final class Game
     /** Conditions about the source of an ability, which may have left or changed since: asked only as it triggers. */
     private const string ABOUT_SOURCE = '/\b(?:self|counters|tapped|untapped|attacking|has_counter|enchanted|equipped|renowned|monstrous|entered_self|cast_it|cast_as|was_kicked|worn|cast_hand|spent|spent_none|unprepared|self_attacked)\b(?![^{]*\})/';
 
+    /** Events of a card itself, wherever it is by then. */
+    private const array OF_THE_CARD = ['cycled', 'madness', 'to_graveyard_anywhere', 'haunted_dies'];
+
     /** Ways in {@see plays()} that are not casting a spell. */
     public const array SPECIAL_PLAYS = ['cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
 
@@ -896,25 +899,25 @@ final class Game
                     $this->triggerDelayedDraws();
                 }
                 $this->nowIs($step === Step::Upkeep ? 'upkeep' : 'end step');
-                foreach ($this->permanents($this->active) as $object) {
+                foreach ($this->watchers($this->active) as $object) {
                     $this->trigger($object, $step === Step::Upkeep ? 'upkeep' : 'end_step', $object->controller);
                 }
                 // `At the beginning of each opponent's upkeep, …`
-                foreach ($step === Step::Upkeep ? $this->permanents() : [] as $object) {
+                foreach ($step === Step::Upkeep ? $this->watchers() : [] as $object) {
                     if ($object->controller !== $this->active) {
                         $this->trigger($object, 'opponent_upkeep', $object->controller, null, $this->active);
                     }
                 }
                 // "At the beginning of each upkeep, …": every turn's.
-                foreach ($step === Step::Upkeep ? $this->permanents() : [] as $object) {
+                foreach ($step === Step::Upkeep ? $this->watchers() : [] as $object) {
                     $this->trigger($object, 'each_upkeep', $object->controller, null, $this->active);
                 }
                 // "At the beginning of the end step, …": every turn's.
-                foreach ($step === Step::End ? $this->permanents() : [] as $object) {
+                foreach ($step === Step::End ? $this->watchers() : [] as $object) {
                     $this->trigger($object, 'each_end_step', $object->controller);
                 }
                 // `At the beginning of each opponent's end step, …`
-                foreach ($step === Step::End ? $this->permanents() : [] as $object) {
+                foreach ($step === Step::End ? $this->watchers() : [] as $object) {
                     if ($object->controller !== $this->active) {
                         $this->trigger($object, 'opponent_end_step', $object->controller, null, $this->active);
                     }
@@ -934,7 +937,7 @@ final class Game
                     $this->draw($this->active, 1);
                 }
                 // "At the beginning of your draw step, …": after the draw (rule 504.1).
-                foreach ($this->permanents($this->active) as $object) {
+                foreach ($this->watchers($this->active) as $object) {
                     $this->trigger($object, 'draw_step', $object->controller);
                 }
                 break;
@@ -947,7 +950,7 @@ final class Game
                     }
                 }
                 // "At the beginning of your first main phase, …"
-                foreach ($this->permanents($this->active) as $object) {
+                foreach ($this->watchers($this->active) as $object) {
                     $this->trigger($object, 'first_main', $object->controller);
                 }
                 // Paradigm: a free copy of each paradigm card its owner has resolved, from exile.
@@ -963,22 +966,22 @@ final class Game
             case Step::BeginCombat:
                 $this->nowIs('combat');
                 // "At the beginning of combat on your turn, …"
-                foreach ($this->permanents($this->active) as $object) {
+                foreach ($this->watchers($this->active) as $object) {
                     $this->trigger($object, 'begin_combat', $object->controller);
                 }
                 // "At the beginning of combat on each opponent's turn, …"
-                foreach ($this->permanents($this->opponent($this->active)) as $object) {
+                foreach ($this->watchers($this->opponent($this->active)) as $object) {
                     $this->trigger($object, 'opponent_combat', $object->controller, null, $this->active);
                 }
                 // "At the beginning of each combat, …": every turn's.
-                foreach ($this->permanents() as $object) {
+                foreach ($this->watchers() as $object) {
                     $this->trigger($object, 'each_combat', $object->controller);
                 }
                 break;
 
             case Step::PostcombatMain:
                 // "At the beginning of your second main phase, …"
-                foreach ($this->permanents($this->active) as $object) {
+                foreach ($this->watchers($this->active) as $object) {
                     $this->trigger($object, 'second_main', $object->controller);
                 }
                 break;
@@ -1181,14 +1184,14 @@ final class Game
         $this->log("{$this->players[$seat]->name} discards {$discarded}.", $seat, "discard {$discarded}");
         // `Whenever you discard a card, …`
         foreach ($ids as $id) {
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'you_discard', $seat);
             }
             $this->discardedBy($seat, $id);
         }
         // `Whenever you discard one or more cards, …`: once for them all.
         $this->eventAmount = count($ids);
-        foreach ($this->permanents($seat) as $permanent) {
+        foreach ($this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'you_discard_batch', $seat);
         }
         foreach ($ids as $id) {
@@ -1679,7 +1682,7 @@ final class Game
         $this->happens('played', $seat, $this->objects[$id]);
         // `Whenever you play a land, …`: played, not put onto the battlefield.
         $this->tell('one:played', $seat, $this->objects[$id]);
-        foreach ($this->permanents($seat) as $permanent) {
+        foreach ($this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'you_play_land', $seat);
         }
         $this->passes = 0;
@@ -2388,7 +2391,7 @@ final class Game
         if (($count = (int) ($payment['count'] ?? 0)) > 0) {
             $before = $player->expendedTurn === $this->turn ? $player->expended : 0;
             [$player->expended, $player->expendedTurn] = [$before + $count, $this->turn];
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 for ($n = $before + 1; $n <= $before + $count; $n++) {
                     $this->trigger($permanent, "expend_{$n}", $seat);
                 }
@@ -2781,7 +2784,7 @@ final class Game
         if ($crime) {
             $this->players[$seat]->crimeTurn = $this->turn;
         }
-        foreach ($crime ? $this->permanents($seat) : [] as $permanent) {
+        foreach ($crime ? $this->watchers($seat) : [] as $permanent) {
             $this->trigger($permanent, 'you_commit_crime', $seat);
         }
         foreach (array_unique($targets) as $target) {
@@ -2800,20 +2803,20 @@ final class Game
                 if ($card !== null && in_array('Aura', $card->definition()->subtypes, true)) {
                     $this->trigger($object, 'targeted_by_aura_spell', $object->controller);
                 }
-                foreach ($this->permanents($object->controller) as $permanent) {
+                foreach ($this->watchers($object->controller) as $permanent) {
                     $this->trigger($permanent, 'yours_targeted', $object->controller, null, $object->id);
                 }
                 // `Whenever CARDNAME (a creature you control) becomes the target of a spell or ability you control, …`
                 if ($object->controller === $seat) {
                     $this->trigger($object, 'targeted_by_you', $seat);
-                    foreach ($this->permanents($seat) as $permanent) {
+                    foreach ($this->watchers($seat) as $permanent) {
                         $this->trigger($permanent, 'yours_targeted_by_you', $seat, null, $object->id);
                     }
                 }
                 // `Whenever CARDNAME (a creature you control) becomes the target of a spell or ability an opponent controls, …`
                 if ($object->controller !== $seat) {
                     $this->trigger($object, 'targeted_by_opponent', $object->controller);
-                    foreach ($this->permanents($object->controller) as $permanent) {
+                    foreach ($this->watchers($object->controller) as $permanent) {
                         $this->trigger($permanent, 'yours_targeted_by_opponent', $object->controller, null, $object->id);
                     }
                 }
@@ -3336,7 +3339,7 @@ final class Game
             ...array_map(fn (string $color) => "cast_color_{$color}", $card->colors), ...(count($card->colors) > 1 ? ['cast_multicolored'] : [])];
         $this->castSpell = $spell->id;
         $this->trigger($spell, 'cast_self', $seat);
-        foreach ($this->permanents($seat) as $permanent) {
+        foreach ($this->watchers($seat) as $permanent) {
             foreach ($events as $event) {
                 $this->trigger($permanent, $event, $seat, null, in_array($event, ['first_spell', 'second_spell'], true) ? $spell->id : 0);
             }
@@ -3351,7 +3354,7 @@ final class Game
             }
         }
         // `Whenever an opponent casts a spell, …`
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->watchers() as $permanent) {
             if ($permanent->controller !== $seat) {
                 $this->trigger($permanent, 'opponent_cast', $permanent->controller);
                 $this->trigger($permanent, 'opponent_cast_kind', $permanent->controller, null, $spell->id);
@@ -3362,7 +3365,7 @@ final class Game
             }
         }
         // `Whenever a player casts a red spell, …`
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->watchers() as $permanent) {
             $this->trigger($permanent, 'any_cast', $permanent->controller, null, $spell->id);
             $this->trigger($permanent, 'any_cast_kind', $permanent->controller, null, $spell->id);
             foreach ($card->colors as $color) {
@@ -3384,14 +3387,14 @@ final class Game
         }
         // `Whenever you cast a spell that targets a creature you control, …`
         if (array_filter(array_keys($targeted), fn (int $id) => $this->isCreature($this->objects[$id])) !== []) {
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'heroic_any', $seat, null, $spell->id);
             }
         }
         // `Whenever you cast a spell that targets a creature an opponent controls, …`
         foreach ($item !== false && $item['object'] === $spell->id ? $item['targets'] : [] as $target) {
             if (($object = $this->targetObject((string) $target)) !== null && $object->zone === GameObject::BATTLEFIELD && $object->controller !== $seat && $this->isCreature($object)) {
-                foreach ($this->permanents($seat) as $permanent) {
+                foreach ($this->watchers($seat) as $permanent) {
                     $this->trigger($permanent, 'cast_targets_opponent_creature', $seat, null, $spell->id);
                 }
                 break;
@@ -4850,7 +4853,7 @@ final class Game
                 if ($cards === [] || $effect['several'] === 0) {
                     return false;
                 }
-                $this->askForOne($controller, $source, 'several', $cards, true, $effect);
+                $this->askForOne($controller, $source, 'several', $cards, ! ($effect['must'] ?? false), $effect);
 
                 return true;
             }
@@ -4901,7 +4904,8 @@ final class Game
             isset($effect['thatCard']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatCard'] && $that->zone !== GameObject::GONE ? $that : null,
             isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->zone === GameObject::BATTLEFIELD
                 && (! isset($effect['thatIncarnation']) || $that->incarnation === $effect['thatIncarnation']) ? $that : null,
-            isset($effect['graveyardSelf']) => $source->zone === GameObject::GRAVEYARD && $source->incarnation === $effect['graveyardSelf'] ? $source : null,
+            isset($effect['graveyardSelf']) => in_array($source->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) && $source->incarnation === $effect['graveyardSelf'] ? $source : null,
+            isset($effect['followed']) => $self ?? ($source->zone === GameObject::GRAVEYARD && $source->incarnation === ($sourceIncarnation ?? $source->incarnation) + 1 ? $source : null),
             (bool) ($effect['self'] ?? false) => $self,
             (bool) ($effect['enchanted'] ?? false) => $this->wornBy($source, $self, $sourceIncarnation),
             default => $target === null ? null : $this->targetObject($target),
@@ -4954,7 +4958,7 @@ final class Game
             $this->happens('milled', $seat, $object);
         }
         $this->log("{$this->players[$seat]->name} mills ".($milled === [] ? 'nothing' : implode(', ', $milled)).'.');
-        foreach ($milled === [] ? [] : $this->permanents($seat) as $permanent) {
+        foreach ($milled === [] ? [] : $this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'you_mill', $seat);
         }
     }
@@ -5069,7 +5073,7 @@ final class Game
         $this->objects[$object->id] = $object;
         $this->putOntoBattlefield($object, $controller, transformed: $transformed, entryState: $entryState);
         // `Whenever you create a (creature) token, …`; `… one or more tokens, …` once per batch.
-        foreach ($this->permanents($controller) as $permanent) {
+        foreach ($this->watchers($controller) as $permanent) {
             $this->trigger($permanent, 'you_create_token', $controller, null, $object->id);
             if (! $this->creatingTokens) {
                 $this->trigger($permanent, 'you_create_tokens', $controller);
@@ -5316,6 +5320,16 @@ final class Game
             $worn = $this->objects[$source->attachedTo ?? -1] ?? null;
 
             return $worn?->zone === GameObject::BATTLEFIELD && $this->selects($worn, Selector::described($m[1]) ?? '', $controller, $source);
+        }
+        // `fact you scried`: something that happened to a player, or that they did, and no object is about.
+        if (preg_match('/^fact (you|opp) (\w+)$/', $condition, $m)) {
+            return array_filter($this->happened, fn (array $fact) => $fact[0] === $m[2] && ($fact[1] === $controller) === ($m[1] === 'you')) !== [];
+        }
+        // Faramir: `if you chose a creature other than CARDNAME as your Ring-bearer`.
+        if ($condition === 'ring_bearer_other') {
+            $bearer = $this->players[$controller]->ringBearer;
+
+            return $bearer !== null && $this->targetObject($bearer)?->id !== $source->id;
         }
         if (preg_match('/^lost_life (you|opp) (\d+)$/', $condition, $m)) {
             return array_sum(array_map(fn (array $fact) => $fact[0] === 'lost_life' && ($fact[1] === $controller) === ($m[1] === 'you') ? $fact[2] : 0, $this->happened)) >= (int) $m[2];
@@ -5588,7 +5602,12 @@ final class Game
         };
         $told = str_starts_with($event, 'one:') || str_starts_with($event, 'did:');
         $subject = $context;
+        // A card that was in a graveyard already, and not one that has just been put there.
+        $there = $source->zone === GameObject::GRAVEYARD && in_array($incarnation, [null, $source->incarnation], true) && ! in_array($event, self::OF_THE_CARD, true);
         foreach ($abilities ?? $definition->triggersOn($event) as $ability) {
+            if ($abilities === null && (($ability['from'] ?? 'battlefield') === 'graveyard' && ! $there || ! isset($ability['from']) && $there)) {
+                continue;
+            }
             if ($told) {
                 if (! $this->waitsForThis($ability, $source, $controller, $subject, $contextCharacteristics)) {
                     continue;
@@ -5597,7 +5616,7 @@ final class Game
                 $context = ($ability['about'] ?? null) === 'to' && ($this->told['to'] ?? null) instanceof GameObject ? $this->told['to']->id : $subject;
             }
             // Modular: the +1/+1 counters it had as it died. Graft: the creature that entered. Mentor: lesser power than it has now.
-            $about = function (array $effect) use (&$about, $event, $source, $context, $contextCharacteristics, $controller, $told): array {
+            $about = function (array $effect) use (&$about, $event, $source, $context, $contextCharacteristics, $controller, $told, $there, $definition): array {
                 return match (true) {
                     // `you may sacrifice a creature. If you do, …`: what follows is about the event too.
                     $effect['type'] === 'optional_cost' => ['then' => array_map(fn (array $then) => $about((isset($effect['thatPlayer']) ? ['thatPlayer' => $effect['thatPlayer']] : []) + $then), $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
@@ -5607,7 +5626,7 @@ final class Game
                         + ($told && in_array($effect['type'], ['exile', 'bounce', 'bottom_self', 'return_self', 'later', ...self::COPIES], true) && $this->objects[$context]->zone !== GameObject::BATTLEFIELD ? ['thatGone' => $this->objects[$context]->incarnation] : []),
                     // `… you may pay {3}. If you do, put a +1/+1 counter on that creature.`, `… If you do, copy that spell.`
                     in_array($effect['type'], ['pay', 'reflexive'], true) && isset($effect['then']) => ['then' => array_map($about, $effect['then'])]
-                        + ($effect['type'] === 'pay' && $effect['cost'] === 'exile self' && in_array($event, ['dies', 'to_graveyard'], true) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false) ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
+                        + ($effect['type'] === 'pay' && $effect['cost'] === 'exile self' && ($there || in_array($event, ['dies', 'to_graveyard'], true)) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false) ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
                     // `Whenever a player casts a (noncreature) spell, … that player.`: the spell's controller.
                     (bool) ($effect['thatPlayer'] ?? false) => ['player' => $told ? $this->toldPlayer($effect['thatPlayer'], $context) : (in_array($event, ['any_cast', 'any_cast_kind'], true) ? ($this->objects[$context] ?? null)?->controller ?? $controller : $context)] + $effect,
                     ($effect['amount'] ?? null) === 'counters' => ['amount' => $context] + $effect,
@@ -5634,8 +5653,13 @@ final class Game
                     (bool) preg_match('/^\??(?:.+&)?other(?:&|$)/', $effect['target'] ?? '') => ['target' => preg_replace('/^(\??(?:.+&)?)other(?=&|$)/', "\$1not:id:{$source->id}", $effect['target'])] + $effect,
                     (bool) preg_match('/^\??(nonland_)?permanent_other$/', $effect['target'] ?? '') => ['target' => str_replace('_other', "_not_{$source->id}", $effect['target'])] + $effect,
                     // `When CARDNAME dies, return it to its owner's hand.`: the card it became in the graveyard (rule 400.7).
-                    in_array($event, ['dies', 'to_graveyard'], true) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false)
-                        && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'exile', 'later'], true) => ['graveyardSelf' => $source->incarnation] + $effect,
+                    ($there || in_array($event, ['dies', 'to_graveyard'], true) && $source->zone === GameObject::GRAVEYARD) && ($effect['self'] ?? false)
+                        && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'later'], true) => ['graveyardSelf' => $source->incarnation]
+                            + (($effect['attachTo'] ?? null) === 'that' ? ['attachTo' => $context] : []) + $effect,
+                    // The God-Eternals, exiled: `you may put it into its owner's library third from the top`.
+                    $event === 'one:left' && ($effect['self'] ?? false) && $effect['type'] === 'top_self' && $context === $source->id => ['graveyardSelf' => $source->incarnation] + $effect,
+                    // `When enchanted creature dies, return CARDNAME to its owner's hand.`: the Aura is put there next (rule 400.7).
+                    in_array($event, ['attached_dies', 'enchanted_dies', 'one:died', 'one:buried'], true) && ($effect['self'] ?? false) && in_array($effect['type'], ['bounce', 'return_self'], true) && $definition->isAura() => ['followed' => true] + $effect,
                     default => $effect,
                 };
             };
@@ -6558,7 +6582,7 @@ final class Game
     {
         $this->happens('discarded', $seat, $this->objects[$id]);
         $this->tell('one:discarded', $seat, $this->objects[$id]);
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->watchers() as $permanent) {
             if ($permanent->controller === $seat) {
                 $this->trigger($permanent, 'you_discard_kind', $seat, null, $id);
             } else {
@@ -6580,7 +6604,7 @@ final class Game
     {
         $seat = $object->controller;
         $characteristics = $this->deathObserverBatch?->characteristicsOf($object);
-        $watchers = $characteristics !== null ? $this->deathObserverBatch->observers : array_map(fn (GameObject $watcher) => clone $watcher, $this->permanents());
+        $watchers = $characteristics !== null ? $this->deathObserverBatch->observers : array_map(fn (GameObject $watcher) => clone $watcher, $this->watchers());
         $characteristics ??= new DepartureCharacteristics($object->definition(), $this->isCreature($object), manaValue: $object->battlefieldManaValue());
         $this->happens('sacrificed', $seat, $object);
         $this->moveTo($object, GameObject::GRAVEYARD);
@@ -6697,7 +6721,7 @@ final class Game
      */
     private function foraged(int $seat): void
     {
-        foreach ($this->permanents($seat) as $permanent) {
+        foreach ($this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'you_forage', $seat);
         }
     }
@@ -6916,6 +6940,9 @@ final class Game
             $this->moveTo($material, GameObject::EXILE);
         }
         $effects = isset($sacrificed) ? $this->telling($ability['effects'], 'sacrificed', $sacrificed) : $ability['effects'];
+        if (($ability['graveyard'] ?? false) && ! ($cost['exileSelf'] ?? false)) {
+            $effects = array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['graveyardSelf' => $object->incarnation] + $effect : $effect, $effects);
+        }
         $paidExile = $this->donePaying($object);
         if ($cost['station'] ?? false) {
             $station = $this->stationCrew($object);
@@ -6984,7 +7011,7 @@ final class Game
             }
             $this->tell('one:activated', $seat, $object, ['how' => $how]);
             // `Whenever you activate an ability that isn't a mana ability (an exhaust ability), …`
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'you_activate', $seat);
                 if (in_array('exhaust', $how, true)) {
                     $this->trigger($permanent, 'you_activate_exhaust', $seat);
@@ -7282,7 +7309,7 @@ final class Game
         }
         // `Whenever day becomes night or night becomes day`: not when it was neither.
         if ($was !== null) {
-            $this->announce('day_night', $this->permanents());
+            $this->announce('day_night', $this->watchers());
         }
     }
 
@@ -7489,14 +7516,14 @@ final class Game
             $this->attachedTrigger($id, 'attached_attacks');
             $this->tell('one:attacked', $seat, $this->objects[$id], ['to' => $this->opponent($seat), 'how' => count($ids) === 1 ? ['alone'] : []]);
             // `Whenever a creature attacks you, …` (two players: each attacker attacks its controller's opponent).
-            foreach ($this->permanents() as $permanent) {
+            foreach ($this->watchers() as $permanent) {
                 if ($permanent->controller !== $seat) {
                     $this->trigger($permanent, 'opponent_creature_attacks', $permanent->controller, null, $id);
                 }
             }
-            $this->announce('any_creature_attacks', $this->permanents(), $id);
+            $this->announce('any_creature_attacks', $this->watchers(), $id);
             // `Whenever a creature you control attacks, it gets …`
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'creature_attacks', $seat, null, $id);
                 if ($permanent->id !== $id) {
                     $this->trigger($permanent, 'creature_attacks_other', $seat, null, $id);
@@ -7519,7 +7546,7 @@ final class Game
                 $strongest = $id;
             }
         }
-        foreach ($ids === [] ? [] : $this->permanents($seat) as $permanent) {
+        foreach ($ids === [] ? [] : $this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'you_attack', $seat);
             $this->trigger($permanent, 'you_attack_strongest', $seat, null, $strongest);
             // `Whenever one or more Rabbits you control attack, …`: once, with the first such attacker.
@@ -7534,7 +7561,7 @@ final class Game
         }
         // `Whenever an opponent attacks, …`: once for each attack, by each of its opponents' permanents.
         foreach ($ids === [] ? [] : $this->players as $player) {
-            foreach ($player->seat === $seat ? [] : $this->permanents($player->seat) as $permanent) {
+            foreach ($player->seat === $seat ? [] : $this->watchers($player->seat) as $permanent) {
                 $this->trigger($permanent, 'opponent_attack', $player->seat);
             }
         }
@@ -7569,7 +7596,7 @@ final class Game
             // `Whenever CARDNAME attacks alone, …`, `Whenever a creature you control attacks alone, …`
             $this->trigger($this->objects[$ids[0]], 'attacks_alone', $seat);
             $this->attachedTrigger($ids[0], 'attached_attacks_alone');
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'creature_attacks_alone', $seat, null, $ids[0]);
             }
             $exalted = count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'exalted')));
@@ -7967,7 +7994,7 @@ final class Game
             $this->attachedTrigger($id, 'attached_blocks');
             $this->tell('one:blocked', $this->objects[$id]->controller, $this->objects[$id], ['amount' => 1 + count($extra[$id] ?? [])]);
             // `Whenever a creature you control blocks, …`: "it" is that creature.
-            foreach ($this->permanents($this->objects[$id]->controller) as $permanent) {
+            foreach ($this->watchers($this->objects[$id]->controller) as $permanent) {
                 $this->trigger($permanent, 'creature_blocks', $permanent->controller, null, $id);
             }
         }
@@ -7977,7 +8004,7 @@ final class Game
             $this->attachedTrigger($id, 'attached_becomes_blocked');
             $this->tell('one:stopped', $this->objects[$id]->controller, $this->objects[$id]);
             // `Whenever a creature you control becomes blocked, …`: "it" is that creature.
-            foreach ($this->permanents($this->objects[$id]->controller) as $permanent) {
+            foreach ($this->watchers($this->objects[$id]->controller) as $permanent) {
                 $this->trigger($permanent, 'creature_becomes_blocked', $permanent->controller, null, $id);
             }
         }
@@ -8031,6 +8058,7 @@ final class Game
         $bearer = $current !== null && $current->zone === GameObject::BATTLEFIELD && $current->controller === $seat && $creatures !== [] && $this->power($current) >= $this->power($creatures[0]) ? $current : ($creatures[0] ?? null);
         $player->ringBearer = $bearer === null ? null : "o:{$bearer->id}:{$bearer->incarnation}";
         $this->log("The Ring tempts {$player->name}".($bearer === null ? '.' : "; {$bearer->name()} is their Ring-bearer."));
+        $this->tell('did:tempted', $seat);
     }
 
     /**
@@ -8186,7 +8214,7 @@ final class Game
                 $hitPlayer[$source->id] = $source;
                 $this->combatDealt[$source->id] = ($this->combatDealt[$source->id] ?? 0) + $amount;
                 // `Whenever a creature deals combat damage to you, …`
-                foreach ($this->permanents((int) substr($target, 2)) as $permanent) {
+                foreach ($this->watchers((int) substr($target, 2)) as $permanent) {
                     $this->trigger($permanent, 'creature_combat_damages_you', $permanent->controller, null, $source->id);
                 }
                 $toPlayers[(int) substr($target, 2)] = ($toPlayers[(int) substr($target, 2)] ?? 0) + $amount;
@@ -8201,14 +8229,14 @@ final class Game
         }
         // `Whenever one or more creatures you control deal combat damage to a player, …`: once.
         foreach (array_unique(array_map(fn (GameObject $source) => $source->controller, $hitPlayer)) as $seat) {
-            foreach ($this->permanents($seat) as $permanent) {
+            foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'you_combat_damage_batch', $seat);
             }
         }
         foreach ($hitPlayer as $source) {
             $this->trigger($source, 'combat_damage', $source->controller);
             $this->attachedTrigger($source->id, 'attached_combat_damage');
-            foreach ($this->permanents($source->controller) as $permanent) {
+            foreach ($this->watchers($source->controller) as $permanent) {
                 $this->trigger($permanent, 'creature_combat_damage', $source->controller, null, $source->id);
                 if ($permanent->id !== $source->id) {
                     $this->trigger($permanent, 'creature_combat_damage_other', $source->controller, null, $source->id);
@@ -8261,7 +8289,7 @@ final class Game
         $this->players[$seat]->lostLifeOnTurn = $this->turn;
         $this->happened[] = ['lost_life', $seat, $amount, ''];
         $this->tell('did:lost', $seat, null, ['amount' => $amount]);
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->watchers() as $permanent) {
             if ($permanent->controller !== $seat) {
                 $this->trigger($permanent, 'opponent_loses_life', $permanent->controller, null, $seat);
                 if ($this->active === $permanent->controller) {
@@ -8331,7 +8359,7 @@ final class Game
                 $this->players[(int) $parts[1]]->life -= $amount;
                 $this->lostLife((int) $parts[1], $amount);
             }
-            array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, '']);
+            array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
             // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
             $this->eventAmount = $amount;
             $yours = $this->permanents((int) $parts[1]);
@@ -8354,12 +8382,12 @@ final class Game
                 if ($this->damageSourceCanTrigger($source)) {
                     $this->trigger($source, 'damages_opponent', $source->controller, null, (int) $parts[1]);
                 }
-                foreach ($this->permanents($source->controller) as $observer) {
+                foreach ($this->watchers($source->controller) as $observer) {
                     $this->trigger($observer, 'your_source_damages_opponent', $source->controller);
                 }
                 // `Whenever a source an opponent controls deals damage to you, …`
                 $this->eventAmount = $amount;
-                foreach ($this->permanents((int) $parts[1]) as $permanent) {
+                foreach ($this->watchers((int) $parts[1]) as $permanent) {
                     $this->trigger($permanent, 'opponent_source_damages_you', (int) $parts[1]);
                 }
             }
@@ -8408,7 +8436,7 @@ final class Game
             }
             // Observe actual combat damage after all prevention, before state-based deaths.
             if ($combat && $this->isCreature($source) && $this->isCreature($object)) {
-                foreach ($this->permanents($source->controller) as $permanent) {
+                foreach ($this->watchers($source->controller) as $permanent) {
                     $this->trigger($permanent, 'your_creature_combat_damages_creature', $source->controller);
                 }
             }
@@ -8417,7 +8445,7 @@ final class Game
             $this->tell('one:hurt', $object->controller, $object, ['to' => $source, 'amount' => $amount, 'how' => $how, 'excess' => $excess]);
             $this->tell('one:hit', $source->controller, $source, ['to' => $object, 'amount' => $amount, 'how' => $how]);
             $this->hitters[] = $source->id;
-            foreach ($this->permanents() as $permanent) {
+            foreach ($this->watchers() as $permanent) {
                 $this->trigger($permanent, $permanent->controller === $object->controller ? 'yours_dealt_damage' : 'opponents_dealt_damage', $permanent->controller, null, $object->id);
             }
             // `Whenever CARDNAME deals damage to a creature, destroy that creature.`: that creature, not targeted.
@@ -8484,14 +8512,14 @@ final class Game
         [$player->gained, $player->gainedTurn] = [($first ? 0 : $player->gained) + $amount, $this->turn];
         $this->eventAmount = $amount;
         $this->tell('did:gained', $seat, null, ['amount' => $amount, 'nth' => $first ? 1 : 2]);
-        foreach ($this->permanents($seat) as $permanent) {
+        foreach ($this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'gain_life', $seat);
             if ($first) {
                 $this->trigger($permanent, 'first_gain_life', $seat);
             }
         }
         // `Whenever an opponent gains life, …`
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->watchers() as $permanent) {
             if ($permanent->controller !== $seat) {
                 $this->trigger($permanent, 'opponent_gains_life', $permanent->controller);
             }
@@ -8514,7 +8542,7 @@ final class Game
         foreach ($doomed as $object) {
             $characteristics[$object->id] = new DepartureCharacteristics($object->definition(), $this->isCreature($object), $this->power($object), $this->toughness($object), $object->battlefieldManaValue());
         }
-        $batch = new DeathObserverBatch($this->permanents(), $doomed, $characteristics, $this->recoverObservers());
+        $batch = new DeathObserverBatch($this->watchers(), $doomed, $characteristics, $this->recoverObservers());
         $previous = $this->deathObserverBatch;
         $this->deathObserverBatch = $batch;
         try {
@@ -8695,11 +8723,11 @@ final class Game
                     [$player->drawn, $player->drawnTurn] = [0, $this->turn];
                 }
                 // "Whenever you draw a card, …"
-                foreach ($this->permanents($seat) as $permanent) {
+                foreach ($this->watchers($seat) as $permanent) {
                     $this->trigger($permanent, 'you_draw', $seat);
                 }
                 // `Whenever an opponent draws a card, …`; `Whenever a player draws a card, …`
-                foreach ($this->permanents() as $permanent) {
+                foreach ($this->watchers() as $permanent) {
                     $this->trigger($permanent, 'any_draw', $permanent->controller, null, $seat);
                     if ($permanent->controller !== $seat) {
                         $this->trigger($permanent, 'opponent_draw', $permanent->controller, null, $seat);
@@ -8713,7 +8741,7 @@ final class Game
                 }
                 // "Whenever you draw your second card each turn, …"
                 if (++$player->drawn === 2) {
-                    foreach ($this->permanents($seat) as $permanent) {
+                    foreach ($this->watchers($seat) as $permanent) {
                         $this->trigger($permanent, 'second_draw', $seat);
                     }
                 }
@@ -8747,7 +8775,7 @@ final class Game
         $card = $object->printed();
         $faceDown = $faceDown || isset($entryState['down']);
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksWord($card, $entryState) || $triggers && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -8908,12 +8936,13 @@ final class Game
             foreach ($object->doors as $door) {
                 $this->doorOpened($object, $door);
             }
-            $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped']]);
+            $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped',
+                ...($from === GameObject::GRAVEYARD || $from === GameObject::STACK && str_starts_with($object->castAs, GameObject::GRAVEYARD) ? ['came:'.GameObject::GRAVEYARD] : [])]]);
             if ($x >= 5) {
                 $this->trigger($object, 'ravenous', $controller);
             }
             // `Whenever an artifact you control enters, …`, `… an opponent controls enters, …`, `Whenever a land enters, …`: itself included.
-            foreach ($this->permanents() as $permanent) {
+            foreach ($this->watchers() as $permanent) {
                 $this->trigger($permanent, 'permanent_enters_any', $permanent->controller, null, $object->id);
                 $this->trigger($permanent, $permanent->controller === $controller ? 'permanent_enters_yours' : 'permanent_enters_opponent', $permanent->controller, null, $object->id);
             }
@@ -8922,12 +8951,12 @@ final class Game
                 $this->addLore($object);
             }
             // Tribal enters triggers: `Whenever another Elf you control enters, …`.
-            foreach ($this->permanents($controller) as $permanent) {
+            foreach ($this->watchers($controller) as $permanent) {
                 $this->trigger($permanent, 'subtype_enters', $controller, null, $object->id);
             }
             // Evolve (rule 702.100): a bigger creature entering under your control. Graft: any other creature of yours.
             if ($this->isCreature($object)) {
-                foreach ($this->permanents($controller) as $permanent) {
+                foreach ($this->watchers($controller) as $permanent) {
                     if ($permanent->id !== $object->id) {
                         $this->trigger($permanent, 'creature_enters_other', $controller, null, $object->id);
                         // `Whenever one or more other creatures you control enter, …`: tokens created together trigger it once; see Game::applyEffect().
@@ -8940,7 +8969,7 @@ final class Game
                     }
                 }
                 // `Whenever another creature enters, …`: any player's; `… an opponent controls enters, …`: only another player's.
-                foreach ($this->permanents() as $permanent) {
+                foreach ($this->watchers() as $permanent) {
                     if ($permanent->id !== $object->id) {
                         $this->trigger($permanent, 'any_creature_enters', $permanent->controller, null, $object->id);
                         if ($permanent->controller !== $controller) {
@@ -8948,12 +8977,12 @@ final class Game
                         }
                     }
                 }
-                foreach ($this->permanents($controller) as $permanent) {
+                foreach ($this->watchers($controller) as $permanent) {
                     if ($permanent->id !== $object->id && $this->hasKeyword($permanent, 'graft') && $permanent->counter('+1/+1') > 0) {
                         $this->trigger($permanent, 'graft', $controller, null, $object->id);
                     }
                 }
-                foreach ($this->permanents($controller) as $permanent) {
+                foreach ($this->watchers($controller) as $permanent) {
                     if ($permanent->id !== $object->id && $this->hasKeyword($permanent, 'evolve') && $this->isCreature($permanent)
                         && ($this->power($object) > $this->power($permanent) || $this->toughness($object) > $this->toughness($permanent))) {
                         $this->trigger($permanent, 'evolve', $controller);
@@ -8961,11 +8990,11 @@ final class Game
                 }
             }
             if ($card->isLand()) {
-                foreach ($this->permanents($controller) as $permanent) {
+                foreach ($this->watchers($controller) as $permanent) {
                     $this->trigger($permanent, 'landfall', $controller);
                 }
                 // `Whenever a land enters under an opponent's control, …`
-                foreach ($this->permanents() as $permanent) {
+                foreach ($this->watchers() as $permanent) {
                     if ($permanent->controller !== $controller) {
                         $this->trigger($permanent, 'opponent_landfall', $permanent->controller, null, $controller);
                     }
@@ -9182,7 +9211,7 @@ final class Game
                 }
             }
             // An Aura that was not cast: its controller chooses what it enchants, or it stays where it is (rule 303.4f).
-            if (! $entry['faceDown'] && self::entersUnattached($object, $card, $entry['entryState'])) {
+            if (! $entry['faceDown'] && ! $entry['transformed'] && self::entersUnattached($object, $card, $entry['entryState'])) {
                 if (($cards = $this->mayEnchant($card, $entry['controller'])) !== []) {
                     $this->askForOne($entry['controller'], $object, 'enchant', $cards, false);
 
@@ -9452,12 +9481,12 @@ final class Game
                     $this->happens('descended', $card->owner, $card);
                 }
                 // From-anywhere abilities use post-event sources, not departure lookback.
-                foreach ($this->permanents($card->owner) as $observer) {
+                foreach ($this->watchers($card->owner) as $observer) {
                     if ($this->deathObserverBatch?->characteristicsOf($observer) === null) {
                         $this->trigger($observer, 'card_to_graveyard_yours', $observer->controller, null, $card->id);
                     }
                 }
-                foreach ($this->permanents() as $observer) {
+                foreach ($this->watchers() as $observer) {
                     if ($observer->controller !== $card->owner && $this->deathObserverBatch?->characteristicsOf($observer) === null) {
                         $this->trigger($observer, 'card_to_graveyard_opponent', $observer->controller, null, $card->id);
                     }
@@ -9473,7 +9502,7 @@ final class Game
             // $dies captured creature status before the move; animation is gone in the graveyard.
             $death = new CreatureDeath($object->id, $incarnation, $controller, $departingCharacteristics, $diedPower, $plusCounters > 0);
             if (! ($this->deathObserverBatch?->record($death) ?? false)) {
-                $this->notifyCreatureDeath($death, $this->permanents());
+                $this->notifyCreatureDeath($death, $this->watchers(null, $object->id));
             }
             // Recover observes the old graveyard, then resolves through the stack.
             $this->queueRecover($object->owner, $recoverObservers);
@@ -9505,7 +9534,7 @@ final class Game
             $told = ['seat' => $controller, 'wearers' => $wearers, 'how' => ['to:graveyard']];
             $this->trigger($object, 'to_graveyard', $controller, $incarnation, sourceDefinition: $departingDefinition);
             // Preserve existing family order; all-player observers use their own controller.
-            $observers = $departureObservers ?? [$object, ...$this->permanents()];
+            $observers = $departureObservers ?? [$object, ...$this->watchers(null, $object->id)];
             // `Whenever a land is put into a graveyard from the battlefield, …`: anyone's, after the existing families.
             $events = $departingDefinition?->is('Artifact') ? ['artifact_to_graveyard', 'permanent_to_graveyard_yours', 'artifact_to_graveyard_any', 'permanent_to_graveyard_any'] : ['permanent_to_graveyard_yours', 'permanent_to_graveyard_any'];
             array_push($events, 'one:buried', ...($dies ? ['one:died'] : []));
@@ -9534,11 +9563,11 @@ final class Game
         if ($leaves) {
             $this->trigger($object, 'leaves', $controller, $incarnation, sourceDefinition: $departingDefinition);
             // `Whenever a creature you control leaves the battlefield, …`: itself included.
-            foreach ([$object, ...$this->permanents($controller)] as $permanent) {
+            foreach ([$object, ...$this->watchers($controller, $object->id)] as $permanent) {
                 $this->trigger($permanent, 'permanent_leaves_yours', $controller, null, $object->id, $departingCharacteristics, $permanent === $object ? $departingDefinition : null);
             }
             $this->whileTold(['seat' => $controller, 'wearers' => $wearers, 'how' => ["to:{$zone}", ...($dies ? [] : ['alive'])]], function () use ($object, $controller, $incarnation, $departingCharacteristics, $departingDefinition): void {
-                foreach ([$object, ...$this->permanents()] as $permanent) {
+                foreach ([$object, ...$this->watchers(null, $object->id)] as $permanent) {
                     $itself = $permanent === $object;
                     $this->trigger($permanent, 'one:left', $itself ? $controller : $permanent->controller, $itself ? $incarnation : null, $object->id, $departingCharacteristics, $itself ? $departingDefinition : null);
                 }
@@ -9592,7 +9621,7 @@ final class Game
                 break;
             case GameObject::GRAVEYARD:
                 $this->happens('left_graveyard', $object->owner, $object);
-                $this->announce('left_graveyard_yours', $this->permanents($object->owner), $object->id);
+                $this->announce('left_graveyard_yours', $this->watchers($object->owner), $object->id);
                 $owner->graveyard = $remove($owner->graveyard);
                 break;
             case GameObject::EXILE:
@@ -9731,11 +9760,11 @@ final class Game
                     $this->trigger($object, 'becomes_tapped', $object->controller);
                     $this->tell('one:tapped', $object->controller, $object);
                     $this->attachedTrigger($object->id, 'attached_becomes_tapped');
-                    foreach ($this->isCreature($object) ? $this->permanents($object->controller) : [] as $permanent) {
+                    foreach ($this->isCreature($object) ? $this->watchers($object->controller) : [] as $permanent) {
                         $this->trigger($permanent, 'creature_becomes_tapped', $permanent->controller, null, $object->id);
                     }
                     // `Whenever a creature an opponent controls becomes tapped, …`
-                    foreach ($this->isCreature($object) ? $this->permanents() : [] as $permanent) {
+                    foreach ($this->isCreature($object) ? $this->watchers() : [] as $permanent) {
                         if ($permanent->controller !== $object->controller) {
                             $this->trigger($permanent, 'opponent_creature_becomes_tapped', $permanent->controller, null, $object->id);
                         }
@@ -9744,7 +9773,7 @@ final class Game
             } elseif (in_array($object->id, $this->seenTapped, true)) {
                 $this->trigger($object, 'becomes_untapped', $object->controller);
                 $this->tell('one:untapped', $object->controller, $object);
-                $this->announce('permanent_becomes_untapped', $this->permanents($object->controller), $object->id);
+                $this->announce('permanent_becomes_untapped', $this->watchers($object->controller), $object->id);
             }
         }
         $this->seenTapped = $tapped;
@@ -9959,6 +9988,29 @@ final class Game
         $objects = array_map(fn (int $id) => $this->objects[$id], $this->battlefield);
 
         return $controller === null ? $objects : array_values(array_filter($objects, fn (GameObject $object) => $object->controller === $controller));
+    }
+
+    /**
+     * What sees an event as it happens: permanents, and the cards in graveyards
+     * with an ability that works from there; see {@see InGraveyardText}.
+     *
+     * @param int|null $controller
+     * @param int|null $except     A card that has only just been put there.
+     *
+     * @return GameObject[]
+     */
+    private function watchers(?int $controller = null, ?int $except = null): array
+    {
+        $watchers = $this->permanents($controller);
+        foreach ($controller === null ? $this->players : [$this->players[$controller]] as $player) {
+            foreach ($player->graveyard as $id) {
+                if ($id !== $except && $this->objects[$id]->printed()->watchesThere()) {
+                    $watchers[] = $this->objects[$id];
+                }
+            }
+        }
+
+        return $watchers;
     }
 
     /**
@@ -10547,10 +10599,14 @@ final class Game
         return $partner;
     }
 
-    /** @return int[] The permanents that give a static bonus. */
+    /** @return int[] The permanents that give a static bonus, and the cards that do so from a graveyard. */
     private function bonusSources(): array
     {
-        return array_values(array_filter($this->battlefield, fn (int $id) => $this->objects[$id]->definition()->anthem !== []));
+        return [
+            ...array_values(array_filter($this->battlefield, fn (int $id) => $this->objects[$id]->definition()->anthem !== [])),
+            // Wonder and the like: from a graveyard.
+            ...array_filter(array_merge(...array_column($this->players, 'graveyard')), fn (int $id) => $this->objects[$id]->printed()->helpsFromThere()),
+        ];
     }
 
     /**
@@ -10607,9 +10663,12 @@ final class Game
     private function findBonuses(GameObject $object, bool $withWardOrigins = false): array
     {
         $anthems = [];
-        foreach ($this->bonusSources ?? $this->battlefield as $id) {
+        foreach ($this->bonusSources ?? $this->bonusSources() as $id) {
             $source = $this->objects[$id];
             $sourceAnthems = $source->definition()->anthem;
+            if (array_column($sourceAnthems, 'there') !== []) {
+                $sourceAnthems = array_filter($sourceAnthems, fn (array $anthem) => ($anthem['there'] ?? false) === ($source->zone === GameObject::GRAVEYARD));
+            }
             // Nearly every permanent; keywords are asked for many times a move.
             if ($sourceAnthems === [] || ($sourceAnthems = $this->givenTo($sourceAnthems, $object, $source)) === []) {
                 continue;

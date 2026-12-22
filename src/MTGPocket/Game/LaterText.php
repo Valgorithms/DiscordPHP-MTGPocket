@@ -230,15 +230,21 @@ trait LaterText
         if (preg_match("/^return CARDNAME to (?:its owner's hand|their owners?'s? hands?|your hand)$/i", $does)) {
             return ['type' => 'bounce', 'self' => true];
         }
-        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped)?(?<turned> transformed)?(?<down> face down)?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
+        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped(?<attacking> and attacking)?)?(?<turned> transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
             return null;
         }
         $counters = ($m['counters'] ?? '') === '' ? [] : self::counterList($m['counters']);
-        if ($counters === null || array_filter($counters, fn (array $kind) => ! is_int($kind[0])) !== []) {
+        // `… attached to target creature you control`: whatever could be destroyed there; `that creature` is what a trigger is about.
+        $host = match ($m['host'] ?? '') {
+            '' => [],
+            'that creature' => ['attachTo' => 'that'],
+            default => isset(($aimed = self::sentenceEffects("Destroy {$m['host']}") ?? [])[0]['target']) && count($aimed) === 1 ? ['attachTo' => 'target', 'target' => $aimed[0]['target']] : null,
+        };
+        if ($counters === null || $host === null || $host !== [] && ! self::$there || array_filter($counters, fn (array $kind) => ! is_int($kind[0])) !== []) {
             return null;
         }
 
-        return ['type' => 'return_self', 'self' => true] + (($m['tapped'] ?? '') !== '' ? ['tapped' => true] : []) + (($m['turned'] ?? '') !== '' ? ['transformed' => true] : []) + (($m['down'] ?? '') !== '' ? ['down' => 'face down'] : [])
+        return ['type' => 'return_self', 'self' => true] + $host + (($m['tapped'] ?? '') !== '' ? ['tapped' => true] : []) + (($m['attacking'] ?? '') !== '' ? ['attacking' => true] : []) + (($m['turned'] ?? '') !== '' ? ['transformed' => true] : []) + (($m['down'] ?? '') !== '' ? ['down' => 'face down'] : [])
             + (($m['whose'] ?? '') === 'your' ? ['yours' => true] : []) + ($counters === [] ? [] : ['counters' => array_column($counters, 0, 1)]);
     }
 

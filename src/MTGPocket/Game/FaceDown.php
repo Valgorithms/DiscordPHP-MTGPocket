@@ -66,7 +66,7 @@ trait FaceDown
         $this->trigger($object, 'turned_face_up', $object->controller);
         $this->tell('one:shown', $object->controller, $object);
         // `Whenever a permanent (creature) you control is turned face up, …`
-        foreach ($this->permanents($object->controller) as $permanent) {
+        foreach ($this->watchers($object->controller) as $permanent) {
             $this->trigger($permanent, 'permanent_turned_face_up', $permanent->controller, null, $object->id);
         }
     }

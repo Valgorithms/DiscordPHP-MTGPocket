@@ -173,7 +173,7 @@ trait TokenEffects
             }
         }
         $this->creatingTokens = false;
-        foreach ($count > 0 ? $this->permanents($for) : [] as $permanent) {
+        foreach ($count > 0 ? $this->watchers($for) : [] as $permanent) {
             $this->eventAmount = $count;
             $this->trigger($permanent, 'you_create_tokens', $for);
             if (array_filter($created, fn (GameObject $token) => $token->id !== $permanent->id && $token->zone === GameObject::BATTLEFIELD && $this->isCreature($token)) !== []) {

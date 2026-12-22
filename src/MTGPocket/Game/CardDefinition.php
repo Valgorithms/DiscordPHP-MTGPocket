@@ -663,6 +663,22 @@ final class CardDefinition
         return array_values(array_filter($this->triggered, fn (array $ability) => $ability['event'] === $event));
     }
 
+    /** Whether an ability of it triggers while it is in a graveyard. */
+    public function watchesThere(): bool
+    {
+        return $this->triggered !== [] && array_column($this->triggered, 'from') !== [];
+    }
+
+    /**
+     * Whether it gives a bonus while it is in a graveyard, such as Wonder.
+     *
+     * @return bool
+     */
+    public function helpsFromThere(): bool
+    {
+        return $this->anthem !== [] && array_column($this->anthem, 'there') !== [];
+    }
+
     public function isLegendary(): bool
     {
         return in_array('Legendary', $this->supertypes, true);

@@ -293,4 +293,27 @@ trait ThisWayText
 
         return [['type' => $type, 'among' => "{$which}&you".($other ? '&other' : ''), 'several' => $most ?? 'any']];
     }
+
+    /**
+     * What its controller must give up of their own: `Sacrifice a creature.`,
+     * `sacrifice another artifact`, `sacrifice two lands`, one after another.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function sacrificesOwn(string $sentence): ?array
+    {
+        if (! preg_match('/^(?:you )?sacrifice (?<many>an?|another|two|three|four) (?<what>(?!target)[^,."]+?)(?<other> other than CARDNAME)?(?: of your choice)?(?: you control)?$/i', $sentence, $m)) {
+            return null;
+        }
+        $n = strtolower($m['many']) === 'another' ? 1 : self::amount($m['many']);
+        $found = ObjectText::read($m['what']);
+        if (! is_int($n) || $found === null || $found['rest'] !== '' || $found['noun'] !== '' || $found['plural'] !== ($n > 1)) {
+            return null;
+        }
+        $among = "{$found['selector']}&you".(strtolower($m['many']) === 'another' || ($m['other'] ?? '') !== '' ? '&other' : '');
+
+        return [['type' => 'sacrifice', 'among' => $among] + ($n > 1 ? ['several' => $n, 'must' => true] : [])];
+    }
 }
