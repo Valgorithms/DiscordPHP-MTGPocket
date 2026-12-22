@@ -102,6 +102,7 @@ trait PermanentEffects
         if (isset($fx->effect['all'])) {
             foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
                 $this->setTappedByEffect($object, $fx->effect['type'] === 'tap');
+                $object->frozen = $object->frozen || ($fx->effect['freeze'] ?? false);
             }
 
             return;
@@ -118,7 +119,8 @@ trait PermanentEffects
         }
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             $this->setTappedByEffect($fx->affected, $fx->effect['type'] === 'tap');
-            $fx->affected->frozen = $fx->affected->frozen || ($fx->effect['freeze'] ?? false);
+            $freeze = $fx->effect['freeze'] ?? false;
+            $fx->affected->frozen = $fx->affected->frozen || (is_string($freeze) ? $this->conditionMet($freeze, $fx->source, $fx->controller) : $freeze);
             $this->putCounters($fx->affected, 'stun', (int) ($fx->effect['stun'] ?? 0), $fx->controller);
         }
     }
@@ -129,6 +131,41 @@ trait PermanentEffects
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             $fx->affected->frozen = true;
         }
+    }
+
+    /** `hold`: `Lands you control don't untap during your next untap step.` */
+    private function effectHold(EffectContext $fx): void
+    {
+        $all = $fx->effect['all'];
+        foreach ($this->players as $seat => $player) {
+            $theirs = match (true) {
+                preg_match('/(?:^|[&{])you(?:[&}]|$)/', $all) === 1 => $seat === $fx->controller,
+                preg_match('/(?:^|[&{])opp(?:[&}]|$)/', $all) === 1 => $seat !== $fx->controller,
+                preg_match('/\bseat_is_(\d+)/', $all, $m) === 1 => $seat === (int) $m[1],
+                default => true,
+            };
+            if ($theirs) {
+                $player->held[] = ['all' => $all, 'seat' => $fx->controller, 'source' => $fx->source->id];
+            }
+        }
+    }
+
+    /**
+     * What doesn't untap during this untap step of a player, of all that effects said about it.
+     *
+     * @return int[]
+     */
+    private function heldDown(int $seat): array
+    {
+        $ids = [];
+        foreach ($this->players[$seat]->held as $held) {
+            foreach ($this->selected(Selector::group($held['all']), $held['seat'], $this->objects[$held['source']] ?? null) as $object) {
+                $ids[] = $object->id;
+            }
+        }
+        $this->players[$seat]->held = [];
+
+        return $ids;
     }
 
     /** `goad` */

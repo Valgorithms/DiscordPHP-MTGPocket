@@ -79,6 +79,8 @@ final class TextParser
     use SuspectText;
     use OutcomeText;
     use TurnText;
+    use GroupText;
+    use UntapText;
     use SearchText;
     use PlayText;
     use ExileText;
@@ -1331,6 +1333,7 @@ final class TextParser
             $text = str_replace($name, 'CARDNAME', $text);
         }
         $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Mm]ount|[Bb]attle|[Rr]oom|[Tt]oken|emblem)\b/', 'CARDNAME', $text);
+        $text = preg_replace('/^(CARDNAME) (enters tapped) and (doesn\'t untap )/m', "$1 $2.\n$1 $3", $text);
         // `Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered.`: each on its own.
         $text = preg_replace('/\b(spells) (with \w+) (you cast)(?= cost \{| can\'t)/i', '$1 $3 $2', $text);
         $text = preg_replace('/^(.*\bspells\b.*?) (cost \{\d\} less to cast) and (can\'t be countered\.)$/mi', "$1 $2.\n$1 $3", $text);
@@ -1339,6 +1342,12 @@ final class TextParser
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
         // `untap it and all Samurai you control`, `CARDNAME can't attack during extra turns.`
         $text = (string) preg_replace(['/\b([Uu]ntap) (it|CARDNAME) and (all|each) /', '/^CARDNAME can\'t attack during extra turns\.$/m'], ['$1 $2 and untap $3 ', 'CARDNAME can\'t attack as long as it\'s an extra turn.'], $text);
+        // `CARDNAME deals 2 damage to target player and each creature that player controls.`, `Return all … to their owner's hand.`
+        $text = (string) preg_replace(
+            ['/\b((?:CARDNAME|it) deals (\d+|X) damage) to (target (?:player|opponent)) and (each [^.,"]+? (?:that player|they) controls?)\./i', '/\b([Rr]eturn (?:all|each) [^."]+ to) their owner\'s hand\b/'],
+            ['$1 to $3. CARDNAME deals $2 damage to $4.', '$1 their owners\' hands'],
+            $text,
+        );
         // `CARDNAME deals 2 damage to each opponent and each creature they control.`
         $text = (string) preg_replace('/\b(each opponent and each (?:other )?(?:\w+ )?(?:creature|planeswalker|permanent)(?: and planeswalker)?) they control\b/', '$1 your opponents control', $text);
         // `… if this is the first time this ability has resolved this turn. If it's the second time, …`
@@ -2710,7 +2719,8 @@ final class TextParser
             "can't attack or block" => ["can't attack", "can't block"],
             // Read by Game::crew().
             "can't attack, block, or crew Vehicles" => ["can't attack", "can't block", "can't crew"],
-            "doesn't untap during its controller's untap step", "doesn't untap during your untap step" => ["doesn't untap"],
+            "doesn't untap during its controller's untap step", "doesn't untap during your untap step",
+            "don't untap during their controllers' untap steps", "don't untap during their controller's untap step" => ["doesn't untap"],
             "can't be blocked" => ["can't be blocked"],
             "can't be blocked by more than one creature" => ["can't be blocked by more than one creature"],
             // Read by Game::minBlockers().
@@ -3646,7 +3656,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence);
+        return self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence);
     }
 
     /** Whether an effect is something its controller may do for nothing. */
@@ -4345,6 +4355,12 @@ final class TextParser
 
             return true;
         }
+        // `Target player loses 2 life. Tap all creatures that player controls.`
+        if (($group = self::groupOfPlayer($sentence, $effects)) !== null) {
+            array_push($effects, ...$group);
+
+            return true;
+        }
         // `You may draw a card. If you do, discard a card.`, `… If you don't, scry 1.`: they are asked once, about all of it.
         // Something that can be paid (`You may tap CARDNAME.`) is a cost instead; see CostText.
         if (preg_match("/^If you (do|don't), (.+)$/", $sentence, $m) && self::isFreeChoice($effects[$last]) && ! isset($effects[$last]['else'])
@@ -4424,10 +4440,19 @@ final class TextParser
         // "Those creatures don't untap during their controller's next untap step." / "Put a stun counter on each of them." after tapping.
         $tapped = [];
         // `When this Aura enters, tap enchanted creature. It doesn't untap …` reads the same way.
-        for ($i = $last; isset($effects[$i]) && $effects[$i]['type'] === 'tap' && (isset($effects[$i]['target']) || ($effects[$i]['enchanted'] ?? false)); $i--) {
+        for ($i = $last; isset($effects[$i]) && $effects[$i]['type'] === 'tap' && (isset($effects[$i]['target']) || isset($effects[$i]['all']) || isset($effects[$i]['each']) || ($effects[$i]['enchanted'] ?? false)); $i--) {
             $tapped[] = $i;
         }
         $freeze = preg_match("/^(?:It|They|That creature|Those creatures|That permanent|Those permanents) (?:doesn't|don't) untap during (?:its|their) (?:controller's next untap step|controllers' next untap steps)$/i", $sentence);
+        // `If you control a Forest, those creatures don't untap …`; see UntapText.
+        if ((count($tapped) > 1 || isset($effects[$last]['distinctTargets'])) && preg_match('/^If (.+), put a '.self::HOAR.' counter on each of them$/', $sentence, $m) && ($if = self::condition($m[1])) !== null) {
+            foreach ($tapped as $i) {
+                $effects[$i]['freeze'] = $if;
+            }
+
+            return true;
+        }
+        $freeze = $freeze || preg_match('/^Put a '.self::HOAR.' counter on (?:it|that \w+|each of them)$/', $sentence);
         if ($tapped !== [] && ($freeze || preg_match('/^Put (?:a stun counter|a stun counters) on (?:it|that creature|that permanent|each of them)$/i', $sentence))) {
             foreach ($tapped as $i) {
                 $effects[$i][$freeze ? 'freeze' : 'stun'] = $freeze ? true : 1;

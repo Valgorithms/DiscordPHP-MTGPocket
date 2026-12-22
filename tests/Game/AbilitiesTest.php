@@ -62,8 +62,8 @@ final class AbilitiesTest extends GameTestCase
         $this->assertSame([['mana' => '{G}'], true, false], [$cub['cost'], $cub['once'], $cub['sorcery']]);
 
         $chandra = new CardDefinition(self::card('Chandra, Pyrogenius'));
-        $this->assertSame([2, -3], array_map(fn ($a) => $a['cost']['loyalty'], $chandra->activated));
-        $this->assertCount(1, $chandra->unsupported, 'The −10 is not read yet.');
+        $this->assertSame([2, -3, -10], array_map(fn ($a) => $a['cost']['loyalty'], $chandra->activated));
+        $this->assertSame([], $chandra->unsupported);
 
         $bonesplitter = new CardDefinition(self::card('Bonesplitter'));
         $this->assertTrue($bonesplitter->isEquipment());
