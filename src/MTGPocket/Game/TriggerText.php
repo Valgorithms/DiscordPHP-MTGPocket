@@ -306,6 +306,7 @@ trait TriggerText
         ['/^Whenever (?:you cast|an opponent casts) an? (?:[A-Z][a-z]+, )*[A-Z][a-z]+,? or [A-Z][a-z]+ spell, (.+)$/', 'readCastOfSubtypes'],
         ['/^Whenever you cast ([^,]+), (.+)$/', [1, self::CASTS]],
         // `When you cast this spell, draw a card.` (rule 603.2): it triggers from the stack and resolves even if the spell is countered.
+        ['/^When you cast CARDNAME, (copy it\b.+)$/', 'cast_self'],
         ['/^When you cast CARDNAME, if it was kicked, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)', 'extra' => ['kicked' => true]]],
         ['/^When you cast CARDNAME, (.+)$/', 'cast_self', ['not' => '(?i:it|copy|CARDNAME)']],
     ];
@@ -833,9 +834,7 @@ trait TriggerText
     private static function triggerBody(string $line, string $event, string $text, array $extra, array &$result): bool
     {
         // `Whenever you cast your second spell each turn, copy it.`: the spell just cast.
-        if ((str_starts_with($event, 'cast_') && $event !== 'cast_self') || in_array($event, ['first_spell', 'first_spell_opponent_turn', 'second_spell', 'third_spell', 'you_cast_kind'], true)) {
-            $text = (string) preg_replace('/^copy it\./i', 'copy that spell.', $text);
-        }
+        $text = self::aboutStack($event, $text);
         if ($event === 'enters' && preg_match("/^if tribute wasn't paid, (.+)$/", $text, $match) && preg_grep('/^tribute \d+$/', $result['keywords']) !== []) {
             $text = $match[1];
         }

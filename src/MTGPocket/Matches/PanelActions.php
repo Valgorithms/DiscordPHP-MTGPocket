@@ -105,6 +105,7 @@ final class PanelActions
             'ability' => $this->ability($matchId, $playerId, (string) ($values[0] ?? '')),
             'atgt' => $this->activateStep($matchId, $playerId, (string) ($values[0] ?? '')),
             'trig' => $this->triggerStep($matchId, $playerId, (string) ($values[0] ?? '')),
+            'keeptargets' => $this->finish($matchId, $playerId, 'trigger', fn (Game $game, int $seat) => $game->keepTargets($seat)),
             'cancel' => $choose(fn (array $choice) => array_diff_key($choice, ['cast' => true, 'activate' => true, 'trigger' => true])),
             'atk' => $choose(fn (array $choice) => ['attack' => $ints] + $choice),
             'atkgo' => $act(fn (Game $game, int $seat, MatchRecord $match) => $game->declareAttackers($seat, array_map('intval', (array) ($match->choice($playerId)['attack'] ?? [])))),

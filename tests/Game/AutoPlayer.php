@@ -184,7 +184,12 @@ final class AutoPlayer
     private static function trigger(Game $game, int $seat): bool
     {
         $trigger = $game->triggerAwaitingTargets();
-        $game->chooseTriggerTargets($seat, self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true));
+        $targets = self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true, $game->awaitedTargets());
+        if ($targets === null && isset($trigger['keep'])) {
+            $game->keepTargets($seat);
+        } else {
+            $game->chooseTriggerTargets($seat, $targets ?? []);
+        }
 
         return true;
     }
@@ -355,20 +360,21 @@ final class AutoPlayer
      * @param array[]  $effects
      * @param int|null $self    The source, which should not target itself.
      * @param bool     $forced  A triggered ability has to target something, even on the wrong side.
+     * @param array|null $options What each target can be, when that is known already.
      *
      * @return string[]|null Null when some target only lands on the wrong side.
      */
-    private static function targets(Game $game, int $seat, array $kinds, array $effects, ?int $self = null, bool $forced = false): ?array
+    private static function targets(Game $game, int $seat, array $kinds, array $effects, ?int $self = null, bool $forced = false, ?array $options = null): ?array
     {
         $harmful = array_intersect(array_column($effects, 'type'), self::HARMFUL) !== [];
         $targets = [];
         $spellHarmful = $harmful;
-        foreach ($kinds as $kind) {
+        foreach ($kinds as $slot => $kind) {
             // A fight picks one of your creatures and one of theirs.
             $harmful = str_ends_with($kind, '_you_control') ? false : (str_ends_with($kind, '_opponent') ? true : $spellHarmful);
             $best = null;
             $bestScore = PHP_INT_MIN;
-            foreach ($game->targetOptions($seat, $kind, null, $self) as $option) {
+            foreach ($options[$slot] ?? $game->targetOptions($seat, $kind, null, $self) as $option) {
                 [$type, $id] = explode(':', $option) + [1 => ''];
                 $score = null;
                 if ($type === 'p') {
@@ -396,7 +402,7 @@ final class AutoPlayer
                 $best = '-';
             }
             if ($best === null && $forced) {
-                $best = $game->targetOptions($seat, $kind, null, $self)[0] ?? null;
+                $best = ($options[$slot] ?? $game->targetOptions($seat, $kind, null, $self))[0] ?? null;
             }
             if ($best === null) {
                 return null;

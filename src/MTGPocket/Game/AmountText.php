@@ -217,6 +217,8 @@ trait AmountText
         }
         $other = str_starts_with($text, 'other ') ? 'other' : '-';
         $text = (string) preg_replace('/^other /', '', substr($text, 0, -10));
+        // `for each other instant and sorcery spell you've cast before it this turn`; see Game::trigger().
+        [$text, $other] = str_ends_with($text, ' cast before it') ? [substr($text, 0, -10), 'before:that'] : [$text, $other];
         [$who, $did] = match (true) {
             (bool) preg_match('/^(?<what>.+) that entered(?: the battlefield)? under your control$/', $text, $m) => ['you', 'entered'],
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
@@ -319,7 +321,7 @@ trait AmountText
             $then = $found[1] === '' ? [] : self::sentenceEffects(substr($found[1], 7));
             // `Draw a card and gain 1 life for each …` would not say how much is counted.
             if ($effects === null || $then === null || count($effects) !== 1 || array_intersect_key($effects[0], ['xIs' => true, 'times' => true, 'per' => true]) !== []
-                || ! (is_int($effects[0]['amount'] ?? null) || $effects[0]['type'] === 'token' && ! isset($effects[0]['amount']) || self::isPlainPump($effects[0]))) {
+                || ! (is_int($effects[0]['amount'] ?? null) || in_array($effects[0]['type'], ['token', 'copy_spell'], true) && ! isset($effects[0]['amount']) || self::isPlainPump($effects[0]))) {
                 return null;
             }
 
@@ -471,6 +473,7 @@ trait AmountText
      */
     private static function aboutEvent(string $event, string $text): string
     {
+        $text = self::aboutStack($event, $text);
         if (preg_match(self::ABOUT_ONE, $event) && ! preg_match('/\btarget (?!player\b|opponent\b)/', $text)) {
             $text = (string) preg_replace("/\\bthat (?:creature|permanent|artifact|enchantment|land|card|token)'s (power|toughness|mana value)\\b/", "THAT's \$1", $text);
             // `… put X +1/+1 counters on it, where X is its power.`: with nothing else named, "it" is the other one.

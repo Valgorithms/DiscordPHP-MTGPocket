@@ -53,8 +53,10 @@ final class DelayedUpkeepDrawTest extends GameTestCase
 
     private function resolve(): void
     {
+        $this->keepTargets();
         $this->game->pass($this->game->priority);
         $this->game->pass($this->game->priority);
+        $this->keepTargets();
     }
 
     private function reload(): Game

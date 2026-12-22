@@ -263,7 +263,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         if ($game->stack !== []) {
             $lines = [];
             foreach (array_reverse($game->stack) as $index => $item) {
-                $name = Game::isAbility($item) ? $item['label'] : $game->objects[$item['object']]->name();
+                $name = Game::isAbility($item) ? $item['label'] : $game->objects[$item['object']]->name().(($item['copy'] ?? false) ? ' (copy)' : '');
                 $targets = array_map(fn (string $target) => $game->describeTarget($target), $item['targets']);
                 $lines[] = ($index + 1).'. **'.$name.'**'.($item['x'] > 0 ? " (X = {$item['x']})" : '').($targets === [] ? '' : ' → '.implode(', ', $targets))." · {$names[$item['controller']]}";
             }
@@ -850,10 +850,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
             case 'trigger':
                 $trigger = $game->triggerAwaitingTargets();
                 $slot = count((array) ($choice['trigger'] ?? []));
-                $kind = $trigger['kinds'][$slot] ?? $trigger['kinds'][0];
-                $message->addComponent(self::targetSelect($id('trig'), $game, $seat, $game->targetOptions($seat, $kind, null, $trigger['source']), 'Choose a target for '.$trigger['label'], $slot, count($trigger['kinds'])));
+                $message->addComponent(self::targetSelect($id('trig'), $game, $seat, $game->awaitedTargets()[$slot] ?? [], 'Choose a target for '.$trigger['label'], $slot, count($trigger['kinds'])));
                 if ($slot > 0) {
                     $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('cancel'))->setLabel('Start over')));
+                } elseif (isset($trigger['keep'])) {
+                    $message->addComponent(ActionRow::new()->addComponent(Button::new(Button::STYLE_SECONDARY, $id('keeptargets'))->setLabel(count($trigger['keep']) > 1 ? 'Keep the targets' : 'Keep the target')));
                 }
                 break;
 
@@ -1009,7 +1010,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $game->choiceAwaiting()['may'] ?? false => 'You may discard a card'.(($game->choiceAwaiting()['draw'] ?? 0) > 0 ? ' to draw '.$game->choiceAwaiting()['draw'] : '').'.',
                 default => 'Choose '.$game->discardCount().' card'.($game->discardCount() === 1 ? '' : 's').' to '.(($game->choiceAwaiting()['exile'] ?? false) ? 'exile' : 'discard').'.',
             },
-            'trigger' => 'Choose targets for **'.$game->triggerAwaitingTargets()['label'].'**, which just triggered: '.$game->triggerAwaitingTargets()['text'],
+            'trigger' => isset($game->triggerAwaitingTargets()['options'])
+                ? (isset($game->triggerAwaitingTargets()['keep']) ? 'You may choose new targets for **' : 'Change the target of **').$game->triggerAwaitingTargets()['label'].'**.'
+                : 'Choose targets for **'.$game->triggerAwaitingTargets()['label'].'**, which just triggered: '.$game->triggerAwaitingTargets()['text'],
             'scry', 'surveil' => ucfirst($decision).' '.count($game->choiceAwaiting()['cards']).": from the top of your library, these are\n"
                 .implode("\n", array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), $game->choiceAwaiting()['cards']))
                 ."\nChoose any to put ".($decision === 'scry' ? 'on the bottom' : 'into your graveyard').', or keep them all on top.',

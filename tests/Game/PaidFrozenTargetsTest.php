@@ -213,7 +213,7 @@ final class PaidFrozenTargetsTest extends GameTestCase
         $this->assertSame($pending['nextStackId'], $original['id']);
         $this->assertSame($original['id'] + 1, $copy['id']);
         $this->assertSame($growth, $original['object']);
-        $this->assertSame($growth, $copy['object']);
+        $this->assertNotSame($growth, $copy['object'], 'The copy is a spell of its own, not the card.');
         $this->assertSame([$pin], $original['targets']);
         $this->assertSame($original['targets'], $copy['targets']);
         $this->assertSame(1, $this->game->players[0]->expended);

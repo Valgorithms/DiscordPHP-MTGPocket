@@ -80,6 +80,7 @@ final class EffectTable
 
         // {@see SpellEffects}
         'copy_spell' => 'effectCopySpell',
+        'retarget' => 'effectRetarget',
         'counter' => 'effectCounter',
         'cascade' => 'effectCascade',
         'discover' => 'effectDiscover',

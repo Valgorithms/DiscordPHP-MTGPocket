@@ -70,6 +70,7 @@ trait HappeningText
         ['becomes tapped', 'one:tapped'],
         ['becomes untapped', 'one:untapped'],
         ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls)?', 'one:targeted'],
+        ['has an ability activated', 'one:activated'],
         ['is turned face up', 'one:shown'],
         ['transforms', 'one:turned'],
         ['transforms into (?:CARDNAME|an? (?<kind>.+))', 'one:turned'],
@@ -81,7 +82,9 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that\'s both) [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that\'s both) [^,]+?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        // What the rows above leave open, as a target on the stack is described; see StackText.
+        ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
         ['draw a card', 'did:drew'],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
@@ -98,6 +101,7 @@ trait HappeningText
         ['activate CARDNAME\'s (?<how>exhaust|boast) ability', 'one:activated', ['is' => 'self']],
         ['activate an ability(?: of an? (?<kind>.+?))?(?<how> that isn\'t a mana ability)', 'one:activated'],
         ['activate an ability of an? (?<kind>.+)', 'one:activated'],
+        ['activate an? (?<stack>(?:.+ )?ability(?: .+)?)', 'one:activated'],
         ['attack with (?<crowd>.+)', 'did:attacked'],
         ['attack a player(?: or planeswalker)? with (?<crowd>.+)', 'did:attacked'],
         ['become the target of (?<what>a spell or ability|a spell|an ability)(?<whose> you control| an opponent controls)?', 'did:targeted'],
@@ -137,7 +141,7 @@ trait HappeningText
      */
     private static function happening(string $line, array &$result): bool
     {
-        $line = (string) preg_replace(self::FLAVOR, '', $line);
+        $line = (string) preg_replace([self::FLAVOR, "/, if it isn't a mana ability,/", '/, if that spell (targets only [^,]+),/', '/an ability of ((?:equipped|enchanted) \w+) is activated/'], ['', " that isn't a mana ability,", ' that $1,', '$1 has an ability activated'], $line);
         if (! self::$telling || ! preg_match('/^When(?:ever)? /', $line, $m)) {
             return false;
         }
@@ -168,6 +172,14 @@ trait HappeningText
             return false;
         }
         unset($extra['either']);
+        // A spell is not a permanent yet, and becomes a new object as it enters.
+        if ($event === 'one:cast' && preg_match('/^(?:it|that spell) becomes\b/', $does)) {
+            return false;
+        }
+        // `Whenever a player casts an instant or sorcery spell, that player copies it.`: who copies it is part of that; see StackText.
+        if (in_array($event, ['one:cast', 'one:activated'], true) && preg_match('/^(?:that player|each other player) copies (?:it|that spell|that ability)\b/', $does)) {
+            return self::triggerBody($line, $event, $does, $extra, $result);
+        }
         // `each other player`, `each other creature`: other than one this does not say.
         if (preg_match('/\beach other\b/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
             return false;
@@ -408,6 +420,9 @@ trait HappeningText
                     continue;
                 }
                 $more['kind'] = $kind;
+            }
+            if (($m['stack'] ?? '') !== '' && ($more['stack'] = self::onStack($m['stack'])) === null) {
+                continue;
             }
             if (($m['object'] ?? '') !== '') {
                 if (($object = self::toWhom($m['object'])) === null || ! str_starts_with($object['to'], '{')) {

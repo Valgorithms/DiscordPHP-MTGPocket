@@ -25,8 +25,7 @@ final class WardExecutionIdentityTest extends GameTestCase
     {
         $card = ['name' => 'Ward Identity Unit Fixture', 'type' => $type, 'power' => '2', 'toughness' => '5', 'text' => $text, 'manaCost' => $mana];
         $definition = new CardDefinition($card);
-        $expectedUnread = str_contains($text, "Ward {1}\nWhenever") ? ['Whenever CARDNAME becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {2}.'] : [];
-        $this->assertSame($expectedUnread, $definition->unsupported);
+        $this->assertSame([], $definition->unsupported);
 
         return $this->game->addCard($seat, $card, $zone)->id;
     }
@@ -132,6 +131,7 @@ final class WardExecutionIdentityTest extends GameTestCase
         (new \ReflectionMethod(Game::class, 'putOntoBattlefield'))->invoke($this->game, $object, 1);
         $copy = (new \ReflectionMethod(Game::class, 'copySpell'))->invoke($this->game, $entry, 0, 'stale Ward copy probe');
         (new \ReflectionMethod(Game::class, 'settle'))->invoke($this->game);
+        $this->keepTargets();
         $this->assertCount(3, $this->game->stack);
         $this->assertSame($entry['targets'], $copy['targets']);
         $this->assertSame(2, $this->saved()['wardExecution']['nextEventId'], 'No event is published for a stale reference to the old target.');
@@ -181,6 +181,7 @@ final class WardExecutionIdentityTest extends GameTestCase
         if ($copy) {
             $copied = (new \ReflectionMethod(Game::class, 'copySpell'))->invoke($this->game, $entry, 0, 'Ward identity probe');
             (new \ReflectionMethod(Game::class, 'settle'))->invoke($this->game);
+            $this->keepTargets();
             $this->assertTrue($copied['uncounterable']);
         }
         $this->game = Game::fromArray($this->saved());
@@ -198,6 +199,7 @@ final class WardExecutionIdentityTest extends GameTestCase
         [$ward, $spell, $entry] = $this->setupSpell();
         $copy = (new \ReflectionMethod(Game::class, 'copySpell'))->invoke($this->game, $entry, 0, 'Ward identity probe');
         (new \ReflectionMethod(Game::class, 'settle'))->invoke($this->game);
+        $this->keepTargets();
         $this->resolveOne();
         $this->assertSame($copy['id'], $this->game->choiceAwaiting()['offending']['id']);
         $this->decline();

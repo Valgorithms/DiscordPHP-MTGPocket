@@ -242,6 +242,14 @@ Equip {1}", 'colors' => []],
         $this->game->pass($this->game->priority);
     }
 
+    /** Keeps the targets of every copy whose player may choose new ones. */
+    protected function keepTargets(): void
+    {
+        while (($asked = $this->game->triggerAwaitingTargets()) !== null && isset($asked['keep'])) {
+            $this->game->keepTargets($asked['controller']);
+        }
+    }
+
     /**
      * The game as it would be written to storage and read back.
      *

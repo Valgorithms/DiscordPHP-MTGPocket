@@ -69,6 +69,7 @@ final class TextParser
     use SearchText;
     use PlayText;
     use ExileText;
+    use StackText;
     use TopText;
     use TokenText;
     use TriggerText;
@@ -3658,10 +3659,6 @@ final class TextParser
         if (preg_match('/^If you cast CARDNAME during your main phase, (.+)$/', $sentence, $m) && ($then = self::sentenceEffects($m[1])) !== null) {
             return array_map(fn (array $effect) => $effect + ['ifCondition' => 'main_phase'], $then);
         }
-        // `Whenever you cast an instant or sorcery spell, copy that spell.`: the spell that triggered it; see Game::trigger().
-        if (preg_match('/^copy that spell$/i', $sentence)) {
-            return [['type' => 'copy_spell', 'thatSpell' => true]];
-        }
         // `For each creature you control, put a +1/+1 counter on it.`: as `Put a +1/+1 counter on each creature you control.`
         if (preg_match('/^for each (other )?creature you control, put (\w+) \+1\/\+1 counters? on (?:it|that creature)$/i', $sentence, $m)) {
             return self::sentenceEffects("Put {$m[2]} +1/+1 counter".($m[2] === 'a' ? '' : 's')." on each {$m[1]}creature you control");
@@ -3985,7 +3982,7 @@ final class TextParser
 
             return true;
         }
-        if ($effects[$last]['type'] === 'copy_spell' && $sentence === 'You may choose new targets for the copy') {
+        if (self::aboutStackCopy($sentence, $effects)) {
             return true;
         }
         // "Destroy target creature. Its controller loses 2 life.", "… Its controller draws a card.", also after a permanent or a spell.
@@ -4899,9 +4896,9 @@ final class TextParser
         if (preg_match('/^empower jace (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
             return ['type' => 'empower', 'amount' => $n];
         }
-        // `Copy target instant or sorcery spell. You may choose new targets for the copy.`: the copy keeps its targets.
-        if (preg_match("/^copy ({$targets})$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? null, ['instant_sorcery_spell', 'instant_sorcery_spell_yours'], true)) {
-            return ['type' => 'copy_spell', 'target' => self::TARGETS[strtolower($m[1])]];
+        // `Copy target instant or sorcery spell.`, `Counter target activated ability.`; see StackText.
+        if (($done = self::copiesForEach($s) ?? self::doneOnStack($s)) !== null) {
+            return $done;
         }
         // Clash (rule 701.23); `If you win, …` follows (see TextParser::modifies()).
         if (preg_match('/^clash with an opponent$/i', $s)) {
