@@ -472,6 +472,8 @@ final class TextParser
         }
         $classLevel = 1;
         $said = [];
+        // A flip card that comes back `flipped`, and `that graveyard` of the only opponent.
+        $lines = preg_replace(['/\b(return it to the battlefield) flipped\b/', '/(?<=from an opponent\'s graveyard\. If )no cards are in that graveyard/'], ["$1 transformed under its owner's control", "there are no cards in your opponents' graveyards"], $lines);
         // `Kicker {G} and/or {1}{U}`: read as one kicker paying both, so either kicker's `if it was kicked with its {G} kicker` happens.
         foreach ($lines as $index => $line) {
             if (preg_match('/^Kicker '.self::COST.' and\/or '.self::COST.'$/', $line, $both)) {
@@ -1675,7 +1677,11 @@ final class TextParser
         }
         // `Zurgo Bellstriker`: "Zurgo can't block …", and `Captain Kathryn Janeway`: "Captain Janeway enters", are about itself.
         $words = explode(' ', $face);
-        if ($card->isLegendary() && count($words) > 1) {
+        // `Jaraku the Interloper`: "Remove a ki counter from Jaraku".
+        if ($card->isLegendary() && in_array($words[1] ?? '', ['the', 'of'], true) && ! in_array($words[0], $card->subtypes, true)
+            && ! preg_match('/\b'.preg_quote($words[0], '/').' (?:the|of) /', str_replace($face, '', $card->text))) {
+            $names[] = $words[0];
+        } elseif ($card->isLegendary() && count($words) > 1) {
             $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was|entered";
             foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
                 if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
@@ -5252,6 +5258,10 @@ final class TextParser
         }
         if (preg_match('/^transform CARDNAME$/i', $s)) {
             return ['type' => 'transform', 'self' => true];
+        }
+        // Rule 710: what a flip card turns into is its back here.
+        if (preg_match('/^flip (?:CARDNAME|it)$/i', $s)) {
+            return ['type' => 'transform', 'self' => true, 'flip' => true];
         }
         // A preparation card's later way to become prepared again; see CardDefinition::$prepare.
         if (preg_match('/^(?:CARDNAME|it) becomes prepared$/i', $s)) {

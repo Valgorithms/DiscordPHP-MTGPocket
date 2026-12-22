@@ -532,8 +532,11 @@ final class CardDefinition
         $this->equipment = $parsed['equipment'];
         $this->triggered = $parsed['triggered'];
         // Transforming changes characteristics, not whether this object is a token.
-        $this->back = is_array($card['back'] ?? null) ? new CardDefinition(['uuid' => $this->key, 'token' => $this->isToken()] + $card['back']) : null;
-        $this->faces = array_map(self::of(...), $doors) + ((($card['layout'] ?? null) === 'modal_dfc' || $this->isBattle()) && $this->back !== null ? ['back' => $this->back] : []);
+        $this->back = is_array($card['back'] ?? null) ? new CardDefinition(['uuid' => $this->key, 'token' => $this->isToken()]
+            // A flipped permanent has the color and mana cost it had (rule 710.1c).
+            + (($card['layout'] ?? null) === 'flip' ? array_intersect_key($card, ['manaCost' => true, 'colors' => true, 'manaValue' => true]) : []) + $card['back']) : null;
+        $this->faces = array_map(self::of(...), $doors) + ((($card['layout'] ?? null) === 'modal_dfc' || $this->isBattle()) && $this->back !== null ? ['back' => $this->back] : [])
+            + array_filter(['adventure' => $this->besides($card, 'adventure'), 'aftermath' => $this->besides($card, 'aftermath')]);
         $this->prepare = is_array($card['prepare'] ?? null) ? new CardDefinition(['uuid' => $this->key.'-prepare'] + $card['prepare']) : null;
         $activated = $parsed['activated'];
         $prepareUnsupported = [];
@@ -551,7 +554,28 @@ final class CardDefinition
             }
         }
         $this->activated = $activated;
-        $this->unsupported = [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->prepare?->unsupported ?? [])];
+        $this->unsupported = [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->prepare?->unsupported ?? []),
+            ...($this->faces['adventure'] ?? null)?->unsupported ?? [], ...($this->faces['aftermath'] ?? null)?->unsupported ?? []];
+    }
+
+    /**
+     * The Adventure or Omen of a card, or the half of one with aftermath, which has flashback for its own cost.
+     *
+     * @param array  $card
+     * @param string $what
+     *
+     * @return CardDefinition|null
+     */
+    private function besides(array $card, string $what): ?CardDefinition
+    {
+        if (! is_array($half = $card[$what] ?? null)) {
+            return null;
+        }
+        if ($what === 'aftermath') {
+            $half['text'] = preg_replace('/^Aftermath\b.*$/m', "Flashback {$half['manaCost']}", (string) ($half['text'] ?? ''), 1);
+        }
+
+        return new CardDefinition(['uuid' => "{$this->key}-{$what}"] + $half);
     }
 
     /**

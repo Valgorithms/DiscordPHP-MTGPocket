@@ -48,13 +48,6 @@ class CardPoolImporter
     public const array RULES_COLUMNS = ['manaCost', 'types', 'supertypes', 'subtypes', 'power', 'toughness', 'loyalty', 'defense', 'text', 'keywords', 'layout', 'colorIdentity'];
 
     /**
-     * Layouts whose back face is kept with the card.
-     *
-     * @var string[]
-     */
-    public const array DOUBLE_FACED = ['transform', 'modal_dfc'];
-
-    /**
      * @param Database $database An open MTGJSON build (wait for `ready()` first).
      */
     public function __construct(protected Database $database)
@@ -163,17 +156,10 @@ class CardPoolImporter
             if (in_array('manaCost', $rules, true)) {
                 $card['manaCost'] ??= null;
             }
-            // A transforming or modal double-faced card keeps its back face (rules 712).
-            if (in_array($row['layout'] ?? null, self::DOUBLE_FACED, true) && isset($backs[$row['name']])) {
-                $card['back'] = $backs[$row['name']];
-            }
-            // A preparation card's spell (`This creature enters prepared.`): never cast itself, but copied while it is prepared.
-            if (($row['layout'] ?? null) === 'prepare' && isset($backs[$row['name']])) {
-                $card['prepare'] = $backs[$row['name']];
-            }
-            // A split card's right half (rule 709): either half can be cast, or both with fuse.
-            if (($row['layout'] ?? null) === 'split' && isset($backs[$row['name']])) {
-                $card['split'] = $backs[$row['name']];
+            // The other face, for what the card can become or be cast as.
+            $second = AtomicCards::SECOND[$row['layout'] ?? ''] ?? null;
+            if ($second !== null && isset($backs[$row['name']])) {
+                $card[$second] = $backs[$row['name']];
             }
             $pool->add($card);
         }
@@ -182,7 +168,7 @@ class CardPoolImporter
     }
 
     /**
-     * The back faces of a set's double-faced cards, by the card's full name
+     * The second faces of a set's cards (see {@see AtomicCards::SECOND}), by the card's full name
      * (`Front // Back`), each named for its own face.
      *
      * @param string   $setCode
@@ -205,7 +191,7 @@ class CardPoolImporter
         $backs = [];
         foreach ($rows as $row) {
             $row = $this->database->decode('cards', $row);
-            if (isset($backs[$row['name']]) || ! in_array($row['layout'] ?? null, [...self::DOUBLE_FACED, 'prepare', 'split'], true)) {
+            if (isset($backs[$row['name']]) || ! isset(AtomicCards::SECOND[$row['layout'] ?? ''])) {
                 continue;
             }
             $back = [

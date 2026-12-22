@@ -430,7 +430,8 @@ final class Selector
             'colorless' => $card->colors === [],
             'multicolored' => count($card->colors) > 1,
             'monocolored' => count($card->colors) === 1,
-            'adventure' => ($card->card['layout'] ?? null) === 'adventure',
+            // Not an Omen, which is made in the same way.
+            'adventure' => ($card->card['layout'] ?? null) === 'adventure' && ! in_array('Omen', $card->faces['adventure']->subtypes ?? [], true),
             'hues' => count($card->colors) === (int) $value,
             'bulky' => $card->isCreature() && (int) $card->toughness > (int) $card->power,
             'square' => $card->isCreature() && (int) $card->toughness === (int) $card->power,

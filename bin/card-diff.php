@@ -66,9 +66,9 @@ if ($argc < 3 || $argc > 4 || ! is_file($argv[1])) {
 }
 [, $source, $snapshot] = $argv;
 
-// Decoding the build takes longer than reading the cards, so the cards are kept beside it.
+// Decoding the build takes longer than reading the cards, so the cards are kept beside it, until what is taken of them changes.
 $cards = $source.'.cards.jsonl';
-if (! is_file($cards) || filemtime($cards) < filemtime($source)) {
+if (! is_file($cards) || filemtime($cards) < max(filemtime($source), filemtime(__DIR__.'/../src/MTGPocket/Cards/AtomicCards.php'))) {
     $build = json_decode(file_get_contents((str_ends_with($source, '.gz') ? 'compress.zlib://' : '').$source), true, flags: JSON_THROW_ON_ERROR)['data'];
     $out = fopen($cards.'.new', 'w');
     foreach ($build as $name => $faces) {

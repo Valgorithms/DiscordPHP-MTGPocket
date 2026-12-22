@@ -384,6 +384,9 @@ trait SearchText
         if (preg_match('/^(.+ cards?) with ([a-z ]+(?:, [a-z ]+)+,? or [a-z ]+)$/', $words, $m)) {
             [$words, $terms[]] = [$m[1], 'kw:'.implode('|kw:', preg_split('/,? or |, /', $m[2]))];
         }
+        if (preg_match('/^((?:.+ )?cards?) that ha(?:s|ve) an Adventure$/', $words, $m)) {
+            [$words, $terms[]] = [$m[1], 'adventure'];
+        }
         $words = (string) preg_replace('/\bnonlegendary /', '', $words, -1, $common);
         if ($common > 0) {
             $terms[] = 'not:legendary';

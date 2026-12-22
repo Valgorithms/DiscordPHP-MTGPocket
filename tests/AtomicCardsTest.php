@@ -32,6 +32,15 @@ final class AtomicCardsTest extends TestCase
         $this->assertSame([['vigilance'], 'Night Fixture', ['flying'], []], [$definition->keywords, $definition->back?->name, $definition->back?->keywords, $definition->unsupported]);
     }
 
+    public function testTheOtherHalfOfEachLayoutIsKept(): void
+    {
+        $face = ['type' => 'Creature — Human', 'types' => ['Creature'], 'subtypes' => ['Human'], 'manaCost' => '{W}', 'power' => '1', 'toughness' => '1', 'text' => 'Vigilance'];
+        $other = ['faceName' => 'Other Half', 'text' => 'Draw a card.', 'type' => 'Sorcery', 'types' => ['Sorcery'], 'manaCost' => '{U}'];
+        foreach (['adventure' => 'adventure', 'aftermath' => 'aftermath', 'flip' => 'back', 'split' => 'split'] as $layout => $where) {
+            $this->assertSame('Other Half', AtomicCards::card('First Half // Other Half', [['layout' => $layout] + $face, $other])[$where]['name'] ?? null, $layout);
+        }
+    }
+
     public function testOneFaceHasNoOther(): void
     {
         $card = AtomicCards::card('Plain Fixture', [['layout' => 'normal', 'type' => 'Instant', 'types' => ['Instant'], 'text' => 'Draw a card.']]);

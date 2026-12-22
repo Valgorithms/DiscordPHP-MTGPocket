@@ -103,9 +103,13 @@ trait TopText
      */
     private static function graveyardWords(string $sentence, string $before = ''): string
     {
-        $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
+        $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of|all) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
         $where = '(?:from (?<whose>your|a) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way))';
         if (! preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?(?:you )?(?:return|put) {$what} {$where} (?:to|onto|into|on) (?<to>.+)$/is", $sentence, $m)) {
+            return $sentence;
+        }
+        if (($m['milled'] ?? '') === '' && stripos($m['what'], 'all ') === 0) {
+            // Read as one effect on all of them; see GraveyardText.
             return $sentence;
         }
         // Whatever is in the graveyard of someone else is theirs, but on the battlefield.
@@ -117,7 +121,7 @@ trait TopText
         }
         $to = preg_match('/^(?:your hand|the battlefield)\b/', $m['to'], $goes) ? ($goes[0] === 'your hand' ? 'into ' : 'onto ').$m['to'] : (str_starts_with($m['to'], 'top') || str_starts_with($m['to'], 'the') ? "on {$m['to']}" : null);
 
-        return $to === null ? $sentence : $m['start'].'look at '.(($m['milled'] ?? '') === '' ? (stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '')."{$m['whose']} graveyard" : 'the milled cards').'. '.($m['may'] === '' ? 'Put' : 'You may put')." ".preg_replace('/^another /', 'a ', $m['what'])." from among them {$to}";
+        return $to === null ? $sentence : ($m['start'] === 'Then ' ? '' : $m['start']).'look at '.(($m['milled'] ?? '') === '' ? (stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '')."{$m['whose']} graveyard" : 'the milled cards').'. '.($m['may'] === '' ? 'Put' : 'You may put')." ".preg_replace('/^another /', 'a ', $m['what'])." from among them {$to}";
     }
 
     /**
@@ -328,7 +332,7 @@ trait TopText
                 unset($what['least']);
                 $act = $to + $what + ($m[1] !== '' || str_contains($m[4], 'up to ') || $what['slots'][0]['count'] === 'any' ? ['may' => true] : []) + (strtolower($m[2]) === 'reveal' ? ['reveal' => true] : [])
                     + ($m[3] === '' ? [] : ['random' => true]);
-            } elseif (preg_match("/^puts? all ([^.]+?cards?) {$among}( with (?:mana value|power|toughness) .+?)? ({$place})(?=\$|[.,] | and )/i", $then, $m)) {
+            } elseif (preg_match("/^puts? all ([^.]+?cards?|cards that have an Adventure) {$among}( with (?:mana value|power|toughness) .+?)? ({$place})(?=\$|[.,] | and )/i", $then, $m)) {
                 $kind = $m[1] === 'cards' && $m[2] === '' ? ['filter' => 'any'] : self::searchedCard($m[1].$m[2]);
                 if ($kind === null || isset($kind['same']) || ($to = self::topPlace($m[3])) === null) {
                     return null;
