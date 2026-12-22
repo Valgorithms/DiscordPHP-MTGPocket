@@ -1550,10 +1550,13 @@ final class TextParser
 
             return in_array(null, $kinds, true) ? $m[0] : "{$m[1]} all ".implode(', ', $kinds)." {$m[2]}{$m[3]}";
         }, $text);
-        $text = (string) preg_replace('/^(Until end of turn, target [^.]+? gets [^ ]+ and gains [\w ]+), and all creatures able to block it this turn do so\b/m', '$1 and all creatures able to block it do so', $text);
+        $text = (string) preg_replace('/^(Until end of turn, target [^.]+? gets [^ ]+ and gains [\w ]+?)(?:, and all creatures able to block it this turn| and has all creatures able to block it) do so\b/m', '$1 and all creatures able to block it do so', $text);
+        $text = (string) preg_replace('/^All creatures able to block CARDNAME or enchanted creature do so\./m', "All creatures able to block CARDNAME do so.\nEnchanted creature has all creatures able to block it do so.", $text);
+        // `Return all creatures blocking or blocked by target creature to their owners' hands.`: that one is chosen first.
+        $text = (string) preg_replace('/^(\w+ (?:all|each) creatures? (?:blocking or blocked by|blocking|blocked by) )(target (?:[\w-]+ )*?creature)\b([^.]*\.)$/m', 'Choose $2. $1that creature$3', $text);
         // Lure: `All creatures able to block target creature this turn do so.`: something that creature has; see Game::declareBlockers().
         $text = (string) preg_replace([
-            '/\b[Aa]ll creatures able to block (target creature|that creature|it) this turn do so\b/',
+            '/\b[Aa]ll creatures able to block (target creature|that creature|it|CARDNAME) this turn do so\b/',
             '/^All creatures able to block e(nchanted|quipped) creature do so\b/m',
             '/\ball creatures able to block (enchanted|equipped) creature do so\b/',
             '/(?<=[Cc]reature gets |it gets )([^.,]+),? and all creatures able to block it do so\b/',
@@ -4459,8 +4462,8 @@ final class TextParser
             && ! (isset($first['target']) && ($second['selfFight'] ?? false))) {
             return [$first, $second];
         }
-        // Two whole effects joined by "and": "untap CARDNAME and put a +1/+1 counter on CARDNAME".
-        $parts = explode(' and ', $sentence);
+        // Two whole effects joined by "and": "untap CARDNAME and put a +1/+1 counter on CARDNAME". `You may A and B` is one choice.
+        $parts = preg_match('/^you may (?!.* and you may )/i', $sentence) ? [$sentence] : explode(' and ', $sentence);
         for ($i = 1; $i < count($parts); $i++) {
             $first = self::effect(implode(' and ', array_slice($parts, 0, $i)));
             $second = $first === null ? null : self::effect(implode(' and ', array_slice($parts, $i)));
@@ -4485,7 +4488,8 @@ final class TextParser
      */
     private static function joinedEffects(string $sentence): ?array
     {
-        preg_match_all('/, then |,? and /', $sentence, $found, PREG_OFFSET_CAPTURE);
+        // `You may A and B` is one choice; see optionalSentence().
+        preg_match_all(preg_match('/^you may (?!.* and you may )/i', $sentence) ? '/, then /' : '/, then |,? and /', $sentence, $found, PREG_OFFSET_CAPTURE);
         foreach ($found[0] as [$joint, $at]) {
             $second = substr($sentence, $at + strlen($joint));
             if (preg_match('/\b(?:it|its|they|them|their|that|those|this way)\b/', $second) || ($then = self::sentenceEffects($second)) === null
@@ -5120,7 +5124,7 @@ final class TextParser
         $effects = str_contains($said, 'times resolved @') ? [['type' => 'counted', 'deed' => 'resolved @'], ...$ability['effects']] : $ability['effects'];
         $key = (string) crc32($ability['text']);
         array_walk_recursive($effects, function (mixed &$value) use ($key): void {
-            $value = is_string($value) ? (string) preg_replace('/\b(resolved|once) @/', "$1 {$key}", $value) : $value;
+            $value = is_string($value) ? (string) preg_replace('/\b(resolved|once|activated) @/', "$1 {$key}", $value) : $value;
         });
 
         return ['effects' => $effects] + $ability;
@@ -5593,11 +5597,6 @@ final class TextParser
         if (preg_match("/^({$targets}) can't block CARDNAME this turn$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])], self::CREATURE_KINDS, true)) {
             return ['type' => 'cant_block_source', 'target' => self::TARGETS[strtolower($m[1])]];
         }
-        // Vortex Elemental: `Target creature blocks CARDNAME this turn if able.`
-        $s = (string) preg_replace('/^you may have (target creature) block CARDNAME /', 'up to one $1 blocks CARDNAME ', $s);
-        if (preg_match("/^(up to one )?({$targets}) blocks CARDNAME this (?:turn|combat) if able$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[2])], self::CREATURE_KINDS, true)) {
-            return ['type' => 'must_block_source', 'target' => ($m[1] !== '' ? '?' : '').self::TARGETS[strtolower($m[2])]];
-        }
         // "Target creature can't block this turn": a restriction until end of turn.
         if (preg_match("/^({$targets}|CARDNAME|{$group}) (can't block|can't be blocked) this turn$/i", $s, $m)) {
             $restriction = [strtolower($m[2])];
@@ -5632,17 +5631,9 @@ final class TextParser
         if (preg_match('/^(?:CARDNAME|it) gets \+(\d+)\/\+(\d+) until end of turn for each other attacking ([A-Z][a-z]+|creature)$/', $s, $m) && ($type = $m[3] === 'creature' ? 'creature' : self::subtypeOf($m[3])) !== null) {
             return ['type' => 'pump', 'power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => [], 'self' => true, 'perAttacking' => $type];
         }
-        // `Whenever CARDNAME becomes blocked, it deals 2 damage to each creature blocking it.`
-        if (preg_match('/^(?:CARDNAME|it) deals (\w+) damage to each creature blocking it$/', $s, $m) && is_int($n = self::amount($m[1]))) {
-            return ['type' => 'damage', 'amount' => $n, 'each' => 'blocking_self'];
-        }
         // `Whenever CARDNAME attacks, it gets +1/+0 until end of turn for each Aura and Equipment attached to it.`
         if (preg_match('/^(?:CARDNAME|it) gets \+(\d+)\/\+(\d+) until end of turn for each (Aura|Equipment|Aura and Equipment) attached to it$/', $s, $m)) {
             return ['type' => 'pump', 'power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => [], 'self' => true, 'perAttached' => str_replace(' and ', '|', $m[3])];
-        }
-        // `Whenever CARDNAME becomes blocked, it gets +1/+1 until end of turn for each creature blocking it.`
-        if (preg_match('/^(?:CARDNAME|it) gets \+(\d+)\/\+(\d+) until end of turn for each creature blocking it$/', $s, $m)) {
-            return ['type' => 'pump', 'power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => [], 'self' => true, 'perBlocking' => true];
         }
         // Drifter il-Dal: `At the beginning of your upkeep, sacrifice CARDNAME unless you pay {U}.`
         if (preg_match('/^sacrifice (?:CARDNAME|it) unless you pay ((?:\{[0-9WUBRGC]\})+)$/i', $s, $m)) {

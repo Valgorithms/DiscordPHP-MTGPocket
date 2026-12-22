@@ -153,6 +153,8 @@ trait Counters
         }
         $this->happens('countered', $by, $object);
         $this->happens("countered:{$kind}", $by, $object);
+        $this->happens('got', $object->controller, $object);
+        $this->happens("got:{$kind}", $object->controller, $object);
         [$before, $this->countersPut] = [$this->countersPut, [$kind, $by]];
         $amount = $this->eventAmount;
         $this->eventAmount = $n;

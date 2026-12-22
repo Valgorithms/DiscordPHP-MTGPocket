@@ -37,7 +37,19 @@ trait PermanentEffects
     private function effectMustBlockSource(EffectContext $fx): void
     {
         if ($fx->affected !== null) {
-            $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ["blocks o{$fx->source->id} if able"]];
+            // `Another target creature blocks it this turn if able.`: the one before; see FightText.
+            $whom = array_key_exists('with', $fx->effect) ? explode(':', (string) $fx->effect['with'])[1] ?? null : $fx->source->id;
+            if ($whom !== null) {
+                $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ["blocks o{$whom} if able"]];
+            }
+        }
+    }
+
+    /** `leave_combat`: it stops attacking or blocking (rule 506.4). */
+    private function effectLeaveCombat(EffectContext $fx): void
+    {
+        if ($fx->affected !== null) {
+            $this->removeFromCombat($fx->affected);
         }
     }
 
@@ -53,11 +65,6 @@ trait PermanentEffects
         // `… for each Aura and Equipment attached to it.`, counted as it resolves.
         if (isset($fx->effect['perAttached'])) {
             $times = count(array_filter($this->attachments($fx->source), fn (GameObject $o) => array_intersect(explode('|', $fx->effect['perAttached']), $o->definition()->subtypes) !== []));
-            $fx->effect = ['power' => $fx->effect['power'] * $times, 'toughness' => $fx->effect['toughness'] * $times] + $fx->effect;
-        }
-        // `… for each creature blocking it.`
-        if ($fx->effect['perBlocking'] ?? false) {
-            $times = count(array_keys($this->blockers, $fx->source->id, true));
             $fx->effect = ['power' => $fx->effect['power'] * $times, 'toughness' => $fx->effect['toughness'] * $times] + $fx->effect;
         }
         if (isset($fx->effect['xPump'])) {

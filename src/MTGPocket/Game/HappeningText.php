@@ -249,7 +249,7 @@ trait HappeningText
             return false;
         }
         // `Whenever an opponent draws a card, they lose 1 life.`
-        $does = (string) preg_replace(['/^they (lose|discard|mill|sacrifice|draw|gain)\b/', "/\\bthat opponent\\b/"], ['that player $1s', 'that player'], $does);
+        $does = (string) preg_replace(['/^((?:if [^,]+, )?)they (lose|discard|mill|sacrifice|draw|gain|return)\b/', "/\\bthat opponent\\b/"], ['$1that player $2s', 'that player'], $does);
         // An Aura put onto what the event is about, not onto this one, is not read yet.
         if (($extra['is'] ?? null) !== 'self' && str_contains($does, ' attached to it')) {
             return false;
@@ -284,6 +284,7 @@ trait HappeningText
         }
         // Two players: when only an opponent can be meant, any wording about one serves.
         if ($told === 'opp') {
+            $does = (string) preg_replace('/^if that player /', 'if an opponent ', $does);
             $does = (string) preg_replace(
                 ['/\btarget ([^.]*?) that player controls\b/', '/\bthat player controls\b/', '/\bthat player\'s\b/', '/\bthat player\b/'],
                 ['target $1 an opponent controls', 'an opponent controls', 'an opponent\'s', 'each opponent'],

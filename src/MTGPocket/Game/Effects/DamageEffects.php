@@ -58,7 +58,6 @@ trait DamageEffects
                 $this->selected($each === 'creature_other' ? ['and', ['creature', 'other']] : Selector::kind($each), $fx->controller, $dealer),
             ),
             // `… deals 2 damage to each creature blocking it.`
-            'blocking_self' => array_map(fn (int $id) => "o:{$id}", array_values(array_filter(array_keys($this->blockers, $fx->source->id, true), fn (int $id) => ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD))),
             'itself' => [],
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.
             'that' => ($that = $this->objects[(int) ($fx->effect['that'] ?? -1)] ?? null) !== null && $that->zone === GameObject::BATTLEFIELD ? ["o:{$that->id}"] : [],

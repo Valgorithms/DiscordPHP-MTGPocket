@@ -51,6 +51,41 @@ trait Combat
     }
 
     /**
+     * The creatures that block another, or that it blocks: now, or at any time this combat or this turn.
+     *
+     * @param int    $id
+     * @param string $how  `blocking` it, `attacking` and blocked by it, or `either`.
+     * @param string $when `now`, `combat` or `turn`.
+     *
+     * @return int[]
+     */
+    private function foes(int $id, string $how, string $when): array
+    {
+        $foes = [];
+        // Once it has left, what blocked it still does.
+        $now = $when === 'now' && ($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD;
+        if ($now) {
+            foreach ($this->blockers as $blocker => $attacker) {
+                $blocks = [$attacker, ...$this->extraBlocks[$blocker] ?? []];
+                $foes = [...$foes, ...$how !== 'attacking' && in_array($id, $blocks, true) ? [$blocker] : [], ...$how !== 'blocking' && $blocker === $id ? $blocks : []];
+            }
+
+            return $foes;
+        }
+        foreach ($this->happened as [$what, , $one]) {
+            if ($what === 'combat' && $when !== 'turn') {
+                $foes = [];
+            } elseif ($what === 'left') {
+                $foes = array_diff($foes, [$one]);
+            } elseif ($what === "blocker of {$id}" && $how !== 'attacking' || $what === "blocked by {$id}" && $how !== 'blocking') {
+                $foes[] = $one;
+            }
+        }
+
+        return array_values(array_unique($foes));
+    }
+
+    /**
      * Whether a player can pay for attacking or blocking with these creatures.
      *
      * @param int    $seat

@@ -144,6 +144,7 @@ final class EffectTable
         // {@see PermanentEffects}
         'cant_block_source' => 'effectCantBlockSource',
         'must_block_source' => 'effectMustBlockSource',
+        'leave_combat' => 'effectLeaveCombat',
         'pump' => 'effectPump',
         'base_pt' => 'effectPump',
         'choose_word' => 'effectChooseWord',
