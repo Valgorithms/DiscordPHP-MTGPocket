@@ -70,7 +70,23 @@ trait CommandZone
     {
         $left = $this->players[$seat]->life;
 
-        return $damage < $left || array_filter($this->rulers($seat), fn (GameObject $ruler) => $this->hasKeyword($ruler, 'life stays at 1')) === [] ? $damage : max(0, $left - 1);
+        if ($this->lifeIsFixed($seat)) {
+            return 0;
+        }
+        foreach ($this->rulers($seat) as $ruler) {
+            // With less than that, there is nothing for it to stop at.
+            if (($least = $this->keywordAmount($ruler, 'life stays at')) > 0 && $left >= $least) {
+                $damage = min($damage, $left - $least);
+            }
+        }
+
+        return $damage;
+    }
+
+    /** `Your life total can't change.`: they can't gain, lose, pay or exchange life (rule 119.7). */
+    private function lifeIsFixed(int $seat): bool
+    {
+        return array_filter($this->rulers($seat), fn (GameObject $ruler) => $this->hasKeyword($ruler, "life can't change")) !== [];
     }
 
     /** The seat of the monarch, or null while there is none. */

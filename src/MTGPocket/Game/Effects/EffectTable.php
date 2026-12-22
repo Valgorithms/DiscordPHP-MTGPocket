@@ -42,6 +42,8 @@ final class EffectTable
         // {@see PlayerEffects}
         'gain_life' => 'effectGainLife',
         'poison' => 'effectPoison',
+        'life_becomes' => 'effectLifeBecomes',
+        'swap_life' => 'effectSwapLife',
         'emblem' => 'effectEmblem', 'monarch' => 'effectMonarch', 'venture' => 'effectVenture', 'counted' => 'effectCounted', 'initiative' => 'effectInitiative',
         'lose_game' => 'effectLoseGame',
         'lose_life' => 'effectLoseLife',

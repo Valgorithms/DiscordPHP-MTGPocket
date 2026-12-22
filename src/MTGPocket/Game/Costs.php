@@ -38,6 +38,12 @@ trait Costs
         }) === [];
     }
 
+    /** How much of something a cost takes: for `Pay half your life, rounded up`, of what there is now. */
+    private function costAmount(int $seat, array $item): int
+    {
+        return isset($item['half']) ? intdiv(max(0, $this->players[$seat]->life) + 1, 2) : $item['n'];
+    }
+
     /**
      * What each item of a cost would take, all of them at once.
      *
@@ -67,11 +73,11 @@ trait Costs
         $taken = $gone ? [$source->id] : [];
         [$life, $energy, $library] = [$player->life, $player->energy, count($player->library)];
         foreach ($items as $item) {
-            $n = $item['n'];
+            $n = $this->costAmount($seat, $item);
             $picks = [];
             if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert'], true)) {
                 if (match ($item['do']) {
-                    'life' => ($life -= $n) < 0,
+                    'life' => ($life -= $n) < 0 || $n > 0 && $this->lifeIsFixed($seat),
                     'energy' => ($energy -= $n) < 0,
                     'evidence' => $this->evidence($seat, $source->id, $n) === null,
                     'exert' => $source->zone !== GameObject::BATTLEFIELD,
@@ -290,9 +296,10 @@ trait Costs
                     $this->mill($seat, $item['n']);
                     break;
                 case 'life':
-                    $player->life -= $item['n'];
-                    $this->lostLife($seat, $item['n']);
-                    $say("pays {$item['n']} life");
+                    $much = $this->costAmount($seat, $item);
+                    $player->life -= $much;
+                    $this->lostLife($seat, $much);
+                    $say("pays {$much} life");
                     break;
                 case 'energy':
                     $player->energy -= $item['n'];

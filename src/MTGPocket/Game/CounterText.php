@@ -124,6 +124,21 @@ trait CounterText
         if (preg_match('/^If (?:an effect would create one or more tokens under your control, it creates twice that many of those tokens|one or more tokens would be created under your control, twice that many of those tokens are created) instead\.$/', $line)) {
             return 'tokens times 2';
         }
+        if ($line === 'If one or more tokens would be created, twice that many of those tokens are created instead.') {
+            return 'all tokens times 2';
+        }
+        if ($line === 'If you would gain life, you gain twice that much life instead.') {
+            return 'gain life times 2';
+        }
+        if (preg_match('/^If an opponent would mill one or more cards, they mill (?:(twice) that many cards|that many cards plus (\w+)) instead\.$/', $line, $m) && ($m[1] !== '' || is_int(self::amount($m[2])))) {
+            return 'opponents mill '.($m[1] !== '' ? 'times 2' : 'plus '.self::amount($m[2]));
+        }
+        if ($line === 'If you would get one or more {E}, you get twice that many {E} instead.') {
+            return 'counters {any} energy times 2 you players';
+        }
+        if ($line === 'If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.') {
+            return 'counters {any} any half 2 opp players';
+        }
         $kind = '(?:([+-]1\/[+-]1|[a-z]+) )?counters';
         $many = "(twice that many|that many plus one)(?: of each of those kinds of| {$kind}|(?= -1\\/-1 counters minus one)| [+-]1\\/[+-]1 counters)?";
         if (! preg_match("/^If (?:one or more {$kind} would be put on|(you) would put one or more {$kind} on|(an effect) would put one or more {$kind} on) (.+?), (.+) instead\\.$/", $line, $m)) {

@@ -42,6 +42,9 @@ trait PreventText
     /** Effects that can follow at once, with nothing to choose. */
     private const array AT_ONCE = ['damage', 'counters', 'remove_counters', 'gain_life', 'lose_life', 'draw', 'mill', 'token'];
 
+    /** What may prevent damage, or make it more or less. */
+    private const string CHANGED_DAMAGE = '/\bprevent|\bwould deal (?:(?:non)?combat )?damage\b.*\binstead\b/i';
+
     private const string HOW_LONG = 'this turn|this combat|until your next turn|for as long as CARDNAME remains on the battlefield';
 
     /**
@@ -54,7 +57,7 @@ trait PreventText
      */
     private static function preventing(string $line, array &$result): bool
     {
-        if (! preg_match('/\bprevent/i', $line) || preg_match('/^[^"]*: |^(?:When|Whenever|At) /', $line) && ! preg_match('/^(?:As long as|During) /', $line)) {
+        if (! preg_match(self::CHANGED_DAMAGE, $line) || preg_match('/^[^"]*: |^(?:When|Whenever|At) /', $line) && ! preg_match('/^(?:As long as|During) /', $line)) {
             return false;
         }
         $said = (string) preg_replace(['/^(?:'.self::ABILITY_WORDS.'|Immune) — /u', '/^During your turn, /', '/^During turns other than yours, /'], ['', "As long as it's your turn, ", "As long as it's not your turn, "], $line);
@@ -83,7 +86,7 @@ trait PreventText
      */
     private static function barriers(string $text): ?array
     {
-        if (! preg_match('/\bprevent/i', $text)) {
+        if (! preg_match(self::CHANGED_DAMAGE, $text)) {
             return null;
         }
         $rule = self::prevention(ucfirst(rtrim($text, '.')));
@@ -167,7 +170,7 @@ trait PreventText
         if (preg_match('/^Until your next turn, (.+)$/', $first, $m)) {
             [$first, $lasts] = [ucfirst($m[1]), 'next turn'];
         }
-        $found = self::preventsAll($first) ?? self::preventsThat($first) ?? self::cannotPrevent($first);
+        $found = self::preventsAll($first) ?? self::preventsThat($first) ?? self::cannotPrevent($first) ?? self::changesDamage($first);
         if ($found === null || $lasts !== null && $found['lasts'] !== null) {
             return null;
         }
@@ -225,7 +228,7 @@ trait PreventText
     private static function preventsThat(string $text): ?array
     {
         $found = ['rule' => [], 'lasts' => null];
-        if (! preg_match('/^(?:(?<if>If)|The (?<next>next) time) (?<event>.+?), prevent (?:that damage|(?<leave>all but (?<but>\d+)|\w+) of that damage|(?<one>\d+) damage that spell would deal to that permanent or player)(?:, where X is (?<where>[^.]+)|(?:,| and) (?<follows>.+))?$/', $text, $m, PREG_UNMATCHED_AS_NULL)) {
+        if (! preg_match('/^(?:(?<if>If)|The (?<next>next) time) (?<event>.+?), prevent (?:that damage|(?<half>half) that damage, rounded (?<round>up|down)|(?<leave>all but (?<but>\d+)|\w+) of that damage|(?<one>\d+) damage that spell would deal to that permanent or player)(?:, where X is (?<where>[^.]+)|(?:,| and) (?<follows>.+))?$/', $text, $m, PREG_UNMATCHED_AS_NULL)) {
             return null;
         }
         $event = $m['event'];
@@ -239,7 +242,9 @@ trait PreventText
         if ($m['next'] !== null) {
             $found['next'] = true;
         }
-        if ($m['but'] !== null) {
+        if (($m['half'] ?? null) !== null) {
+            $found['rule']['take'] = "half {$m['round']}";
+        } elseif ($m['but'] !== null) {
             $found['rule']['leave'] = (int) $m['but'];
         } elseif (($some = $m['one'] ?? $m['leave']) !== null) {
             $found['rule']['take'] = $some === 'X' ? ($m['where'] === null ? null : self::quantity($m['where'])) : self::amount($some);
@@ -252,6 +257,48 @@ trait PreventText
         }
         if ($m['follows'] !== null) {
             $found['follows'] = $m['follows'];
+        }
+
+        return self::damageEvent($event, $found);
+    }
+
+    /**
+     * `If a source you control would deal damage to an opponent, it deals double that damage instead`, `… that much damage plus 2`, `… half that damage, rounded down`.
+     *
+     * The rule has `becomes`, one of `times`, `plus`, `minus` and `half`; see Prevention::damageBecomes().
+     */
+    private static function changesDamage(string $text): ?array
+    {
+        $to = '(?:,? to (?:that|you|it|CARDNAME|equipped|enchanted)\b[^,]*?)?';
+        if (! str_contains($text, ' instead') || ! preg_match("/^(?:If|(?<next>The next time|Each time)) (?<event>.+?), (?:instead )?(?:it|that source|that creature) deals (?:(?<times>double|twice|triple|three times) that (?:much )?damage|(?<half>half) that damage, rounded (?<round>up|down)|that much damage (?<op>plus|minus) (?:an amount of damage equal to (?<much>.+?)|(?<n>\\w+))){$to}(?: instead)?(?:, where X is (?<where>.+))?$/", $text, $m, PREG_UNMATCHED_AS_NULL)) {
+            return null;
+        }
+        $by = $m['much'] !== null || $m['n'] === 'X' ? (($said = $m['much'] ?? $m['where'] ?? null) === null ? null : self::quantity($said)) : ($m['n'] === null ? null : self::amount($m['n']));
+        if ($m['op'] !== null && $by === null || ($m['where'] !== null) !== ($m['n'] === 'X')) {
+            return null;
+        }
+        $found = ['rule' => ['becomes' => match (true) {
+            $m['times'] !== null => ['times' => in_array($m['times'], ['double', 'twice'], true) ? 2 : 3],
+            $m['half'] !== null => ['half' => $m['round']],
+            default => [$m['op'] => $by],
+        }], 'lasts' => null] + ($m['next'] === 'The next time' ? ['next' => true] : []);
+        $event = $m['event'];
+        if (preg_match('/ (this turn|this combat)$/', $event, $time)) {
+            $event = substr($event, 0, -strlen($time[0]));
+            $found['lasts'] = self::howLong($time[1]);
+        }
+
+        return $m['next'] !== null && $found['lasts'] === null ? null : self::damageEvent($event, $found);
+    }
+
+    /** `a source would deal combat damage to you`, `damage would be dealt to CARDNAME while it has a counter on it`: written into the rule. */
+    private static function damageEvent(string $event, array $found): ?array
+    {
+        if (isset($found['rule']['becomes']) && preg_match('/^(.+?) while (.+)$/', $event, $w)) {
+            [$event, $found['if']] = [$w[1], self::condition($w[2])];
+            if ($found['if'] === null) {
+                return null;
+            }
         }
         if (preg_match('/^(?<by>.+?) would deal (?:(?<non>non)?(?<combat>combat) )?damage(?: to (?<to>.+))?$/', $event, $e)) {
             $roles = ['by' => $e['by']] + (isset($e['to']) ? ['to' => $e['to']] : []);
@@ -413,18 +460,28 @@ trait PreventText
         if ($known !== null) {
             return $known;
         }
+        // `red instant or sorcery spell you control`
+        if ($sources && preg_match('/^an? (?:(?<hue>\w+) )?instant or sorcery (?:spell|source)(?<whose> you control| an opponent controls| your opponents control)?$/', $words, $m)) {
+            $hue = $m['hue'] === '' ? '' : self::sourceKind($m['hue']);
+
+            return $hue === null || str_contains($hue, '|') ? null : ['spell {'.($hue === '' ? '' : "{$hue}&").'instant|sorcery'.self::whose($m['whose'] ?? '').'}'];
+        }
         if ($sources && preg_match('/^(?:an? )?(?:(.+) )?spells?( you control| an opponent controls| your opponents control)?$/', $words, $m)) {
             $kind = ($m[1] ?? '') === '' ? 'any' : self::spellSort($m[1]);
 
             return $kind === null ? null : ['spell {'.$kind.self::whose($m[2] ?? '').'}'];
         }
-        $kind = self::groupKind($words, $sources);
+        // A spell is no permanent: `a red instant` alone says nothing.
+        $kind = $sources && preg_match('/\b(?:instant|sorcery)$/', $words) ? null : self::groupKind($words, $sources);
         if ($kind !== null) {
             return [$kind];
         }
         // `you or a planeswalker you control`, `artifacts, creatures, and enchantments you control`: one by one.
-        if (preg_match('/^(.+?)(?:,? (?:and\/or|and|or) )(.+)$/', $words, $m) && ($one = self::everyone($m[1], $sources)) !== null && $one !== [] && ($two = self::everyone($m[2], $sources)) !== null && $two !== []) {
-            return [...$one, ...$two];
+        preg_match_all('/,? (?:and\/or|and|or) /', $words, $found, PREG_OFFSET_CAPTURE);
+        foreach ($found[0] as [$between, $at]) {
+            if (($one = self::everyone(substr($words, 0, $at), $sources)) !== null && $one !== [] && ($two = self::everyone(substr($words, $at + strlen($between)), $sources)) !== null && $two !== []) {
+                return [...$one, ...$two];
+            }
         }
 
         return null;
@@ -457,7 +514,7 @@ trait PreventText
     /** `other attacking Soldiers you control`, `an artifact`, `a source an opponent controls`, `creatures with power 4 or less`. */
     private static function groupKind(string $words, bool $sources): ?string
     {
-        $words = (string) preg_replace('/ (you control|an opponent controls|your opponents control|you don\'t control) (with(?:out)? .+)$/', ' $2 $1', $words);
+        $words = (string) preg_replace('/ (you control|an opponent controls|your opponents control|you don\'t control) (with(?:out)? .+|that entered this turn)$/', ' $2 $1', $words);
         if (! preg_match('/^(?:(?<other>another|other) |an? |each (?<each>other )?|all )?(?<what>.+?)(?<whose> you control| an opponent controls| your opponents control| you don\'t control)?$/', $words, $m)) {
             return null;
         }
@@ -467,7 +524,11 @@ trait PreventText
             $sources && preg_match('/^(.+) sources?$/', $what, $s) === 1 => self::sourceKind($s[1]),
             default => ($read = ObjectText::read($sources ? (string) preg_replace('/^sources? (?=with )/', 'permanent ', $what) : $what, true)) !== null && $read['rest'] === '' && $read['noun'] === '' ? $read['selector'] : null,
         };
-        if ($kind === null || str_contains($kind, '|') && ! str_contains($kind, 'changeling')) {
+        // `a red or artifact source`: either will do.
+        $either = $kind === null && $sources && preg_match('/^(\w+) or (\w+) sources?$/', $what, $s) && ($one = self::sourceKind($s[1])) !== null && ($two = self::sourceKind($s[2])) !== null && ! preg_match('/[&|]/', $one.$two);
+        if ($either) {
+            $kind = "{$one}|{$two}";
+        } elseif ($kind === null || str_contains($kind, '|') && ! str_contains($kind, 'changeling')) {
             return null;
         }
 

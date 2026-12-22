@@ -89,6 +89,63 @@ trait PlayerEffects
         };
     }
 
+    /** `life_becomes`: gained or lost, as much as it takes (rule 119.5). */
+    private function effectLifeBecomes(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $this->lifeBecomes($seat, $fx->amount);
+        }
+    }
+
+    /** `swap_life`: the controller's, or that of the target before (`with`), and that of a target (rule 701.12c); or a player's with a `stat` of the permanent itself. */
+    private function effectSwapLife(EffectContext $fx): void
+    {
+        $other = $fx->target === null ? $fx->controller : (int) substr($fx->target, 2);
+        if (isset($fx->effect['stat'])) {
+            if ($fx->self === null) {
+                return;
+            }
+            [$life, $stat] = [$this->players[$other]->life, $fx->effect['stat'] === 'power' ? $this->power($fx->self) : $this->toughness($fx->self)];
+            if ($life === $stat || $this->cantTurnInto($other, $stat)) {
+                return;
+            }
+            $this->lifeBecomes($other, $stat);
+            $fx->self->untilEndOfTurn[] = [
+                'power' => 0, 'toughness' => 0, 'keywords' => [], 'base' => $fx->effect['stat'] === 'power' ? [$life, null] : [null, $life],
+                'lasts' => ['until' => 'always', 'seat' => $fx->controller, 'by' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation],
+            ];
+
+            return;
+        }
+        $one = array_key_exists('with', $fx->effect) ? $fx->effect['with'] : "p:{$fx->controller}";
+        if ($one === null || $fx->target === null) {
+            return;
+        }
+        $one = (int) substr($one, 2);
+        [$mine, $theirs] = [$this->players[$one]->life, $this->players[$other]->life];
+        if ($this->cantTurnInto($one, $theirs) || $this->cantTurnInto($other, $mine)) {
+            return;
+        }
+        $this->lifeBecomes($one, $theirs);
+        $this->lifeBecomes($other, $mine);
+    }
+
+    /** Someone who can't gain life can't exchange it for more, nor for anything if it can't change. */
+    private function cantTurnInto(int $seat, int $life): bool
+    {
+        return $life > $this->players[$seat]->life ? $this->cantGainLife($seat) : $life < $this->players[$seat]->life && $this->lifeIsFixed($seat);
+    }
+
+    private function lifeBecomes(int $seat, int $life): void
+    {
+        $change = $life - $this->players[$seat]->life;
+        if ($change < 0) {
+            $this->losesLife($seat, -$change);
+        } else {
+            $this->gainLife($seat, $change);
+        }
+    }
+
     /** `poison` */
     private function effectPoison(EffectContext $fx): void
     {
@@ -112,8 +169,7 @@ trait PlayerEffects
     private function effectLoseLife(EffectContext $fx): void
     {
         foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
-            $this->players[$seat]->life -= $fx->amount;
-            $this->lostLife($seat, $fx->amount);
+            $this->losesLife($seat, $fx->amount);
         }
     }
 

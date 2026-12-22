@@ -90,6 +90,36 @@ trait Quantities
     }
 
     /**
+     * An effect with as much for each player as their own share: `Each player
+     * loses half their life`. All of them are worked out before anyone does it.
+     *
+     * @param array       $effect With `ownIs`, a count in which `you` is each of them; see {@see OwnShareText}.
+     * @param GameObject  $source
+     * @param int         $controller
+     * @param string|null $target
+     * @param int         $incarnation
+     *
+     * @return array<int, array{0: array, 1: null}> Steps, in turn order.
+     */
+    private function ownShares(array $effect, GameObject $source, int $controller, ?string $target, int $incarnation): array
+    {
+        $seats = match (true) {
+            isset($effect['player']) => [(int) $effect['player']],
+            isset($effect['toEnchanted']) => array_filter([$source->enchantedPlayer], is_int(...)),
+            $target === null && ! isset($effect['each']) => [$controller],
+            default => $this->whoLoses($effect, $target, $controller),
+        };
+        $steps = [];
+        foreach (array_intersect($this->turnOrderSeats(), $seats) as $seat) {
+            $share = max(0, $this->quantity($effect['ownIs'], $source, $seat, $incarnation, "p:{$seat}"));
+            $steps[] = [['thatPlayer' => true, 'player' => $seat]
+                + array_map(fn (mixed $value) => $value === '#own' ? $share : $value, array_diff_key($effect, array_flip(['each', 'you', 'target', 'sameTarget', 'theirs', 'toController', 'toEnchanted', 'ownIs']))), null];
+        }
+
+        return $steps;
+    }
+
+    /**
      * A text with the counts of its selectors worked out, as the game is now.
      *
      * @param string          $text        A selector, a kind of target or a filter.
@@ -183,6 +213,10 @@ trait Quantities
         if (preg_match('/^(.+) - (\d+)$/', $count, $m)) {
             return $of($m[1]) - (int) $m[2];
         }
+        // `your starting life total minus your life total`
+        if (preg_match('/^(.+) less (.+)$/', $count, $m)) {
+            return $of($m[1]) - $of($m[2]);
+        }
         if (preg_match('/^(\d+) \* (.+)$/', $count, $m)) {
             return (int) $m[1] * $of($m[2]);
         }
@@ -261,6 +295,9 @@ trait Quantities
             )),
             'party' => $this->partySize($controller),
             'life' => $player->life,
+            'starting_life' => $this->startingLife,
+            // `the highest life total among all players`
+            'lives' => ($first === 'most' ? max(...) : min(...))(array_map(fn (int $seat) => $this->players[$seat]->life, $this->seatsOf($second, $controller, $which))),
             'pool' => $first === 'any' ? $player->manaPool->total() : $player->manaPool->amounts()[$first],
             'speed' => $player->speed,
             // `the number of times this ability has resolved this turn`; see PlayerEffects::effectCounted().

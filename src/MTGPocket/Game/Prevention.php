@@ -28,6 +28,8 @@ use MTGPocket\Game\Effects\EffectContext;
  */
 trait Prevention
 {
+    private const int MOST_DAMAGE = 1000000;
+
     /**
      * What spells and abilities prevent, until it is over or used up: who made it, its `rule`, `it` it was aimed at,
      * the source `chosen`, how much is `left` to prevent, whether it is used up by the `next` damage, and what follows.
@@ -65,7 +67,12 @@ trait Prevention
         if (isset($entry['left']) && $entry['left'] <= 0) {
             return;
         }
-        if (isset($entry['rule']['take']) && is_string($entry['rule']['take'])) {
+        foreach (['plus', 'minus'] as $by) {
+            if (is_string($entry['rule']['becomes'][$by] ?? null)) {
+                $entry['rule']['becomes'][$by] = $this->quantity($entry['rule']['becomes'][$by], $fx->source, $fx->controller, $entry['incarnation']);
+            }
+        }
+        if (isset($entry['rule']['take']) && is_string($entry['rule']['take']) && ! str_starts_with($entry['rule']['take'], 'half ')) {
             $entry['rule']['take'] = $this->quantity($entry['rule']['take'], $fx->source, $fx->controller, $entry['incarnation']);
         }
         // `Sacrifice CARDNAME: … dealt to enchanted creature this turn`: what it is attached to, or was.
@@ -264,13 +271,15 @@ trait Prevention
             isset($entry['rule']['take']) || isset($entry['rule']['leave']) => 2,
             default => isset($entry['after']) ? 0 : 1,
         };
-        $rules = array_filter($rules, fn (array $entry) => ! ($entry['rule']['cannot'] ?? false) && $this->isAbout($entry, $source, $target, $combat));
+        $rules = array_filter($rules, fn (array $entry) => ! ($entry['rule']['cannot'] ?? isset($entry['rule']['becomes'])) && $this->isAbout($entry, $source, $target, $combat));
         usort($rules, fn (array $a, array $b) => $rank($a) <=> $rank($b));
         foreach ($rules as $entry) {
             $take = $entry['rule']['take'] ?? null;
             $prevents = min($amount, match (true) {
                 isset($entry['left']) => $entry['left'],
                 isset($entry['rule']['leave']) => max(0, $amount - $entry['rule']['leave']),
+                $take === 'half up' => intdiv($amount + 1, 2),
+                $take === 'half down' => intdiv($amount, 2),
                 is_string($take) => max(0, $this->quantity($take, $this->objects[$entry['source']], $entry['controller'], $entry['incarnation'])),
                 default => $take ?? $amount,
             });
@@ -295,6 +304,47 @@ trait Prevention
         }
 
         return $amount;
+    }
+
+    /**
+     * How much damage a source deals instead: `it deals double that damage instead`, `… that much damage plus 2`.
+     *
+     * In the order that is best for whoever is dealt it: less of it, doubled, then more of it, then half.
+     *
+     * @param GameObject $source
+     * @param string     $target
+     * @param int        $amount
+     * @param bool       $combat
+     * @param array      $rules  See {@see damageRules()}.
+     *
+     * @return int
+     */
+    private function damageBecomes(GameObject $source, string $target, int $amount, bool $combat, array $rules): int
+    {
+        $rules = array_filter($rules, fn (array $entry) => isset($entry['rule']['becomes']) && $this->isAbout($entry, $source, $target, $combat));
+        $order = ['minus' => 0, 'times' => 1, 'plus' => 2, 'half' => 3];
+        usort($rules, fn (array $a, array $b) => $order[key($a['rule']['becomes'])] <=> $order[key($b['rule']['becomes'])]);
+        $dealt = $amount;
+        foreach ($rules as $entry) {
+            $how = key($entry['rule']['becomes']);
+            $n = $entry['rule']['becomes'][$how];
+            $n = is_string($n) && $how !== 'half' ? $this->quantity($n, $this->objects[$entry['source']], $entry['controller'], $entry['incarnation']) : $n;
+            // What doubles itself again and again must not hold up the other matches.
+            $dealt = min(self::MOST_DAMAGE, max(0, match ($how) {
+                'minus' => $dealt - $n,
+                'times' => $dealt * $n,
+                'plus' => $dealt + $n,
+                'half' => intdiv($dealt + ($n === 'up' ? 1 : 0), 2),
+            }));
+            if (isset($entry['index'], $entry['next'])) {
+                unset($this->barriers[$entry['index']]);
+            }
+        }
+        if ($dealt !== $amount) {
+            $this->log("{$source->name()} deals {$dealt} damage to {$this->describeTarget($target)} instead of {$amount}.");
+        }
+
+        return $dealt;
     }
 
     /** What follows from the damage that was prevented of the batch just dealt. */

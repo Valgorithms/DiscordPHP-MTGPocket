@@ -55,7 +55,7 @@ trait OutcomeText
      */
     private static function withoutOutcomes(string $line): string
     {
-        $line = self::withoutTurns(self::withoutOwnChoices($line));
+        $line = self::withoutTurns(self::withoutOwnChoices(self::withoutShares($line)));
         // A quoted ability is read on its own.
         if (! preg_match(self::OUTCOMES, $line) || str_contains($line, '"')) {
             return $line;

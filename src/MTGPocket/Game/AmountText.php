@@ -48,6 +48,12 @@ trait AmountText
     /** Amounts with no parts. */
     private const array QUANTITIES = [
         'your life total' => 'life',
+        'your starting life total' => 'starting_life',
+        'the highest life total among all players' => 'lives most all',
+        'the highest life total among your opponents' => 'lives most opp',
+        'the highest life total among players' => 'lives most all',
+        'the life total of an opponent with the most life' => 'lives most opp',
+        'the lowest life total among all players' => 'lives least all',
         'your speed' => 'speed',
         'the amount of life you gained this turn' => 'gained',
         "the amount of life you've gained this turn" => 'gained',
@@ -110,6 +116,10 @@ trait AmountText
         }
         if (preg_match('/^(.+) minus (one|two)$/', $text, $m)) {
             return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - ".($m[2] === 'one' ? 1 : 2);
+        }
+        // `your starting life total minus your life total`
+        if (preg_match('/^(.+) minus (.+)$/', $text, $m) && ($of = self::quantity($m[1])) !== null && ($less = self::quantity($m[2])) !== null && ! preg_match('/ [-+*] | less /', $of.$less)) {
+            return "{$of} less {$less}";
         }
         if (preg_match('/^half (.+?),? rounded (up|down)$/', $text, $m)) {
             return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "half_{$m[2]} {$of}";

@@ -138,6 +138,8 @@ trait CostText
             ]];
         } elseif (preg_match('/^(sacrifice|tap) all (.+) you control$/', $text, $m) && ($what = self::costKind($m[2])) !== null) {
             $item = ['do' => $m[1], 'n' => 0, 'what' => $what, 'all' => true];
+        } elseif ($text === 'pay half your life rounded up') {
+            $item = ['do' => 'life', 'n' => 0, 'half' => true];
         } elseif (preg_match('/^pay (\w+) life$/', $text, $m)) {
             $item = ['do' => 'life', 'n' => $count($m[1])];
         } elseif (preg_match('/^pay (?:((?:\{E\})+)|(\w+) \{E\})$/', $text, $m)) {
