@@ -71,6 +71,7 @@ trait ObjectSelection
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
                 'did' => $this->didThisTurn($object, $value, $controller),
+                'victim' => $source !== null && $this->isVictim($object->damagedBy, $value, $source),
                 'kw' => $this->hasKeyword($object, $value),
                 'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),
                 'changeling' => $this->isCreature($object) && Selector::cardTerm($object->definition(), $term),
@@ -189,6 +190,7 @@ trait ObjectSelection
                 'commander' => $this->isCommander($object),
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'card' => Selector::cardTerm($object->printed(), $value),
+                'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
                 'kw' => $this->hasKeyword($object, $value),
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 // How it is on the battlefield, or was as it left.
@@ -207,6 +209,20 @@ trait ObjectSelection
                 },
             };
         });
+    }
+
+    /**
+     * Whether something was dealt damage this turn by a source (`self`), by what that is attached to (`host`), or by any its controller has (`you`).
+     *
+     * @param int[] $by
+     */
+    private function isVictim(array $by, string $of, GameObject $source): bool
+    {
+        return match ($of) {
+            'self' => in_array($source->id, $by, true),
+            'host' => $source->attachedTo !== null && in_array($source->attachedTo, $by, true),
+            default => array_filter($by, fn (int $id) => ($this->objects[$id] ?? null)?->controller === $source->controller) !== [],
+        };
     }
 
     /**

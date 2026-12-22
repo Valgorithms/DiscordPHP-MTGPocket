@@ -74,6 +74,7 @@ final class Game
     use CastLimits;
     use CommandZone;
     use Dungeons;
+    use Elsewhere;
     use Turns;
     use OwnChoices;
     use Endowing;
@@ -1666,7 +1667,7 @@ final class Game
         $object = $this->objects[$id] ?? null;
         // `You may play lands from your graveyard.`
         $fromGraveyard = $object !== null && in_array($id, $this->players[$seat]->graveyard, true)
-            && array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands from graveyard')) !== [];
+            && array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'lands from graveyard')) !== [];
         if ($object === null || (! in_array($id, $this->players[$seat]->hand, true) && ($allowed = $this->permission($seat, $id)) === null && ! $fromGraveyard && ! $this->playableFromTop($seat, $id))) {
             return 'That card is not in your hand.';
         }
@@ -9684,9 +9685,8 @@ final class Game
         if ($object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && $object->counter('finality') > 0) {
             $zone = GameObject::EXILE;
         }
-        // `If a creature an opponent controls would die, exile it instead.`
-        if ($object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && $this->isCreature($object)
-            && array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $object->controller && $this->hasKeyword($o, 'exile dying opponent creatures')) !== []) {
+        // `If that creature would die this turn, exile it instead.`, said of one that nothing else is done to.
+        if ($object->zone === GameObject::BATTLEFIELD && $zone === GameObject::GRAVEYARD && $this->hasKeyword($object, 'exiled if it dies')) {
             $zone = GameObject::EXILE;
         }
         // A disturbed back face: `If CARDNAME would be put into a graveyard from anywhere, exile it instead.`
@@ -9698,6 +9698,11 @@ final class Game
         if ($shuffled) {
             $this->log("{$object->name()} is shuffled into {$this->players[$object->owner]->name}'s library instead.");
             $zone = GameObject::LIBRARY;
+        }
+        // `If a card would be put into an opponent's graveyard from anywhere, exile it instead.`
+        $elsewhere = $zone === GameObject::GRAVEYARD && $from !== $zone ? $this->goesElsewhere($object, $departureObservers) : null;
+        if ($elsewhere !== null) {
+            $zone = self::zoneInstead($elsewhere);
         }
         $leaves = $object->zone === GameObject::BATTLEFIELD && $zone !== GameObject::BATTLEFIELD;
         if ($leaves && ! $object->definition()->is('Land')) {
@@ -9784,6 +9789,9 @@ final class Game
         };
         if ($shuffled && $zone === GameObject::LIBRARY) {
             $this->shuffle($object->owner);
+        }
+        if ($elsewhere !== null) {
+            $this->arriveElsewhere($object, $elsewhere);
         }
         foreach ($merged as $id) {
             $card = $this->objects[$id];
@@ -9933,6 +9941,9 @@ final class Game
         if ($earthbent && in_array($object->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true)) {
             $this->putOntoBattlefield($object, $object->owner, tapped: true);
             $this->log("{$object->name()} returns to the battlefield tapped (earthbend).");
+        }
+        if (isset($elsewhere['after'])) {
+            $this->followElsewhere($object, $elsewhere, $departingCharacteristics);
         }
     }
 

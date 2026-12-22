@@ -72,6 +72,8 @@ final class ObjectText
         'that entered(?: the battlefield)? under your control' => 'did:entered:you',
         'buried' => 'did:buried',
         'binned' => 'did:binned',
+        'dealt damage by CARDNAME' => 'victim:self',
+        'dealt damage by (?:enchanted|equipped) creature' => 'victim:host',
     ];
 
     /**
@@ -393,6 +395,10 @@ final class ObjectText
         // `a creature that entered or was cast from a graveyard`: asked as it enters, or right after.
         if (preg_match('/^ that (?:entered or was cast from (?<whose>a|your) (?<zone>graveyard|exile))(?![\w\'-])/', $text, $m)) {
             return [["did:entered_{$m['zone']}".($m['whose'] === 'your' ? ':you' : '')], strlen($m[0]), false];
+        }
+        // `a creature dealt damage this turn by a source you controlled`
+        if (preg_match('/^ dealt damage this turn by a source you controlled(?![\w\'-])/', $text, $m)) {
+            return [['victim:you'], strlen($m[0]), true];
         }
         foreach (self::THIS_TURN as $words => $did) {
             if (preg_match("/^ {$words} this turn(?![\\w'-])/", $text, $m)) {

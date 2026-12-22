@@ -147,6 +147,10 @@ trait PlayText
      */
     private static function playEffects(string $sentence): ?array
     {
+        // What may be played from a graveyard until the turn ends is a rule, also about cards that come there later.
+        if (preg_match('/\byou may play lands and cast spells from your graveyard\b/i', $sentence)) {
+            return null;
+        }
         // `If you haven't cast a spell this turn, you may cast target … card from your graveyard. If you do, …`
         if (preg_match('/^If ([^.]+?), (you may (?:cast|play) .+)$/', $sentence, $m) && ($if = self::staticCondition($m[1])) !== null) {
             $found = self::playEffects($m[2]);

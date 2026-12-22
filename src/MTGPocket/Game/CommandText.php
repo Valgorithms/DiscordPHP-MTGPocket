@@ -30,7 +30,7 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|look at top any time|play from top|lands from top|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
+    private const string RULES = '/^(?:no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
         .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|counters \{|tokens times |entering \{)/';
 
     /**
@@ -69,6 +69,8 @@ trait CommandText
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
         } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn| rather than only once| as though none of its loyalty abilities have been activated this turn)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
+        } elseif (preg_match('/^(If .+? '.self::WOULD_GO.') this turn(, .+)$/', $sentence, $m)) {
+            [$when, $rule] = ['this turn', $m[1].$m[2]];
         } elseif (preg_match('/^(You may cast spells from your hand) this turn( without paying their mana costs)$/i', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1].$m[2])];
         } elseif (preg_match('/^(.*\bspells\b.* costs? \{.+ to cast) until your next turn$/i', $sentence, $m)) {
@@ -80,7 +82,7 @@ trait CommandText
             return null;
         }
         // `If you control a creature with power 4 or greater, creatures can't block this turn.`: asked once, as anything else is.
-        if (preg_match('/\btarget|CARDNAME|\bX\b|"| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || $says->triggersOn('prevent') !== $says->triggered) {
+        if (preg_match('/\btarget|CARDNAME|\bX\b|"| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere']) !== []) {
             return null;
         }
         // What changes permanents changes those there are now (rule 611.2c); who can't attack or block is about any.
