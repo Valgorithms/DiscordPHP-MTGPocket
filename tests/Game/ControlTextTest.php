@@ -300,7 +300,7 @@ final class ControlTextTest extends GameTestCase
             'Gain control of target creature until your next turn.',
             'Gain control of target creature for as long as that creature is enchanted.',
             'Gain control of target spell.',
-            'Exchange control of two target permanents that share a card type.',
+            'Exchange control of target artifact or creature and another target permanent that shares one of those types with it.',
             'Target opponent gains control of it.',
             'Target opponent gains control of target permanent you control until end of turn.',
         ]);

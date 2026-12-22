@@ -416,8 +416,8 @@ trait OnStack
             }
             $chosen[$clause][] = $target;
         }
-        if ($targets !== $asked['keep'] && ! $this->fromOneGraveyard($asked['effects'], $targets)) {
-            throw new GameException("Choose cards from a single graveyard for {$asked['label']}.");
+        if ($targets !== $asked['keep'] && ($wrong = $this->whyNotTogether($asked['effects'], $targets)) !== null) {
+            throw new GameException("Choose {$wrong} for {$asked['label']}.");
         }
         $ask = array_shift($this->retargets);
 

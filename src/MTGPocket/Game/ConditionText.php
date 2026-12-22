@@ -232,6 +232,8 @@ trait ConditionText
             (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) || preg_match('/^your life total is at least (\w+) greater than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
             // `you own a card in exile that has an Adventure`
             (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''), true)) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
+            // `if you control three or more creatures that share a creature type`
+            (bool) preg_match('/^you control (?:at least )?(\w+)(?: or more)? creatures that share a creature type$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} alike you {creature}",
             (bool) preg_match('/^you have (\w+) or more unspent mana$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} pool any",
             (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
             (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
@@ -439,6 +441,8 @@ trait ConditionText
             // `… if it entered from your graveyard or you cast it from your graveyard`
             (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?<of>a|your) (?<there>graveyard|exile))$/", $text, $m)
                 => ['permanent that entered or was cast from '.($m['of'] ?? $m['whose']).' '.($m['there'] ?? $m['zone']), false],
+            // `if it shares a card type with the exiled card`; see AlikeText.
+            (bool) preg_match("/^(?:it|(?:that|the) (?:creature|permanent|artifact|land|enchantment|card|target|spell)) (?:(doesn't|didn't) )?shares? ((?:an?|at least one) (?:".AlikeText::WHAT.')s? with [^,]+)$/', $text, $m) => ["permanent that shares {$m[2]}", $m[1] !== ''],
             // `If you controlled it, …`
             (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1

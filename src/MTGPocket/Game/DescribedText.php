@@ -329,7 +329,7 @@ trait DescribedText
             array_walk_recursive($part, function (&$value, string|int $key) use (&$clear, $about, $x, $many, $itself, $gives, $names, $targets): void {
                 $value = ! is_string($value) ? $value : Selector::count($value, function (string $count) use (&$clear, $key, $about, $x, $many, $itself, $gives, $names, $targets): string {
                     $count = $count === 'that named' ? ($names ? 'names chosen' : 'event named') : $count;
-                    if ($targets && preg_match('/^event (?:named|types|foes .+)$/', $count)) {
+                    if ($targets && preg_match('/^event (?:named|types|kins|hues|lands|foes .+)$/', $count)) {
                         // What is targeted is chosen before anything is known of another target.
                         $clear = $clear && $key !== 'target';
 

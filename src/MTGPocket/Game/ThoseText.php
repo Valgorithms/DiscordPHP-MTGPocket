@@ -28,7 +28,7 @@ namespace MTGPocket\Game;
 trait ThoseText
 {
     /** What the engine writes down each object of, when it does it to a group. */
-    private const array GROUPED = ['pump', 'counters', 'tap', 'untap'];
+    private const array GROUPED = ['pump', 'counters', 'tap', 'untap', 'control'];
 
     /** What puts something onto the battlefield without aiming at a permanent. */
     private const array MADE = ['token', 'copy_token', 'reanimate', 'from_hand', 'populate'];
@@ -149,6 +149,9 @@ trait ThoseText
         $one = $made ? '|it|that (?:creature|token|permanent)' : '';
         if (preg_match('/^(?<does>(?:Put|Remove) .+ counters? (?:on|from)|Tap|Untap|Destroy|Exile|Goad|Suspect|Regenerate) (?:'.self::EACH_OF_THEM.$one.')$/', $sentence, $m)) {
             return "{$m['does']} that creature";
+        }
+        if (preg_match('/^Return (?:'.self::EACH_OF_THEM.")(?: to their owner(?:'s|s') hands?)$/", $sentence)) {
+            return 'Return that creature to its owner\'s hand';
         }
         if ($made && preg_match('/^(?:It|That (?:creature|token|permanent)) (?<does>(?:gains|gets|becomes) .+)$/', $sentence, $m)) {
             return "That creature {$m['does']}";

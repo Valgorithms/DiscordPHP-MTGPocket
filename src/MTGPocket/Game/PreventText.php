@@ -93,7 +93,9 @@ trait PreventText
         if ($rule === null || $rule['lasts'] === null || isset($rule['if'])) {
             return null;
         }
-        $effect = ['type' => 'barrier', 'rule' => $rule['rule'], 'lasts' => $rule['lasts']] + array_intersect_key($rule, ['after' => 1, 'next' => 1, 'amount' => 1, 'choose' => 1, 'spread' => 1]);
+        $effect = ['type' => 'barrier', 'rule' => $rule['rule'], 'lasts' => $rule['lasts']] + array_intersect_key($rule, ['after' => 1, 'next' => 1, 'amount' => 1, 'choose' => 1, 'spread' => 1])
+            // `target creature and each other creature that shares a color with it`
+            + (str_contains(implode(' ', $rule['spread'] ?? []), '_#target,') ? ['sameTarget' => true] : []);
 
         return array_map(fn (array $aim) => $effect + $aim, $rule['aim'] ?? [[]]);
     }

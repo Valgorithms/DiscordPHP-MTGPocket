@@ -108,7 +108,7 @@ trait CounterEffects
     /** `counters` */
     private function effectCounters(EffectContext $fx): void
     {
-        $this->doneToGroup();
+        $this->doneToGroup($fx->effect);
         // Evolve (rule 702.100): `Whenever CARDNAME evolves, …` waits for this.
         if (($fx->effect['evolves'] ?? false) && $fx->affected?->zone === GameObject::BATTLEFIELD) {
             $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);

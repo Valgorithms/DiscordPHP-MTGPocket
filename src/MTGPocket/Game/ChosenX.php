@@ -159,7 +159,7 @@ trait ChosenX
             }
         }
 
-        return true;
+        return self::agreeingClauses($effects) === [] || $this->goTogether($effects, array_map(fn (string $kind) => $this->targetOptions($seat, $kind, null, $id), self::kindsForX(self::targetKindsOf($effects), $x)));
     }
 
     /** The most X that can be paid for an ability and fits the targets chosen for it, for a player who did not say. */

@@ -83,7 +83,7 @@ trait PermanentEffects
                 default => $this->permanents(),
             });
         $subtype = $fx->effect['subtype'] ?? null;
-        $this->doneToGroup();
+        $this->doneToGroup($fx->effect);
         foreach ($pumped as $object) {
             if (isset($fx->effect['each']) && ! $this->isCreature($object) && Selector::described($subtype) === null || (($fx->effect['other'] ?? false) && $object->id === $fx->source->id)) {
                 continue;
@@ -111,7 +111,7 @@ trait PermanentEffects
     /** `tap`, `untap` */
     private function effectTap(EffectContext $fx): void
     {
-        $this->doneToGroup();
+        $this->doneToGroup($fx->effect);
         // `Untap all Merfolk you control.`
         if (isset($fx->effect['all'])) {
             foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
@@ -224,6 +224,10 @@ trait PermanentEffects
             return;
         }
         $gained = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
+        if (isset($fx->effect['all'])) {
+            $this->doneToGroup($fx->effect);
+            array_push($this->group, ...array_map(fn (GameObject $o) => $o->id, array_values($gained)));
+        }
         foreach ($gained as $object) {
             $this->giveControl($object, ($fx->effect['to'] ?? null) === 'owner' ? $object->owner : $to, $fx->effect['until'] ?? 'turn', $fx->source, $fx->sourceIncarnation);
         }
@@ -271,7 +275,7 @@ trait PermanentEffects
         // `Those creatures gain trample …`: what the step before was done to; see ThoseText.
         [$who, $deed, $kind] = [...explode(' ', $fx->effect['did'], 3), '', ''];
         $done = match ($who) {
-            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? $this->group : $this->handledLast()), fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD
+            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD
                 && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
             default => $this->done($deed, $kind, $fx->controller),
         };
