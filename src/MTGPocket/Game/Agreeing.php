@@ -208,6 +208,9 @@ trait Agreeing
             'graveyard' => count(array_unique(array_map(fn (GameObject $o) => $o->owner, $objects))) > 1 ? 'cards from a single graveyard' : null,
             'controller' => count(array_unique($controllers)) > 1 ? 'targets with the same controller' : null,
             'players' => count(array_unique($controllers)) < count($controllers) ? 'targets controlled by different players' : null,
+            // `with different names`: a card without a name has none that is the same as another's.
+            'various' => $of === 'name' && count(array_unique($names = array_filter(array_map(fn (GameObject $o) => $o->name(), $objects), fn (string $name) => $name !== ''))) < count($names)
+                || $of === 'mv' && count(array_unique(array_map(fn (GameObject $o) => $this->statistic('mv', "o:{$o->id}"), $objects))) < count($objects) ? 'targets with different '.($of === 'name' ? 'names' : 'mana values') : null,
             'share' => $alike(true) ? null : "targets that share a {$word}",
             'differ' => $alike(false) ? null : "targets that share no {$word}",
             'total' => array_sum(array_map(fn (GameObject $o) => max(0, $this->statistic(explode(' ', $of)[0], "o:{$o->id}")), $objects)) <= (int) explode(' ', $of)[1] ? null

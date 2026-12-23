@@ -41,7 +41,7 @@ final class CardDefinition
         'vigilance', 'haste', 'defender', 'menace', 'indestructible', 'hexproof', 'shroud', 'flash', 'prowess',
         'fear', 'intimidate', 'shadow', 'horsemanship', 'skulk', 'infect', 'wither', 'devoid', 'changeling',
         'look at face-down any time', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'phasing', 'can\'t phase out', 'permanents can\'t phase in', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
-        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
+        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'opponents top revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
     ];
 
     /**
@@ -483,7 +483,7 @@ final class CardDefinition
         // A split card: each half is a mode with its own cost, one of them or (with fuse) both; its mana value is both halves'.
         $right = is_array($card['split'] ?? null) ? new CardDefinition(['uuid' => $this->key.'-right'] + $card['split']) : null;
         $halves = $right !== null && ! $this->isPermanentCard() && ! $right->isPermanentCard() && $parsed['modes'] === [] && $right->modes === []
-            && $parsed['effects'] !== [] && $right->effects !== [] && $cost->xCount === 0 && $right->cost->xCount === 0;
+            && $parsed['effects'] !== [] && $right->effects !== [];
         $this->split = $halves;
         $this->cost = $halves ? ManaCost::parse($cost.$right->cost) : $cost;
         if ($halves) {
@@ -495,7 +495,7 @@ final class CardDefinition
             $parsed['choose'] = ['min' => 1, 'max' => in_array('fuse', $parsed['keywords'], true) ? 2 : 1];
             $parsed['effects'] = [];
         } elseif ($right !== null && $right->unsupported === [] && $parsed['unsupported'] === []) {
-            // Both halves read, but not as two modes (a modal or X half): the card as a whole isn't.
+            // Both halves read, but not as two modes (a modal half): the card as a whole isn't.
             $parsed['unsupported'][] = "Split card: {$right->name}";
         }
         if (in_array('fuse', $parsed['keywords'], true) && $right === null) {

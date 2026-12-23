@@ -234,7 +234,7 @@ trait WordingText
         '/^(At the beginning of your upkeep, [^.\n"]+ on equipped creature if )it\'s (?=\w+\.$)/m' => '$1equipped creature is ',
         '/\b(more cards) in your hand(?=\.$)/m' => '$1 in hand',
         '/\beach opponent who doesn\'t control ([^.,\n"]+?) (loses|discards) ([^.,\n"]+)\.$/m' => "each opponent $2 $3 if they don't control $1.",
-        '/^((?:Draw|You draw) cards|Discard your hand, then draw cards)( equal to the number of cards in )target opponent\'s hand\.$/m' => "Choose target opponent. $1$2that player's hand.",
+        '/(?<=^|^• )((?:Draw|You draw) cards|Discard your hand, then draw cards)( equal to the number of cards in )target opponent\'s hand\.$/m' => "Choose target opponent. $1$2that player's hand.",
         '/(?<=\btapped )(artifact), (creature), and (land)(?= you control\b)/' => '$1, tapped $2, and tapped $3',
         '/^Sacrifice any number of lands, then add that much \{C\}\.$/m' => 'Sacrifice any number of lands. Add {C} for each land sacrificed this way.',
         '/(?<=^|\. )Exile all cards from all hands and graveyards\./m' => 'Each player exiles all cards from their hand. Exile all cards from all graveyards.',
@@ -366,6 +366,37 @@ trait WordingText
         '/\byou don\'t control another (?=[A-Z][a-z]+\b)/' => 'you control no other ',
         '/(?<=, )sacrifice CARDNAME\. If you do, (?=[^.\n"]*\bthat creature\b)/' => 'sacrifice CARDNAME. If a permanent was sacrificed this way, ',
         '/\b(you may have CARDNAME deal damage to target player equal to the number of cards in )that player\'s hand\b/' => '$1their hand',
+        '/\bthe player or planeswalker (?:that|this) creature is attacking\b/' => 'the player or planeswalker it\'s attacking',
+        '/\b(You control enchanted )artifact creature(?=\.$)/m' => '$1creature',
+        '/\bCARDNAME is also an? ((?:[A-Z]\w+, )*and [A-Z]\w+|[A-Z]\w+)(?=\.)/' => 'CARDNAME is a $1 in addition to its other types',
+        '/\beach opponent also discards\b/' => 'each opponent discards',
+        '/^CARDNAME and enchanted creature each get \+1\/\+1 for each (\w+) you control and \+1\/\+1 for each ([A-Z]\w+) you control\.$/m' => "CARDNAME gets +1/+1 for each $1 you control.\nCARDNAME gets +1/+1 for each $2 you control.\nEnchanted creature gets +X/+X, where X is the number of $1s you control plus the number of $2s you control.",
+        '/^You can cast spells only during your turn and you can cast no more than (\w+) spells each turn\.$/m' => "You can cast spells only during your turn.\nYou can't cast more than $1 spells each turn.",
+        '/\bcontrol no (\w+) other than CARDNAME\b/' => 'control no other $1',
+        '/\bWhenever you lose life, sacrifice a permanent for each 1 life you lost\./' => 'Whenever you lose life, sacrifice that many permanents.',
+        '/^You, planeswalkers you control, and other creatures you control have hexproof\.$/m' => "You have hexproof.\nPlaneswalkers you control have hexproof.\nOther creatures you control have hexproof.",
+        '/(\bbecomes blocked by a creature, )the blocking creature (?=gets |gains )/' => '$1that creature ',
+        '/^Players play with the top card of their libraries revealed\.$/m' => "Play with the top card of your library revealed.\nYour opponents play with the top card of their libraries revealed.",
+        '/\b(Whenever an [A-Z]\w+ you control deals damage to a creature, )that [A-Z]\w+ deals that much damage to that creature\'s controller\./' => '$1it deals that much damage to that creature\'s controller.',
+        '/\btarget enchanted creature or enchantment creature\b/' => 'target creature that\'s enchanted or an enchantment',
+        '/\bCreatures you don\'t control get (\S+ for each \w+ counter on )them\./' => 'Each creature your opponents control gets $1it.',
+        '/\bif you control (no other permanents) and have no cards in hand\b/' => 'if you have no cards in hand and you control $1',
+        // `if there are fewer than six creature cards in your graveyard`
+        '/\b((?:there are|you control) )fewer than (two|three|four|five|six|seven|eight)(?= )/' => '$1$2@ or fewer',
+        // Nykthos: one ability for each color.
+        '/^([^:\n"]+: )Choose a color\. Add an amount of mana of that color equal to your devotion to that color\.$/m' => "$1Add an amount of {W} equal to your devotion to white.\n$1Add an amount of {U} equal to your devotion to blue.\n$1Add an amount of {B} equal to your devotion to black.\n$1Add an amount of {R} equal to your devotion to red.\n$1Add an amount of {G} equal to your devotion to green.",
+        '/\breturn to your hand all cards in your graveyard that you cycled or discarded this turn\./i' => 'Return all cards that you discarded this turn from your graveyard to your hand.',
+        '/\bEach player returns to the battlefield all ([^.\n]+? cards) in their graveyard that were put there from the battlefield this turn\./' => 'Return all $1 in all graveyards that were put there from the battlefield this turn to the battlefield under their owners\' control.',
+        '/\b(equal to the )total (number of cards in all players\' hands)\b/' => '$1$2',
+        // Equipment is attached to it when it is equipped by it: `As long as an Equipment named Groom's Finery is attached to a creature you control, …`
+        '/\b([Aa]s long as )an (Equipment named [^,\n]+?) is attached to a creature you control(?=[,.])/' => '$1you control a creature with an $2 attached to it',
+        '/^(Spells and abilities your opponents control can\'t cause you to )(discard cards) or (sacrifice permanents)\.$/m' => "$1$2.\n$1$3.",
+        '/(\bExile target creature card from a graveyard\. [^.\n]+?, where X is )the power of the card you exiled\./' => '$1that card\'s power.',
+        '/(\bsacrifices an? [^.\n]+\. CARDNAME deals damage to that player equal to )that permanent\'s mana value\./' => '$1the mana value of the permanent sacrificed this way.',
+        '/\bif CARDNAME is the only creature card in your graveyard, you may return CARDNAME to the battlefield\./' => 'if CARDNAME is in your graveyard and there is exactly one creature card in your graveyard, you may return it to the battlefield.',
+        '/\bIf you win, creatures that player controls don\'t untap during the player\'s next untap step\./' => 'If you win, creatures your opponents control don\'t untap during their next untap steps.',
+        '/\b([Aa]t the beginning of your next main phase, (?:you may )?add )an amount of (\{[WUBRGC]\}) equal to (that spell\'s mana value)\./' => '$1X $2, where X is $3.',
+        '/\badd an amount of (\{[WUBRGC]\}) equal to (the amount of mana spent to cast that spell) at the beginning of your next main phase\./' => 'at the beginning of your next main phase, add X $1, where X is $2.',
     ];
 
     /** A text said in the words that are read. */
@@ -373,7 +404,8 @@ trait WordingText
     {
         $text = (string) preg_replace(array_keys(self::REWORDED), array_values(self::REWORDED), $text);
         // A choice of two has no third.
-        $text = str_replace(["hand@.", "librar@.", 'two@ or fewer', 'three@ or fewer', 'four@ or fewer'], ['hand.', 'library.', 'one or fewer', 'two or fewer', 'three or fewer'], $text);
+        $text = str_replace(['hand@.', 'librar@.'], ['hand.', 'library.'], $text);
+        $text = (string) preg_replace_callback('/\b(two|three|four|five|six|seven|eight)@ or fewer\b/', fn (array $m) => ['two' => 'one', 'three' => 'two', 'four' => 'three', 'five' => 'four', 'six' => 'five', 'seven' => 'six', 'eight' => 'seven'][$m[1]].' or fewer', $text);
         $text = str_replace(["\n• Create .", ', Choose one —'], ['', ', choose one —'], $text);
 
         $text = str_replace('Rreturn ', 'Return ', $text);

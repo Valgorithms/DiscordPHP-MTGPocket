@@ -167,6 +167,12 @@ trait LaterText
     private static function laterSentence(string $sentence): ?array
     {
         $sentence = rtrim($sentence, '.');
+        // `At the beginning of your next main phase, add X {C}, where X is that spell's mana value.`: known now, for that spell is gone then.
+        if (preg_match("/^(.+?) X (.+), where X is (that (?:spell|creature|card|permanent)'s .+|the amount of mana spent to cast that spell)$/", $sentence, $m)) {
+            [$count, $later, $found] = [self::quantity($m[3]), self::laterSentence("{$m[1]} ".self::STAND_IN." {$m[2]}"), 0];
+
+            return $count === null || $later === null || count($later) !== 1 || ($later = self::putBackX($later[0], $found)) === null || $found === 0 ? null : [$later + ['xIs' => $count]];
+        }
         foreach (self::TIMES as $words => $when) {
             $does = match (true) {
                 stripos($sentence, "{$words}, ") === 0 => ucfirst(substr($sentence, strlen($words) + 2)),

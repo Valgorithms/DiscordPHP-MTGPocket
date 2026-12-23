@@ -106,13 +106,18 @@ trait FightText
      */
     private static function madeToBlock(string $sentence, array $before): ?array
     {
-        if (! preg_match('/^(?<may>you may have )?(?<who>\S[^,]*?) blocks? (?<whom>CARDNAME|it|that creature|THATONE|(?:enchanted|equipped) creature) this (?:turn|combat) if able$/i', $sentence, $m)) {
+        if (! preg_match('/^(?<may>you may have )?(?<who>\S[^,]*?) blocks? (?<whom>CARDNAME|it|that creature|THATONE|target creature|(?:enchanted|equipped) creature) this (?:turn|combat) if able$/i', $sentence, $m)) {
             return null;
         }
         $aims = array_values(array_filter($before, fn (array $effect) => isset($effect['target'])));
         // `Untap up to one target creature. That creature blocks CARDNAME this turn if able.`
         if (preg_match('/^(?:it|that creature)$/i', $m['who']) && $m['whom'] === 'CARDNAME' && count($aims) === 1 && $m['may'] === '') {
             return [['type' => 'must_block_source', 'sameTarget' => true]];
+        }
+        // `Target creature blocks target creature this turn if able.`: the first one blocks the second.
+        if ($m['whom'] === 'target creature') {
+            return $aims !== [] || $m['who'] !== 'Target creature' && $m['who'] !== 'target creature' ? null
+                : self::allDifferent([['type' => 'chosen', 'target' => 'creature'], ['type' => 'must_block_source', 'with' => 'previous', 'blocked' => true, 'target' => 'creature']]);
         }
         $with = match (true) {
             $m['whom'] === 'CARDNAME', $aims === [] && $m['whom'] === 'it' => [],

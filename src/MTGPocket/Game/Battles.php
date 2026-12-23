@@ -72,6 +72,22 @@ trait Battles
     }
 
     /**
+     * The player or permanent an attacker attacks, as something that is dealt damage.
+     *
+     * @param int $attacker
+     *
+     * @return string|null Null for what is no longer there, or attacks nothing.
+     */
+    private function attackedInAll(int $attacker): ?string
+    {
+        if (! isset($this->attackers[$attacker]) || ($at = $this->attackedBy($attacker)) === false) {
+            return null;
+        }
+
+        return $at === null ? "p:{$this->defender()}" : "o:{$at->id}:{$at->incarnation}";
+    }
+
+    /**
      * What each attacker is to attack, as {@see Game::$attackers} keeps it.
      *
      * @param int[]           $ids

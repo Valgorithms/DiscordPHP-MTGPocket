@@ -709,6 +709,7 @@ final class TextParser
                 'You may look at face-down creatures your opponents control any time.' => 'look at face-down any time',
                 // Shown on the board; see MatchMessageBuilder::side().
                 'Play with the top card of your library revealed.' => 'top revealed',
+                'Your opponents play with the top card of their libraries revealed.' => 'opponents top revealed',
                 'Play with your hand revealed.' => 'hand revealed',
                 'Your opponents play with their hands revealed.' => 'opponents hands revealed',
                 'Players play with their hands revealed.' => 'all hands revealed',
@@ -1644,10 +1645,10 @@ final class TextParser
 
             return $kind ? (preg_match('/^[AEIOU]/i', $m[1]) ? 'an ' : 'a ').$m[1].' you control' : $m[0];
         }, $text);
-        // `When CARDNAME enters, he deals 2 damage …`: a character's own pronoun. `X can't be 0.` of a spell is for Game::castXs(). With no planeswalker attacked, the one attacked is the defending player.
+        // `When CARDNAME enters, he deals 2 damage …`: a character's own pronoun. `X can't be 0.` of a spell is for Game::castXs().
         $text = (string) preg_replace(
-            ['/(?<=When you do, )(?:he|she)(?= deals\b)|^When(?:ever)? CARDNAME (?!deals)[^.\n]+\. When you do, \Kit(?= deals\b)/m', '/\b(?:he|she) deals\b/', '/\b(?:He|She) deals\b/', '/\btwo times X\b/', '/^(Suspend X—\S+|[^:\n]+\.) X can\'t be 0\.$/mu', '/\bthe player or planeswalker it\'s attacking\b/'],
-            ['CARDNAME', 'it deals', 'It deals', 'twice X', '$1', 'defending player'],
+            ['/(?<=When you do, )(?:he|she)(?= deals\b)|^When(?:ever)? CARDNAME (?!deals)[^.\n]+\. When you do, \Kit(?= deals\b)/m', '/\b(?:he|she) deals\b/', '/\b(?:He|She) deals\b/', '/\btwo times X\b/', '/^(Suspend X—\S+|[^:\n]+\.) X can\'t be 0\.$/mu'],
+            ['CARDNAME', 'it deals', 'It deals', 'twice X', '$1'],
             $text,
         );
         // Every other `he`, `her` or `himself` is a character, too: players are always `they`.
@@ -4486,7 +4487,7 @@ final class TextParser
             return in_array(null, $found, true) ? null : array_merge(...$found);
         }
         // Support N (rule 701.41): a +1/+1 counter on each of up to N other target creatures.
-        if (preg_match('/^support (\w+)$/i', $sentence, $m) && is_int($n = self::amount($m[1])) && $n >= 1 && $n <= 5) {
+        if (preg_match('/^support (\w+)$/i', $sentence, $m) && is_int($n = self::amount($m[1])) && $n >= 1 && $n <= 10) {
             return self::repeatedTargets(['type' => 'counters', 'amount' => 1, 'target' => '?creature_other'], $n);
         }
         // A bounce land's `When this land enters, return a land you control to its owner's hand.`
@@ -5016,6 +5017,15 @@ final class TextParser
             }
 
             return true;
+        }
+        // `Create two … tokens. Clash with an opponent. If you win, those creatures gain …`: what came before the clash.
+        if ($last > 0 && $effects[$last]['type'] === 'clash' && preg_match('/^If you win, (those .+)$/', $sentence, $m)) {
+            $so = array_slice($effects, 0, -1);
+            if (self::modifies(ucfirst($m[1]), $so) && count($so) === count($effects)) {
+                $effects[] = end($so) + ['ifWon' => true];
+
+                return true;
+            }
         }
         // `You may clash with an opponent. If you win, …`: only what comes after a clash that they chose.
         if (preg_match('/^If you win, (.+)$/', $sentence, $m) && $effects[$last]['type'] === 'optional_cost' && self::isFreeChoice($effects[$last]) && end($effects[$last]['then'])['type'] === 'clash'

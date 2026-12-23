@@ -133,6 +133,7 @@ trait LibraryEffects
             'player' => array_keys($this->players),
             default => [$fx->target === null ? $fx->controller : (int) substr($fx->target, 2)],
         };
+        $seats = array_values(array_filter($seats, fn (int $seat) => $exile || ! $this->isSpared('discard', $seat, $fx->controller)));
         // `Discard your hand.`, `Each player discards their hand.`
         if ($fx->effect['all'] ?? false) {
             foreach ($seats as $seat) {

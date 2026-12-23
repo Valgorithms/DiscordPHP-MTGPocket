@@ -42,7 +42,7 @@ trait AgreeText
      */
     private static function agreeingTargets(string $sentence): ?array
     {
-        if (preg_match('/\b(?:mana value|power)\b|\bshares? |\bcontrolled by |\bsame controller\b/', $sentence) !== 1 || ! str_contains($sentence, 'target ')) {
+        if (preg_match('/\b(?:mana value|power)\b|\bshares? |\bcontrolled by |\bsame controller\b|\bdifferent names\b/', $sentence) !== 1 || ! str_contains($sentence, 'target ')) {
             return null;
         }
         // `target permanent you control and target permanent an opponent controls that shares a card type with it`
@@ -57,13 +57,14 @@ trait AgreeText
 
             return count($aimed) !== 2 || isset($found[$aimed[0]]['distinctTargets']) && $found[$aimed[0]]['distinctTargets'] !== 2 ? null : self::withRule($found, $aimed[0], $rule, 2);
         }
-        if (! preg_match('/^(?<before>.*\btarget [^.]+?)(?: that share (?<none>no |an? )(?<what>'.AlikeText::WHAT.')s?| controlled by (?<who>different players|the same player|the same opponent)| with total (?<worth>mana value|power) (?<most>\w+) or less)(?<after>(?: .+)?)$/i', $sentence, $m)) {
+        if (! preg_match('/^(?<before>.*\btarget [^.]+?)(?: that share (?<none>no |an? )(?<what>'.AlikeText::WHAT.')s?| controlled by (?<who>different players|the same player|the same opponent)| with different (?<apart>name|mana value)s| with total (?<worth>mana value|power) (?<most>\w+) or less)(?<after>(?: .+)?)$/i', $sentence, $m)) {
             return null;
         }
         $most = $m['most'] === '' ? null : self::amount($m['most']);
         $rule = match (true) {
             $m['what'] !== '' => ($m['none'] === 'no ' ? 'differ ' : 'share ').AlikeText::SHARED[$m['what']],
             $m['who'] !== '' => $m['who'] === 'different players' ? 'players' : 'controller',
+            $m['apart'] !== '' => 'various '.($m['apart'] === 'name' ? 'name' : 'mv'),
             default => 'total '.($m['worth'] === 'power' ? 'power' : 'mv')." {$most}",
         };
         // No more of them than the total allows, rather than three.

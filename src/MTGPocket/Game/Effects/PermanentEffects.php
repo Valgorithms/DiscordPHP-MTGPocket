@@ -36,6 +36,15 @@ trait PermanentEffects
     /** `must_block_source` */
     private function effectMustBlockSource(EffectContext $fx): void
     {
+        if ($fx->effect['blocked'] ?? false) {
+            // `Target creature blocks target creature this turn if able.`: this one is blocked by the one before.
+            $blocker = $this->targetObject((string) $fx->effect['with']);
+            if ($blocker?->zone === GameObject::BATTLEFIELD && $fx->affected !== null) {
+                $blocker->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ["blocks o{$fx->affected->id} if able"]];
+            }
+
+            return;
+        }
         if ($fx->affected !== null) {
             // `Another target creature blocks it this turn if able.`: the one before; see FightText.
             $whom = array_key_exists('with', $fx->effect) ? explode(':', (string) $fx->effect['with'])[1] ?? null : $fx->source->id;

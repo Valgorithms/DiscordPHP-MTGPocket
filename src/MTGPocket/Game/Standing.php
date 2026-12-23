@@ -60,6 +60,12 @@ trait Standing
         return array_filter($this->standing($sort), fn (array $rule) => $rule[1] === 'any' || $rule[1] === ($rule[0]->controller === $seat ? 'you' : 'opp')) !== [];
     }
 
+    /** Whether what one player controls can't have another sacrifice permanents (`sacrifice`) or discard cards (`discard`). */
+    private function isSpared(string $deed, int $seat, int $by): bool
+    {
+        return $seat !== $by && $this->isRuled("spared {$deed}", $seat);
+    }
+
     /** Whether a creature may be tapped for its abilities although it has just come: haste, or as though it had it. */
     private function actsAtOnce(GameObject $object): bool
     {

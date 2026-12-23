@@ -103,6 +103,9 @@ trait AmountText
         'damage dealt to CARDNAME this turn' => 'self harmed',
         'attacking creatures?' => 'attacking',
         'cards? in each opponent\'s hand' => 'hand opp',
+        // Two players: there is one opponent.
+        'cards in the hand of the opponent with the most cards in hand' => 'hand opp',
+        'cards in all players\' hands' => 'hand all',
         '1 life lost by all players this turn' => 'lost all',
         'differently named dungeons? you\'ve completed' => 'dungeons',
     ];
@@ -155,6 +158,10 @@ trait AmountText
             $other = is_int($n = self::amount($other)) ? (string) $n : $other;
 
             return ($one = self::quantity($one)) === null || ($other = ctype_digit($other) ? $other : self::quantity($other)) === null ? null : "{$one} + {$other}";
+        }
+        // `the number of black mana symbols in the mana costs of cards in your graveyard`
+        if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in the mana costs of cards in your graveyard$/', $text, $m)) {
+            return 'pips grave '.self::colorLetter($m[1]);
         }
         if (preg_match('/^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?$/', $text, $m)) {
             return 'devotion '.implode('', array_map(self::colorLetter(...), array_slice($m, 1)));
@@ -344,8 +351,10 @@ trait AmountText
             return null;
         }
         $each = (string) preg_replace(['/\bat least one (?=[\w ]+ type with)/', '/ with (?:it|that creature)$/', '/ with the same name as that creature$/'], ['a ', ' with CARDNAME', ' with the same name as CARDNAME'], $m['each']);
-        $count = self::OF_ITS_OWN[$each] ?? self::countOf($each);
-        if ($count === null || ! isset(self::OF_ITS_OWN[$each]) && ! str_starts_with($count, str_contains($m['who'], ' you control') ? 'board ' : 'board all ') || preg_match(self::LIVE, $count)) {
+        // `for each slime counter on it`
+        $own = self::OF_ITS_OWN[$each] ?? (preg_match('/^([a-z]+|[+-]\d\/[+-]\d) counter on it$/', $each, $n) ? "counters self {$n[1]}" : null);
+        $count = $own ?? self::countOf($each);
+        if ($count === null || $own === null && ! str_starts_with($count, str_contains($m['who'], ' you control') ? 'board ' : 'board all ') || preg_match(self::LIVE, $count)) {
             return null;
         }
         $gets = self::alone("{$m['who']} gets {$m['much']}.", 'enchantment');

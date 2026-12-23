@@ -359,6 +359,8 @@ trait Quantities
                 return $this->timesHappened($what, $who, $kind, $other === 'other' ? $source->id : null, $controller);
             })(),
             'devotion' => $this->devotion($controller, str_split($rest)),
+            // Of cards in a graveyard: `pips grave B`.
+            'pips' => array_sum(array_map(fn (int $id) => self::symbolsOf($this->objects[$id], [$second]), $this->players[$controller]->graveyard)),
             // Domain: a land with more than one of the types counts for each.
             'domain' => count(array_intersect(
                 ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],

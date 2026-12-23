@@ -57,6 +57,8 @@ trait DamageEffects
                 fn (GameObject $o) => "o:{$o->id}",
                 $this->selected($each === 'creature_other' ? ['and', ['creature', 'other']] : Selector::kind($each), $fx->controller, $dealer),
             ),
+            // `… deals 1 damage to the player or planeswalker it's attacking.`
+            'attacked' => isset($fx->effect['attacked']) ? [$fx->effect['attacked']] : [],
             // `… deals 2 damage to each creature blocking it.`
             'itself' => [],
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.

@@ -55,6 +55,8 @@ trait ObjectSelection
 
             return match ($name) {
                 'creature' => $this->isCreature($object),
+                // A bestowed permanent is an Aura, and none of the creatures it is by itself (rule 702.103b).
+                'sub' => $object->bestowed && $object->attachedTo !== null ? $value === 'Aura' : Selector::cardTerm($object->definition(), $term),
                 'permanent' => true,
                 'you' => $object->controller === $controller,
                 'opp' => $object->controller !== $controller,
@@ -150,10 +152,10 @@ trait ObjectSelection
             : in_array($type, $object->definition()->subtypes, true) || $object->definition()->is($type);
     }
 
-    /** Whether something such is attached to it: `Aura`, `Legendary+Equipment`, or `other+Aura` than the one that asks. */
+    /** Whether something such is attached to it: `Aura`, `Legendary+Equipment`, `Equipment+` and its name, or `other+Aura` than the one that asks. */
     private function wears(GameObject $object, string $what, ?GameObject $source): bool
     {
-        return array_filter($this->attachments($object), fn (GameObject $o) => array_diff(explode('+', $what), $o->definition()->subtypes, $o->definition()->supertypes, $o->id === $source?->id ? [] : ['other']) === []) !== [];
+        return array_filter($this->attachments($object), fn (GameObject $o) => array_diff(explode('+', $what), $o->definition()->subtypes, $o->definition()->supertypes, [$o->definition()->name], $o->id === $source?->id ? [] : ['other']) === []) !== [];
     }
 
     /**

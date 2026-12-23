@@ -195,7 +195,9 @@ trait HappeningText
      */
     private static function toldAgain(CardDefinition $card, array $result): array
     {
-        if (self::$telling || ! preg_match('/\b(?:when(?:ever)? |at (?:the )?(?:beginning|end) of )/i', implode("\n", $result['unsupported']))) {
+        // Of an ability whose modes are not all read, only those modes are unread.
+        $unread = implode("\n", preg_grep('/^• /', $result['unsupported']) === [] ? $result['unsupported'] : self::lines($card));
+        if (self::$telling || ! preg_match('/\b(?:when(?:ever)? |at (?:the )?(?:beginning|end) of )/i', $unread)) {
             return $result;
         }
         self::$telling = true;
