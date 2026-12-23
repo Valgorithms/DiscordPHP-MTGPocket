@@ -96,6 +96,7 @@ trait ConditionText
         'a creature is attacking you' => 'counts 1 board opp {attacking}',
         'you have a card in hand' => 'hand_ge 1',
         'a player has no cards in hand' => 'any_hand_le 0',
+        "CARDNAME didn't attack this turn" => 'NOT self {did:attacked}',
         'you have more cards in hand than each opponent' => 'hand_lead',
         'an opponent has more cards in hand than you' => 'hand_behind',
         'your life total is greater than or equal to your starting life total' => 'life_over 0',
@@ -244,6 +245,19 @@ trait ConditionText
             (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''), true)) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
             // `if you control three or more creatures that share a creature type`
             (bool) preg_match('/^you control (?:at least )?(\w+)(?: or more)? creatures that share a creature type$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} alike you {creature}",
+            // Two players: each of them, or either.
+            (bool) preg_match('/^each player has (\w+) or less life$/', $text, $m) && is_int($n = self::amount($m[1])) => "life_le {$n} AND opp_life_le {$n}",
+            (bool) preg_match('/^a player has (\w+) or fewer cards in hand$/', $text, $m) => $with('any_hand_le', $m[1]),
+            (bool) preg_match('/^a player was dealt (\w+) or more combat damage this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} struck you OR counts {$n} struck opp",
+            // What dealt it is known as it was then; see Game::dealDamage().
+            (bool) preg_match('/^(white|blue|black|red|green) sources you controlled dealt (\w+) or more noncombat damage this turn$/', $text, $m) && is_int($n = self::amount($m[2]))
+                => "counts {$n} burnt ".['white' => 'W', 'blue' => 'U', 'black' => 'B', 'red' => 'R', 'green' => 'G'][$m[1]],
+            (bool) preg_match('/^CARDNAME has dealt (\w+) or more damage this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} self dealt_out",
+            (bool) preg_match('/^there are (\w+) or more permanent types among cards in your graveyard$/', $text, $m) => $with('permanent_types', $m[1]),
+            // Whatever has become of the others since; see CombatText.
+            (bool) preg_match('/^CARDNAME and at least (\w+) other creatures attacked this combat$/', $text, $m) && is_int($n = self::amount($m[1])) => 'self {did:attacked:combat} AND counts '.($n + 1).' raiders',
+            (bool) preg_match('/^cards with (\w+) or more different mana values are exiled with CARDNAME$/', $text, $m) => self::condition("there are {$m[1]} or more different mana values among cards exiled with CARDNAME"),
+            (bool) preg_match('/^you control (\w+ or more creatures) that each have toughness greater than their power$/', $text, $m) => self::condition("you control {$m[1]} with toughness greater than their power"),
             (bool) preg_match('/^you have (\w+) or more unspent mana$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} pool any",
             (bool) preg_match('/^an opponent has (\w+) or more poison counters$/', $text, $m) => $with('opp_poison', $m[1]),
             (bool) preg_match("/^you've drawn (\w+) or more cards this turn$/", $text, $m) => $with('drawn', $m[1]),
@@ -708,7 +722,7 @@ trait ConditionText
 
                 continue;
             }
-            $if = self::ACTIVATION_WINDOWS[$limit] ?? (str_starts_with($limit, 'if ') ? self::interveningIf("{$limit}, x")[0] ?? null : null);
+            $if = self::ACTIVATION_WINDOWS[$limit] ?? (str_starts_with($limit, 'if ') ? self::interveningIf((string) preg_replace('/^if it has /', 'if CARDNAME has ', $limit).', x')[0] ?? null : null);
             // Alternatives beside another condition would not say which goes with it.
             if (! is_string($if) || $found['only'] !== null && str_contains("{$found['only']}{$if}", ' OR ')) {
                 return null;

@@ -498,6 +498,19 @@ final class SearchTextTest extends GameTestCase
         $this->assertStringContainsString('Card 30', $panel);
     }
 
+    public function testLifeForWhatWasFound(): void
+    {
+        $costly = $this->stocked('Colossus', 'Artifact', ['manaCost' => '{7}'], 1);
+        $this->stocked('Trinket', 'Artifact', ['manaCost' => '{1}'], 1);
+        $text = "Search target opponent's library for a card and exile it. You gain life equal to its mana value. Then that player shuffles.";
+        $this->does(0, $text, ['p:1']);
+        $this->take($costly);
+        $this->assertSame(['exile', 27], [$this->zone($costly), $this->life(0)]);
+        $this->does(0, 'When this artifact enters, '.lcfirst($text), [], [], 'Artifact');
+        $this->take($this->game->choiceAwaiting()['eligible'][0]);
+        $this->assertSame([28, []], [$this->life(0), $this->game->players[1]->library]);
+    }
+
     public function testASavedSearchIsChecked(): void
     {
         $this->stocked('Bear', 'Creature — Bear');
@@ -522,7 +535,6 @@ final class SearchTextTest extends GameTestCase
         return [
             'nobody named' => ['That player may search their library for a basic land card, put it onto the battlefield, then shuffle.'],
             'no place named' => ['Search your library for a creature card, reveal it, then shuffle.'],
-            'its is the card' => ["Search target opponent's library for a card and exile it. You gain life equal to its mana value. Then that player shuffles."],
             'unknown words' => ['Search your library for a creature card that is lucky, put it into your hand, then shuffle.'],
         ];
     }

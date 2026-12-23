@@ -243,17 +243,21 @@ trait LaterText
         if (preg_match("/^return CARDNAME to (?:its owner's hand|their owners?'s? hands?|your hand)$/i", $does)) {
             return ['type' => 'bounce', 'self' => true];
         }
-        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped(?<attacking> and attacking)?)?(?<turned> transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
+        // `… transformed under your control attached to target opponent`: said the other way around.
+        $does = (string) preg_replace("/^(return CARDNAME to the battlefield[^.]*?)( under (?:its owner's|your) control)( attached to (?:that creature|target [^.]+))$/i", '$1$3$2', $does);
+        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped(?<attacking> and attacking)?)?(?<turned>(?: and)? transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
             return null;
         }
         $counters = ($m['counters'] ?? '') === '' ? [] : self::counterList($m['counters']);
         // `… attached to target creature you control`: whatever could be destroyed there; `that creature` is what a trigger is about.
         $host = match ($m['host'] ?? '') {
             '' => [],
+            // The back of a card can be a Curse.
+            'target opponent', 'target player' => ['attachTo' => 'target', 'target' => substr($m['host'], 7)],
             'that creature' => ['attachTo' => 'that'],
             default => isset(($aimed = self::sentenceEffects("Destroy {$m['host']}") ?? [])[0]['target']) && count($aimed) === 1 ? ['attachTo' => 'target', 'target' => $aimed[0]['target']] : null,
         };
-        if ($counters === null || $host === null || $host !== [] && ! self::$there || array_filter($counters, fn (array $kind) => ! is_int($kind[0])) !== []) {
+        if ($counters === null || $host === null || array_filter($counters, fn (array $kind) => ! is_int($kind[0])) !== []) {
             return null;
         }
 

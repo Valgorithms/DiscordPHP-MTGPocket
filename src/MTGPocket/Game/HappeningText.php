@@ -59,6 +59,7 @@ trait HappeningText
     private const array DEEDS = [
         ['enters(?: the battlefield)?(?<under> under your control)?(?<tapped> tapped| untapped)?(?: from (?<from>your hand|your graveyard|a graveyard|exile|your library))?', 'one:entered'],
         // Prized Amalgam: onto the battlefield from there, or cast from there.
+        ['enters(?: the battlefield)? transformed', 'one:entered', ['how' => ['transformed']]],
         ['enters or was cast from your graveyard', 'one:entered', ['how' => ['came:your graveyard']]],
         ['enters or was cast from a graveyard', 'one:entered', ['how' => ['came:a graveyard']]],
         ['enters or was cast from exile', 'one:entered', ['how' => ['came:exile']]],
@@ -164,6 +165,7 @@ trait HappeningText
         // Whose it is now; see Control::controlledBy().
         ['gain control of CARDNAME from another player', 'one:handed', ['is' => 'self']],
         ['gain control of an? (?<kind>.+?) from (?:you|another player|an opponent)', 'one:handed'],
+        ['lose the game', 'did:lost'],
         ['shuffle (?:your|their) library', 'did:shuffled'],
         ['search (?:your|their) library', 'did:searched'],
         ['play a land (?<linked>exiled with CARDNAME)', 'one:played'],
@@ -192,7 +194,7 @@ trait HappeningText
      */
     private static function toldAgain(CardDefinition $card, array $result): array
     {
-        if (self::$telling || ! preg_match('/\b(?:when(?:ever)? |at (?:the beginning|end) of )/i', implode("\n", $result['unsupported']))) {
+        if (self::$telling || ! preg_match('/\b(?:when(?:ever)? |at (?:the )?(?:beginning|end) of )/i', implode("\n", $result['unsupported']))) {
             return $result;
         }
         self::$telling = true;
@@ -248,7 +250,7 @@ trait HappeningText
     {
         [$event, $extra] = [$said['event'], $said['extra']];
         // Which ones they were is not remembered.
-        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', $does) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
+        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', str_replace("CARDNAME to the battlefield transformed under its owner's control", 'CARDNAME', $does)) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
             return false;
         }
         unset($extra['either']);
@@ -296,7 +298,7 @@ trait HappeningText
             }
         }
         // Nobody but the target can be meant, when the event names no player.
-        if (! preg_match('/\bthat player\b/', $does) || $told === null && preg_match('/^target (?:opponent|player) /', $does)) {
+        if (! preg_match('/\bthat player\b/', $does) || $told === null && preg_match('/^target (?:opponent|player) |\btarget (?:opponent|player)\b.*\bthat player\b/', $does)) {
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
         // Two players: when only an opponent can be meant, any wording about one serves.
@@ -378,6 +380,8 @@ trait HappeningText
         if (($counted = self::countersSaid($words)) !== null) {
             return $counted;
         }
+        // Only an instant or sorcery deals damage while it is a spell.
+        $words = (string) preg_replace('/^a spell (?=(?:you control|an opponent controls) deals )/', 'an instant or sorcery spell ', $words);
         // `Whenever you tap an untapped creature an opponent controls, …`: whose it is, and who tapped it.
         if (preg_match('/^you tap (?:an|(?<some>one or more)) untapped (?<kind>.+?)s? (?:an opponent controls|your opponents control)$/', $words, $m) && ($kind = self::kindOf($m['kind'])) !== null) {
             return ['event' => 'one:tapped', 'extra' => ['by' => 'opp', 'kind' => $kind, 'how' => ['yours']] + ($m['some'] === '' ? [] : ['batch' => true]), 'player' => 'opp'];
@@ -398,8 +402,8 @@ trait HappeningText
 
             return $kind === null || ! is_int($n) ? null : ['event' => 'did:attacked', 'extra' => ['crowd' => [$n, substr($kind, 0, -1).'&other}'], 'along' => true], 'player' => null];
         }
-        if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
-            $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
+        if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|another player|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
+            $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'another player' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
             $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^copies\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', 'copy', '$1'], $m[3]);
 
             return self::doing($does, $by);
@@ -622,10 +626,11 @@ trait HappeningText
                 $more['to'] = $to['to'];
             }
             if (($m['crowd'] ?? '') !== '') {
-                if (! preg_match('/^(?:(one|two|three|four|five|six) or more )(.+)$/', $m['crowd'], $crowd) || ($kind = self::kindOf($crowd[2], true)) === null) {
+                $exact = str_starts_with($m['crowd'], 'exactly ');
+                if (! preg_match('/^(\w+) or more (.+)$/', (string) preg_replace('/^(?:exactly|at least) (\w+) /', '$1 or more ', $m['crowd']), $crowd) || ! is_int($n = self::amount($crowd[1])) || ($kind = self::kindOf($crowd[2], true)) === null) {
                     continue;
                 }
-                $more['crowd'] = [self::amount($crowd[1]), $kind];
+                $more['crowd'] = [$n, $kind, ...($exact ? [true] : [])];
             }
 
             // However many deal it to them at once.

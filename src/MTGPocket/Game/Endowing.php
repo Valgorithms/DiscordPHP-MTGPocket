@@ -117,6 +117,14 @@ trait Endowing
     /** `endow`: `Target instant or sorcery card in your graveyard gains flashback until end of turn.` */
     private function effectEndow(EffectContext $fx): void
     {
+        if ($fx->effect['entering'] ?? false) {
+            $spell = $this->objects[$fx->effect['thatObject'] ?? -1] ?? null;
+            if ($spell?->zone === GameObject::STACK && $spell->incarnation === ($fx->effect['thatIncarnation'] ?? $spell->incarnation)) {
+                $this->endowSpell($spell, $fx->effect);
+            }
+
+            return;
+        }
         $cards = isset($fx->effect['cards'])
             ? array_filter(array_map(fn (int $id) => $this->objects[$id], $this->players[$fx->controller]->graveyard), fn (GameObject $card) => $this->objectFits($card, $fx->effect['cards'], null, $fx->source))
             : array_filter([$this->targetObject((string) $fx->target)]);
@@ -127,6 +135,33 @@ trait Endowing
             $this->endowed = array_values(array_unique([...$this->endowedCards(), $card->id]));
             $this->log("{$card->name()} gains ".lcfirst(str_replace(' #COST', '', $fx->effect['lines'][0])).' until end of turn.');
         }
+    }
+
+    /**
+     * `Whenever you cast an instant spell, that spell gains rebound.`: it has
+     * it for as long as it is that spell, and so does the permanent it becomes.
+     *
+     * @param GameObject $spell
+     * @param array      $effect
+     *
+     * @return void
+     */
+    private function endowSpell(GameObject $spell, array $effect): void
+    {
+        $spell->endow([...$spell->endowed(), ...$effect['lines']]);
+        $this->endowed = array_values(array_unique([...$this->endowedCards(), $spell->id]));
+        foreach ($this->stack as $index => $item) {
+            if (self::isAbility($item) || $item['object'] !== $spell->id) {
+                continue;
+            }
+            if (in_array('Sunburst', $effect['lines'], true)) {
+                $this->stack[$index]['sunburst'] = ($item['sunburst'] ?? 0) + GameObject::manaSpent($spell->spent, 'spent_colors');
+            }
+            if ($spell->printed()->isPermanentCard()) {
+                $this->stack[$index]['riders'] = [...($item['riders'] ?? []), ...array_map(fn (string $keyword) => "has {$keyword}", $effect['keywords'] ?? [])];
+            }
+        }
+        $this->log("{$spell->name()} gains ".lcfirst(str_replace(' #COST', '', implode(', ', $effect['lines']))).'.');
     }
 
     /** What cards were given until end of turn ends. */

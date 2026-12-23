@@ -218,10 +218,12 @@ trait TokenEffects
     /** `incubate` */
     private function effectIncubate(EffectContext $fx): void
     {
-        $incubator = $this->createToken(['name' => 'Incubator Token', 'type' => 'Token Artifact — Incubator', 'types' => ['Artifact'], 'subtypes' => ['Incubator'], 'colors' => [], 'text' => '{2}: Transform Incubator Token.', 'manaCost' => null, 'layout' => 'transform',
-            'back' => Tokens::creature(['Phyrexian'], [], '0', '0', true)], $fx->controller);
-        $this->putCounters($incubator, '+1/+1', $fx->amount, $fx->controller);
-        $this->log("{$this->players[$fx->controller]->name} incubates {$fx->amount}.");
+        for ($times = $fx->effect['often'] ?? 1; $times > 0; $times--) {
+            $incubator = $this->createToken(['name' => 'Incubator Token', 'type' => 'Token Artifact — Incubator', 'types' => ['Artifact'], 'subtypes' => ['Incubator'], 'colors' => [], 'text' => '{2}: Transform Incubator Token.', 'manaCost' => null, 'layout' => 'transform',
+                'back' => Tokens::creature(['Phyrexian'], [], '0', '0', true)], $fx->controller);
+            $this->putCounters($incubator, '+1/+1', $fx->amount, $fx->controller);
+            $this->log("{$this->players[$fx->controller]->name} incubates {$fx->amount}.");
+        }
     }
 
     /** `copy_token` */

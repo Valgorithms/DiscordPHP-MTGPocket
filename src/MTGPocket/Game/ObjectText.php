@@ -427,8 +427,9 @@ final class ObjectText
                 return [[$did], strlen($m[0]), false];
             }
         }
-        if (preg_match('/^ (with|without) ('.self::KEYWORDS.')(?: or ('.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {
-            $any = 'kw:'.$m[2].(isset($m[3]) ? "|kw:{$m[3]}" : '');
+        // `with flying or haste`, `that have first strike, double strike, vigilance, and/or haste`
+        if (preg_match('/^ (with|without) ('.self::KEYWORDS.')((?:(?:, (?:'.self::KEYWORDS.'))+,)? (?:and\/)?or (?:'.self::KEYWORDS.'))?(?![\w\'-])/', $text, $m)) {
+            $any = 'kw:'.$m[2].implode('', array_map(fn (string $keyword) => "|kw:{$keyword}", preg_split('/,? (?:and\/)?or |, /', $m[3] ?? '', -1, PREG_SPLIT_NO_EMPTY)));
 
             return [[$m[1] === 'with' ? $any : "not:{$any}"], strlen($m[0]), true];
         }

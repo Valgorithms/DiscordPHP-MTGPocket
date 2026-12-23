@@ -47,6 +47,8 @@ trait WordChoices
         'pile' => ['one' => 'The first pile', 'two' => 'The second pile'],
         // Where in their library a player puts something.
         'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
+        // Which player an Aura is attached to; see Transforming.
+        'player' => ['opponent' => 'Your opponent', 'you' => 'You'],
         // Which of the coins that were flipped counts; see Chance.
         'coin' => ['heads' => 'Heads', 'tails' => 'Tails'],
         // Whom a blocked creature deals its combat damage to; see Combat::dealsCombatDamage().
@@ -428,7 +430,7 @@ trait WordChoices
         } elseif ($choice['why'] === 'x') {
             $this->log("{$this->players[$seat]->name} ".($word === 'no' ? 'does not pay' : "chooses X = {$word}")." for {$choice['label']}.");
         } elseif (! in_array($choice['why'], ['name', 'mana'], true)) {
-            $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : ($choice['why'] === 'pile' ? strtolower(self::WORDS['pile'][$word]) : $word))." for {$choice['label']}.");
+            $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : (in_array($choice['why'], ['pile', 'player'], true) ? lcfirst(self::WORDS[$choice['why']][$word]) : $word))." for {$choice['label']}.");
         }
         $resume = $choice['resume'] ?? null;
         $this->followed = $resume['followed'] ?? [];
@@ -442,7 +444,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room', 'coin', 'pile'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);

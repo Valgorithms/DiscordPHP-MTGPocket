@@ -116,6 +116,7 @@ final class TextParser
     use SpentText;
     use StandingText;
     use TokenText;
+    use TransformText;
     use TriggerText;
 
     /** The count after `where X is the number of `; see per(). */
@@ -1637,6 +1638,7 @@ final class TextParser
             ['it', 'It', 'its', 'it', 'itself'],
             $text,
         );
+        $text = self::saidTransforming($text);
         // `Enchanted Forest`, of an Aura that enchants a Forest, and `a 1/1 creature you control`.
         $text = (string) preg_replace(
             // `Sacrifice another creature. You gain X life, where X is that creature's power.`: the one that was sacrificed.
@@ -1696,7 +1698,7 @@ final class TextParser
             $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was|entered";
             foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
                 if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
-                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f |\bX is )'.preg_quote($short, '/')."(?: (?:{$verbs})\\b|'s (?:power|toughness|mana value)\\b)/mu", $card->text)) {
+                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f |\bX is )'.preg_quote($short, '/')."(?: (?:{$verbs})\\b|'s (?:power|toughness|mana value)\\b)|\\b(?:[Tt]ransform|[Ss]acrifice|[Uu]ntap|counters? on) ".preg_quote($short, '/').'(?=[.,])/mu', $card->text)) {
                     $names[] = $short;
                     break;
                 }
@@ -1715,7 +1717,6 @@ final class TextParser
     {
         // `tap target creature an opponent controls and put a stun counter on it.`: two sentences, see modifies().
         $line = preg_replace('/\b(tap target [^.]+?) and put (\w+) stun counters? on it\./i', '$1. Put $2 stun counters on it.', $line);
-        $line = (string) preg_replace('/\buntap CARDNAME, and transform it\b/', 'untap CARDNAME, and transform CARDNAME', $line);
         // Living End: `Each player exiles …, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield.`
         $line = (string) preg_replace(
             "/\\beach player exiles all ([\\w ]+ cards) from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield\\./i",
@@ -1727,7 +1728,11 @@ final class TextParser
         // `Destroy each other creature`: all but itself.
         $line = (string) preg_replace('/\b(destroy|exile) each other (creature|permanent|artifact|enchantment|land|planeswalker)(?= (?:with|of|you|your|an|that)\b|\.)/i', '$1 all other $2s', $line);
         // `CARDNAME and up to one other target creature you control both gain haste until end of turn.`
-        $line = (string) preg_replace('/(^|: |\. |, )CARDNAME and (up to one other target creature you control|another target creature you control) (?:both |each )?(gain|get) ([^.]+)\.$/i', '$1CARDNAME $3s $4. $2 $3s $4.', $line);
+        $line = (string) preg_replace_callback(
+            '/(^|: |\. |, )CARDNAME and ((?:up to one other |another )?target creature(?: you control| an opponent controls)?) (?:both |each )?(gain|get) ([^.]+)\.$/i',
+            fn (array $m) => "{$m[1]}CARDNAME {$m[3]}s {$m[4]}. ".ucfirst($m[2])." {$m[3]}s {$m[4]}.",
+            $line
+        );
         $line = self::saidSuspended($line);
         // `Exile target card from a graveyard and copy it.`
         $line = (string) preg_replace('/\b(exile [^.]+?) and copy it\. /i', '$1. Copy it. ', $line);
@@ -2366,6 +2371,9 @@ final class TextParser
             return true;
         }
         // Chancellor of the Tangle; see HandText.
+        if (self::asItTransforms($line, $result)) {
+            return true;
+        }
         if (($opening = self::openingHand($line)) !== null) {
             $result['triggered'][] = $opening;
 
@@ -3042,6 +3050,9 @@ final class TextParser
             "can't attack or block" => ["can't attack", "can't block"],
             // Read by Game::crew().
             "can't attack, block, or crew Vehicles" => ["can't attack", "can't block", "can't crew"],
+            // Read by Transforming::canTransform().
+            "can't transform" => ["can't transform"],
+            "can't attack, block, or transform" => ["can't attack", "can't block", "can't transform"],
             "doesn't untap during its controller's untap step", "doesn't untap during your untap step",
             "don't untap during their controllers' untap steps", "don't untap during their controller's untap step" => ["doesn't untap"],
             "can't be blocked" => ["can't be blocked"],
@@ -4176,7 +4187,8 @@ final class TextParser
     {
         // `You may have target opponent gain control of target permanent you control. If you do, …`
         $said = (string) preg_replace('/^you may have (target (?:opponent|player)) gain (?=control of target )/i', 'You may $1 gains ', $text);
-        if (! preg_match('/^you may ((?!have )[^.]*\btarget\b[^.]*)\. If you do, (.+)$/is', $said, $m)
+        // `You may transform CARDNAME. If you do, attach it to target creature …`: chosen before that is decided, too.
+        if (! preg_match('/^you may ((?!have )[^.]*\btarget\b[^.]*|transform CARDNAME)\. If you do, (.+)$/is', $said, $m)
             || ($then = self::effects(ucfirst($m[1]).'. '.ucfirst($m[2]))) === null
             || ($aimed = array_column($then, 'target')) === []) {
             return null;
@@ -4398,7 +4410,7 @@ final class TextParser
             return $now;
         }
         // `It becomes night.`
-        if (preg_match('/^it becomes (day|night)$/i', $sentence, $m)) {
+        if (preg_match('/^(?:it|the time) becomes (day|night)$/i', $sentence, $m)) {
             return [['type' => 'day_night', 'to' => $m[1]]];
         }
         // Peppersmoke: `If you control a Faerie, draw a card.`; checked as it resolves (see Game::runSteps()).
@@ -5019,6 +5031,12 @@ final class TextParser
 
             return true;
         }
+        // `Transform target Incubator token you control. Double the number of +1/+1 counters on it.`
+        if ((isset($effects[$last]['target']) && ! self::isAboutPlayer($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && preg_match('/^Double the number of (\S+) counters on (?:it|that \w+)$/i', $sentence, $m)) {
+            $effects[] = ['type' => 'double_counters', 'sameTarget' => true] + ($m[1] === '+1/+1' ? [] : ['kind' => $m[1]]);
+
+            return true;
+        }
         // `… Create a Monster Role token attached to it.`: to the target before.
         if ((isset($effects[$last]['target']) && ! self::isAboutPlayer($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && preg_match('/^(Create .+) attached to (?:it|that creature)$/', $sentence, $m)
             && ($role = self::createdTokens("{$m[1]} attached to CARDNAME")) !== null) {
@@ -5402,24 +5420,12 @@ final class TextParser
                 default => ['target' => self::TARGETS[$who]],
             };
         }
-        if (preg_match('/^transform CARDNAME$/i', $s)) {
-            return ['type' => 'transform', 'self' => true];
-        }
-        // Rule 710: what a flip card turns into is its back here.
-        if (preg_match('/^flip (?:CARDNAME|it)$/i', $s)) {
-            return ['type' => 'transform', 'self' => true, 'flip' => true];
+        if (($turned = self::turnsOver($s)) !== null) {
+            return $turned;
         }
         // A preparation card's later way to become prepared again; see CardDefinition::$prepare.
         if (preg_match('/^(?:CARDNAME|it) becomes prepared$/i', $s)) {
             return ['type' => 'prepare', 'self' => true];
-        }
-        // A Saga's last chapter: `Exile CARDNAME, then return it to the battlefield transformed under your control.`
-        if (preg_match('/^exile CARDNAME, then return it to the battlefield transformed under (?:your|its owner\'s) control$/i', $s)) {
-            return ['type' => 'exile_transformed', 'self' => true];
-        }
-        // The last chapter of a back face: the front face comes back.
-        if (preg_match('/^exile CARDNAME, then return it to the battlefield$/i', $s)) {
-            return ['type' => 'exile_transformed', 'self' => true, 'front' => true];
         }
         if (preg_match("/^(?:you may )?shuffle (?:CARDNAME|it) into its owner's library$/i", $s)) {
             return ['type' => 'shuffle_self', 'self' => true];
@@ -5526,8 +5532,9 @@ final class TextParser
         if (preg_match('/^earthbend (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1])) && $n > 0) {
             return ['type' => 'earthbend', 'amount' => $n];
         }
-        if (preg_match('/^incubate (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
-            return ['type' => 'incubate', 'amount' => $n];
+        if (preg_match('/^incubate (\w+)(?: (twice|\w+ times))?$/i', $s, $m) && is_int($n = self::amount($m[1]))
+            && is_int($times = ['' => 1, 'twice' => 2][$m[2] ?? ''] ?? self::amount(explode(' ', $m[2])[0]))) {
+            return ['type' => 'incubate', 'amount' => $n] + ($times === 1 ? [] : ['often' => $times]);
         }
         // Connive (rule 701.50): draw a card, then discard a card; a nonland discard puts a +1/+1 counter on it.
         if (preg_match('/^(?:CARDNAME|it) connives$/i', $s)) {

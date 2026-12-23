@@ -40,7 +40,7 @@ trait PreventText
     private const int PREVENTED = 7919;
 
     /** What may prevent damage, make it more or less, or do something else with it. */
-    private const string CHANGED_DAMAGE = '/\bprevent|^Double all damage that .+ would deal|\bwould (?:deal|be dealt) (?:(?:non)?combat )?damage\b.*\binstead\b|\bdamage\b.* would be dealt\b.*\binstead\b|\bdamage\b.*\bis dealt to\b.*\binstead\b/i';
+    private const string CHANGED_DAMAGE = '/\bprevent|^Double all damage that .+ would deal|\bwould (?:deal|be dealt) (?:an amount of )?(?:(?:non)?combat )?damage\b.*\binstead\b|\bdamage\b.* would be dealt\b.*\binstead\b|\bdamage\b.*\bis dealt to\b.*\binstead\b/i';
 
     private const string HOW_LONG = 'this turn|this combat|until your next turn|for as long as CARDNAME remains on the battlefield';
 
@@ -333,10 +333,14 @@ trait PreventText
     /**
      * `If a source you control would deal damage to an opponent, it deals double that damage instead`, `… that much damage plus 2`, `… half that damage, rounded down`.
      *
-     * The rule has `becomes`, one of `times`, `plus`, `minus` and `half`; see Prevention::damageBecomes().
+     * The rule has `becomes`, one of `times`, `plus`, `minus`, `half` and `least`; see Prevention::damageBecomes().
      */
     private static function changesDamage(string $text): ?array
     {
+        // `If a red source you control would deal an amount of noncombat damage less than CARDNAME's power to an opponent, that source deals damage equal to CARDNAME's power instead.`
+        if (preg_match('/^If (?<by>.+? would deal )an amount of (?<sort>(?:non)?combat )?damage less than (?<least>.+?) (?<to>to .+?), that source deals damage equal to \k<least> instead\.?$/', $text, $m)) {
+            return ($least = self::quantity($m['least'])) === null ? null : self::damageEvent("{$m['by']}{$m['sort']}damage {$m['to']}", ['rule' => ['becomes' => ['least' => $least]], 'lasts' => null]);
+        }
         $to = '(?:,? to (?:that|you|it|CARDNAME|equipped|enchanted)\b[^,]*?)?';
         if (! str_contains($text, ' instead') || ! preg_match("/^(?:If|(?<next>The next time|Each time)) (?<event>.+?), (?:instead )?(?:it|that source|that creature) deals (?:(?<times>double|twice|triple|three times) that (?:much )?damage|(?<half>half) that damage, rounded (?<round>up|down)|that much damage (?<op>plus|minus) (?:an amount of damage equal to (?<much>.+?)|(?<n>\\w+))){$to}(?: instead)?(?:, where X is (?<where>.+))?$/", $text, $m, PREG_UNMATCHED_AS_NULL)) {
             return null;

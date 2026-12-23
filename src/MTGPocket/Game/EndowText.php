@@ -208,6 +208,11 @@ trait EndowText
      */
     private static function endowsNow(string $sentence): ?array
     {
+        // `Whenever you cast an instant spell from your hand, that spell gains rebound.`: for as long as it is that spell.
+        if (preg_match('/^that spell (gains .+)$/i', $sentence, $m)) {
+            return ($lines = self::endowedLines($m[1])) === null ? null
+                : [['type' => 'endow', 'entering' => true, 'lines' => $lines] + array_filter(['keywords' => self::keywordList((string) preg_replace('/^gains /i', '', $m[1]))])];
+        }
         if (preg_match('/^(The next (?:.+ )?spell you cast) this turn (.+)$/i', $sentence, $m)) {
             // `{X} less`: what X is, the ability says; see AmountText::withStandIn().
             return ($rule = self::endows(ucfirst("{$m[1]} {$m[2]}"))) === null ? null : [['type' => 'endow_next', 'rule' => $rule]];
