@@ -109,6 +109,7 @@ final class Game
     use PlayerEffects;
     use Replacing;
     use Standing;
+    use Untapping;
     use SpellEffects;
     use TokenEffects;
     use ZoneEffects;
@@ -749,6 +750,10 @@ final class Game
      */
     private function settle(): void
     {
+        if ($this->step === Step::Untap && $this->turn > 0 && $this->stage === self::PLAYING && $this->pendingChoice === null) {
+            // What untaps was chosen; see untapsAll().
+            $this->enterStep(Step::Upkeep);
+        }
         for ($guard = 0; $guard < 1000 && $this->stage === self::PLAYING && $this->pendingChoice === null; $guard++) {
             $this->checkStateBasedActions();
             if ($this->stage !== self::PLAYING || $this->priority === null || $this->pendingChoice !== null) {
@@ -883,22 +888,10 @@ final class Game
                         $this->objects[$id]->goadedBy = null;
                     }
                 }
-                $held = $this->heldDown($this->active);
-                foreach ($this->permanents($this->active) as $object) {
-                    $object->sick = false;
-                    if ($object->frozen || in_array($object->id, $held, true)) {
-                        $object->frozen = false;
-                    } elseif (! $this->hasKeyword($object, "doesn't untap") && ! $this->hasKeyword($object, "can't become untapped")) {
-                        if ($object->tapped && $object->counter('stun') > 0) {
-                            // Stun counters (rule 122.1d): one is removed instead of untapping.
-                            $object->addCounters('stun', -1);
-                        } else {
-                            $object->tapped = false;
-                        }
-                    }
+                $this->untapsAll();
+                if ($this->pendingChoice === null) {
+                    $this->enterStep(Step::Upkeep);
                 }
-                $this->untapAlong();
-                $this->enterStep(Step::Upkeep);
 
                 return;
 
@@ -1491,8 +1484,9 @@ final class Game
                     $plays[] = ['id' => $id, 'how' => $how];
                 }
             }
+            $only = $this->permission($seat, $id)['alt'] ?? null;
             foreach (self::castWays($card, false) as $how) {
-                if (! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|prowl|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how)
+                if (($only !== null ? self::isCastFor($only, self::castOptions($how)) : ! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|prowl|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how))
                     && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
                     $plays[] = ['id' => $id, 'how' => $how];
                 }
@@ -1890,6 +1884,9 @@ final class Game
             if (($allowed = $this->permission($seat, $id, $options['exiled'])) === null) {
                 return 'You may not cast that card now.';
             }
+            if (isset($allowed['alt']) && ! self::isCastFor($allowed['alt'], $options)) {
+                return "{$object->name()} can be cast from there only for its {$allowed['alt']} cost.";
+            }
         } elseif ($options['exiled'] !== '') {
             if ($object === null || $object->exiledBy !== $options['exiled'] || $object->zone !== GameObject::EXILE || $object->owner !== $seat) {
                 return "That card was not exiled with {$options['exiled']}.";
@@ -1904,7 +1901,7 @@ final class Game
             return 'That card is not in your hand.';
         }
         $card = $object->printed();
-        if ($options['alt'] !== '' && (! isset($card->altCosts[$options['alt']]) || $options['flashback'] || $options['rebound'] || $options['exiled'] !== '')) {
+        if ($options['alt'] !== '' && (! isset($card->altCosts[$options['alt']]) || $options['flashback'] || $options['rebound'] || $options['exiled'] !== '' && ($allowed['alt'] ?? null) !== $options['alt'])) {
             return "{$card->name} cannot be cast for a {$options['alt']} cost that way.";
         }
         if ($card->isLand()) {
@@ -5040,6 +5037,13 @@ final class Game
         // `Put a +1/+1 counter on a creature you control.`: not targeted, chosen as it resolves.
         if (isset($effect['among'])) {
             $cards = array_values(array_map(fn (GameObject $o) => $o->id, $this->selected(Selector::group($effect['among']), $controller, $source)));
+            // `Attach target Aura attached to a creature to another creature.`
+            if (isset($effect['apart'])) {
+                $gear = $this->targetObject((string) $target);
+                $host = $this->objects[$gear?->attachedTo ?? -1] ?? null;
+                $cards = array_values(array_filter($cards, fn (int $id) => $host !== null && $id !== $host->id && $this->canBeAttached($gear, $this->objects[$id])
+                    && ($effect['apart'] === 'any' || $this->objects[$id]->controller === $host->controller)));
+            }
             // `Tap any number of untapped creatures you control.`: one after another, until its player stops.
             if (isset($effect['several'])) {
                 $cards = array_values(array_diff($cards, $effect['had'] ?? []));
@@ -5575,7 +5579,8 @@ final class Game
             return array_sum(array_map(fn (array $fact) => $fact[0] === 'lost_life' && ($fact[1] === $controller) === ($m[1] === 'you') ? $fact[2] : 0, $this->happened)) >= (int) $m[2];
         }
         if (preg_match('/^self (\{.+\})$/', $condition, $m)) {
-            return $source->zone === GameObject::BATTLEFIELD && $this->selects($source, Selector::described($m[1]) ?? '', $controller, $source);
+            // Whom it dealt damage to is remembered when it was sacrificed as a cost.
+            return ($source->zone === GameObject::BATTLEFIELD || str_starts_with($m[1], '{did:hitter:you')) && $this->selects($source, Selector::described($m[1]) ?? '', $controller, $source);
         }
         $you = $this->players[$controller];
         $opponents = array_filter($this->players, fn (GamePlayer $player) => $player->seat !== $controller && ! $player->lost);
@@ -7515,6 +7520,11 @@ final class Game
         // `target spell or permanent`; see StackText.
         if (preg_match('/^either\{(.+) \/\/ (.+)\}$/', $kind, $m)) {
             $kind = str_starts_with($target, 's:') ? "spell{{$m[1]}}" : $m[2];
+        }
+        // `target opponent who has more life than you do`: the condition is about that player; see AgreeText.
+        if (preg_match('/^(player|opponent)\{(.+)\}$/', $kind, $m)) {
+            return str_starts_with($target, 'p:') && $this->isLegalTarget($m[1], $target, $controller, $self, $source)
+                && ($source === null || $this->conditionMet($m[2], $source, (int) substr($target, 2)));
         }
         // `target permanent or suspended card`; see SuspendText.
         if (preg_match('/^oneof\{(.+) \/\/ (.+)\}$/', $kind, $m)) {

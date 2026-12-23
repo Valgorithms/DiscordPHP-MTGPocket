@@ -328,6 +328,38 @@ trait ManaText
     }
 
     /**
+     * With what mana alone a spell can be cast: `Spend only mana produced by
+     * creatures to cast CARDNAME.` as `paid by {creature}`, `You can't spend
+     * mana to cast CARDNAME.` as `paid by {none}`, and `Spend only black mana
+     * on X.` as `x paid {B}`.
+     *
+     * @param string $line
+     *
+     * @return string|null A keyword.
+     */
+    private static function ownMana(string $line): ?string
+    {
+        if (preg_match('/^Spend only mana produced by ([^."]+) to cast CARDNAME\.$/', $line, $m)) {
+            $read = ObjectText::read($m[1], true);
+
+            return $read === null || $read['rest'] !== '' ? null : "paid by {{$read['selector']}}";
+        }
+        if ($line === "You can't spend mana to cast CARDNAME.") {
+            return 'paid by {none}';
+        }
+
+        return ($as = self::manaForX($line)) === null ? null : "x paid {{$as}}";
+    }
+
+    /** `Spend only black and/or red mana on X.`: the symbol each of it is paid as. */
+    private static function manaForX(string $sentence): ?string
+    {
+        $color = '(white|blue|black|red|green)';
+
+        return preg_match("/^Spend only {$color}(?: and\/or {$color})? mana on X\.$/", $sentence, $m) ? implode('/', array_map(self::colorLetter(...), array_slice($m, 1))) : null;
+    }
+
+    /**
      * A sentence about the mana the ones before it added.
      *
      * @param string  $sentence
@@ -407,6 +439,13 @@ trait ManaText
         }
         if ($text === "CARDNAME's colors") {
             return 'self';
+        }
+        if (preg_match("/^the exiled card(?:'s|s') colors$/", $text)) {
+            return 'exiled';
+        }
+        // `any type that a Gate you control could produce`
+        if (preg_match('/^that an? ([A-Z][a-z]+) you control could produce$/', $text, $m) && ($read = ObjectText::read($m[1], true)) !== null && $read['rest'] === '') {
+            return "yours {{$read['selector']}}";
         }
         $what = (string) preg_replace('/^among /', '', $text);
         $grave = str_ends_with($what, ' in your graveyard');

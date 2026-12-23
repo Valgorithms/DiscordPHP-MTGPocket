@@ -33,7 +33,7 @@ final class ObjectText
         'white' => 'color:W', 'blue' => 'color:U', 'black' => 'color:B', 'red' => 'color:R', 'green' => 'color:G',
         'colorless' => 'colorless', 'colored' => 'not:colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified', 'renowned' => 'renowned',
-        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'blocked' => 'blocked', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
+        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'blocked' => 'blocked', 'attached' => 'stuck:creature', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
         'face-down' => 'facedown', 'face-up' => 'not:facedown', 'double-faced' => 'twofaced',
     ];
 
@@ -472,6 +472,14 @@ final class ObjectText
         }
         if (preg_match('/^ with power equal to its toughness(?![\w\'-])/', $text, $m)) {
             return [['square'], strlen($m[0]), false];
+        }
+        // `Aura attached to a creature you control`, `permanents attached to creatures`
+        if (preg_match('/^ attached to (?:a )?(creature|permanent)s?( you control)?(?![\w\'-])/', $text, $m)) {
+            return [["stuck:{$m[1]}".(isset($m[2]) ? '+you' : '')], strlen($m[0]), false];
+        }
+        // `creatures with no abilities`, `creatures with abilities`
+        if (preg_match('/^ with (no )?abilities(?![\w\'-])/', $text, $m)) {
+            return [[isset($m[1]) ? 'vanilla' : 'not:vanilla'], strlen($m[0]), false];
         }
         if (preg_match('/^ whose power and toughness (are|aren\'t) equal(?![\w\'-])/', $text, $m)) {
             return [[$m[1] === 'are' ? 'square' : 'not:square'], strlen($m[0]), true];

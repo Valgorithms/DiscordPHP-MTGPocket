@@ -135,10 +135,19 @@ trait ManaSources
         if ($life > 0 && $this->lifeIsFixed($seat)) {
             return null;
         }
+        // `Spend only black mana on X.`, `Spend only mana produced by creatures to cast CARDNAME.`; see ManaText::ownMana().
+        $own = ($this->spending['do'] ?? '') === 'cast' ? $this->spending['object']->printed()->keywords : [];
+        foreach (preg_grep('/^x paid /', $own) as $keyword) {
+            $mana = str_replace('{X}', str_repeat(substr($keyword, 7), $x), $mana);
+        }
+        $only = array_values(preg_grep('/^paid by /', $own));
         $mana = $this->lifeForMana($seat, $mana);
         $player = $this->players[$seat];
         $sources = [];
         foreach (array_diff_key($this->manaSources($seat), array_flip($without)) as $id => $source) {
+            if ($only !== [] && ! $this->objectFits($this->objects[$id], substr($only[0], 8), null, $this->objects[$id])) {
+                continue;
+            }
             $ways = [array_diff_key($source, ['alts' => true]), ...$source['alts'] ?? []];
             $ways = self::mergedWays(array_values(array_filter($ways, fn (array $way) => $this->maySpend($way['only'] ?? null, $this->objects[$id]))));
             if ($ways !== []) {
@@ -161,7 +170,8 @@ trait ManaSources
         }
         $limits = fn (array $mana): bool => $this->maySpend($mana['only'], $this->objects[$mana['source']] ?? null);
         $snow = fn (array $mana): bool => isset($this->objects[$mana['source']]) && self::isSnow($this->objects[$mana['source']]);
-        $pool = $player->manaPool->usable($limits, $snow);
+        // What made the mana that is in the pool already is not remembered.
+        $pool = $only === [] ? $player->manaPool->usable($limits, $snow) : new Mana\ManaPool();
         // The most mana there could be, so that what cannot be paid is known at once.
         $most = $pool->total() + array_sum(array_map(fn (array $ways) => max(array_map(fn (array $way) => max($way['count'], count($way['fixed'] ?? []), $way['filterAs']['count'] ?? ($way['filter'] ?? false ? 1 : 0)), $ways)), $sources));
         foreach (ManaCost::parse($mana)->payments($x) as $payment) {
@@ -665,15 +675,18 @@ trait ManaSources
         if ($among === 'self') {
             return $source->definition()->colors;
         }
+        if ($among === 'exiled') {
+            return array_values(array_intersect(ColorIdentity::ORDER, array_merge([], ...array_map(fn (GameObject $o) => $o->printed()->colors, $this->exiledCards('with {any}', $source, $seat)))));
+        }
         if ($among === 'commander') {
             $found = array_map(fn (int $id) => $this->objects[$id]->owner === $seat ? ColorIdentity::of($this->objects[$id]->card) : [], array_keys($this->commanders));
 
             return array_values(array_intersect(ColorIdentity::ORDER, array_merge([], ...$found)));
         }
-        if (preg_match('/^(types )?(basic )?(yours|theirs)$/', $among, $m)) {
+        if (preg_match('/^(types )?(basic )?(yours|theirs)(?: (\{.+\}))?$/', $among, $m)) {
             $colors = [];
             foreach ($this->permanents($m[3] === 'yours' ? $seat : $this->opponent($seat)) as $land) {
-                if ($land->definition()->isLand() && ($m[2] === '' || in_array('Basic', $land->definition()->supertypes, true))) {
+                if (isset($m[4]) ? $this->objectFits($land, $m[4], null, $source) : $land->definition()->isLand() && ($m[2] === '' || in_array('Basic', $land->definition()->supertypes, true))) {
                     $mana = $this->manaOf($land) ?? [];
                     // Not what such a land itself asks of others.
                     foreach ([$mana, ...$mana['ways'] ?? []] as $way) {

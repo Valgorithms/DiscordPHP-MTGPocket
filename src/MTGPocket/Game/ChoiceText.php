@@ -140,6 +140,13 @@ trait ChoiceText
         foreach ($sentences as $i => $sentence) {
             // Some of it may have been read already: `becomes the color of your choice` is a keyword by now.
             $words = (string) preg_replace_callback('/'.self::RULED.'/', fn (array $m) => self::$rules[$m[0]]['words'] ?? $m[0], $sentence);
+            if (str_contains($words, 'the color or colors of your choice')) {
+                // `Target creature becomes the color or colors of your choice until end of turn.`
+                array_splice($all, preg_match('/^(?:it|they|that \w+) /i', $sentence) && $all !== [] ? count($all) - 1 : count($all), 0, ['Choose several colors']);
+                $all[] = str_replace('the color or colors of your choice', 'the chosen color', $sentence);
+
+                continue;
+            }
             $feared = fn (string $words) => preg_match('/\b(?:protection|hexproof) from the /', $words) ? ' for protection' : '';
             if (preg_match('/(?<!or from )\bthe '.self::CHOSEN.' of your choice\b/', $words, $m)) {
                 $kind = $m[1] === 'color' ? 'color' : 'type';
@@ -165,6 +172,9 @@ trait ChoiceText
      */
     private static function choosingSentence(string $sentence): ?array
     {
+        if ($sentence === 'Choose several colors') {
+            return [['type' => 'choose_word', 'what' => 'colors']];
+        }
         // `Choose creature or land`, `Choose a permanent type`.
         if (preg_match('/^choose ((?:a permanent|[a-z]+(?:, [a-z]+)*,? or) [a-z]+)$/i', $sentence, $m) && preg_match('/^card type |^word (?:Odd|Land)/', $what = (string) self::chosenAsItEnters($m[1]))) {
             return [['type' => 'choose_word', 'what' => $what]];

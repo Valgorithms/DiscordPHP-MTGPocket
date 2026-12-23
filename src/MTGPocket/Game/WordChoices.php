@@ -30,6 +30,8 @@ trait WordChoices
         // Any card's name, typed or one of those offered; see askForName().
         'name' => [],
         'color' => ['W' => 'White', 'U' => 'Blue', 'B' => 'Black', 'R' => 'Red', 'G' => 'Green'],
+        // One color after another, as many as they like.
+        'colors' => ['W' => 'White', 'U' => 'Blue', 'B' => 'Black', 'R' => 'Red', 'G' => 'Green', 'done' => 'No other color'],
         // Any creature type, typed or one of those offered.
         'type' => [],
         'land type' => ['Plains' => 'Plains', 'Island' => 'Island', 'Swamp' => 'Swamp', 'Mountain' => 'Mountain', 'Forest' => 'Forest'],
@@ -116,14 +118,18 @@ trait WordChoices
 
             return;
         }
-        preg_match('/^(color|type|land type|card type|word|number)(?: (.+))?$/', $what, $m);
+        preg_match('/^(colors?|type|land type|card type|word|number)(?: (.+))?$/', $what, $m);
         $options = isset($m[2]) ? explode('|', $m[2]) : array_map('strval', array_keys(self::WORDS[$m[1]]));
         $known = match ($m[1]) {
+            'colors' => [...$this->colorsOfCards($seat), ...array_diff(array_keys(self::WORDS['color']), $this->colorsOfCards($seat))],
             'color' => $fear ? $this->colorsToFear($seat) : $this->colorsOfCards($seat),
             'type', 'card type' => $this->typesOfCards($seat, $m[1] === 'type'),
             'land type' => array_map(fn (string $color) => ['W' => 'Plains', 'U' => 'Island', 'B' => 'Swamp', 'R' => 'Mountain', 'G' => 'Forest'][$color], $this->colorsOfCards($seat)),
             default => [],
         };
+        if ($m[1] === 'colors') {
+            $options = $known;
+        }
         $options = $m[1] === 'type' && $options === [] ? array_slice($known, 0, self::NAMES) : [...array_intersect($known, $options), ...array_diff($options, $known)];
         $this->askForWord($seat, $source, $m[1], $options, $then);
         if ($m[1] === 'type' && ! isset($m[2])) {
@@ -194,6 +200,9 @@ trait WordChoices
         if ($why === 'color') {
             // An emblem's text: `You have protection from the chosen color.`
             $left = str_replace('protection from the chosen color', 'protection from '.strtolower(self::WORDS['color'][$word] ?? $word), $left);
+        }
+        if ($why === 'colors') {
+            return str_replace('"colors":["#chosen"]', '"colors":["'.implode('","', str_split($word)).'"]', $left);
         }
         [$term, $change] = $why === 'color' ? ['hued', 'colors'] : [$why === 'word' ? 'parity' : 'kind', 'subtypes'];
 
@@ -433,7 +442,17 @@ trait WordChoices
         } elseif ($choice['why'] === 'x') {
             $this->log("{$this->players[$seat]->name} ".($word === 'no' ? 'does not pay' : "chooses X = {$word}")." for {$choice['label']}.");
         } elseif (! in_array($choice['why'], ['name', 'mana'], true)) {
-            $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : (in_array($choice['why'], ['pile', 'player', 'riot', 'unleash'], true) ? lcfirst(self::WORDS[$choice['why']][$word]) : $word))." for {$choice['label']}.");
+            $this->log("{$this->players[$seat]->name} chooses ".(in_array($choice['why'], ['color', 'colors'], true) ? strtolower(self::WORDS['colors'][$word]) : (in_array($choice['why'], ['pile', 'player', 'riot', 'unleash'], true) ? lcfirst(self::WORDS[$choice['why']][$word]) : $word))." for {$choice['label']}.");
+        }
+        if ($choice['why'] === 'colors') {
+            $picked = ($choice['then']['picked'] ?? '').($word === 'done' ? '' : $word);
+            if ($word !== 'done' && strlen($picked) < count(self::WORDS['color'])) {
+                $left = array_diff($choice['options'], [$word, 'done']);
+                $this->pendingChoice = ['id' => $this->nextChoiceId++, 'options' => ['done', ...$left], 'then' => ['picked' => $picked] + $choice['then']] + $choice;
+
+                return;
+            }
+            $word = $picked;
         }
         $resume = $choice['resume'] ?? null;
         $this->followed = $resume['followed'] ?? [];

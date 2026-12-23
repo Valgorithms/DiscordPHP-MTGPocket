@@ -111,7 +111,7 @@ final class CommandTextTest extends GameTestCase
         return [
             'an ability to activate' => ['Sorcery', 'You get an emblem with "{T}, Sacrifice a creature: Draw a card."'],
             'a keyword of a creature' => ['Sorcery', 'You get an emblem with "Flying."'],
-            'what the engine does not know' => ['Sorcery', 'You get an emblem with "Your opponents can\'t untap more than two permanents during their untap steps."'],
+            'what the engine does not know' => ['Sorcery', 'You get an emblem with "Your opponents can\'t untap more permanents than you control during their untap steps."'],
             'half an emblem' => ['Sorcery', 'You get an emblem with "Creatures you control get +1/+1" and "Coins you flip land on their edge."'],
             'a rule no one asks for' => ['Instant', "Until end of turn, players can't draw cards."],
             'what depends on a target' => ['Instant', 'You may cast this spell as though it had flash if it targets a commander.'],

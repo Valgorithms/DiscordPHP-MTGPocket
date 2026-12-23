@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared ';
 
     /**
      * A line that is such a rule.
@@ -80,6 +80,11 @@ trait StandingText
             $which = $m['self'] !== '' ? 'not:other' : self::whichPermanents($m['which']);
 
             return $which === null ? null : "untaps along {{$which}}";
+        }
+        if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t untap more than (?<n>\w+) (?<which>.+) during (?:your|their) untap steps?$/i', $line, $m)) {
+            $which = self::whichPermanents($m['which']);
+
+            return $which === null || ! is_int($n = self::amount($m['n'])) ? null : 'untaps few '.$whose[strtolower($m['who'])]." {$n} {{$which}}";
         }
         if (preg_match('/^You may activate abilities of (?<which>.+?) as though (?:those creatures|they) had haste$/', $line, $m)) {
             return ($which = self::whichPermanents($m['which'])) === null ? null : "hasty {{$which}}";

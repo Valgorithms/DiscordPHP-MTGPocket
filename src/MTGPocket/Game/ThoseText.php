@@ -71,7 +71,7 @@ trait ThoseText
             return null;
         }
         // `For each of them, create a token that's a copy of that creature.`
-        $sentence = ucfirst((string) preg_replace(['/^Then /', '/^For each of (?:them|those \w+), (?=create .*? (?:a copy|copies) of (?:it|that \w+)\b)/i'], '', $sentence, -1, $each));
+        $sentence = ucfirst((string) preg_replace(['/^Then /', '/^For each of (?:them|those \w+), (?=create .*? (?:(?:a copy|copies) of|attached to) (?:it|that \w+)\b)/i'], '', $sentence, -1, $each));
         if (($copied = str_contains($sentence, ' cop') ? self::copiedToken((string) preg_replace('/ (?:a copy|copies) of \K'.self::COPY_OF_IT.'(?=,|$)/', 'CARDNAME', $sentence)) : null) !== null && $each > 0) {
             return [['type' => 'each_done', 'did' => $did, 'effects' => [['sameTarget' => true] + array_diff_key($copied, ['self' => true])]]];
         }
@@ -196,6 +196,9 @@ trait ThoseText
         }
         if (preg_match('/^(?<does>(?:Put|Remove) .+ counters? (?:on|from)|Tap|Untap|Destroy|Exile|Goad|Suspect|Regenerate) (?:'.self::EACH_OF_THEM.$one.')$/', $sentence, $m)) {
             return "{$m['does']} that creature";
+        }
+        if (preg_match('/^(Create an? [^"]+ token attached to) (?:it|that \w+)$/', $sentence, $m)) {
+            return "{$m[1]} that creature";
         }
         if (preg_match('/^Return (?:'.self::EACH_OF_THEM.")(?: to their owner(?:'s|s') hands?)$/", $sentence)) {
             return 'Return that creature to its owner\'s hand';

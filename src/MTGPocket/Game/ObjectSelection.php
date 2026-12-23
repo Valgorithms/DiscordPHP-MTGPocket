@@ -77,6 +77,8 @@ trait ObjectSelection
                 'transformed' => $object->transformed,
                 'suspected' => $object->suspected,
                 'facedown' => $object->faceDown,
+                'vanilla' => $this->isVanilla($object),
+                'stuck' => $this->isStuckTo($object, $value, $controller),
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
                 'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
                 'grown' => $this->isCreature($object) && $this->power($object) > $this->basePower($object),
@@ -229,6 +231,8 @@ trait ObjectSelection
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
                 'host' => $object->id === $source?->attachedTo,
                 'kw' => $this->hasKeyword($object, $value),
+                'stuck' => $onField && $this->isStuckTo($object, $value, $controller ?? $object->controller),
+                'vanilla' => $onField ? $this->isVanilla($object) : Selector::cardTerm($object->printed(), 'vanilla'),
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
                 'grown' => $creature && $onField && $this->selects($object, $name, $object->controller, $source),
@@ -302,5 +306,21 @@ trait ObjectSelection
         }
 
         return $x;
+    }
+
+    /** Whether a permanent has no abilities: neither text of its own nor a keyword it was given. */
+    private function isVanilla(GameObject $object): bool
+    {
+        return Selector::cardTerm($object->definition(), 'vanilla') && preg_grep('/^(?:protection|ward|toxic|hexproof|\w+cycling|tapping) /', $words = $this->keywords($object)) === []
+            && array_intersect($words, CardDefinition::KEYWORDS) === [];
+    }
+
+    /** Whether something is attached to a `creature` or a `permanent`, `+you` for one that player controls. */
+    private function isStuckTo(GameObject $object, string $what, int $controller): bool
+    {
+        [$kind, $whose] = explode('+', $what) + [1 => ''];
+        $host = $object->attachedTo === null ? null : ($this->objects[$object->attachedTo] ?? null);
+
+        return $host !== null && $host->zone === GameObject::BATTLEFIELD && ($kind === 'permanent' || $this->isCreature($host)) && ($whose === '' || $host->controller === $controller);
     }
 }

@@ -407,7 +407,7 @@ trait BecomeText
         if ($text === '') {
             return true;
         }
-        $text = (string) preg_replace('/^the (color|basic land type|creature type) of your choice$/', 'the chosen $1', $text);
+        $text = (string) preg_replace('/^the (color|basic land type|creature type)(?:(?<=color) or colors)? of your choice$/', 'the chosen $1', $text);
         $text = (string) preg_replace('/^the chosen (?:basic land|creature) type$/', 'the chosen type', $text);
         if (in_array($text, ['the chosen type', 'the chosen color', 'all colors', 'every basic land type', 'every creature type'], true)) {
             match ($text) {

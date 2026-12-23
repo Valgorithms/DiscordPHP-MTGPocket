@@ -25,7 +25,8 @@ use MTGPocket\Game\Effects\EffectContext;
  * a list of groups, one for each player: the `cards` to choose among, how many
  * (`count`, or from `least` to `count`), and what was `selected`; `kinds` has
  * the cards of each kind when one of each is chosen, `total` limits their
- * power, and `pool` is what is sacrificed if it is not chosen.
+ * power, `pool` is what is sacrificed if it is not chosen, and `few` and
+ * `free` are about what untaps, see {@see Untapping}.
  *
  * @since 0.8.0
  */
@@ -174,7 +175,7 @@ trait OwnChoices
             return "Their total power can be at most {$group['total']}.";
         }
 
-        return null;
+        return isset($group['few']) ? $this->whyNotUntapped($group, $ids) : null;
     }
 
     /**
@@ -224,6 +225,7 @@ trait OwnChoices
             if (! is_int($seat) || ! isset($this->players[$seat]) || isset($seats[$seat]) || ! is_array($cards) || ! array_is_list($cards) || ! is_array($group['incarnations'] ?? null)
                 || ! is_int($count) || $count < 0 || $count > count($cards) || ! is_int($least) || $least < 0 || $least > $count || ! array_key_exists('selected', $group)
                 || ! is_int($group['total'] ?? 0) || ! self::areIds($group['pool'] ?? []) || ! is_array($group['kinds'] ?? []) || array_filter($group['kinds'] ?? [], fn (mixed $kind) => ! self::areIds($kind)) !== []
+                || isset($group['few']) !== isset($group['free']) || isset($group['few']) && (! self::areLimits($group['few']) || ! self::areIds($group['free']))
                 || $group['selected'] === null && ($count === 0 || $least === count($cards))) {
                 throw new GameException('Invalid sacrifice selection plan.');
             }

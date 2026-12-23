@@ -127,7 +127,7 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         ['cast a spell (?<linked>exiled with CARDNAME)', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
@@ -253,7 +253,7 @@ trait HappeningText
     {
         [$event, $extra] = [$said['event'], $said['extra']];
         // Which ones they were is not remembered.
-        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', str_replace("CARDNAME to the battlefield transformed under its owner's control", 'CARDNAME', $does)) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
+        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', (string) preg_replace('/\b(?:look at|reveal) the top \w+ cards of your library\. [^"]*$/i', '', str_replace("CARDNAME to the battlefield transformed under its owner's control", 'CARDNAME', $does))) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
             return false;
         }
         unset($extra['either']);

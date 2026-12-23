@@ -44,8 +44,14 @@ trait AttachText
         if (preg_match('/^unattach (?<what>.+?)(?: from (?<from>target .+))?$/i', $sentence, $m)) {
             return self::unattaches($m['what'], $m['from'] ?? '');
         }
-        if (! preg_match('/^attach (?<what>.+?) to (?<to>CARDNAME|THATONE|(?:up to one )?(?:another )?target .+|an? .+)$/i', $sentence, $m)) {
+        if (! preg_match('/^attach (?<what>.+?) to (?<to>CARDNAME|THATONE|(?:up to one )?(?:another )?target .+|an? .+|another .+)$/i', $sentence, $m)) {
             return null;
+        }
+        // `Attach target Aura attached to a creature to another creature.`: than the one it is attached to.
+        if (str_starts_with($m['what'], 'target ') && preg_match('/^an(other .+?)(?<same> with the same controller)?$/', $m['to'], $other)) {
+            [$gear, $onto] = [self::oneThing($m['what']), self::oneThing('a '.substr($other[1], 6))];
+
+            return $gear === null || ! isset($onto['among']) ? null : [self::attachedTo($gear, $onto + ['apart' => isset($other['same']) ? 'controller' : 'any'])];
         }
         $onto = $m['to'] === 'CARDNAME' ? ['self' => true] : self::oneThing($m['to']);
         if ($onto === null || $m['what'] === $m['to']) {
@@ -85,7 +91,7 @@ trait AttachText
         return match (true) {
             isset($onto['self']) => ['type' => 'attach_to', 'onto' => 'self'] + $gear,
             // What it is about goes where the target, or what is chosen, is.
-            isset($gear['entering']) => ['type' => 'attach', 'with' => 'that'] + $gear + $onto,
+            isset($gear['entering']), isset($gear['target'], $onto['among']) => ['type' => 'attach', 'with' => 'that'] + $gear + $onto,
             isset($gear['target']) => ['type' => 'attach_to', 'onto' => 'that'] + $onto + $gear,
             default => ['type' => 'attach_to', 'onto' => 'that'] + $gear + $onto,
         };

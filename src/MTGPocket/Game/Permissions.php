@@ -333,6 +333,12 @@ trait Permissions
         };
     }
 
+    /** Whether a spell is cast for the cost of such a keyword, `blitz` or `bestow`; `$options` as {@see castOptions()} has them. */
+    private static function isCastFor(string $keyword, array $options): bool
+    {
+        return $keyword === 'bestow' ? $options['bestowed'] : $options['alt'] === $keyword;
+    }
+
     /** How a card is cast with a rule: see {@see self::PERMITTED}. */
     private static function permitted(array $rule): string
     {
