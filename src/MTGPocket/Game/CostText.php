@@ -347,6 +347,11 @@ trait CostText
         if (preg_match('/^[Yy]ou may ([^.,]*\b(?:any number of|one or more|all)\b[^.,]*)\. If you do, (.+)$/s', $text, $m) && ($chosen = self::chosenNumber($m[1], $m[2])) !== null) {
             return self::costedEffects("You may {$chosen[0]}. If you do, {$chosen[1]}");
         }
+        // `draw a card. Then you may discard any number of land cards. When you do, …`: an X as well, after something else.
+        if (preg_match('/^(.+?\.) (?:Then )?(you may [^.,]*\bany number of\b[^.,]*\. If you do, .+)$/s', $text, $m)
+            && ($before = self::effects($m[1])) !== null && array_column($before, 'target') === [] && ($paid = self::costedEffects($m[2])) !== null) {
+            return [...$before, ...$paid];
+        }
         // `you may discard a card or pay {2}. If you do, …`: whether to discard is asked when it is not paid.
         if (preg_match('/^[Yy]ou may ([^.,]+) or (pay (?:\{\w+\})+)\. If you do, ([^"]+)$/s', $text, $m) && ! str_contains($m[3], "you don't")) {
             $then = self::effects($m[3]) ?? self::effects(ucfirst($m[3]));

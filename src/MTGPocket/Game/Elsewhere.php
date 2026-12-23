@@ -37,6 +37,9 @@ trait Elsewhere
                 continue;
             }
             foreach ($holder->definition()->triggersOn('elsewhere') as $rule) {
+                if (! $this->gained($holder, $rule)) {
+                    continue;
+                }
                 foreach ($rule['would'] as $would) {
                     if ($this->wouldGo($object, $would, $holder)) {
                         $found = $rule + ['holder' => $holder];

@@ -94,12 +94,44 @@ trait BecomeText
                 break;
             }
             $swapped = self::changedClause(substr($whole, $from), $still !== '', $always, str_ends_with($lead, 'have '), $still === '' ? '' : '. '.rtrim($still, '.'));
+            $swapped ??= self::changedAsMuch(substr($whole, $from), $always, str_ends_with($lead, 'have '));
             if ($swapped !== null) {
                 return substr($whole, 0, $from).(preg_match('/^(?:.*[:—] |[•|] )?$/u', substr($whole, 0, $from)) ? ucfirst($swapped) : $swapped).$end;
             }
         }
 
         return null;
+    }
+
+    /**
+     * `CARDNAME's base power and toughness become equal to that creature's power and toughness until end of turn`:
+     * how much is known only as it resolves, so it is said as an X, and each of the two on its own.
+     *
+     * @param string $clause
+     * @param bool   $always
+     * @param bool   $bare   See {@see changedClause()}.
+     *
+     * @return string|null
+     */
+    private static function changedAsMuch(string $clause, bool $always, bool $bare): ?string
+    {
+        if ($always || ! preg_match('/^(?<who>(?!you may )[^,]+(?=\'s )|[Ii]t(?=s ))\'?s base (?<what>power and toughness|power|toughness) (?<becomes>becomes?) equal to (?<of>that creature\'s|its|CARDNAME\'s|[Tt]arget creature\'s) \g{what}(?<lasts> until end of turn)$/', $clause, $m)) {
+            return null;
+        }
+        // `Its base power …`, after what was chosen: that creature's.
+        $its = strtolower($m['who']) === 'it';
+        if ($its !== ($m['of'] === "CARDNAME's") || $its && $m['becomes'] !== 'become') {
+            return null;
+        }
+        $m['becomes'] = $bare ? 'become' : 'becomes';
+        $said = [];
+        foreach (explode(' and ', $m['what']) as $i => $stat) {
+            $said[] = ($i === 0 ? ($its ? 'that creature' : $m['who'])." {$m['becomes']}" : ($its ? 'that creature' : 'CARDNAME').' becomes')." with base {$stat} X{$m['lasts']}, where X is {$m['of']} {$stat}";
+        }
+        if (count($said) > 1 && ! $its && $m['who'] !== 'CARDNAME') {
+            return null;
+        }
+        return implode($bare ? '. If you do, ' : '. ', $its ? array_map(ucfirst(...), $said) : $said);
     }
 
     /**

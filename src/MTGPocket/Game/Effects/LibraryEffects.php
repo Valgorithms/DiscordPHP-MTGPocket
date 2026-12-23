@@ -280,14 +280,19 @@ trait LibraryEffects
         if (isset($fx->effect['target']) && $fx->affected === null) {
             return;
         }
-        $this->draw($fx->controller, 1);
+        // `connives X`: as many cards (rule 701.50d).
+        $n = isset($fx->effect['amount']) ? $fx->amount : 1;
+        if ($n < 1) {
+            return;
+        }
+        $this->draw($fx->controller, $n);
         $hand = $this->players[$fx->controller]->hand;
         $this->log("{$this->players[$fx->controller]->name} connives.");
-        if (count($hand) === 1) {
+        if (count($hand) <= $n) {
             $this->connived($fx->affected, $hand);
             $this->discardCards($fx->controller, $hand);
         } elseif ($hand !== []) {
-            $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'count' => 1, 'next' => []] + ($fx->affected === null ? [] : ['connive' => [$fx->affected->id, $fx->affected->incarnation]]);
+            $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'count' => $n, 'next' => []] + ($fx->affected === null ? [] : ['connive' => [$fx->affected->id, $fx->affected->incarnation]]);
 
             return;
         }
@@ -297,6 +302,8 @@ trait LibraryEffects
     private function effectScry(EffectContext $fx): void
     {
         $cards = array_reverse(array_slice($this->players[$fx->controller]->library, -$fx->amount));
+        // `for each card looked at while scrying this way`
+        $this->eventAmount = count($cards);
         // `Whenever you scry, …`, `Whenever you surveil, …` (rule 701.22b: not for scry 0).
         foreach ($fx->amount > 0 && ! ($fx->effect['quiet'] ?? false) ? $this->watchers($fx->controller) : [] as $permanent) {
             $this->trigger($permanent, "you_{$fx->effect['type']}", $fx->controller);

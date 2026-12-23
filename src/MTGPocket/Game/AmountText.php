@@ -85,6 +85,10 @@ trait AmountText
         'mana spent to cast (?:CARDNAME|it)' => 'self spent',
         'colors? of mana spent to cast that spell' => 'its:spell spent_colors',
         'cards? you\'ve drawn this turn' => 'drawn you',
+        'times? you(?:\'ve)? descended this turn' => 'happened you descended - {any}',
+        'cards? (?:they|that player)(?:\'ve| have| has) drawn this turn' => 'drawn its:player',
+        'cards? your opponents have drawn this turn' => 'drawn opp',
+        'cards? looked at while scrying this way' => 'that_many',
         'dilemmas? you\'ve faced this turn' => 'happened you dilemma - {any}',
         'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',
@@ -95,6 +99,8 @@ trait AmountText
         '1 life your opponents have lost this turn' => 'lost opp',
         '1 life you\'ve lost this turn' => 'lost you',
         'of that spell\'s colors' => 'its:spell colors',
+        'of THAT\'s colors' => 'that colors',
+        'damage dealt to CARDNAME this turn' => 'self harmed',
         'attacking creatures?' => 'attacking',
         'cards? in each opponent\'s hand' => 'hand opp',
         '1 life lost by all players this turn' => 'lost all',
@@ -170,6 +176,10 @@ trait AmountText
         }
         if ($text === 'the greatest number of cards a player discarded this way') {
             return 'did_most discarded {any}';
+        }
+        // `the amount of damage dealt to it this turn`
+        if (preg_match('/^the (?:total )?(?:amount of )?damage dealt to (it|CARDNAME) this turn$/', $text, $m)) {
+            return ($m[1] === 'it' ? 'its:' : 'self').' harmed';
         }
         // `the discarded card's mana value`, `the toughness of the card returned this way`; the card sacrificed as a cost is said below.
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
@@ -419,7 +429,7 @@ trait AmountText
         }
         $who = [
             ' you control' => 'you', ' your opponents control' => 'opp', ' an opponent controls' => 'opp', ' on the battlefield' => 'all',
-            ' they control' => 'its:player', ' that player controls' => 'its:player',
+            ' they control' => 'its:player', ' that player controls' => 'its:player', ' its controller controls' => 'its:', " that creature's controller controls" => 'its:',
         ][$read['rest']] ?? null;
         // `attacking creatures`: those are on the battlefield.
         $who ??= $read['rest'] === '' && (preg_match('/^(?:tapped |untapped )?(?:attacking|blocking) /', $text) || str_contains($read['selector'], ',foes,') || str_contains($read['selector'], '&attacks:')) ? 'all' : null;
@@ -442,6 +452,7 @@ trait AmountText
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^(?<what>.+) that left the battlefield under your control$/', $text, $m) => ['you', 'left'],
             (bool) preg_match('/^(?<what>.+?) (?:that died|(?:that were )?put into (?:a graveyard|graveyards) from the battlefield)$/', $text, $m) => ['any', 'buried'],
+            (bool) preg_match('/^(?<what>.+) that (?:was|were) exiled under your opponents\' control$/', $text, $m) => ['opp', 'expelled'],
             // Whose card it is, whoever controlled it.
             (bool) preg_match('/^(?<what>.+?) (?:that (?:was|were) )?put into your graveyard from the battlefield$/', $text, $m) => ['any', 'buried', 'owned'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
@@ -701,7 +712,7 @@ trait AmountText
      */
     private static function asksFor(array $effects, string $which): bool
     {
-        return (bool) preg_match('/"(?:xIs|times)":"(?:[^"]* )?'.$which.' (?:power|toughness|mv)|_#(?:[^"]*,)?'.$which.',(?:power|toughness|mv)/', (string) json_encode($effects));
+        return (bool) preg_match('/"(?:xIs|times)":"(?:[^"]* )?'.$which.' (?:power|toughness|mv|colors)|_#(?:[^"]*,)?'.$which.',(?:power|toughness|mv)/', (string) json_encode($effects));
     }
 
     /**
@@ -738,7 +749,7 @@ trait AmountText
             // `…, if no mana was spent to cast it, counter that spell`: asked as it resolves, of what cannot change.
             $text = str_starts_with($text, 'if ') && preg_match('/^if [^.]*? spent to cast THAT(?: (?:was|is) (?:less|greater) than [^,]+)?, /', $text) ? ucfirst($text) : $text;
             $text = (string) preg_replace('/(\bthat spell\b[^.]*, where X is )its(?= mana value)/', "$1that spell's", $text);
-            $text = str_replace(["that spell's mana value", "where X is the spell's mana value", 'mana spent to cast that spell'], ["THAT's mana value", "where X is THAT's mana value", 'mana spent to cast THAT'], $text);
+            $text = str_replace(["that spell's mana value", "for each of that spell's colors", "where X is the spell's mana value", 'mana spent to cast that spell'], ["THAT's mana value", "for each of THAT's colors", "where X is THAT's mana value", 'mana spent to cast THAT'], $text);
         }
         // `add that much {R}. Until end of turn, you don't lose this mana …`: the amount is in the first of them.
         [$text, $after] = preg_match('/^(.+\.)( Until end of turn, you don\'t lose this mana as steps and phases end\.)$/', $text, $m) ? [$m[1], $m[2]] : [$text, ''];

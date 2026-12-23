@@ -916,6 +916,18 @@ trait ConditionText
         if ($does === null || ! $itself && array_intersect(preg_split('/ (?:AND|OR) /', $if), [...self::ABOUT_IT, ...array_map(fn (string $about) => "NOT {$about}", self::ABOUT_IT)]) !== []) {
             return false;
         }
+        // `As long as it's your turn and you control four or more Mountains, CARDNAME gets +X/+0, where X is the number of Mountains you control.`
+        if (preg_match('/^CARDNAME gets (?:([+-])([X0])\/([+-])([X0]), where X is (.+)|([+-]\d+)\/([+-]\d+) for each (.+))$/', $does, $m) && ! isset($asks)) {
+            $count = $m[1] !== '' ? self::quantity($m[5]) : self::numberOf($m[8]);
+            $count = $count === null || preg_match('/\bits:\w/', $count) ? null : str_replace('its:', 'self', $count);
+            if ($count === null || ! self::isSteady($count)) {
+                return false;
+            }
+            $size = $m[1] !== '' ? [$m[2] === 'X' ? (int) "{$m[1]}1" : 0, $m[4] === 'X' ? (int) "{$m[3]}1" : 0] : [(int) $m[6], (int) $m[7]];
+            $result['anthem'][] = ['power' => $size[0], 'toughness' => $size[1], 'keywords' => [], 'other' => false, 'self' => true, 'if' => $if, 'per' => $count];
+
+            return true;
+        }
         // About one creature: itself, or what it is attached to.
         if (preg_match('/^(?:(CARDNAME)|[Ee]nchanted creature|[Ee]quipped creature) (.+)$/', $does, $m) && ! str_contains($does, ', where X is ')) {
             if ($m[1] === '' && ! $card->isAura() && ! $card->isEquipment()) {

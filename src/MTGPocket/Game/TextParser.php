@@ -681,6 +681,10 @@ final class TextParser
 
                 continue;
             }
+            // A static ability that a Class or a Case has only from a later level on.
+            if ($classLevel > 1 && ! $spell && self::fromLevel($line, $classLevel, $result)) {
+                continue;
+            }
             // `You have protection from everything.`: can't be the target, and damage is prevented; see ChoiceText.
             if (self::protectsYou($line, $result)) {
                 continue;
@@ -5524,6 +5528,15 @@ final class TextParser
             && in_array(self::TARGETS[strtolower($m[1])], self::CREATURE_KINDS, true)) {
             return ['type' => 'base_pt', 'power' => 0, 'toughness' => 0, 'keywords' => [], 'base' => [(int) $m[2], (int) $m[3]], 'target' => self::TARGETS[strtolower($m[1])]];
         }
+        // One of the two; see BecomeText::changedAsMuch().
+        if (preg_match("/^(CARDNAME|that creature|{$targets}) becomes with base (power|toughness) (\d+) until end of turn$/i", $s, $m)) {
+            return ['type' => 'base_pt', 'power' => 0, 'toughness' => 0, 'keywords' => [], 'base' => $m[2] === 'power' ? [(int) $m[3], null] : [null, (int) $m[3]]]
+                + match (true) {
+                    $m[1] === 'CARDNAME' => ['self' => true],
+                    strtolower($m[1]) === 'that creature' => ['sameTarget' => true],
+                    default => ['target' => self::TARGETS[strtolower($m[1])]],
+                };
+        }
         if (preg_match("/^({$targets}) gets ([+-]\\w+)\\/([+-]\\w+)(?: and gains (.+?))? until end of turn$/i", $s, $m)
             && in_array(self::TARGETS[strtolower($m[1])], self::CREATURE_KINDS, true)) {
             $power = self::signed($m[2]);
@@ -5598,12 +5611,12 @@ final class TextParser
             return ['type' => 'incubate', 'amount' => $n] + ($times === 1 ? [] : ['often' => $times]);
         }
         // Connive (rule 701.50): draw a card, then discard a card; a nonland discard puts a +1/+1 counter on it.
-        if (preg_match('/^(?:CARDNAME|it) connives$/i', $s)) {
-            return ['type' => 'connive', 'self' => true];
+        if (preg_match('/^(?:CARDNAME|it) connives(?: (\w+))?$/i', $s, $m) && (! isset($m[1]) || self::amount($m[1]) !== null)) {
+            return ['type' => 'connive', 'self' => true] + (isset($m[1]) ? ['amount' => self::amount($m[1])] : []);
         }
         // `Target creature you control connives.`: its controller (you) draws and discards.
-        if (preg_match('/^(?:up to one )?target creature you control connives$/i', $s, $m)) {
-            return ['type' => 'connive', 'target' => (str_starts_with(strtolower($s), 'up to one') ? '?' : '').self::TARGETS['target creature you control']];
+        if (preg_match('/^(up to one )?target ((?:attacking )?creature you control|attacking creature) connives(?: (\w+))?$/i', $s, $m) && (! isset($m[3]) || self::amount($m[3]) !== null)) {
+            return ['type' => 'connive', 'target' => ($m[1] === '' ? '' : '?').(str_starts_with($m[2], 'attacking') ? '{creature&attacking&you}' : self::TARGETS['target creature you control'])] + (isset($m[3]) ? ['amount' => self::amount($m[3])] : []);
         }
         if (preg_match('/^you lose (\w+) life$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
             return ['type' => 'lose_life', 'amount' => $n, 'you' => true];

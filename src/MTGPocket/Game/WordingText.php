@@ -34,6 +34,9 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // How long it lasts, said first.
+        '/(?<=^|\. )Until end of turn, t(arget [^.,\n"]+? gets \+\d+\/\+\d+ for each [^.,\n"]+? and gains [^.,\n"]+)\.$/m' => 'T$1 until end of turn.',
+        '/(?<=, )until end of turn, (target [^.,\n"]+? gets \+\d+\/\+\d+ for each [^.,\n"]+? and gains [^.,\n"]+)\.$/m' => '$1 until end of turn.',
         // The Aura of an unprepared creature.
         '/\b(tap enchanted creature)\. It becomes unprepared\b/' => '$1. Enchanted creature becomes unprepared',
         // Whoever controls it is that player.
@@ -66,7 +69,8 @@ trait WordingText
         '/\binstead only you draw a card(?=\.)/' => 'you draw a card instead',
         '/\b(activates an ability of an artifact, creature, or land) on the battlefield(?=, )/' => '$1',
         '/(\bblocked\b[^.\n"]*?) each combat (?=this turn\b)/' => '$1 ',
-        '/\b(gets [+-]\d+\/[+-]\d+) (for each [^.,\n"]+?) until end of turn(?=\.)/' => '$1 until end of turn $2',
+        '/\b(gets? [+-]\d+\/[+-]\d+) (for each [^.,\n"]+? and (?:gains?|has|have) [^.,\n"]+? until end of turn)(?=\.)/' => '$1 until end of turn $2',
+        '/\b(gets [+-]\d+\/[+-]\d+) (for each (?:(?! and (?:gains?|has|have) )[^.,\n"])+?) until end of turn(?=\.)/' => '$1 until end of turn $2',
         '/\bIf you control fewer (\w+) than an opponent\b/' => 'If an opponent controls more $1 than you',
         '/\bif you control fewer (\w+) than an opponent\b/' => 'if an opponent controls more $1 than you',
         '/\bis all creature types\b/' => 'is every creature type',
@@ -245,6 +249,43 @@ trait WordingText
         '/\bReturn CARDNAME and the exiled card to their owner\'s hand\./' => "Return CARDNAME to its owner's hand. Return the exiled card to its owner's hand.",
         '/^(When CARDNAME dies or is put into exile) while its power is (\d+ or greater), /m' => '$1, if its power was $2, ',
         '/\b(Each of them) is an? (?=\d+\/\d+ [A-Z][^.\n"]+ in addition to its other types\.)/' => '$1 becomes a ',
+        '/^(Whenever CARDNAME deals combat damage to a player, [^.\n"]*? with mana value )X or less ([^.,\n"]+), where X is the amount of damage CARDNAME dealt to that player\./m' => '$1less than or equal to that damage $2.',
+        // There is one opponent.
+        '/\bfor each opponent, you may put up to one target creature card from that player\'s graveyard\b/' => "you may put up to one target creature card from an opponent's graveyard",
+        '/\bfor each opponent, create (an? [^.,\n"]+ token) that\'s tapped and attacking that player(?: or a planeswalker they control)?\./' => "create $1 that's tapped and attacking.",
+        '/\bfor each opponent, create a tapped token that\'s a copy of ([^.,\n"]+?) attacking that opponent\./' => "create a tapped and attacking token that's a copy of $1.",
+        '/\bfor each opponent, (you create [^.,\n"]+?) unless that player sacrifices\b/' => '$1 unless an opponent sacrifices',
+        '/\bfor each opponent, choose up to one target creature they control (with an? \w+ counter on it)\. That creature\'s owner puts it\b/' => 'the owner of up to one target creature an opponent controls $1 puts it',
+        '/\bput target card from an opponent\'s graveyard on the bottom of their library\b/' => "put target card from an opponent's graveyard on the bottom of its owner's library",
+        '/\ball cards that are (\w+) or (\w+) from all graveyards\b/' => 'all $1 or $2 cards from all graveyards',
+        // A token whose quoted ability stands before what follows.
+        '/ tokens? with "[^"\n]+\K,"(?= where X is )/' => '.",',
+        // What one of two does.
+        '/, create an? (Food|Treasure|Clue|Blood|Map) token or an? (Food|Treasure|Clue|Blood|Map) token\.$/m' => ", choose one —\n• Create a $1 token.\n• Create a $2 token.",
+        '/: Move a (\+1\/\+1|[a-z]+) counter from (target [^.\n"]+?) onto CARDNAME\./' => ': Remove a $1 counter from $2. If you do, put a $1 counter on CARDNAME.',
+        '/\. Then draw a card if (CARDNAME|it) (has [^.\n"]+)\. If (?:it|CARDNAME) doesn\'t, /' => '. Then if $1 $2, draw a card. Otherwise, ',
+        '/(\bexile (?:another )?target [^.\n"]+\. )If (?:it was under your control|you controlled it), return it (?=to the battlefield tapped\.)/' => '$1If you controlled it, return the exiled card ',
+        '/\bIf (it|that \w+) was under your control, /' => 'If you controlled $1, ',
+        '/\byou may draw cards equal to its power\. If you do, discard that many cards\./' => 'you may draw X cards, where X is its power. If you do, discard X cards.',
+        '/\bspell that\'s one or more colors\b/' => 'colored spell',
+        '/, investigate once for each opponent who has more cards in hand than you\./' => ', if an opponent has more cards in hand than you, investigate.',
+        // With no card in hand, neither does anything.
+        '/^(When CARDNAME enters, put a \+1\/\+1 counter on it for each card in your hand\. )If you do, discard /m' => '$1Discard ',
+        '/^Choose (target creature)\. (Mill \w+ cards, then put a \+1\/\+1 counter on )that creature /m' => '$2$1 ',
+        '/\b([A-Z][a-z]+ creatures you control)( get \+X\/\+X until end of turn, where X is the number of colors among )those creatures\./' => '$1$2$1.',
+        '/, where X is the mana value of that spell\. They gain (?=[a-z ]+ until end of turn\.)/' => ", where X is that spell's mana value. Those tokens gain ",
+        '/(?<=\bnumber of )(\w+ creatures you control) other than CARDNAME\b/' => 'other $1',
+        '/^(Each ([A-Z][a-z]+) you control) has ([a-z ]+), (attacks each combat if able), and gets \+X\/\+0, where X is the number of other \2s you control\.$/m' => "$1 has $3 and $4.\n$1 gets +1/+0 for each other $2 you control.",
+        '/\bcreature it\'s blocking\b/' => 'creature blocked by it',
+        '/\bgets \+X\/\+Y until end of turn, where X is (the exiled creature card\'s )power and Y is its toughness\./' => "gets +X/+0 until end of turn, where X is the exiled card's power. CARDNAME gets +0/+X until end of turn, where X is the exiled card's toughness.",
+        '/\bthe power of the card you exiled\b/' => 'the power of the card exiled this way',
+        '/\b(draw a card), then y(ou may discard any number of [^.\n"]*cards)\. When you discard one or more cards this way, /' => '$1. Y$2. When you do, ',
+        '/\byou may gain life equal to the power of (target creature you control)\./' => 'choose $1. You may gain life equal to its power.',
+        '/\b(Target player sacrifices a creature of their choice), then gains life equal to that creature\'s toughness\./' => '$1. That player gains life equal to the toughness of the creature sacrificed this way.',
+        '/^(Whenever [^.\n"]+, )CARDNAME deals damage to that player unless (?:they|that player) controls? /m' => '$1CARDNAME deals damage to that player unless they control ',
+        '/^(At the beginning of each player\'s upkeep, )(CARDNAME deals \d+ damage to that player) unless they control (\w+) or more ([^.,\n"]+)\./m' => "$1if that player controls $3@ or fewer $4, $2.",
+        '/^(\{T\}: Add X) (\{[WUBRG]\}) or X (\{[WUBRG]\})(, where X is [^.\n"]+\.)$/m' => "$1 $2$4\n{T}: Add X $3$4",
+        '/\bShuffle CARDNAME and (target \w+) into their owners\' libraries\b|\b[Pp]ut CARDNAME and (target \w+) on top of their owners\' libraries, then those players shuffle their libraries\b/' => "Shuffle CARDNAME and $1$2 into their owners' libraries",
     ];
 
     /** A text said in the words that are read. */
@@ -252,7 +293,7 @@ trait WordingText
     {
         $text = (string) preg_replace(array_keys(self::REWORDED), array_values(self::REWORDED), $text);
         // A choice of two has no third.
-        $text = str_replace(["hand@.", "librar@."], ['hand.', 'library.'], $text);
+        $text = str_replace(["hand@.", "librar@.", 'two@ or fewer', 'three@ or fewer', 'four@ or fewer'], ['hand.', 'library.', 'one or fewer', 'two or fewer', 'three or fewer'], $text);
         $text = str_replace(["\n• Create .", ', Choose one —'], ['', ', choose one —'], $text);
 
         $text = str_replace('Rreturn ', 'Return ', $text);

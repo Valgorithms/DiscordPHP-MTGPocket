@@ -60,6 +60,7 @@ trait ObjectSelection
                 'opp' => $object->controller !== $controller,
                 'owned' => $object->owner === $controller,
                 // `Create X … tokens. … destroy all other creatures.`: a spell is no creature, so other than those.
+                'host' => $object->id === $source?->attachedTo,
                 'other' => $object->id !== $source?->id && ! ($source?->zone === GameObject::STACK && in_array($object->id, $this->handledLast(), true)),
                 'id' => $object->id === (int) $value,
                 'tapped' => $object->tapped,
@@ -224,6 +225,7 @@ trait ObjectSelection
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'card' => Selector::cardTerm($object->printed(), $value),
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
+                'host' => $object->id === $source?->attachedTo,
                 'kw' => $this->hasKeyword($object, $value),
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
