@@ -463,6 +463,8 @@ final class Selector
                 'pow' => $card->isCreature() && is_numeric($card->power) && self::compare($term, (int) $card->power),
                 'tou' => $card->isCreature() && is_numeric($card->toughness) && self::compare($term, (int) $card->toughness),
                 // `total power and toughness 5 or less`
+                'bpow' => $card->isCreature() && self::compare($term, (int) $card->power),
+                'btou' => $card->isCreature() && self::compare($term, (int) $card->toughness),
                 'size' => $card->isCreature() && self::compare($term, (int) $card->power + (int) $card->toughness),
                 default => false,
             },
@@ -478,7 +480,7 @@ final class Selector
      */
     public static function number(string $term): ?array
     {
-        return preg_match('/^(mv|pow|tou|size|id|seat)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
+        return preg_match('/^(mv|pow|tou|bpow|btou|size|id|seat)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
     }
 
     /**

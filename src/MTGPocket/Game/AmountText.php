@@ -75,7 +75,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['taken' => 'taken', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked'];
+    private const array DEEDS_DONE = ['taken' => 'taken', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -315,7 +315,9 @@ trait AmountText
         }
         // `cards in your graveyard that have an Adventure`, `cards you own in exile and in your graveyard that …`
         $text = (string) preg_replace("/ that(?:'s| is) an instant card, a sorcery card, or a card that has an Adventure$/", ' that are instant cards, sorcery cards, and/or have an Adventure', $text);
-        if (preg_match('/^(cards?) (you own in exile and )?in your graveyard( that .+)$/', $text, $m) && ($read = ObjectText::read($m[1].$m[3], true)) !== null && $read['rest'] === '' && ! preg_match(self::LIVE, $read['selector'])) {
+        // `cards with cycling in your graveyard`
+        $text = (string) preg_replace('/^(cards?)( with [\w ]+?)( in your graveyard)$/', '$1$3$2', $text);
+        if (preg_match('/^(cards?) (you own in exile and )?in your graveyard( (?:that|with) .+)$/', $text, $m) && ($read = ObjectText::read($m[1].$m[3], true)) !== null && $read['rest'] === '' && ! preg_match(self::LIVE, $read['selector'])) {
             return ($m[2] === '' ? '' : "exile you {{$read['selector']}} + ")."grave you {{$read['selector']}}";
         }
         // `for each other creature on the battlefield with flying`
@@ -436,7 +438,7 @@ trait AmountText
     /** What a bonus with this count has to wait for: 1 for keywords, nothing if it can't be a bonus. A power would have to wait for itself. */
     private static function asksOf(string $count): array
     {
-        return preg_match('/\b(?:that|target|prior|sacrificed|that_many)\b|[{&|:](?:pow_|tou_|bulky|square)|\b(?:power|toughness|size)\b/', $count) === 1 ? [] : ['asks' => 1];
+        return preg_match('/\b(?:that|target|prior|sacrificed|that_many)\b|[{&|:](?:pow_|tou_|bulky|square|grown)|\b(?:power|toughness|size)\b/', $count) === 1 ? [] : ['asks' => 1];
     }
 
     /**

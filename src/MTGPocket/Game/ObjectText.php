@@ -419,7 +419,7 @@ final class ObjectText
             return [['you', 'owned'], strlen($m[0]), false];
         }
         // `target creature you own`; cards you own somewhere are read by ExileText and AmountText.
-        if (preg_match('/^ you own(?=$|[.,:;]| (?:and|becomes?|gets?|gains?|has|have|to|under|until|enters?|dies)\b)/', $text)) {
+        if (preg_match('/^ you own(?=$|[.,:;]| (?:and|becomes?|gets?|gains?|has|have|to|on|into|under|until|enters?|dies)\b)/', $text)) {
             return [['owned'], 8, false];
         }
         // `creatures attacking you`, and no planeswalker of yours.
@@ -458,6 +458,21 @@ final class ObjectText
         }
         if (preg_match('/^ with power equal to its toughness(?![\w\'-])/', $text, $m)) {
             return [['square'], strlen($m[0]), false];
+        }
+        // `a creature with power greater than its base power`
+        if (preg_match('/^ (?:each )?with power greater than (?:its|their) base power(?![\w\'-])/', $text, $m)) {
+            return [['grown'], strlen($m[0]), true];
+        }
+        if (preg_match('/^ with base (power|toughness|power and toughness) (\d+)(?:\/(\d+))?(?![\w\'-])/', $text, $m) && isset($m[3]) === str_contains($m[1], ' ')) {
+            $both = [...($m[1] === 'toughness' ? [] : ["bpow_ge_{$m[2]}", "bpow_le_{$m[2]}"]), ...($m[1] === 'power' ? [] : ['btou_ge_'.($m[3] ?? $m[2]), 'btou_le_'.($m[3] ?? $m[2])])];
+
+            return [$both, strlen($m[0]), true];
+        }
+        // `with mana value 2 or 3`, `with power 4, 5, or 6`
+        if (preg_match('/^ with (power|toughness|mana value) (\d+)(?:, (\d+))?,? or (\d+)(?![\w\'-])/', $text, $m) && (int) $m[4] === (int) $m[2] + ($m[3] === '' ? 1 : 2) && ($m[3] === '' || (int) $m[3] === (int) $m[2] + 1)) {
+            $stat = ['power' => 'pow', 'toughness' => 'tou', 'mana value' => 'mv'][$m[1]];
+
+            return [["{$stat}_ge_{$m[2]}", "{$stat}_le_{$m[4]}"], strlen($m[0]), $stat !== 'mv'];
         }
         // `creature card with mutate`, `cards with cycling`: said on the card.
         if (preg_match('/^ with (?:an? )?('.self::SAID.')(?: abilit(?:y|ies))?(?![\w\'-])/', $text, $m)) {

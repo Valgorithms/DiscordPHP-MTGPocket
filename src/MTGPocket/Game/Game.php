@@ -3320,7 +3320,8 @@ final class Game
                 'graveyard_creature' => $this->objects[$card]->definition()->is('Creature'),
                 default => true,
             })),
-            default => $this->quantity($what, $asker ?? $this->objects[$id], $seat),
+            // `for each card with the same name as that spell in your graveyard`
+            default => $this->quantity(Selector::count($what, fn (string $count) => preg_match('/^event (\w+)$/', $count, $m) ? (string) $this->statistic($m[1], "o:{$id}") : null), $asker ?? $this->objects[$id], $seat),
         };
     }
 
@@ -9326,6 +9327,7 @@ final class Game
             if ($player->drawnTurn !== $this->turn) {
                 [$player->drawn, $player->drawnTurn] = [0, $this->turn];
             }
+            $this->happens('drew', $seat, $this->objects[$id]);
             // "Whenever you draw a card, …"
             foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'you_draw', $seat);
@@ -11273,12 +11275,7 @@ final class Game
     /** Its power, whether or not that is switched with its toughness. */
     private function ownPower(GameObject $object): int
     {
-        $power = $object->base()[0] ?? $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
-        $power = $this->baseFromAuras($object)[0] ?? $power;
-        foreach ($object->untilEndOfTurn as $effect) {
-            // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
-            $power = $effect['base'][0] ?? $power;
-        }
+        $power = $this->basePower($object);
         $power += self::fromCounters($object, 1);
         $power += $this->maxSpeedBonus($object)['power'] ?? 0;
         $power += $this->scaling($object)[0];
@@ -11295,15 +11292,23 @@ final class Game
         return $power;
     }
 
+    /** Its power before counters and bonuses: as printed, or as an effect has set it. */
+    private function basePower(GameObject $object): int
+    {
+        $power = $object->base()[0] ?? $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
+        $power = $this->baseFromAuras($object)[0] ?? $power;
+        foreach ($object->untilEndOfTurn as $effect) {
+            // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
+            $power = $effect['base'][0] ?? $power;
+        }
+
+        return $power;
+    }
+
     /** Its toughness, whether or not that is switched with its power. */
     private function ownToughness(GameObject $object): int
     {
-        $toughness = $object->base()[1] ?? $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
-        $toughness = $this->baseFromAuras($object)[1] ?? $toughness;
-        foreach ($object->untilEndOfTurn as $effect) {
-            // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
-            $toughness = $effect['base'][1] ?? $toughness;
-        }
+        $toughness = $this->baseToughness($object);
         $toughness += self::fromCounters($object, 2);
         $toughness += $this->maxSpeedBonus($object)['toughness'] ?? 0;
         $toughness += $this->scaling($object)[1];
@@ -11315,6 +11320,19 @@ final class Game
         }
         foreach ($this->anthems($object) as $anthem) {
             $toughness += $anthem['toughness'];
+        }
+
+        return $toughness;
+    }
+
+    /** Its toughness before counters and bonuses. */
+    private function baseToughness(GameObject $object): int
+    {
+        $toughness = $object->base()[1] ?? $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
+        $toughness = $this->baseFromAuras($object)[1] ?? $toughness;
+        foreach ($object->untilEndOfTurn as $effect) {
+            // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
+            $toughness = $effect['base'][1] ?? $toughness;
         }
 
         return $toughness;

@@ -51,6 +51,7 @@ trait ConditionText
         'during the declare attackers step' => 'step attackers',
         'during your declare attackers step' => 'step attackers AND your_turn',
         'during the declare blockers step' => 'step blockers',
+        'during the end of combat step' => 'step end_combat',
         "during the declare blockers step on an opponent's turn" => 'step blockers AND opponent_turn',
         'before attackers are declared' => 'step untap upkeep draw main1 combat',
         "during an opponent's turn, before attackers are declared" => 'step untap upkeep draw main1 combat AND opponent_turn',
@@ -216,6 +217,9 @@ trait ConditionText
             (bool) preg_match('/^this ability has resolved (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times resolved @",
             (bool) preg_match('/^this ability has been activated (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times activated @",
             (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked) this combat$/', $text, $m) => 'self {'.implode('|', array_map(fn (string $did) => "did:{$did}:combat", explode(' or ', $m[1]))).'}',
+            // `an opponent has at least four more cards in hand than you`
+            (bool) preg_match('/^(?:an opponent|defending player) has (?:at least (\w+)|(\w+) or more) more cards in hand than you$/', $text, $m) && is_int($n = self::amount(($m[1] ?? '') !== '' ? $m[1] : $m[2])) => "counts {$n} hand opp less hand you",
+            (bool) preg_match("/^you(?:'ve been| were) dealt (\\w+) or more damage this turn$/", $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} hurt you",
             // Two players: one of them does, unless it is as much; see ControlText.
             (bool) preg_match('/^a player (has|controls) more (.+) than (?:another|each other) player$/', $text, $m) => ($most = self::mostOf(($m[1] === 'has' ? 'who has the most ' : 'who controls the most ').$m[2])) === null ? null : "counts 1 {$most[0]} versus {$most[1]}",
             // `an opponent has at least as much life as you`: you don't have more.
@@ -862,7 +866,7 @@ trait ConditionText
         [$does, $if] = self::underCondition($line, $read(self::lastingCondition(...))) ?? [null, ''];
         // Who can attack or block may depend on a power or a keyword: neither waits for that.
         if ($does === null && ([$does, $if] = self::underCondition($line, $read(fn (string $text) => self::staticCondition($text) ?? self::aboutOne($text))) ?? [null, '']) && $does !== null) {
-            $asks = ['asks' => preg_match('/^(?:self|worn) \{(?!.*(?:pow_|tou_|bulky|square))/', $if) ? 1 : 2];
+            $asks = ['asks' => preg_match('/^(?:self|worn) \{(?!.*(?:pow_|tou_|bulky|square|grown))/', $if) ? 1 : 2];
         }
         $settled = preg_match('/^(?:self|worn) /', (string) $if) === 1;
         if ($does === null || ! $itself && array_intersect(preg_split('/ (?:AND|OR) /', $if), [...self::ABOUT_IT, ...array_map(fn (string $about) => "NOT {$about}", self::ABOUT_IT)]) !== []) {
