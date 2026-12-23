@@ -139,6 +139,7 @@ trait DamageResolution
         if ($this->pendingDamage !== null) {
             throw new GameException('A damage batch is already pending.');
         }
+        $assignments = $this->whereDealt($assignments);
         if ($this->damageEffects === []) {
             $dealt = $this->hitters = [];
             foreach ($assignments as $assignment) {
@@ -150,10 +151,11 @@ trait DamageResolution
                     $dealt[] = [$source, $target, $actual];
                 }
             }
-            $this->followPrevented();
+            $asking = $this->followPrevented();
             if ($completion === 'combat') {
                 $this->finishCombatDamage($dealt);
             }
+            $this->followSteps($asking);
 
             return false;
         }
@@ -199,7 +201,7 @@ trait DamageResolution
                 $assignments[] = [$source, $event['target'], $actual];
             }
         }
-        $this->followPrevented();
+        $asking = $this->followPrevented();
         if ($pending['completion'] === 'combat') {
             $this->finishCombatDamage($assignments);
         } elseif ($pending['completion'] === 'payment') {
@@ -211,6 +213,7 @@ trait DamageResolution
                 default => $this->finishPaidUtility($pending['after'], $observation),
             };
         }
+        $this->followSteps($asking);
 
         return false;
     }

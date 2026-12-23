@@ -297,11 +297,22 @@ trait PermanentEffects
     {
         // `Those creatures gain trample …`: what the step before was done to; see ThoseText.
         [$who, $deed, $kind] = [...explode(' ', $fx->effect['did'], 3), '', ''];
+        if ($who === 'it') {
+            // `Choose a creature you control.`: it is chosen already, and the rest is as if it were a target.
+            $steps = array_map(fn (array $effect) => ($effect['sameTarget'] ?? false) ? [$effect, $fx->target] : [$effect, null], $this->telling($fx->effect['effects'], 'prior', $this->objectOf((string) $fx->target)));
+            array_unshift($this->nextSteps, ...$steps);
+
+            return;
+        }
         $done = match ($who) {
             'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD
                 && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
             default => $this->done($deed, $kind, $fx->controller),
         };
+        // `Destroy one of them at random.`
+        if ($fx->effect['byLot'] ?? false) {
+            $done = array_slice($this->random()->shuffleArray(array_values($done)), 0, 1);
+        }
         foreach (array_reverse($done) as $object) {
             $was = $object->zone === GameObject::BATTLEFIELD ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
             array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, "o:{$object->id}:{$was}"], $fx->effect['effects']));

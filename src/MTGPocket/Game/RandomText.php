@@ -74,6 +74,31 @@ trait RandomText
     }
 
     /**
+     * A text whose random choices are said in other words than the rest: `Choose a creature at random that attacked this turn. Destroy that
+     * creature.`, `choose one at random. Create a red and white creature token with those characteristics.` and what those are.
+     */
+    private static function randomInWords(string $text): string
+    {
+        if (! str_contains($text, ' at random')) {
+            return $text;
+        }
+        $text = (string) preg_replace(
+            [
+                '/\bChoose (an? \w+) at random (that [^.]+)\. (Destroy|Exile) that \w+\./',
+                '/, then reorder your graveyard as you choose\./',
+            ],
+            ['$3 $1 $2 chosen at random.', '.'],
+            $text
+        );
+
+        return (string) preg_replace_callback(
+            '/\bchoose one at random\. Create an? (?<hue>[a-z ]+) creature token with those characteristics\.(?<modes>(?:\n• \d+\/\d+ [^\n]+)+)/u',
+            fn (array $m) => 'choose one at random —'.preg_replace('/\n• (\d+\/\d+) ((?:[A-Z]\w+ ?)+)(?= with )(.+?)\.?$/mu', "\n• Create a \$1 {$m['hue']} \$2 creature token\$3.", $m['modes']),
+            $text
+        );
+    }
+
+    /**
      * Whether effects begin with one about a target that was never chosen,
      * or need a target at random, which only a trigger gets without a player
      * having to name it.

@@ -4549,7 +4549,7 @@ final class Game
                 continue;
             }
             // `If you control a Goblin, it deals 3 damage instead.`
-            if (isset($effect['insteadIf']) && $this->conditionMet($effect['insteadIf'], $source, $item['controller'])) {
+            if (isset($effect['insteadIf']) && $this->conditionMet(self::knowingX($effect['insteadIf'], (int) $item['x']), $source, $item['controller'])) {
                 // Another effect altogether, or this one with something else about it.
                 $effect = isset($effect['instead']['type']) ? $effect['instead'] : (isset($effect['insteadAmount']) ? ['amount' => $effect['insteadAmount']] : []) + ($effect['instead'] ?? []) + $effect;
             }
@@ -6735,6 +6735,7 @@ final class Game
             return match (true) {
                 isset($ability['charge']) => "{$card->name} needs {$ability['charge']} charge counters for that ability.",
                 isset($ability['maxSpeed']) => "{$card->name} needs you at max speed for that ability.",
+                isset($ability['band']) => "{$card->name} doesn't have that ability at its level.",
                 default => "{$card->name} gains that ability at level {$ability['classLevel']}.",
             };
         }
@@ -8828,7 +8829,7 @@ final class Game
                 return 0;
             }
         }
-        if ($canPrevent && $rules !== [] && ($amount = $this->afterPrevention($source, $target, $amount, $combat, $rules)) <= 0) {
+        if ($rules !== [] && ($amount = $this->afterPrevention($source, $target, $amount, $combat, $rules, $canPrevent)) <= 0) {
             return 0;
         }
         $parts = explode(':', $target);
@@ -10808,6 +10809,7 @@ final class Game
     {
         return ($ability['classLevel'] ?? 1) <= $this->classLevel($object) && ($ability['charge'] ?? 0) <= $object->counter('charge')
             && (! ($ability['unsolved'] ?? false) || $this->classLevel($object) === 1)
+            && (! isset($ability['band']) || $object->counter('level') >= $ability['band'][0] && $object->counter('level') <= ($ability['band'][1] ?? PHP_INT_MAX))
             && (! ($ability['maxSpeed'] ?? false) || $this->players[$object->controller]->speed >= 4);
     }
 

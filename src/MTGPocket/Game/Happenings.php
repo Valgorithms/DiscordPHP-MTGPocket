@@ -35,7 +35,7 @@ trait Happenings
     private const array COPIES = ['copy_token', 'become_copy'];
 
     /** What a permanent can be that its card does not say. */
-    public const array STATES = ['tapped', 'attacking', 'blocking', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed'];
+    public const array STATES = ['tapped', 'attacking', 'blocking', 'unblocked', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed'];
 
     /** Whose spell or ability is resolving, if any. */
     private ?int $doer = null;
