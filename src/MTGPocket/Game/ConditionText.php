@@ -190,6 +190,41 @@ trait ConditionText
     }
 
     /**
+     * What an Aura or Equipment asks of what it is attached to: `enchanted creature's controller
+     * has no cards in hand`, `equipped creature is blocking a Goblin`, `two or more Auras are attached to CARDNAME`.
+     *
+     * @param string $text
+     *
+     * @return string|null
+     */
+    private static function aboutWhatIsWorn(string $text): ?string
+    {
+        if (preg_match("/^(?:enchanted|equipped) (?:creature|permanent)'s controller ((?:has|controls) .+)$/", $text, $m)) {
+            $if = preg_match('/\byour?\b/', $m[1]) ? null : self::staticCondition('you '.preg_replace(['/^has\b/', '/^controls\b/', '/\btheir\b/'], ['have', 'control', 'your'], $m[1]));
+
+            return $if === null || preg_match('/ (?:AND|OR) /', $if) ? null : "holder {$if}";
+        }
+        // `enchanted creature is blocking or blocked by a Goblin or Orc`: whether any of those is one.
+        if (preg_match('/^(?:(CARDNAME)|(?:enchanted|equipped) creature) is (blocking or blocked by|blocking|blocked by) an? (.+)$/', $text, $m)) {
+            $foes = ['blocking or blocked by' => 'either', 'blocking' => 'attacking', 'blocked by' => 'blocking'][$m[2]];
+
+            return ($what = self::whatFits($m[3], false)) === null ? null : "counts 1 board all {{$what}&".Selector::counted('one_is', ($m[1] === '' ? 'host' : 'self')." foes {$foes} now").'}';
+        }
+        // `two or more Equipment are attached to equipped creature`, `another Aura is attached to enchanted creature`
+        if (preg_match('/^(?:(?<n>\w+) or more (?<what>Equipment|Auras) are|(?<one>an|another) (?<kind>Equipment|Aura) is) attached to (?<whom>CARDNAME|(?:enchanted|equipped) creature)$/', $text, $m)
+            && is_int($n = $m['n'] === '' ? 1 : self::amount($m['n']))) {
+            $count = self::quantity('the number of '.match ($m['one'] ?? '') {
+                '' => $m['what'],
+                default => ($m['one'] === 'another' ? 'other ' : '').($m['kind'] === 'Aura' ? 'Auras' : 'Equipment'),
+            }." attached to {$m['whom']}");
+
+            return $count === null ? null : "counts {$n} {$count}";
+        }
+
+        return null;
+    }
+
+    /**
      * The conditions {@see staticCondition()} has no row for.
      *
      * @param string $text
@@ -207,6 +242,9 @@ trait ConditionText
         }
         if (($differs = self::differs($text)) !== null) {
             return $differs;
+        }
+        if (($worn = self::aboutWhatIsWorn($text)) !== null) {
+            return $worn;
         }
         $with = fn (string $condition, string $words) => is_int($n = self::amount($words)) ? "{$condition} {$n}" : null;
         $if = match (true) {
@@ -456,6 +494,12 @@ trait ConditionText
         }
         if (preg_match("/^{$it} was under (your|an opponent's) control$/", $text, $m)) {
             return $m[1] === 'your' ? '{you}' : '{opp}';
+        }
+        // `it doesn't have the same name as another creature you control or a creature card in your graveyard`: neither.
+        if (preg_match("/^({$it} doesn't have the same name as )(an?(?:other)? [^,]+?) or (an?(?:other)? [^,]+)$/", $text, $m)) {
+            [$one, $other] = [self::aboutIt($m[1].$m[2]), self::aboutIt($m[1].$m[3])];
+
+            return $one === null || $other === null ? null : substr($one, 0, -1).'&'.substr($other, 1);
         }
         // `it was a legendary spell`, `that spell was an artifact`: what it is, wherever it is by then.
         $text = (string) preg_replace_callback('/^(it|that spell) (is|was|isn\'t|wasn\'t)( not)? an? (?:([^,]+) spell|(artifact|creature|enchantment|instant|sorcery|planeswalker))$/', fn (array $m) => "it {$m[2]}{$m[3]} ".(isset($m[5]) ? "a {$m[5]}" : 'a '.$m[4].(ObjectText::read($m[4], true) === null ? ' permanent' : '')), $text);
@@ -820,9 +864,9 @@ trait ConditionText
             return self::anthem("{$line}.", $result);
         }
         // `Enchanted creature can't be blocked as long as it's attacking alone.`: "it" is that one.
-        if (preg_match('/^(Enchanted|Equipped) (creature|permanent) [^,]+? as long as it(?:\'s| )/', $line, $m)) {
+        if (preg_match('/^(Enchanted|Equipped) (creature|permanent) [^,]+? as long as (?:it(?:\'s|s? )|.+ attached to it$)/', $line, $m)) {
             $worn = lcfirst($m[1])." {$m[2]}";
-            $line = (string) preg_replace(["/ as long as it's (?!your|not your|day|night)/", '/ as long as its /', '/ as long as it (?=has |is )/'], [" as long as {$worn} is ", " as long as {$worn}'s ", " as long as {$worn} "], $line);
+            $line = (string) preg_replace(["/ as long as it's (?!your|not your|day|night)/", '/ as long as its /', '/ as long as it (?=has |is )/', '/ attached to it$/'], [" as long as {$worn} is ", " as long as {$worn}'s ", " as long as {$worn} ", " attached to {$worn}"], $line);
         }
         // `CARDNAME and land creatures you control get +2/+2`, `you and other Heroes you control have hexproof`: each on its own.
         if (preg_match('/^(?<if>As long as [^,]+, |)(?<one>CARDNAME|you) and (?<all>(?:other )?[\w -]+? you control) (?<do>get|have) (?<what>[^"]+?)(?<last> as long as .+|)$/i', $line, $m)) {
@@ -840,7 +884,7 @@ trait ConditionText
         }
         // `CARDNAME can't attack unless it's equipped.`: with nothing else before it, "it" is CARDNAME.
         $itself = str_starts_with($line, 'CARDNAME ');
-        $read = fn (\Closure $condition) => fn (string $if) => $condition($itself ? (string) preg_replace(["/^it's (?!your|not your|day|night)/", '/^its /', '/^it /', '/\bcast it\b/'], ['CARDNAME is ', "CARDNAME's ", 'CARDNAME ', 'cast CARDNAME'], $if) : $if);
+        $read = fn (\Closure $condition) => fn (string $if) => $condition($itself ? (string) preg_replace(["/^it's (?!your|not your|day|night)/", '/^its /', '/^it /', '/\bcast it\b/', '/ attached to it$/'], ['CARDNAME is ', "CARDNAME's ", 'CARDNAME ', 'cast CARDNAME', ' attached to CARDNAME'], $if) : $if);
         // As it enters.
         if (preg_match('/(?:^|, )CARDNAME enters /', $line)) {
             [$does, $if] = self::underCondition($line, $read(self::condition(...))) ?? ['', ''];

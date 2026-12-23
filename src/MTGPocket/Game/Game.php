@@ -5487,6 +5487,12 @@ final class Game
         if (str_starts_with($condition, 'chosen ')) {
             return $source->chosen === substr($condition, 7);
         }
+        // `as long as its controller has no cards in hand`: of what this is attached to, as its controller would say it.
+        if (str_starts_with($condition, 'holder ')) {
+            $host = $this->objects[$source->attachedTo ?? -1] ?? null;
+
+            return $host?->zone === GameObject::BATTLEFIELD && $this->conditionMet(substr($condition, 7), $host, $host->controller);
+        }
         // `if you haven't completed Tomb of Annihilation`; see Dungeons.
         if (str_starts_with($condition, 'completed ')) {
             return in_array(substr($condition, 10), $this->players[$controller]->dungeons, true);
@@ -5774,6 +5780,9 @@ final class Game
         [$what, $whose] = explode(':', $what) + [1 => 'any'];
         if ($what === 'hitter' && $whose === 'you') {
             [$what, $whose] = ["hitter of {$controller}", 'any'];
+        }
+        if ($what === 'hitter' && $whose === 'you_combat') {
+            return array_filter($this->happened, fn (array $fact) => $fact[0] === "hitter of {$controller}" && $fact[2] === $object->id && str_contains((string) $fact[3], 'c')) !== [];
         }
         if ($what === 'hitter' && $whose === 'opp') {
             return array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller && $this->didThisTurn($object, "hitter of {$seat}", $controller)) !== [];
@@ -7155,7 +7164,7 @@ final class Game
     {
         // A Pilot token `crews Vehicles as though its power were 2 greater`.
         $does = in_array('Mount', $vehicle->definition()->subtypes, true) ? 'saddles' : 'crews';
-        $counts = fn (GameObject $o): int => $this->power($o) + ($this->hasKeyword($o, "{$does} with 2 more power") ? 2 : 0);
+        $counts = fn (GameObject $o): int => ($this->hasKeyword($o, "{$does} with its toughness") ? $this->toughness($o) : $this->power($o)) + ($this->hasKeyword($o, "{$does} with 2 more power") ? 2 : 0);
         $crew = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $vehicle->id && $this->isCreature($o) && ! $o->tapped && $counts($o) > 0 && ! $this->hasKeyword($o, "can't crew")));
         usort($crew, fn (GameObject $a, GameObject $b) => [! ($a->sick && ! $this->hasKeyword($a, 'haste')), $counts($a)] <=> [! ($b->sick && ! $this->hasKeyword($b, 'haste')), $counts($b)]);
         $chosen = [];
@@ -10639,7 +10648,7 @@ final class Game
                 // An Aura on a player stays while that player is in the game, and the game ends when either one leaves.
                 if ($card->isAura() && $object->enchantedPlayer === null) {
                     $host = $object->attachedTo === null ? null : ($this->objects[$object->attachedTo] ?? null);
-                    if ($host === null || $host->zone !== GameObject::BATTLEFIELD || ! $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $object->controller) || $this->shedBy($host, $object)) {
+                    if ($host === null || $host->zone !== GameObject::BATTLEFIELD || ! $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $object->controller, $object) || $this->shedBy($host, $object)) {
                         $toGraveyard[$id] = "{$object->name()} is not attached to anything";
                     }
                 }
@@ -11559,7 +11568,14 @@ final class Game
             }
             // `Equipped creature has flying as long as …`: what it is attached to, whoever controls that.
             if ($source->attachedTo === $object->id && ! $source->faceDown) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['attached'] ?? false) && $this->conditionMet($anthem['if'], $source, $source->controller)));
+                foreach (array_filter($sourceAnthems, fn (array $anthem) => ($anthem['attached'] ?? false) && (! isset($anthem['if']) || $this->conditionMet($anthem['if'], $source, $source->controller))) as $anthem) {
+                    if (isset($anthem['each'])) {
+                        // Counted for that creature: `… for each other creature you control that shares a creature type with it`, `… for each card in its controller's hand`.
+                        $n = $this->quantity($anthem['each'], $object, ($anthem['theirs'] ?? false) ? $object->controller : $source->controller);
+                        $anthem = ['power' => $anthem['power'] * $n, 'toughness' => $anthem['toughness'] * $n] + array_diff_key($anthem, ['each' => true]);
+                    }
+                    $anthems[] = $anthem;
+                }
             }
             if ($source->controller !== $object->controller || $source->faceDown) {
                 continue;

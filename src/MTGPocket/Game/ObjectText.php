@@ -62,6 +62,7 @@ final class ObjectText
         '(?:that (?:was|were) )?dealt damage' => 'did:hurt',
         'that dealt damage' => 'did:hitter',
         'that dealt damage to you' => 'did:hitter:you',
+        'that dealt combat damage to you' => 'did:hitter:you_combat',
         'that attacked' => 'did:attacked',
         'that attacked a battle' => 'did:attacked_battle',
         'that attacked a planeswalker' => 'did:attacked_planeswalker',
@@ -423,7 +424,7 @@ final class ObjectText
             return [['owned'], 8, false];
         }
         // `creatures attacking you`, and no planeswalker of yours.
-        if (preg_match('/^(?: that(?:\'s| is|\'re| are))? attacking (you|an opponent)(?<too> or a planeswalker you control)?(?! or\b)(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^(?: that(?:\'s| is|\'re| are))? attacking (you|(?:an|one of your) opponents?)(?<too> or a planeswalker you control)?(?! or\b)(?![\w\'-])/', $text, $m)) {
             return [isset($m['too']) ? ['attacking', 'opp'] : [$m[1] === 'you' ? 'attacks:you' : 'attacks:opp'], strlen($m[0]), true];
         }
         if (($facing = TextParser::facing($text)) !== null) {
@@ -508,6 +509,10 @@ final class ObjectText
             }
 
             return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
+        }
+        // `creature you control with a legendary Equipment attached to it`, `creature with another Aura attached to it`
+        if (preg_match('/^ with an?(other)? (legendary )?([A-Z]\w+) attached to (?:it|them)(?![\w\'-])/', $text, $m)) {
+            return [['wears:'.($m[1] === '' ? '' : 'other+').($m[2] === '' ? '' : 'Legendary+').$m[3]], strlen($m[0]), true];
         }
         if (preg_match('/^ with (?:an?|one or more) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
             || preg_match('/^ with (?:([+-]\d\/[+-]\d|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {

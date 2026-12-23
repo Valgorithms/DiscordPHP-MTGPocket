@@ -633,7 +633,7 @@ final class Selector
      */
     public static function count(string $text, callable $count): string
     {
-        return ! str_contains($text, '_#') ? $text : (string) preg_replace_callback('/(?<=_)#([\w,;^~\[\]*+-]+)/', function (array $m) use ($count): string {
+        return ! str_contains($text, '_#') ? $text : (string) preg_replace_callback('/(?<=_)#([\w,;^~\[\]*+\/-]+)/', function (array $m) use ($count): string {
             $is = $count(strtr($m[1], array_flip(self::WITHIN)));
 
             return match (true) {
