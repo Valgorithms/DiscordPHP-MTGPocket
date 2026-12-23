@@ -363,7 +363,7 @@ trait ZoneEffects
                     $fx->effect['yours'] ?? false => $fx->controller,
                     $fx->effect['under'] ?? false => $this->opponent($fx->controller),
                     default => $fx->affected->owner,
-                });
+                }, tapped: $fx->effect['tapped'] ?? false);
                 $this->log("{$fx->affected->name()} is exiled and returns to the battlefield.");
             }
         }

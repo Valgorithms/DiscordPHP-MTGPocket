@@ -80,7 +80,7 @@ trait BecomeText
     {
         $end = str_ends_with($sentence, '.') ? '.' : '';
         $whole = $end === '' ? $sentence : substr($sentence, 0, -1);
-        preg_match_all('/(?:^|: |, (?:and |then )?| and (?=(?:it|they|(?:that|those) \w+) )|— |[•|] |\bthen |\b[Yy]ou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
+        preg_match_all('/(?:^|: |, (?:and |then )?| and (?=(?:it|they|(?:that|those) \w+) )|— |[•|] |\b[Tt]hen |\b[Yy]ou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
         // `As long as it's a Detective, it has …`: always so while that holds, not from then on.
         $always = preg_match('/^(?:.* — )?(?:As long as|During|While) /', $whole) === 1;
         foreach ($starts[0] as [$lead, $at]) {
@@ -143,7 +143,7 @@ trait BecomeText
         preg_match_all('/ (?='.self::CHANGE_VERBS.' )/', $clause, $verbs, PREG_OFFSET_CAPTURE);
         foreach ($verbs[0] as [, $at]) {
             $who = substr($clause, 0, $at);
-            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|put|choose)\b/iu', $who)) {
+            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|or|put|choose)\b/iu', (string) preg_replace('/ without \w[\w ]*, \w[\w ]*, or /', ' without ', $who))) {
                 return null;
             }
             if (($found = self::changesIn(substr($clause, $at + 1), $still, $where)) !== null) {

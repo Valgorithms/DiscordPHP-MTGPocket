@@ -584,6 +584,12 @@ trait TriggerText
                     && ($found = self::describedIf((string) preg_replace('/^if that player /', 'if an opponent ', $text))) !== null) {
                     [$extra['if'], $text] = $found;
                 }
+                // `At the beginning of each player's upkeep, if that player has no cards in hand, …`: whoever's turn it is.
+                if (str_starts_with($event, 'each_') && preg_match('/^if that player (has|controls) (.+)$/s', $text, $m)
+                    && ($yours = self::describedIf('if you '.($m[1] === 'has' ? 'have' : 'control')." {$m[2]}")) !== null && ($theirs = self::describedIf("if an opponent {$m[1]} {$m[2]}")) !== null
+                    && ! str_contains($yours[0].$theirs[0], ' OR ')) {
+                    [$extra['if'], $text] = ["your_turn AND {$yours[0]} OR opponent_turn AND {$theirs[0]}", $theirs[1]];
+                }
                 // `Whenever an opponent draws a card, they lose 1 life.`
                 $text = (string) preg_replace('/^they (lose|discard|mill|sacrifice)\b/', 'that player $1s', $text);
                 if (str_contains($text, 'that player') && ! str_contains($text, 'target')) {

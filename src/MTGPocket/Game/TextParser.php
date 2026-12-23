@@ -4492,6 +4492,12 @@ final class TextParser
         if (($together = self::agreeingTargets($sentence)) !== null) {
             return $together;
         }
+        // `Two target players each draw a card.`
+        if (preg_match('/^(up to )?two target players (each .+)$/i', $sentence, $m)) {
+            $found = self::sentenceEffects("Any number of target players {$m[2]}");
+
+            return ($m[1] ?? '') !== '' || $found === null ? $found : array_map(fn (array $effect) => isset($effect['target']) ? ['target' => ltrim($effect['target'], '?')] + $effect : $effect, $found);
+        }
         // Strive: `any number of target creatures`, read as up to three (a choice the game offers as optional targets).
         if (preg_match('/(?<!among )\bany number of (?:other )?target /i', $sentence)) {
             return self::sentenceEffects(preg_replace_callback('/\b(a)ny number of (other )?target /i', fn (array $m) => ($m[1] === 'A' ? 'U' : 'u').'p to three '.($m[2] ?? '').'target ', $sentence));
@@ -5513,16 +5519,16 @@ final class TextParser
             return $gone;
         }
         // `Exile up to one target creature you own, then return it …`: any description of one target.
-        if (preg_match("/^(exile (?:up to one )?(?:another |other )?target [^,]+), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && ! preg_match("/^exile {$targets}$/i", $m[1])
+        if (preg_match("/^(exile (?:up to one )?(?:another |other )?target [^,]+), then return (?:that card|it) to the battlefield (?<tapped>tapped )?under (its owner's|your) control$/i", $s, $m) && ($m['tapped'] !== '' || ! preg_match("/^exile {$targets}$/i", $m[1]))
             && count($exiled = self::plainSentence($m[1]) ?? []) === 1 && count($exiled[0]) === 2 && $exiled[0]['type'] === 'exile' && isset($exiled[0]['target']) && self::isObjectTarget($exiled[0]['target'])) {
-            return ['type' => 'flicker', 'target' => $exiled[0]['target']] + ($m[2] === 'your' ? ['yours' => true] : []);
+            return ['type' => 'flicker', 'target' => $exiled[0]['target']] + ($m[3] === 'your' ? ['yours' => true] : []) + ($m['tapped'] === '' ? [] : ['tapped' => true]);
         }
         // Flicker: `Exile target creature you control, then return that card to the battlefield under its owner's control.`
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]] + ($m[2] === 'your' ? ['yours' => true] : []);
         }
-        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield under (its owner's|your|an opponent's) control$/i", $s, $m)) {
-            return ['type' => 'flicker', 'self' => true] + (['your' => ['yours' => true], 'an opponent\'s' => ['under' => true]][strtolower($m[1])] ?? []);
+        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield (tapped )?under (its owner's|your|an opponent's) control$/i", $s, $m)) {
+            return ['type' => 'flicker', 'self' => true] + (['your' => ['yours' => true], 'an opponent\'s' => ['under' => true]][strtolower($m[2])] ?? []) + ($m[1] === '' ? [] : ['tapped' => true]);
         }
         // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`; see GraveyardText.
         if (($put = self::fromHand($s)) !== null) {

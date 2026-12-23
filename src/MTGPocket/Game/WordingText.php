@@ -46,6 +46,42 @@ trait WordingText
         '/, you may have (CARDNAME)\'s base power and toughness become (\d+\/\d+) or (\d+\/\d+) until end of turn\.$/m' => ", choose up to one —\n• $1 has base power and toughness $2 until end of turn.\n• $1 has base power and toughness $3 until end of turn.",
         // Everyone discards before anyone draws.
         '/\b([Ee]ach player discards their hand), then (?=draws cards equal to the greatest number of cards a player discarded this way\.)/' => '$1. Each player ',
+        // `It` and `that` for what was just said.
+        '/^(When(?:ever)? CARDNAME [^,\n]+, remove an? \S+ counter from )it(\. If you do, )it (?=deals)/m' => '$1CARDNAME$2CARDNAME ',
+        '/\btarget creature it\'s blocking\b/' => 'target creature blocked by CARDNAME',
+        '/\bIt also (?=gets )/' => 'It ',
+        '/\b(creatures you control) also (?=gain |get )/' => '$1 ',
+        '/(\bif defending player controls [^.\n]* each creature [^.\n]*?) that player controls(?=\.)/' => '$1 your opponents control',
+        '/\bto each of those creatures (?=equal to the number of attacking creatures\b)/' => 'to each attacking creature ',
+        '/(\bcounter target [^.\n"]*spell[^.\n"]* unless its controller pays [^.\n"]+\. )That player (?=discards|loses|mills)/i' => '$1Its controller ',
+        '/(\btarget player discards a card\. CARDNAME deals damage to that player equal to )that card\'s (?=mana value)/' => '$1the discarded card\'s ',
+        '/^(Whenever CARDNAME deals combat damage to a player, if you control [^,.\n]+, you may have )that player (?=discard|lose|mill)/m' => '$1each opponent ',
+        '/^(Equipped creature [^,.\n"]+ as long as )its (?=power|toughness)/m' => '$1equipped creature\'s ',
+        '/^(Enchanted creature [^,.\n"]+ as long as )its (?=power|toughness)/m' => '$1enchanted creature\'s ',
+        '/^(Whenever equipped creature [^\n]*\. If you do, )the creature (?=gets)/m' => '$1that creature ',
+        '/\b(in addition to its other types and )it (?=has )/' => '$1',
+        '/\b(Whenever )your commander (?=enters|attacks|deals)/' => '$1a commander you control ',
+        '/\bwith the same mana value as the sacrificed creature\b/' => 'with mana value equal to the sacrificed creature\'s mana value',
+        // The same, said another way round.
+        '/\binstead only you draw a card(?=\.)/' => 'you draw a card instead',
+        '/\b(activates an ability of an artifact, creature, or land) on the battlefield(?=, )/' => '$1',
+        '/(\bblocked\b[^.\n"]*?) each combat (?=this turn\b)/' => '$1 ',
+        '/\b(gets [+-]\d+\/[+-]\d+) (for each [^.,\n"]+?) until end of turn(?=\.)/' => '$1 until end of turn $2',
+        '/\bIf you control fewer (\w+) than an opponent\b/' => 'If an opponent controls more $1 than you',
+        '/\bif you control fewer (\w+) than an opponent\b/' => 'if an opponent controls more $1 than you',
+        '/\bis all creature types\b/' => 'is every creature type',
+        '/\b([Cc]reate \w+ [^.\n"]*creature tokens)\. They gain (haste)\. (?=Sacrifice them )/' => '$1 with $2. ',
+        '/^(Whenever (?:a|another) permanent [^,\n"]+?) dies, /m' => '$1 is put into a graveyard from the battlefield, ',
+        '/^(When CARDNAME is turned face up, )(target creature gets) ([+-]\d+\/[+-]\d+) or ([+-]\d+\/[+-]\d+) until end of turn\.$/m' => "$1choose one —\n• Target creature gets $3 until end of turn.\n• Target creature gets $4 until end of turn.",
+        '/\b(target [^.\n"]*? you own on (?:the bottom|top) of )your library\b/' => '$1its owner\'s library',
+        '/\b(creatures you control) each (with power greater than its base power) deals (?=combat damage)/' => '$1 $2 deal ',
+        '/\b(up to one )(target [^.,\n"]+?) other than CARDNAME(?= to )/' => '$1other $2',
+        // A list, one after another.
+        '/\b([Uu]ntap up to \w+ target creatures) and (up to \w+ target lands)(?=\.)/' => '$1. Untap $2',
+        '/^(CARDNAME deals \w+ damage to any target), (\w+ damage) to another target, and (\w+ damage) to a third target\.$/m' => '$1. CARDNAME deals $2 to any other target. CARDNAME deals $3 to any other target.',
+        '/^(Put an? \S+ counter on target creature), (two \S+ counters) on another target creature, and (three \S+ counters) on a third target creature\.$/m' => '$1. Put $2 on another target creature. Put $3 on another target creature.',
+        '/^(Return an? )(\w+)( card from your graveyard to your hand), then do the same for (\w+), (\w+), and (\w+)\.$/m' => '$1$2$3. $1$4$3. $1$5$3. $1$6$3.',
+        '/^For each color, (return up to one target )(card) of that color (from your graveyard to your hand\.)/m' => 'R$1white $2 $3 R$1blue $2 $3 R$1black $2 $3 R$1red $2 $3 R$1green $2 $3',
         // All that was dealt damage.
         '/\b(deals \w+ damage to each )(creature [^.\n"]+)\. Tap those creatures(?=\.)/' => '$1$2. Tap each $2',
         '/\b(CARDNAME|equipped creature|enchanted creature)\'s base (power(?: and toughness)?) becomes? (?=[X\d])/' => '$1 has base $2 ',
@@ -134,6 +170,8 @@ trait WordingText
         // A choice of two has no third.
         $text = str_replace(["hand@.", "librar@."], ['hand.', 'library.'], $text);
         $text = str_replace(["\n• Create .", ', Choose one —'], ['', ', choose one —'], $text);
+
+        $text = str_replace('Rreturn ', 'Return ', $text);
 
         // `You mill two cards.` begins a sentence as `Mill two cards.`
         return (string) preg_replace_callback('/(?<=^|\. |: )You ('.self::YOURS.')\b/m', fn (array $m) => ucfirst($m[1]), $text);

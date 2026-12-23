@@ -463,7 +463,7 @@ trait HappeningText
             $read['noun'] = '';
         }
         // `another card`, `a source`: anything.
-        $any = preg_match('/^(?:source|permanent)s?\b(?! card)/', $text, $one) ? $one[0] : null;
+        $any = preg_match('/^(?:source|permanent)s?\b(?! card| with )/', $text, $one) ? $one[0] : null;
         $read ??= $any !== null ? ['selector' => 'any', 'rest' => substr($text, strlen($any)), 'noun' => '', 'plural' => str_ends_with($any, 's')] : ObjectText::read($text, true);
         // `Whenever a card is put into your graveyard from anywhere`: any at all.
         if (preg_match('/^cards? (?=(?:is|are) put into )/', $text, $one)) {

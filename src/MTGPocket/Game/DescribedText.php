@@ -32,13 +32,13 @@ trait DescribedText
     private const int MOST = 6;
 
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
-    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|bulky|square|counter:|victim:|crewer:|did:(?!buried|binned)|kw:|pow_|tou_)/';
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|bulky|square|counter:|victim:|crewer:|did:(?!buried|binned)|kw:|pow_|tou_|grown|bpow_|btou_)/';
 
     /** Those that a card never has, whatever is printed on it. */
     private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|counter:|victim:|crewer:|did:(?!buried|binned))/';
 
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
-    private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_|bulky|square)/';
+    private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_|bulky|square|grown)/';
 
     /** @var array<string, string>|null Lines to read with their descriptions swapped. */
     private static ?array $swapped = null;
@@ -381,7 +381,7 @@ trait DescribedText
     {
         foreach ($read as $key => $part) {
             if (is_array($part)) {
-                $asks = isset($part['type']) && array_filter($part, fn (mixed $value) => is_string($value) && str_contains($value, '_#target,')) !== [];
+                $asks = isset($part['type']) && array_filter([...$part, $part['until']['filter'] ?? null], fn (mixed $value) => is_string($value) && str_contains($value, '_#target,')) !== [];
                 $read[$key] = self::aimed($part) + ($asks && ! isset($part['target']) ? ['sameTarget' => true] : []);
             }
         }
@@ -544,7 +544,7 @@ trait DescribedText
             return false;
         }
         $asks = match (true) {
-            (bool) preg_match('/(?:^|[&|:])(?:pow_|tou_|bulky|square)/', $found['selector']) => ['asks' => 2],
+            (bool) preg_match('/(?:^|[&|:])(?:pow_|tou_|bulky|square|grown)/', $found['selector']) => ['asks' => 2],
             (bool) preg_match('/(?:^|[&|:])kw:/', $found['selector']) => ['asks' => 1],
             default => [],
         };

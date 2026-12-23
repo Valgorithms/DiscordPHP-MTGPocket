@@ -76,6 +76,7 @@ trait ObjectSelection
                 'facedown' => $object->faceDown,
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
                 'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
+                'grown' => $this->isCreature($object) && $this->power($object) > $this->basePower($object),
                 'commander' => $this->isCommander($object),
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
@@ -104,6 +105,8 @@ trait ObjectSelection
                     'pow' => Selector::compare($term, $this->power($object)),
                     'tou' => Selector::compare($term, $this->toughness($object)),
                     'size' => Selector::compare($term, $this->power($object) + $this->toughness($object)),
+                    'bpow' => $this->isCreature($object) && Selector::compare($term, $this->basePower($object)),
+                    'btou' => $this->isCreature($object) && Selector::compare($term, $this->baseToughness($object)),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
                     default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($object->definition(), $term),
@@ -217,6 +220,7 @@ trait ObjectSelection
                 'kw' => $this->hasKeyword($object, $value),
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
+                'grown' => $creature && $onField && $this->selects($object, $name, $object->controller, $source),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'unblocked', 'blocked', 'enchanted', 'equipped', 'modified', 'renowned', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
@@ -228,6 +232,8 @@ trait ObjectSelection
                     // As printed, or as it is on the battlefield.
                     'pow' => Selector::compare($term, $onField ? $this->power($object) : (int) ($characteristics?->power ?? $known['power'] ?? $card->power)),
                     'tou' => Selector::compare($term, $onField ? $this->toughness($object) : (int) ($characteristics?->toughness ?? $known['toughness'] ?? $card->toughness)),
+                    'bpow' => Selector::compare($term, $onField ? $this->basePower($object) : (int) $card->power),
+                    'btou' => Selector::compare($term, $onField ? $this->baseToughness($object) : (int) $card->toughness),
                     'size' => Selector::compare($term, $onField ? $this->power($object) + $this->toughness($object) : (int) $card->power + (int) $card->toughness),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
