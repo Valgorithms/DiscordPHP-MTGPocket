@@ -60,6 +60,25 @@ trait Standing
         return array_filter($this->standing($sort), fn (array $rule) => $rule[1] === 'any' || $rule[1] === ($rule[0]->controller === $seat ? 'you' : 'opp')) !== [];
     }
 
+    /** Whether a creature may be tapped for its abilities although it has just come: haste, or as though it had it. */
+    private function actsAtOnce(GameObject $object): bool
+    {
+        return $this->hasKeyword($object, 'haste') || $this->isAmong('hasty', $object);
+    }
+
+    /** Whether a player's spells and abilities pass by the hexproof of a permanent, or of the players that player plays against. */
+    private function passesHexproof(int $seat, ?GameObject $object = null): bool
+    {
+        foreach ($this->standing('unguarded') as [$ruler, $rule]) {
+            [$by, $which] = explode(' ', $rule, 2);
+            if (($by === 'any' || $ruler->controller === $seat) && ($which === 'players' ? $object === null : $object !== null && $this->selects($object, Selector::group($which), $ruler->controller, $ruler))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** `You don't lose the game for having 0 or less life.` */
     private function livesOn(int $seat): bool
     {

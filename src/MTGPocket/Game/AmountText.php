@@ -294,6 +294,38 @@ trait AmountText
         return $count;
     }
 
+    /** What a creature says of itself, for {@see bonusOfItsOwn()}. */
+    private const array OF_ITS_OWN = [
+        'of its colors' => 'self colors',
+        'of its creature types' => 'self kinds',
+        'point of bushido it has' => 'self bushido',
+        'time it has attacked this turn' => 'self attacks',
+        'white mana symbol in its mana cost' => 'self pips_W',
+    ];
+
+    /**
+     * A bonus that is worked out for each creature that gets it, as `each`: `Each creature gets
+     * +1/+1 for each other creature on the battlefield that shares a creature type with it.`
+     *
+     * @param string $line
+     *
+     * @return array|null
+     */
+    private static function bonusOfItsOwn(string $line): ?array
+    {
+        if (! preg_match('/^(?:Chroma — )?(?<who>Each .+?) gets (?<much>[+-]\d+\/[+-]\d+) for each (?<each>[^.]+?)(?:, to a maximum of (?<most>\d+))?\.$/', $line, $m)) {
+            return null;
+        }
+        $each = (string) preg_replace(['/\bat least one (?=[\w ]+ type with)/', '/ with (?:it|that creature)$/', '/ with the same name as that creature$/'], ['a ', ' with CARDNAME', ' with the same name as CARDNAME'], $m['each']);
+        $count = self::OF_ITS_OWN[$each] ?? self::countOf($each);
+        if ($count === null || ! isset(self::OF_ITS_OWN[$each]) && ! str_starts_with($count, str_contains($m['who'], ' you control') ? 'board ' : 'board all ') || preg_match(self::LIVE, $count)) {
+            return null;
+        }
+        $gets = self::alone("{$m['who']} gets {$m['much']}.", 'enchantment');
+
+        return $gets->unsupported !== [] || count($gets->anthem) !== 1 ? null : $gets->anthem[0] + ['each' => $count] + (($m['most'] ?? '') === '' ? [] : ['most' => (int) $m['most']]);
+    }
+
     /** `creatures you control`, `artifacts your opponents control`, `Goblins on the battlefield`, `land cards in all graveyards`. */
     private static function countOf(string $text): ?string
     {
@@ -310,7 +342,7 @@ trait AmountText
             return ($of = self::countOf($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - 1";
         }
         // `for each five counters removed this way`
-        if (preg_match('/^(two|three|four|five|ten) (.+)$/', $text, $m)) {
+        if (preg_match('/^(two|three|four|five|six|seven|eight|nine|ten) (.+)$/', $text, $m)) {
             return ($of = self::countOf($m[2])) === null || str_contains($of, ' + ') ? null : 'each_'.self::amount($m[1])." {$of}";
         }
         // `cards in your graveyard that have an Adventure`, `cards you own in exile and in your graveyard that …`
@@ -321,7 +353,7 @@ trait AmountText
             return ($m[2] === '' ? '' : "exile you {{$read['selector']}} + ")."grave you {{$read['selector']}}";
         }
         // `for each other creature on the battlefield with flying`
-        $text = (string) preg_replace('/^(.+?)( on the battlefield)( with(?:out)? .+)$/', '$1$3$2', $text);
+        $text = (string) preg_replace('/^(.+?)( on the battlefield)( (?:with(?:out)?|that) .+)$/', '$1$3$2', $text);
         // `permanent you control but don't own`
         if (preg_match("/^(.+? you control)(?: but| that you)? don't own$/", $text, $m)) {
             return ($all = self::countOf($m[1])) === null ? null : substr($all, 0, -1).'&not:owned}';
@@ -340,6 +372,10 @@ trait AmountText
         }
         if (preg_match('/^(.+) on the battlefield named CARDNAME$/', $text, $m)) {
             return ($all = self::countOf("{$m[1]} on the battlefield")) === null ? null : (string) preg_replace('/^board/', 'named', $all);
+        }
+        // `permanents named Food Fight you control`, `cards named Sound the Call in each graveyard`
+        if (preg_match('/^(.+?) named (?!CARDNAME\b)([A-Z][^"]+?)( you control| on the battlefield| in (?:your|each) graveyard| in all graveyards)$/', $text, $m)) {
+            return ($all = self::countOf($m[1].$m[3])) === null || ! str_ends_with($all, '}') ? null : str_replace('{any&', '{', substr($all, 0, -1)."&named:{$m[2]}}");
         }
         if (preg_match('/^cards? named CARDNAME in (your graveyard|all graveyards|each graveyard)$/', $text, $m)) {
             return 'named '.($m[1] === 'your graveyard' ? 'you' : 'all').' grave';
@@ -360,7 +396,7 @@ trait AmountText
         // `attacking creatures you control`, `creatures you control with flying`: the controller stands before or after what else is said.
         $other = str_starts_with($text, 'other ');
         $text = $other ? substr($text, 6) : $text;
-        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? /', $text) === 1);
+        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? | the same name as CARDNAME/', $text) === 1);
         if ($read === null || $read['noun'] !== '') {
             return null;
         }

@@ -807,6 +807,11 @@ final class TextParser
 
                 continue;
             }
+            if (! $spell && ($bonus = self::bonusOfItsOwn($line)) !== null) {
+                $result['anthem'][] = $bonus;
+
+                continue;
+            }
             if (! $spell && ($stands = self::standingRule($line)) !== null) {
                 $result['keywords'][] = $stands;
 
@@ -3022,6 +3027,16 @@ final class TextParser
         // `can attack as though it didn't have defender`, `assigns combat damage equal to its toughness rather than its power`; see Combat.
         if (preg_match("/^(?:(can attack as though (?:it|they) didn't have defender)|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power)$/", $text, $match)) {
             return [...$found, isset($match[1]) ? 'attacks with defender' : 'assigns toughness'];
+        }
+        // `can block creatures with shadow as though they didn't have shadow`, `can block Dragons as though it had reach`; read by Game::canBlock().
+        if (preg_match('/^can block (?:creatures with (?<what>shadow|landwalk)(?: abilities)? as though they didn\'t have (?:shadow|those abilities)|(?<which>.+) as though it had reach|as though (?:it|they) were (?<un>untapped))$/', $text, $match)) {
+            $which = ($match['which'] ?? '') === '' ? null : self::whichPermanents($match['which']);
+
+            return ($match['which'] ?? '') !== '' && $which === null ? null : [...$found, match (true) {
+                $which !== null => "reaches {{$which}}",
+                isset($match['un']) => 'blocks tapped',
+                default => "blocks {$match['what']}",
+            }];
         }
         // The Mare cycle: `can't be blocked by black creatures`; read by Game::canBlock().
         if (preg_match('/^can\'t be blocked by (white|blue|black|red|green|artifact) creatures$/', $text, $match)) {

@@ -590,6 +590,11 @@ trait Quantities
                 default => $object->definition()->cost->manaValue(),
             },
             'colors' => count($object->definition()->colors),
+            // A changeling has every creature type there is, about three hundred (rule 702.73a).
+            'kinds' => in_array('changeling', $object->definition()->keywords, true) ? 300 : count(self::creatureTypesOf($object)),
+            'bushido' => array_sum(array_map(fn (string $word) => preg_match('/^bushido (\d+)$/', $word, $m) ? (int) $m[1] : 0, $object->definition()->keywords)),
+            'attacks' => count(array_filter($this->happened, fn (array $fact) => $fact[0] === 'attacked' && $fact[2] === $object->id)),
+            'pips_W' => substr_count((string) $object->definition()->cost, 'W'),
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
