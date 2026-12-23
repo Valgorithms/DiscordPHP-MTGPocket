@@ -658,7 +658,7 @@ trait Costs
         };
         foreach ($this->permanents() as $permanent) {
             foreach ($permanent->definition()->abilityCosts as $change) {
-                if ((! isset($change['sort']) || $sort($change['sort'])) && ! (($change['other'] ?? false) && $permanent->id === $object->id) && match (true) {
+                if ($this->gained($permanent, $change) && (! isset($change['sort']) || $sort($change['sort'])) && ! (($change['other'] ?? false) && $permanent->id === $object->id) && match (true) {
                     isset($change['of']) => $this->selects($object, Selector::described($change['of']), $permanent->controller, $permanent),
                     $change['own'] ?? false => $object === $permanent,
                     default => $permanent->controller === $seat,

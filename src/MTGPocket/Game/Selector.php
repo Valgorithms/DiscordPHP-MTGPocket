@@ -434,6 +434,9 @@ final class Selector
             'monocolored' => count($card->colors) === 1,
             // Not an Omen, which is made in the same way.
             'adventure' => ($card->card['layout'] ?? null) === 'adventure' && ! in_array('Omen', $card->faces['adventure']->subtypes ?? [], true),
+            // Rule 712.1.
+            'twofaced' => in_array($card->card['layout'] ?? null, ['transform', 'modal_dfc', 'meld', 'reversible_card'], true),
+            'acts' => self::hasActivated($card, $value),
             'hues' => count($card->colors) === (int) $value,
             'bulky' => $card->isCreature() && (int) $card->toughness > (int) $card->power,
             'square' => $card->isCreature() && (int) $card->toughness === (int) $card->power,
@@ -468,6 +471,18 @@ final class Selector
                 'size' => $card->isCreature() && self::compare($term, (int) $card->power + (int) $card->toughness),
                 default => false,
             },
+        };
+    }
+
+    /**
+     * Whether a card has an activated ability: `any`, one that is no mana ability (`nomana`), or one with {T} in its cost (`tap`).
+     * Those that work elsewhere count as well: cycling is one (rule 702.29a).
+     */
+    private static function hasActivated(CardDefinition $card, string $which): bool
+    {
+        return match ($which) {
+            'tap' => $card->manaAbility !== null || array_filter($card->activated, fn (array $ability) => $ability['cost']['tap'] ?? false) !== [],
+            default => $which === 'any' && $card->manaAbility !== null || $card->activated !== [] || preg_match('/^(?:[A-Z][a-z]*)?[Cc]ycling\b/m', $card->text) === 1,
         };
     }
 

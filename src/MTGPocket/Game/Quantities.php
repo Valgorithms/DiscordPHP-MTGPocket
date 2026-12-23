@@ -49,6 +49,25 @@ trait Quantities
     }
 
     /**
+     * What an effect says with its X known. What follows from it and says itself what its X is keeps that one.
+     *
+     * @param mixed $value
+     * @param int   $x
+     *
+     * @return mixed
+     */
+    private static function filledIn(mixed $value, int $x): mixed
+    {
+        return match (true) {
+            is_array($value) => array_map(fn (mixed $part) => is_array($part) && isset($part['xIs']) ? $part : self::filledIn($part, $x), $value),
+            $value === '#X' => $x,
+            $value === '-#X' => -$x,
+            is_string($value) => str_replace('$X', (string) $x, $value),
+            default => $value,
+        };
+    }
+
+    /**
      * An effect with its counts worked out, as the game is now.
      *
      * @param array      $effect
@@ -67,17 +86,13 @@ trait Quantities
             // Never less than zero (rule 107.1b).
             $x = max(0, $this->quantity($effect['xIs'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
             unset($effect['xIs']);
-            array_walk_recursive($effect, function (&$value) use ($x): void {
-                if (is_string($value)) {
-                    $value = match ($value) {
-                        '#X' => $x,
-                        '-#X' => -$x,
-                        default => str_replace('$X', (string) $x, $value),
-                    };
-                }
-            });
+            $effect = self::filledIn($effect, $x);
         }
         if (isset($effect['times'])) {
+            // `Target attacking creature gets +1/+1 for each other attacking creature`: other than that one.
+            if ($effect['type'] === 'pump' && array_intersect_key($effect, ['target' => 1, 'sameTarget' => 1]) !== [] && preg_match('/^o:(\d+)/', (string) $target, $m)) {
+                $effect['times'] = preg_replace('/(?<=[{&])other(?=[&}])/', "not:id:{$m[1]}", $effect['times']);
+            }
             $times = max(0, $this->quantity($effect['times'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
             unset($effect['times']);
             foreach ($effect['type'] === 'pump' ? ['power', 'toughness'] : ['amount'] as $key) {
@@ -679,7 +694,7 @@ trait Quantities
             foreach (['xIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.
-                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
+                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
                     $effect['one'] = $one;
                 }
             }

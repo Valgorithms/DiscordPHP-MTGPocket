@@ -138,6 +138,7 @@ trait HappeningText
         ['draw a card', 'did:drew'],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
+        ['discard an? (?<kind>.*\bcard .+)', 'one:discarded'],
         ['sacrifice (?<object>.+)', 'one:sacrificed'],
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['lose life', 'did:lost'],
@@ -583,7 +584,7 @@ trait HappeningText
                 $kind = match (true) {
                     str_ends_with($event, 'cast') => self::spellKind($words, $m['limit'] ?? ''),
                     // `a noncreature nonland card`
-                    $event === 'one:discarded' && ($read = ObjectText::read("{$words} card")) !== null && $read['rest'] === '' && $read['noun'] === 'card' => "{{$read['selector']}}",
+                    $event === 'one:discarded' && ($read = ObjectText::read(str_contains($words, 'card ') ? $words : "{$words} card", str_contains($words, 'card '))) !== null && $read['rest'] === '' && $read['noun'] === 'card' => "{{$read['selector']}}",
                     default => self::kindOf($words),
                 };
                 if ($kind === null) {

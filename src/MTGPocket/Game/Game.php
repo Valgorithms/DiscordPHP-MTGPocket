@@ -1273,10 +1273,10 @@ final class Game
      */
     private function connived(?GameObject $creature, array $ids): void
     {
-        if ($creature !== null && $creature->zone === GameObject::BATTLEFIELD
-            && array_filter($ids, fn (int $id) => ! $this->objects[$id]->definition()->isLand()) !== []) {
-            $this->putCounters($creature, '+1/+1', 1);
-            $this->log("{$creature->name()} gets a +1/+1 counter.");
+        $n = count(array_filter($ids, fn (int $id) => ! $this->objects[$id]->definition()->isLand()));
+        if ($creature !== null && $creature->zone === GameObject::BATTLEFIELD && $n > 0) {
+            $this->putCounters($creature, '+1/+1', $n);
+            $this->log("{$creature->name()} gets ".($n === 1 ? 'a +1/+1 counter' : "{$n} +1/+1 counters").'.');
         }
     }
 
@@ -2400,7 +2400,7 @@ final class Game
             // Its own, `CARDNAME costs {2} less to cast if …`, from wherever it is cast.
             $own = $permanent->id === $id;
             foreach ($own ? ($options['faceDown'] ? [] : $card->costReductions) : $permanent->definition()->costReductions as $reduction) {
-                if (match ($reduction['who'] ?? 'yours') {
+                if (! $own && ! $this->gained($permanent, $reduction) || match ($reduction['who'] ?? 'yours') {
                     'self' => ! $own,
                     'yours' => $own || $permanent->controller !== $seat,
                     'opponents' => $own || $permanent->controller === $seat,
@@ -5872,7 +5872,7 @@ final class Game
             };
             array_walk_recursive($effects, function (&$value, $key) use ($many): void {
                 if (is_string($value)) {
-                    $value = $key === 'xIs' || $key === 'ifCondition' ? str_replace('that_many', (string) $many, $value)
+                    $value = in_array($key, ['xIs', 'times', 'ifCondition'], true) ? str_replace('that_many', (string) $many, $value)
                         : Selector::count($value, fn (string $count) => str_replace('that_many', (string) $many, $count));
                 }
             });
@@ -5883,7 +5883,7 @@ final class Game
                 $value = is_string($value) ? str_replace('that_excess', (string) ($this->told['excess'] ?? 0), $value) : $value;
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|spent|spent_colors|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|spent|spent_colors|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -10146,6 +10146,8 @@ final class Game
             if ($toGraveyard) {
                 $this->happens('buried', $controller, $object);
                 $this->happens('wrecked', $object->owner, $object);
+            } elseif ($zone === GameObject::EXILE) {
+                $this->happens('expelled', $controller, $object);
             } elseif ($zone === GameObject::HAND) {
                 $this->happens('returned', $object->owner, $object);
                 $this->happens('back', $object->owner, $object);

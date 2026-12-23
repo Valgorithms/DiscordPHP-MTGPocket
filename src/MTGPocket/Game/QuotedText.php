@@ -243,6 +243,34 @@ trait QuotedText
     }
 
     /**
+     * Reads a line that is a static ability a permanent has only from a level on: what it says costs more or less,
+     * a rule about damage, or anything that is a keyword.
+     *
+     * @param string $line
+     * @param int    $level
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function fromLevel(string $line, int $level, array &$result): bool
+    {
+        $static = self::alone($line, 'enchantment');
+        $rules = array_filter($static->triggered, fn (array $ability) => isset($ability['rule']));
+        if ($static->unsupported !== [] || $rules !== $static->triggered || $static->activated !== [] || $static->anthem !== []
+            || [$static->costReductions, $static->abilityCosts, $static->keywords, $rules] === [[], [], [], []]) {
+            return false;
+        }
+        foreach (['costReductions', 'abilityCosts', 'triggered'] as $key) {
+            array_push($result[$key], ...array_map(fn (array $one) => $one + ['classLevel' => $level], $static->$key));
+        }
+        if ($static->keywords !== []) {
+            $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => $static->keywords, 'other' => false, 'self' => true, 'if' => 'always', 'classLevel' => $level];
+        }
+
+        return true;
+    }
+
+    /**
      * The abilities among keywords.
      *
      * @param string[] $keywords
