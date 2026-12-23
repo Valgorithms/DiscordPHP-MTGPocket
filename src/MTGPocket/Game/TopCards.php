@@ -337,6 +337,9 @@ trait TopCards
             return;
         }
         if ($to === 'discard') {
+            if ($this->isSpared('discard', $state['of'], $state['by'])) {
+                return;
+            }
             $this->discardCards($state['of'], $ids);
 
             return;

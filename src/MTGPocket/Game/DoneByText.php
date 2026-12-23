@@ -128,7 +128,7 @@ trait DoneByText
         // And before what is done to all of a group: `Doing put all creatures on the bottom of their owners' libraries.`; see {@see GroupText::doneToAll()}.
         $text = (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::DONE_TO_ALL.') (?=(?:[^."]+ (?:on|from) )?(?:all|each|enchanted|equipped) )/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
 
-        return (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::OWN_DEEDS.') (?![^."]*: )(?=[^."]*\b(?:your hand|your graveyard|you control)\b|any number of [a-z]+ cards)/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
+        return (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::OWN_DEEDS.') (?![^."]*: )(?=[^."]*\b(?:your hand|your graveyard|you control)\b|any number of [a-z]+ cards|that many [a-z]+s\b)/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
     }
 
     /** What was read, without the `doing` of {@see waysOfDoing()}. */

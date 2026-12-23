@@ -120,6 +120,9 @@ trait ConditionText
         "you didn't attack with a creature this turn" => 'NOT attacked',
         "you didn't lose life this turn" => 'NOT lost_life',
         "CARDNAME wasn't kicked" => 'NOT was_kicked',
+        // After a clash.
+        'you win' => 'won_clash',
+        'you won' => 'won_clash',
         "it's your first turn of the game" => 'your_turn AND NOT turns_begun 2',
         "it's your first, second, or third turn of the game" => 'your_turn AND NOT turns_begun 4',
         "you haven't cast a spell from your hand this turn" => 'NOT happened you cast_hand - 1 {any}',
@@ -575,6 +578,9 @@ trait ConditionText
         }
         // `a creature you control has flying`
         $text = (string) preg_replace('/^an? (creature|permanent) you control has ([a-z ]+)$/', 'you control a $1 with $2', $text);
+        if ($text === 'you control no other permanents') {
+            return 'NOT controls_other {permanent}';
+        }
         // `you control four or more Demons with different names`
         if (preg_match('/^you control (\w+) or more (.+) with different names$/', $text, $m)) {
             return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "names {$n} {{$what}}" : null;

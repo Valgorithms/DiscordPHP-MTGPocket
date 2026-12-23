@@ -242,9 +242,17 @@ final class WordingTextTest extends CopyTestCase
         $this->made(1, 'Sorcery', '', ['name' => 'Cheap', 'manaCost' => '{1}'], GameObject::LIBRARY);
         $this->made(0, 'Sorcery', '', ['name' => 'Dear', 'manaCost' => '{6}'], GameObject::LIBRARY);
         $this->does($text);
+        foreach ([0, 1] as $seat) {
+            $this->game->take($seat, []);
+        }
+        $this->settle();
         $this->assertSame(22, $this->life(0));
         $this->made(1, 'Sorcery', '', ['name' => 'Dearer', 'manaCost' => '{8}'], GameObject::LIBRARY);
         $this->does($text);
+        foreach ([0, 1] as $seat) {
+            $this->game->take($seat, []);
+        }
+        $this->settle();
         $this->assertSame(23, $this->life(0));
     }
 

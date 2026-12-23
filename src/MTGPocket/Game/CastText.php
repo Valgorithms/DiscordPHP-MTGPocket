@@ -207,8 +207,8 @@ trait CastText
         if (preg_match('/^(During your turn|During combat), (.+)$/', $text, $m)) {
             [$rule['when'], $text] = [$m[1] === 'During combat' ? 'combat' : 'your turn', $m[2]];
         }
-        if (preg_match('/^(.+) can cast spells only (during their own turns|any time they could cast a sorcery)$/', $text, $m)) {
-            [$rule['when'], $text] = [$m[2] === 'during their own turns' ? 'other turns' : 'instant speed', "{$m[1]} can't cast spells"];
+        if (preg_match('/^(.+) can cast spells only (during their own turns|during your turn|any time they could cast a sorcery)$/', $text, $m)) {
+            [$rule['when'], $text] = [str_starts_with($m[2], 'during') ? 'other turns' : 'instant speed', "{$m[1]} can't cast spells"];
         }
         if (preg_match('/^(.+) during combat$/', $text, $m)) {
             [$rule['when'], $text] = ['combat', $m[1]];

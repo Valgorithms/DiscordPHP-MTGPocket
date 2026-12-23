@@ -413,6 +413,27 @@ trait TriggerText
 
             return true;
         }
+        // `… deals 1 damage to the player or planeswalker it's attacking.`: whichever of them that is; see Battles::attackedInAll().
+        if (str_contains($line, "the player or planeswalker it's attacking")) {
+            [$found, $before, $hit] = [$result, count($result['triggered'] ?? []), 0];
+            if (! self::triggered(str_replace("the player or planeswalker it's attacking", 'defending player', $line), $found)) {
+                return false;
+            }
+            for ($i = $before; $i < count($found['triggered']); $i++) {
+                array_walk_recursive($found['triggered'][$i]['effects'], function (mixed &$value, int|string $key) use (&$hit): void {
+                    if ($key === 'each' && $value === 'opponent') {
+                        [$value, $hit] = ['attacked', $hit + 1];
+                    }
+                });
+                $found['triggered'][$i]['text'] = $line;
+            }
+            if ($hit !== 1) {
+                return false;
+            }
+            $result = $found;
+
+            return true;
+        }
         foreach (self::FIXED as $fixed) {
             [$pattern, $events, $effects, $extra] = $fixed + [3 => []];
             if (preg_match($pattern, $line)) {

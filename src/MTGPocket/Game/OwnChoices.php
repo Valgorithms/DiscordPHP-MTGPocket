@@ -53,7 +53,8 @@ trait OwnChoices
     private function ownChoiceOf(int $seat, array $effect, EffectContext $fx): array
     {
         $zone = $effect['zone'] ?? GameObject::BATTLEFIELD;
-        $all = match ($zone) {
+        $does = $effect['do'] ?? 'sacrifice';
+        $all = in_array($does, ['sacrifice', 'discard'], true) && $this->isSpared($does, $seat, $fx->controller) ? [] : match ($zone) {
             // Not what is entering from there.
             GameObject::HAND => array_map(fn (int $id) => $this->objects[$id], array_values(array_diff($this->players[$seat]->hand, array_column($this->pendingEntries, 'object')))),
             GameObject::GRAVEYARD => array_map(fn (int $id) => $this->objects[$id], $this->players[$seat]->graveyard),

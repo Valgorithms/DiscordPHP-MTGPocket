@@ -3828,6 +3828,15 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame(2, $game->objects[$elf]->counter('+1/+1'));
     }
 
+    /** After a clash, each player may put the card they revealed on the bottom of their library. */
+    private function bothKeepWhatTheyRevealed(Game $game): void
+    {
+        foreach ([0, 1] as $seat) {
+            $this->assertSame('look', $game->decision($seat));
+            $game->take($seat, []);
+        }
+    }
+
     public function testClash(): void
     {
         $game = $this->newGame();
@@ -3838,6 +3847,7 @@ final class ModernCardTextTest extends GameTestCase
         $burn = $this->put(0, 'Clash Burn Lite', GameObject::HAND);
         $game->cast(0, $burn, 0, ['p:1']);
         $this->resolve();
+        $this->bothKeepWhatTheyRevealed($game);
         $this->assertSame(19, $this->life(1));
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($burn), 'Forest against Forest is no win.');
 
@@ -3846,6 +3856,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $rat, 0, []);
         $this->resolve();
         $this->resolve();
+        $this->bothKeepWhatTheyRevealed($game);
         $this->assertSame(1, $game->objects[$rat]->counter('+1/+1'));
         $this->assertSame('Hill Giant', $game->objects[end($game->players[0]->library)]->name(), 'The revealed card stays on top.');
     }
@@ -3858,6 +3869,7 @@ final class ModernCardTextTest extends GameTestCase
         $burn = $this->put(0, 'Clash Burn Lite', GameObject::HAND);
         $game->cast(0, $burn, 0, ['p:1']);
         $this->resolve();
+        $this->bothKeepWhatTheyRevealed($game);
         $this->assertSame(19, $this->life(1));
         $this->assertSame(GameObject::HAND, $this->zone($burn));
     }
@@ -3872,6 +3884,7 @@ final class ModernCardTextTest extends GameTestCase
         $pump = $this->put(0, 'Clash Pump Lite', GameObject::HAND);
         $game->cast(0, $pump, 0, ["o:{$bears}"]);
         $this->resolve();
+        $this->bothKeepWhatTheyRevealed($game);
         $this->assertSame(6, $game->power($game->objects[$bears]));
         $this->assertTrue($game->hasKeyword($game->objects[$bears], 'trample'));
     }
@@ -3886,6 +3899,7 @@ final class ModernCardTextTest extends GameTestCase
         $lash = $this->put(0, 'Lash Lite', GameObject::HAND);
         $game->cast(0, $lash, 0, ["o:{$giant}"]);
         $this->resolve();
+        $this->bothKeepWhatTheyRevealed($game);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($giant));
         $this->assertSame(17, $this->life(1));
     }

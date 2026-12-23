@@ -84,7 +84,7 @@ trait GraveyardText
     {
         // `each player returns all cards named CARDNAME from their graveyard to the battlefield`
         $sentence = (string) preg_replace('/^each player returns all (.+ from )their graveyard to the battlefield$/i', 'return all $1all graveyards to the battlefield under their owners\' control', $sentence);
-        if (! preg_match("/^(return|put|exile) (?:all|each) ([\\w', -]*?)cards?(?<named> (?:named|with the same name as) .+?)? (?:from|in) (your graveyard|all graveyards|graveyards|each opponent's graveyard|your opponents' graveyards)\\b(.*)$/i", $sentence, $m)) {
+        if (! preg_match("/^(return|put|exile) (?:all|each) ([\\w', -]*?)cards?(?<named> (?:named|with the same name as) .+?| (?:buried|binned|that you discarded) this turn)? (?:from|in) (your graveyard|all graveyards|graveyards|each opponent's graveyard|your opponents' graveyards)\\b(.*)$/i", $sentence, $m)) {
             return null;
         }
         $whose = match (strtolower($m[4])) {
@@ -123,8 +123,8 @@ trait GraveyardText
         if (preg_match("/^ to (?:(your)|its owner's|their owners') hands?$|^ into your hand$/", $where, $to)) {
             return $owned || str_contains($to[0], 'owner') ? ['type' => 'bounce'] + $what : null;
         }
-        if (preg_match("/^ on (top|the bottom) of (your|its owner's) library$/", $where, $to)) {
-            return isset($what['target']) && ($owned || $to[2] !== 'your') ? ['type' => 'tuck'] + $what + ['bottom' => $to[1] !== 'top'] : null;
+        if (preg_match("/^ on (top|the bottom|your choice of the top or bottom) of (your|its owner's) library$/", $where, $to)) {
+            return isset($what['target']) && ($owned || $to[2] !== 'your') ? ['type' => 'tuck'] + $what + (str_contains($to[1], 'choice') ? ['either' => true, 'by' => 'you'] : ['bottom' => $to[1] !== 'top']) : null;
         }
         // Only a permanent card can enter the battlefield (rule 110.4); see also Game's `reanimate` effect.
         if (! preg_match("/^ (?:to|onto) the battlefield\\b(.*)$/", $where, $to) || preg_match('/^(?:instant|sorcery|instant or sorcery|nonland|)$/i', $words)) {

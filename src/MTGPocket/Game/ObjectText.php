@@ -73,6 +73,7 @@ final class ObjectText
         'that entered(?: the battlefield)? under your control' => 'did:entered:you',
         'buried' => 'did:buried',
         'binned' => 'did:binned',
+        'that you discarded' => 'did:discarded',
         'dealt damage by CARDNAME' => 'victim:self',
         'that (?:crewed|saddled) (?:it|CARDNAME)' => 'crewer:self',
         'dealt damage by (?:enchanted|equipped) creature' => 'victim:host',
@@ -99,7 +100,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | (?:buried|binned|that you discarded) this turn\b| with (?:mana value|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -534,8 +535,8 @@ final class ObjectText
             return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
         }
         // `creature you control with a legendary Equipment attached to it`, `creature with another Aura attached to it`
-        if (preg_match('/^ with an?(other)? (legendary )?([A-Z]\w+) attached to (?:it|them)(?![\w\'-])/', $text, $m)) {
-            return [['wears:'.($m[1] === '' ? '' : 'other+').($m[2] === '' ? '' : 'Legendary+').$m[3]], strlen($m[0]), true];
+        if (preg_match('/^ with an?(other)? (legendary )?([A-Z]\w+)(?: named ([A-Z][\w\' ]+?))? attached to (?:it|them)(?![\w\'-])/', $text, $m)) {
+            return [['wears:'.($m[1] === '' ? '' : 'other+').($m[2] === '' ? '' : 'Legendary+').$m[3].(($m[4] ?? '') === '' ? '' : "+{$m[4]}")], strlen($m[0]), true];
         }
         if (preg_match('/^ with (?:an?|one or more) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on (?:it|them)(?![\w\'-])/', $text, $m)
             || preg_match('/^ with (?:([+-]\d\/[+-]\d|[a-z]+) )?counters on (?:it|them)(?![\w\'-])/', $text, $m)) {

@@ -383,7 +383,8 @@ trait ZoneEffects
         $nth = $fx->effect['nth'] ?? 1;
         // `… on their choice of the top or bottom of their library`, `… second from the top or on the bottom`
         if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said'])) {
-            $this->askForWord($object->owner, $fx->source, 'end', [['top', 'second', 'third'][$nth - 1], 'bottom'], $fx->effect);
+            // `… on your choice of the top or bottom of its owner's library`
+            $this->askForWord(($fx->effect['by'] ?? null) === 'you' ? $fx->controller : $object->owner, $fx->source, 'end', [['top', 'second', 'third'][$nth - 1], 'bottom'], $fx->effect);
             $this->pendingChoice['aim'] = $fx->target;
 
             return;

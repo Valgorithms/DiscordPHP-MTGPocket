@@ -211,6 +211,11 @@ final class Game
     /** Conditions about the source of an ability, which may have left or changed since: asked only as it triggers. */
     private const string ABOUT_SOURCE = '/\b(?:self|counters|tapped|untapped|attacking|has_counter|enchanted|equipped|renowned|monstrous|entered_self|cast_it|cast_as|was_kicked|worn|cast_hand|spent|spent_none|unprepared|self_attacked)\b(?![^{]*\})/';
 
+    /** What both players do with the card they revealed as they clashed. */
+    private const array AFTER_CLASH = ['type' => 'done_by', 'each' => 'player', 'does' => [
+        ['type' => 'top', 'how' => 'look', 'count' => 1, 'acts' => [['to' => 'bottom', 'slots' => [['filter' => 'any', 'count' => 1]], 'may' => true]]],
+    ]];
+
     /** Events of a card itself, wherever it is by then. */
     private const array OF_THE_CARD = ['cycled', 'madness', 'to_graveyard_anywhere', 'to_graveyard_from_library', 'haunted_dies'];
 
@@ -4453,6 +4458,8 @@ final class Game
             }
             if ($effect['type'] === 'clash') {
                 $item['won'] = $this->clash($item['controller'], $source);
+                // Then each puts that card on their choice of the top or bottom.
+                array_unshift($steps, [self::AFTER_CLASH, null]);
 
                 continue;
             }
@@ -4684,7 +4691,10 @@ final class Game
         }
         $won = $values[$seat] > $values[$this->opponent($seat)];
         $this->log("{$source->name()}: clash. ".implode(', ', $shown).". {$this->players[$seat]->name} ".($won ? 'wins' : 'does not win').'.');
-        // Both players clash (rule 701.23b).
+        // Asked by `If you win, …` and `If you won, …`.
+        $this->happens($won ? 'won_clash' : 'lost_clash', $seat, $source);
+        $this->happens($values[$this->opponent($seat)] > $values[$seat] ? 'won_clash' : 'lost_clash', $this->opponent($seat), $source);
+        // Both players clash.
         $this->tell('did:clashed', $seat, null, ['how' => $won ? ['win'] : []]);
         $this->tell('did:clashed', $this->opponent($seat), null, ['how' => $values[$this->opponent($seat)] > $values[$seat] ? ['win'] : []]);
 
@@ -5666,6 +5676,8 @@ final class Game
             'speed' => $you->speed >= (int) $n,
             // How many turns of the game were theirs, with this one.
             'turns_begun' => $you->turns >= (int) $n,
+            // The last clash of theirs this turn.
+            'won_clash' => ($clashes = array_filter($this->happened, fn (array $fact) => $fact[1] === $controller && in_array($fact[0], ['won_clash', 'lost_clash'], true))) !== [] && end($clashes)[0] === 'won_clash',
             'storied' => $you->storied,
             // `as long as it hasn't dealt (combat) damage yet`
             'dealt' => $source->dealt !== '' && ($n === 'any' || $source->dealt === $n),
@@ -5791,7 +5803,7 @@ final class Game
             return array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller && $this->didThisTurn($object, "hitter of {$seat}", $controller)) !== [];
         }
         $what = strtr($what, ['countered_' => 'countered:']);
-        $gone = in_array($what, ['buried', 'binned'], true) ? 'left_graveyard' : 'left';
+        $gone = in_array($what, ['buried', 'binned', 'discarded'], true) ? 'left_graveyard' : 'left';
         // Asked of what it was, once it has left: `If it was dealt damage this turn, …`
         $left = $gone === 'left' && $object->zone !== GameObject::BATTLEFIELD ? 0 : 1;
         foreach (array_reverse($this->happened) as [$did, $seat, $id]) {
@@ -5983,6 +5995,8 @@ final class Game
                     $effect['type'] === 'move_counters' && $effect['from'] === 'that' => ['from' => $event === 'dies' ? $source->id : $context] + $effect,
                     $effect['type'] === 'graft' => ['to' => $context] + $effect,
                     ($effect['each'] ?? null) === 'that' => ['that' => $context] + $effect,
+                    // `… to the player or planeswalker it's attacking`: what that was then, also when the attacker is gone since.
+                    ($effect['each'] ?? null) === 'attacked' => ['attacked' => $this->attackedInAll($event === 'creature_attacks' ? $context : (isset($this->attackers[$source->id]) ? $source->id : (int) $source->attachedTo))] + $effect,
                     $effect['type'] === 'cascade' => ['hit' => $context] + $effect,
                     // `copy that spell`, `counter that ability`: as it is then, or as it was when it had left.
                     (bool) ($effect['thatStack'] ?? false) && $this->causing !== null => ['stack' => $this->causing['id']] + ($effect['type'] === 'copy_spell' ? ['was' => $this->causing] : [])
@@ -10847,15 +10861,25 @@ final class Game
             if ($permanent->faceDown) {
                 continue;
             }
-            preg_match_all('/\{([^}]+)\}/', (string) ($permanent->definition()->card['manaCost'] ?? ''), $symbols);
-            foreach ($symbols[1] as $symbol) {
-                if (array_intersect(str_split($symbol), $colors) !== []) {
-                    $count++;
-                }
-            }
+            $count += self::symbolsOf($permanent, $colors);
         }
 
         return $count;
+    }
+
+    /**
+     * How many mana symbols of some colors there are in the mana cost of an object.
+     *
+     * @param GameObject $object
+     * @param string[]   $colors
+     *
+     * @return int
+     */
+    private static function symbolsOf(GameObject $object, array $colors): int
+    {
+        preg_match_all('/\{([^}]+)\}/', (string) ($object->definition()->card['manaCost'] ?? ''), $symbols);
+
+        return count(array_filter($symbols[1], fn (string $symbol) => array_intersect(str_split($symbol), $colors) !== []));
     }
 
     public function isCreature(GameObject $object): bool

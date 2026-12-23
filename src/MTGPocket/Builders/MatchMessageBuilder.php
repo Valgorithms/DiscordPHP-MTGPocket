@@ -528,7 +528,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         // `Play with the top card of your library revealed.`
         $top = end($player->library);
-        if ($top !== false && array_filter([...$game->permanents($seat), ...$game->emblems($seat)], fn (GameObject $o) => in_array('top revealed', $o->definition()->keywords, true)) !== []) {
+        if ($top !== false && ($shows($seat, 'top revealed') || array_filter(array_keys($game->players), fn (int $by) => $by !== $seat && $shows($by, 'opponents top revealed')) !== [])) {
             $line .= "\n🔝 Top of library (revealed): {$game->objects[$top]->name()}";
         }
 

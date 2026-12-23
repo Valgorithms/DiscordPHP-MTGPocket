@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared ';
 
     /**
      * A line that is such a rule.
@@ -61,6 +61,10 @@ trait StandingText
             $which = isset($m['which']) ? self::whichPermanents($m['which']) : 'any';
 
             return $which === null ? null : "no legend rule {{$which}}";
+        }
+        // Of a line that says both, WordingText makes two.
+        if (preg_match('/^Spells and abilities your opponents control can\'t cause you to (sacrifice permanents|discard cards)$/', $line, $m)) {
+            return 'spared '.strtok($m[1], ' ').' you';
         }
         $whose = ['you' => 'you', 'players' => 'any', 'each player' => 'any', 'each opponent' => 'opp', 'your opponents' => 'opp'];
         if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?<what>upkeep|draw|untap) steps?$/i', $line, $m)) {
