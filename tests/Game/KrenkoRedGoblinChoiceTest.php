@@ -445,7 +445,7 @@ final class KrenkoRedGoblinChoiceTest extends GameTestCase
         $this->assertSame([], $definition->unsupported);
         [$trigger] = $definition->triggersOn('permanent_to_graveyard_any');
         $this->assertSame($kind, $trigger['objectKind']);
-        $this->assertSame(['pay', $cost], [$trigger['effects'][0]['type'], $trigger['effects'][0]['cost']]);
+        $this->assertSame(['optional_cost', $cost], [$trigger['effects'][0]['type'], $trigger['effects'][0]['mana']]);
         $token = $trigger['effects'][0]['then'][0];
         $this->assertSame([$power, ['Goblin'], ['R'], true], [$token['token']['power'], $token['token']['subtypes'], $token['token']['colors'], $token['haste']]);
     }

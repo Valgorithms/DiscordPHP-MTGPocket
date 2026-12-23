@@ -218,6 +218,9 @@ final class CardDefinition
     /** A split card (rule 709): its halves are its modes, each with its own cost; see Game::castCost(). */
     public readonly bool $split;
 
+    /** What it melds into with its other half (rule 712.4). */
+    public readonly ?CardDefinition $melded;
+
     /** A preparation card's prepare spell: a copy can be cast while the creature is prepared. */
     public readonly ?CardDefinition $prepare;
 
@@ -544,6 +547,7 @@ final class CardDefinition
             + (($card['layout'] ?? null) === 'flip' ? array_intersect_key($card, ['manaCost' => true, 'colors' => true, 'manaValue' => true]) : []) + $card['back']) : null;
         $this->faces = array_map(self::of(...), $doors) + ((($card['layout'] ?? null) === 'modal_dfc' || $this->isBattle()) && $this->back !== null ? ['back' => $this->back] : [])
             + array_filter(['adventure' => $this->besides($card, 'adventure'), 'aftermath' => $this->besides($card, 'aftermath')]);
+        $this->melded = is_array($card['melded'] ?? null) ? new CardDefinition(['uuid' => $this->key] + $card['melded']) : null;
         $this->prepare = is_array($card['prepare'] ?? null) ? new CardDefinition(['uuid' => $this->key.'-prepare'] + $card['prepare']) : null;
         $prepareUnsupported = [];
         $entersPrepared = in_array('enters prepared', $parsed['keywords'], true);
@@ -555,7 +559,7 @@ final class CardDefinition
             }
         }
         $this->activated = $parsed['activated'];
-        $this->unsupported = array_map(TextParser::withoutMark(...), [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->prepare?->unsupported ?? []),
+        $this->unsupported = array_map(TextParser::withoutMark(...), [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->melded?->unsupported ?? []), ...($this->prepare?->unsupported ?? []),
             ...($this->faces['adventure'] ?? null)?->unsupported ?? [], ...($this->faces['aftermath'] ?? null)?->unsupported ?? []]);
     }
 

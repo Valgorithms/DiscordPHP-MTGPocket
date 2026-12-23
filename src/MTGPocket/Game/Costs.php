@@ -175,6 +175,44 @@ trait Costs
     }
 
     /**
+     * What a player would give up of their own besides the card that asks, if
+     * they accepted the `optional_cost` they are asked about.
+     *
+     * @param int $seat
+     *
+     * @return GameObject[]
+     */
+    public function wouldSacrifice(int $seat): array
+    {
+        $choice = $this->pendingChoice;
+        if (($choice['type'] ?? null) !== 'optional_cost' || $choice['seat'] !== $seat) {
+            return [];
+        }
+        $plan = array_filter($this->costPlan($seat, $this->objects[$choice['object']], $choice['items']) ?? [], fn (array $part) => $part[0]['do'] === 'sacrifice' && ! isset($part[0]['self']));
+
+        return array_merge(...array_column($plan, 1));
+    }
+
+    /**
+     * Whether what has to pay with itself is still the same object: the
+     * permanent whose ability resolves, or the card it became as it died.
+     *
+     * @param GameObject $source
+     * @param array      $effect The `optional_cost`.
+     * @param array|null $self   What the ability is of, if that is still there.
+     *
+     * @return bool
+     */
+    private function canPayWithItself(GameObject $source, array $effect, ?array $self): bool
+    {
+        return match (array_column($effect['items'], 'self')[0] ?? null) {
+            true => $self !== null,
+            GameObject::GRAVEYARD => $source->incarnation === ($effect['graveyardSelf'] ?? null),
+            default => true,
+        };
+    }
+
+    /**
      * What an item could take, what is worth least first.
      *
      * @return GameObject[]
@@ -183,6 +221,10 @@ trait Costs
     {
         if (isset($item['self'])) {
             // Where it has to be; `true` is on the battlefield.
+            if ($item['self'] === true && $source->controller !== $seat) {
+                return [];
+            }
+
             return $source->zone === ($item['self'] === true ? GameObject::BATTLEFIELD : $item['self']) && ($item['do'] !== 'tap' || ! $source->tapped) ? [$source] : [];
         }
         $player = $this->players[$seat];

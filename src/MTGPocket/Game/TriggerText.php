@@ -1181,7 +1181,7 @@ trait TriggerText
                 return false;
             }
             $attached = ['type' => 'each_done', 'did' => 'those', 'effects' => [['type' => 'attach', 'sameTarget' => true]]];
-            if ($alone['triggered'][0]['effects'][0]['type'] === 'pay') {
+            if (in_array($alone['triggered'][0]['effects'][0]['type'], ['pay', 'optional_cost'], true)) {
                 $alone['triggered'][0]['effects'][0]['then'][] = $attached;
             } else {
                 $alone['triggered'][0]['effects'][] = $attached;
@@ -1297,7 +1297,10 @@ trait TriggerText
         if (str_contains($event, 'cast_') && $event !== 'cast_self' && preg_match('/^if at least (\w+) mana was spent to cast (?:it|that spell), (.+)$/', $text, $match) && is_int($spent = self::amount($match[1]))) {
             [$extra['minSpent'], $text] = [$spent, $match[2]];
         }
+        $asked = preg_match('/^(?:you may )?([^."]+)\. (?:If|When) you do, /', $text, $match) ? $match[1] : '';
         [$pay, $text] = self::triggerPayment($event, $text);
+        // Whether to pay is its controller's to say; see OptionalChoices.
+        $cost = $pay === null || $pay === 'discard' ? null : self::itselfAsCost($pay) ?? self::costOf($asked, str_ends_with($pay, ' X'));
         // `you may sacrifice another creature. If you do, you gain life equal to that creature's toughness.`
         $sacrifices = $pay !== null && str_starts_with($pay, 'sacrifice ');
         if ($sacrifices) {
@@ -1408,7 +1411,8 @@ trait TriggerText
             return false;
         }
         if ($effects !== null && $pay !== null) {
-            $effects = [['type' => 'pay', 'cost' => $pay, 'then' => $effects] + ($pay === 'exile self' ? ['self' => true] : [])];
+            $effects = [$cost === null ? ['type' => 'pay', 'cost' => $pay, 'then' => $effects]
+                : ['type' => 'optional_cost', 'text' => rtrim('You may '.(self::itselfAsCost($pay) !== null ? preg_replace('/\bit$/', 'CARDNAME', $asked) : $asked).". If you do, ".str_replace('afterwards: ', '', $text), '.')] + $cost + ['then' => $effects]];
             // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
             $aimed = array_unique(array_column($effects[0]['then'], 'target'));
             $divided = count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1;
@@ -1482,8 +1486,47 @@ trait TriggerText
     }
 
     /**
+     * `you may sacrifice it`, `you may exile it` as it dies: what pays is the
+     * card itself, for as long as it is still the same one.
+     *
+     * @param string $pay See {@see triggerPayment()}.
+     *
+     * @return array{mana: string, items: array[]}|null
+     */
+    private static function itselfAsCost(string $pay): ?array
+    {
+        return match ($pay) {
+            'sacrifice self' => ['mana' => '', 'items' => [['do' => 'sacrifice', 'n' => 1, 'self' => true, 'text' => 'sacrifice CARDNAME']]],
+            'exile self' => ['mana' => '', 'items' => [['do' => 'exile', 'n' => 1, 'self' => GameObject::GRAVEYARD, 'text' => 'exile CARDNAME']]],
+            default => null,
+        };
+    }
+
+    /**
+     * What the effect `pay` asked for before its player was asked, for games
+     * saved with one on the stack.
+     *
+     * @param string $pay See {@see triggerPayment()}.
+     *
+     * @return array{text: string, mana: string, items: array[]}|null
+     */
+    public static function olderPayment(string $pay): ?array
+    {
+        $said = (string) preg_replace([
+            '/^((?:\{[^}]+\})+)$/', '/^life (\d+)$/', '/^mill (\d+)$/', '/^evidence /', '/^exile grave (\d+)$/', '/^bounce land$/',
+            '/^(sacrifice) (?:other sub:(\w+)|(\w+) other)$/', '/^(sacrifice) (?:sub:)?(\w+)$/', '/^tap (\w+) other$/', '/^tap (\w+)$/', '/^behold (\w+)$/',
+        ], [
+            'pay $1', 'pay $1 life', 'mill $1 cards', 'collect evidence ', 'exile $1 cards from your graveyard', "return a land you control to its owner's hand",
+            '$1 another $2$3', '$1 a $2', 'tap another untapped $1 you control', 'tap an untapped $1 you control', 'behold a $1',
+        ], $pay);
+        $cost = self::itselfAsCost($pay) ?? self::costOf($said);
+
+        return $cost === null ? null : ['text' => 'You may '.($cost['items'][0]['self'] ?? false ? $cost['items'][0]['text'] : $said)] + $cost;
+    }
+
+    /**
      * `you may pay {2}{G}. If you do, …` and the other costs a trigger may
-     * ask for as it resolves; see Game's `pay` effect.
+     * ask for as it resolves; its player is asked, see `optional_cost`.
      *
      * @param string $event
      * @param string $text

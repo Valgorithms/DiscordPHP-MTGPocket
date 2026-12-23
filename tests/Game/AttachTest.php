@@ -227,6 +227,7 @@ final class AttachTest extends GameTestCase
         $gear = $this->gear("Whenever a nontoken creature is put into your graveyard from the battlefield, you may pay {4}. If you do, return that card to the battlefield and attach CARDNAME to it.\nEquip {4}");
         $elf = $this->creature();
         $this->cast('Destroy target creature.', ["o:{$elf}"]);
+        $this->answer();
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($elf));
         $this->assertSame($elf, $this->host($gear));
     }

@@ -158,8 +158,9 @@ class CardPoolImporter
             }
             // The other face, for what the card can become or be cast as.
             $second = AtomicCards::SECOND[$row['layout'] ?? ''] ?? null;
-            if ($second !== null && isset($backs[$row['name']])) {
-                $card[$second] = $backs[$row['name']];
+            $back = $backs[$row['name']] ?? ($second === 'melded' ? $backs[explode(' // ', $row['name'])[1] ?? ''] ?? null : null);
+            if ($second !== null && $back !== null) {
+                $card[$second] = $back;
             }
             $pool->add($card);
         }

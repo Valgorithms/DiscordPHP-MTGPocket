@@ -119,6 +119,7 @@ final class SaidAnotherWayTest extends CopyTestCase
         $this->passUntil(Step::DeclareAttackers);
         $this->game->declareAttackers(0, [$bear]);
         $this->resolveOne();
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
         $this->assertSame([GameObject::HAND, '4/4'], [$this->zone($land), $this->size($bear)]);
     }
 

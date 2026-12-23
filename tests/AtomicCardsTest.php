@@ -36,7 +36,7 @@ final class AtomicCardsTest extends TestCase
     {
         $face = ['type' => 'Creature — Human', 'types' => ['Creature'], 'subtypes' => ['Human'], 'manaCost' => '{W}', 'power' => '1', 'toughness' => '1', 'text' => 'Vigilance'];
         $other = ['faceName' => 'Other Half', 'text' => 'Draw a card.', 'type' => 'Sorcery', 'types' => ['Sorcery'], 'manaCost' => '{U}'];
-        foreach (['adventure' => 'adventure', 'aftermath' => 'aftermath', 'flip' => 'back', 'split' => 'split'] as $layout => $where) {
+        foreach (['adventure' => 'adventure', 'aftermath' => 'aftermath', 'flip' => 'back', 'split' => 'split', 'meld' => 'melded'] as $layout => $where) {
             $this->assertSame('Other Half', AtomicCards::card('First Half // Other Half', [['layout' => $layout] + $face, $other])[$where]['name'] ?? null, $layout);
         }
     }

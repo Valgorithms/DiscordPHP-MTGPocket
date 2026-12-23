@@ -477,6 +477,7 @@ final class TopTextTest extends GameTestCase
         $fodder = $this->made(0, 'Creature — Ox', '', ['manaCost' => '{4}', 'manaValue' => 4.0, 'power' => '1', 'toughness' => '1']);
         $this->passUntil(Step::End);
         $this->settle();
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($fodder));
         $this->assertSame([GameObject::LIBRARY, GameObject::LIBRARY, GameObject::BATTLEFIELD, GameObject::LIBRARY], $this->zones($cards));
     }

@@ -4537,6 +4537,10 @@ final class Game
 
                 continue;
             }
+            // A trigger that was on the stack as an older version saved the game.
+            if ($effect['type'] === 'pay' && $effect['cost'] !== 'discard' && ($older = TextParser::olderPayment($effect['cost'])) !== null) {
+                $effect = ['type' => 'optional_cost'] + $older + array_diff_key($effect, ['cost' => true, 'self' => true]);
+            }
             // `you may pay {X}. If you do, …`: X was chosen, or `no`; see ChosenX.
             if ($effect['type'] === 'optional_cost' && isset($effect['said'])) {
                 if ($effect['said'] === 'no') {
@@ -4557,7 +4561,7 @@ final class Game
 
                 continue;
             }
-            if ($effect['type'] === 'optional_cost' && (self::leavesX($effect) ? $this->optionalXs($item['controller'], $source, $effect, $target) === [] : ! $this->canPayChoice($effect['payer'] ?? $item['controller'], $source, $effect))) {
+            if ($effect['type'] === 'optional_cost' && (self::leavesX($effect) ? $this->optionalXs($item['controller'], $source, $effect, $target) === [] : ! $this->canPayWithItself($source, $effect, $self) || ! $this->canPayChoice($effect['payer'] ?? $item['controller'], $source, $effect))) {
                 array_unshift($steps, ...$this->stepsFor($effect['else'] ?? [], $target));
 
                 continue;
@@ -6080,7 +6084,9 @@ final class Game
                 return match (true) {
                     // `you may sacrifice a creature. If you do, …`: what follows is about the event too.
                     $effect['type'] === 'optional_cost' => ['then' => array_map(fn (array $then) => $about((isset($effect['thatPlayer']) ? ['thatPlayer' => $effect['thatPlayer']] : []) + $then), $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
-                        + (isset($effect['target']) ? ['target' => $about(['type' => '', 'target' => $effect['target']])['target']] : []) + $effect,
+                        + (isset($effect['target']) ? ['target' => $about(['type' => '', 'target' => $effect['target']])['target']] : [])
+                        // `When CARDNAME dies, you may exile it. If you do, …`
+                        + (in_array(GameObject::GRAVEYARD, array_column($effect['items'], 'self'), true) && $source->zone === GameObject::GRAVEYARD ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
                     // `that player loses 5 life unless they discard a card`: what happens is about the event, too.
                     $effect['type'] === 'unless' && ! isset($effect['said']) => $about(['said' => true, 'else' => array_map($about, $effect['else'])]
                         + (isset($effect['paid']) ? ['paid' => array_map($about, $effect['paid'])] : [])
@@ -9635,6 +9641,13 @@ final class Game
         // A Siege that was cast transformed enters so, and can't turn back into a battle but as any other card does.
         [$transformed, $object->face] = $object->face === 'back' && ($object->card['layout'] ?? null) === 'transform' ? [true, null] : [$transformed, $object->face];
         $object->transformed = $transformed && $object->printed()->back !== null;
+        if (isset($entryState['melded'])) {
+            // Its other half is no longer a card of its own (rule 701.42a).
+            $half = $this->objects[$entryState['melded']];
+            $this->removeFromZone($half);
+            $half->moveTo(GameObject::GONE);
+            $object->meldWith($half);
+        }
         // Daybound (rule 702.145): it becomes day if it is neither, and it enters transformed at night.
         if (! $faceDown && $object->printed()->back !== null && in_array('daybound', $object->printed()->keywords, true)) {
             $this->dayNight ??= 'day';

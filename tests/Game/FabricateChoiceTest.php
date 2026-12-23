@@ -227,6 +227,7 @@ final class FabricateChoiceTest extends GameTestCase
         $this->game->stack[$top]['effects'] = [['type' => 'pay', 'cost' => '{0}', 'then' => [...$fabricate, ['type' => 'gain_life', 'amount' => 1]]]];
         $this->game->stack[$top]['effects'][] = ['type' => 'gain_life', 'amount' => 2];
         $this->resolveOne();
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
         $this->assertSame(20, $this->life(0));
         $this->game = Game::fromArray($this->saved());
         $this->game->chooseFabricate(0, $this->game->choiceAwaiting()['id'], 'servos');

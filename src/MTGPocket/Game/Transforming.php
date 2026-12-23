@@ -90,6 +90,33 @@ trait Transforming
         return $steps;
     }
 
+    /**
+     * `meld` (rule 701.42): both halves are exiled, and return as one
+     * permanent. What is no card with that other half, such as a token that is
+     * a copy of one, stays in exile.
+     */
+    private function effectMeld(EffectContext $fx): void
+    {
+        $called = Selector::group("{owned&called_is_{$fx->effect['with']}}");
+        $half = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $o->id !== $fx->self?->id && $this->selects($o, $called, $fx->controller)))[0] ?? null;
+        if ($fx->self === null || $half === null) {
+            return;
+        }
+        $both = [$fx->self, $half];
+        foreach ($both as $one) {
+            $this->moveTo($one, GameObject::EXILE);
+        }
+        [$one, $other] = array_map(fn (GameObject $o) => $o->zone === GameObject::EXILE ? $o->printed()->melded?->name : null, $both);
+        if ($one === null || $one !== $other) {
+            $this->log("{$fx->self->name()} and {$half->name()} stay in exile.");
+
+            return;
+        }
+        $attacking = ($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true);
+        $this->log("{$fx->self->name()} and {$half->name()} meld into {$one}.");
+        $this->putOntoBattlefield($fx->self, $fx->controller, tapped: (bool) ($fx->effect['attacking'] ?? false), entryState: ['melded' => $half->id] + ($attacking ? ['attacking' => true] : []));
+    }
+
     /** `transform` */
     private function effectTransform(EffectContext $fx): void
     {

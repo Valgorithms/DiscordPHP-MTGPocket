@@ -166,6 +166,7 @@ final class EffectTable
         'transform' => 'effectTransform',
         'enter' => 'effectEnter', 'as_enters' => 'effectAsEnters', 'riot' => 'effectRiot', 'unleash' => 'effectUnleash',
         'day_night' => 'effectDayNight',
+        'meld' => 'effectMeld',
         'prepare' => 'effectPrepare',
         'unattach' => 'effectUnattach',
         'saddled' => 'effectSaddled',

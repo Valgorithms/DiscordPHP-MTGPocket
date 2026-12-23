@@ -266,6 +266,9 @@ trait ConditionText
             (bool) preg_match('/^an opponent was dealt combat damage by an? ([^,]+) this turn$/', $text, $m) => ($by = self::whatFits($m[1], false)) === null ? null : "happened you hit_player - 1 {{$by}}",
             (bool) preg_match('/^CARDNAME dealt damage to (an opponent|you) this turn$/', $text, $m) => 'self {did:hitter:'.($m[1] === 'you' ? 'you' : 'opp').'}',
             (bool) preg_match('/^you put (?:an?|one or more) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on CARDNAME this turn$/', $text, $m) => 'self {did:countered'.(($m[1] ?? '') === '' ? '' : "_{$m[1]}").':you}',
+            // See TransformText::saidMelding().
+            (bool) preg_match('/^CARDNAME could meld with the (attacking )?(creature|land|artifact) (.+)$/', $text, $m) => 'self {you&owned} AND controls {'.$m[2].'&owned&called_is_'
+                .Selector::nameNumber(str_replace(self::NAME_COMMA, ',', $m[3])).($m[1] === '' ? '' : '&attacking').'}',
             (bool) preg_match('/^this ability has resolved (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times resolved @",
             (bool) preg_match('/^this ability has been activated (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times activated @",
             (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked) this combat$/', $text, $m) => 'self {'.implode('|', array_map(fn (string $did) => "did:{$did}:combat", explode(' or ', $m[1]))).'}',

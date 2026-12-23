@@ -187,6 +187,8 @@ final class GraveyardTextTest extends GameTestCase
         $butler = $this->made(0, 'Creature — Zombie', 'When Butler dies, you may exile it. When you do, return target creature card from your graveyard to your hand.', ['name' => 'Butler'], GameObject::BATTLEFIELD);
         $this->does('Destroy target creature.', [$butler]);
         $this->settle();
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
+        $this->settle();
         $this->assertSame([GameObject::EXILE, GameObject::HAND], [$this->zone($butler), $this->zone($card)], 'The one target is chosen for the player.');
         $theater = $this->made(0, 'Land', 'When Theater enters, sacrifice it. When you do, you gain 1 life.', ['name' => 'Theater'], GameObject::HAND);
         $this->game->playLand(0, $theater);
