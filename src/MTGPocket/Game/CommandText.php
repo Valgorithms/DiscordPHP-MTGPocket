@@ -118,8 +118,14 @@ trait CommandText
     {
         $says = self::alone($text, 'Emblem');
         [$found, $blank] = [get_object_vars($says), get_object_vars(self::alone('', 'Emblem'))];
-        foreach (array_diff(array_keys($found), ['card', 'text', 'keywords', 'triggered', 'anthem', 'costReductions']) as $else) {
+        foreach (array_diff(array_keys($found), ['card', 'text', 'keywords', 'triggered', 'activated', 'anthem', 'costReductions']) as $else) {
             if ($found[$else] != $blank[$else]) {
+                return null;
+            }
+        }
+        // `Tap an untapped artifact you control: …`: an emblem can't be tapped, or be anything a cost is paid with.
+        foreach ($says->activated as $ability) {
+            if (array_diff(array_keys($ability['cost']), ['mana', 'life', 'items', 'text']) !== [] || array_filter($ability['cost']['items'] ?? [], fn (array $item) => isset($item['self'])) !== []) {
                 return null;
             }
         }

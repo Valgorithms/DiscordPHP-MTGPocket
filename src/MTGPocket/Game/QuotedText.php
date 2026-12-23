@@ -106,7 +106,7 @@ trait QuotedText
             $quote = (string) preg_replace("/(?<= with )'([A-Z][^'\"]+\\.)'(?=\\.?$)/", '"$1"', $quote);
             // Koth's `You get an emblem with "Mountains you control have '{T}: …'"`.
             $emblem = (bool) preg_match('/ emblem with (?:"[^"]*" and )?$/', substr($text, 0, (int) strpos($text, $m[0])));
-            $quote = $emblem ? (string) preg_replace("/(?<= have |^You have )'([^']+)'/", '"$1"', $quote) : $quote;
+            $quote = (string) preg_replace("/(?<= have | has | and |^You have )'([^']+)'(?=[., ]|$)/", '"$1"', $quote);
             $type = match (true) {
                 str_starts_with($quote, 'Equipped creature ') => 'artifact — Equipment',
                 (bool) preg_match('/\b[Tt]his land\b/', $quote) => 'land',

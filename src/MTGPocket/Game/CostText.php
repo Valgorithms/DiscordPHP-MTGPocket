@@ -229,7 +229,7 @@ trait CostText
             $item = ['do' => 'reveal', 'n' => 1, 'self' => GameObject::HAND];
         } elseif ($text === 'tap CARDNAME') {
             $item = ['do' => 'tap', 'n' => 1, 'self' => true];
-        } elseif (preg_match('/^(sacrifice|unattach|tap) (?:CARDNAME|'.self::GIVER.')$/', $text, $m) && ($m[1] === 'unattach' || isset($m[2]))) {
+        } elseif (preg_match('/^(sacrifice|unattach|tap|exile) (?:CARDNAME|'.self::GIVER.')$/', $text, $m) && ($m[1] === 'unattach' || isset($m[2]))) {
             // Without a number it is the card itself; see QuotedText::namingGiver().
             $item = ['do' => $m[1], 'n' => 1] + (isset($m[2]) ? ['by' => (int) $m[2]] : []);
         } elseif ($text === 'discard your hand') {
@@ -928,6 +928,10 @@ trait CostText
     {
         if ($words === 'enchanted player') {
             return 'cursed';
+        }
+        // `you or a permanent you control`
+        if (str_starts_with($words, 'you or ')) {
+            return ($or = self::costTarget(substr($words, 7))) === null ? null : "you|{$or}";
         }
         if (! preg_match('/^an? (.+)$/', $words, $m) || ($read = ObjectText::read($m[1])) === null) {
             return null;

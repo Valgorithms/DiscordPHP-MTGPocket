@@ -648,6 +648,9 @@ trait Costs
         if ($kind === 'cursed') {
             return $asker->enchantedPlayer !== null && ($targets === null || in_array("p:{$asker->enchantedPlayer}", $targets, true));
         }
+        if (str_starts_with($kind, 'you|')) {
+            return in_array("p:{$seat}", $targets ?? [], true) || $this->aimedAt(substr($kind, 4), $asker, $seat, $targets);
+        }
         [$where, $what] = preg_match('/^(spell|card):(.+)$/', $kind, $m) ? [$m[1], $m[2]] : ['', $kind];
         $aimed = [];
         foreach ($targets ?? [] as $target) {

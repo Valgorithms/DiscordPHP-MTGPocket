@@ -105,6 +105,31 @@ trait WordingText
         '/\b(exile two cards from your graveyard\. )If you can\'t, sacrifice CARDNAME and draw a card\./' => '$1If untrue: two or more cards are exiled this way, sacrifice CARDNAME and draw a card.',
         // Charnel Troll.
         '/\b(exile a creature card from your graveyard\. )If you do, (put a \+1\/\+1 counter on CARDNAME\. Otherwise, sacrifice )it\./' => '$1If one or more cards are exiled this way, $2CARDNAME.',
+        // Mindslaver, Emrakul, the Promised End, and Secret of Bloodbending: said of the player who is controlled.
+        '/(?<=^|\. |: |— )You control target (player|opponent) during (?:that player\'s|their) next (turn|combat phase)(?=\.)/m' => 'Target $1 lets you control them during their next $2',
+        '/\byou (?:gain )?control (?:of )?target (player|opponent) during (?:that player\'s|their) next turn\. After that turn, that player takes an extra turn\./' => 'target $1 lets you control them during their next turn with an extra turn after it.',
+        '/\byou control target (player|opponent) during (?:that player\'s|their) next turn(?=\.)/' => 'target $1 lets you control them during their next turn',
+        '/\byou control that player during their next turn instead\./' => 'that player lets you control them during their next turn instead.',
+        // Alpine Moon.
+        '/^([^.\n"]+ lose all land types and abilities), and they gain /m' => '$1 and have ',
+        // Obsidian Fireheart, Makeshift Mannequin.
+        '/\bFor as long as that (?:land|creature|permanent) has an? (\w+) counter on it, it (?:has|gains) ('.self::QUOTED.'|[a-z ]+)\./' => 'It gains $2 for as long as it has a $1 counter on it.',
+        // Olivia, Crimson Bride.
+        '/^When you don\'t control an? ([^,.\n]+), (?=(?:exile|sacrifice) CARDNAME\.)/m' => 'When you control no $1s, ',
+        // Ms. Marvel, Kamala Khan.
+        '/^CARDNAME\'s base power is equal to (?=the number of )/m' => 'CARDNAME has base power equal to ',
+        // Requiem Monolith.
+        '/\byou draw that many cards and lose that much life\./' => 'draw that many cards. You lose that much life.',
+        // Rivaz of the Claw.
+        '/^(Whenever you cast an? [^,.\n]*creature spell[^,.\n]*, )it gains (?='.self::QUOTED.'|[a-z ]+\.)/m' => '$1that spell gains ',
+        // Tenth District Hero: how what becomes something with a name is put.
+        '/\b(it becomes a legendary creature named \w+), (the \w+), it has (base power and toughness \d+\/\d+), and it gains /' => '$1_$2 with $3 and gains ',
+        // Fangorn, Tree Shepherd.
+        '/^(Whenever one or more (\w+) you control attack, add )twice that much (\{[WUBRGC]\})\.$/m' => '$1an amount of $3 equal to twice the number of attacking $2 you control.',
+        // Linessa, Zephyr Mage.
+        '/\b(Target player returns )a creature( they control to its owner\'s hand, then) repeats this process for an artifact, an enchantment, and a land\./' => '$1a creature$2 returns an artifact$2 returns an enchantment$2 returns a land they control to its owner\'s hand.',
+        // Zenith Chronicler: each player's trigger is of the other one, of two players.
+        '/^Whenever a player casts their first (\w+) spell each turn, each other player draws a card\.$/m' => "Whenever you cast your first $1 spell each turn, each opponent draws a card.\nWhenever an opponent casts their first $1 spell each turn, you draw a card.",
         // Surge of Salvation.
         '/^You and permanents you control gain (hexproof until end of turn\.)/m' => 'You gain $1 Permanents you control gain $1',
         // Summon: Choco/Mog: the name of what a chapter does.

@@ -256,7 +256,7 @@ final class DraftService
         $match = $index === null ? null : $draft->currentRound()[$index]['match'];
         if ($draft->status === Draft::PLAYING && $match !== null && $this->matches->find($match)?->isLive()) {
             try {
-                $this->matches->act($match, $playerId, fn ($game, int $seat) => $game->concede($seat));
+                $this->matches->act($match, $playerId, fn ($game, int $seat) => $game->concede($seat), true);
             } catch (\InvalidArgumentException) {
             }
         }

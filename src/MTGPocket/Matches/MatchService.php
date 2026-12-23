@@ -246,7 +246,7 @@ final class MatchService
             return $this->decline($match->id, $playerId);
         }
 
-        return $this->act($match->id, $playerId, fn (Game $game, int $seat) => $game->concede($seat));
+        return $this->act($match->id, $playerId, fn (Game $game, int $seat) => $game->concede($seat), true);
     }
 
     /**
@@ -500,14 +500,15 @@ final class MatchService
      *
      * @param string                                      $matchId
      * @param string                                      $playerId
-     * @param callable(Game, int, MatchRecord): void       $action   Gets the game, the player's seat and the match.
+     * @param callable(Game, int, MatchRecord): void       $action   Gets the game, the seat the player plays now and the match.
+     * @param bool                                        $own      Whether it is about the player themselves, whoever makes their decisions this turn.
      *
      * @return MatchRecord As saved.
      */
-    public function act(string $matchId, string $playerId, callable $action): MatchRecord
+    public function act(string $matchId, string $playerId, callable $action, bool $own = false): MatchRecord
     {
         $ended = false;
-        $match = $this->matches->modify($matchId, function (MatchRecord $match) use ($playerId, $action, &$ended): void {
+        $match = $this->matches->modify($matchId, function (MatchRecord $match) use ($playerId, $action, $own, &$ended): void {
             if ($match->status !== MatchRecord::PLAYING || $match->game === null) {
                 throw new \InvalidArgumentException($match->status === MatchRecord::OVER ? 'This game is over.' : 'This game has not started.');
             }
@@ -515,7 +516,10 @@ final class MatchService
             if ($seat === null) {
                 throw new \InvalidArgumentException('You are not playing in this game.');
             }
-            $action($match->game, $seat, $match);
+            if (! $own && ($by = $match->game->decidesFor($seat)) !== $seat) {
+                throw new \InvalidArgumentException("{$match->game->players[$by]->name} makes your decisions now.");
+            }
+            $action($match->game, $own ? $seat : $match->game->seatPlayedBy($playerId), $match);
             if ($match->practice && ($bot = $match->game->seatOf(PracticeBot::ID)) !== null) {
                 PracticeBot::play($match->game, $bot);
             }

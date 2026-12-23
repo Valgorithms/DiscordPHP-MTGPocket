@@ -82,6 +82,7 @@ final class Game
     use Attaching;
     use Chance;
     use Turns;
+    use Steering;
     use OwnChoices;
     use Endowing;
     use Unless;
@@ -1053,6 +1054,7 @@ final class Game
 
                     return;
                 }
+                $this->steersNow('combat');
                 $this->combats++;
                 $this->happened[] = ['combat', $this->active, $this->combats, ''];
                 $this->nowIs('combat');
@@ -3575,7 +3577,9 @@ final class Game
                 $this->log("Increment: {$permanent->name()} gets a +1/+1 counter.");
             }
         }
-        if (in_array('cascade', $card->keywords, true)) {
+        // `CARDNAME has cascade as long as …`: only then.
+        $cascades = array_filter(preg_grep('/^cascade if /', $card->keywords), fn (string $word) => $this->conditionMet(substr($word, 11), $spell, $seat));
+        if (in_array('cascade', $card->keywords, true) || $cascades !== []) {
             $this->cascade($seat, $spell);
         }
         $caster = $this->players[$seat];
@@ -5170,7 +5174,7 @@ final class Game
             isset($effect['thatCard']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatCard'] && $that->zone !== GameObject::GONE ? $that : null,
             isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->zone === GameObject::BATTLEFIELD
                 && (! isset($effect['thatIncarnation']) || $that->incarnation === $effect['thatIncarnation']) ? $that : null,
-            isset($effect['graveyardSelf']) => in_array($source->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) && $source->incarnation === $effect['graveyardSelf'] ? $source : null,
+            isset($effect['graveyardSelf']) => in_array($source->zone, [GameObject::GRAVEYARD, GameObject::EXILE, GameObject::HAND], true) && $source->incarnation === $effect['graveyardSelf'] ? $source : null,
             isset($effect['followed']) => $self ?? ($source->zone === GameObject::GRAVEYARD && $source->incarnation === ($sourceIncarnation ?? $source->incarnation) + 1 ? $source : null),
             (bool) ($effect['self'] ?? false) => $self,
             (bool) ($effect['enchanted'] ?? false) => $this->wornBy($source, $self, $sourceIncarnation),
@@ -6225,10 +6229,14 @@ final class Game
             if ($ability['oncePerTurn'] ?? false) {
                 $key = -2 - (crc32($ability['text']) % 1000000000);
                 // `This ability triggers only once.`: ever, for as long as it is the same object.
-                if (($source->used[$key] ?? 0) === $this->turn || ($ability['onlyOnce'] ?? false) && isset($source->used[$key])) {
+                $times = ($source->used[$key] ?? 0) === $this->turn ? $source->activations[$key] ?? 1 : 0;
+                if ($times >= ($ability['perTurn'] ?? 1) || ($ability['onlyOnce'] ?? false) && isset($source->used[$key])) {
                     continue;
                 }
                 $source->used[$key] = $this->turn;
+                if (isset($ability['perTurn'])) {
+                    $source->activations[$key] = $times + 1;
+                }
             }
             // `Whenever one or more other creatures you control die, …`: once for those dying together, while it waits to go on the stack.
             if (($ability['batch'] ?? false) && array_filter($this->pendingTriggers, fn (array $pending) => $pending['source'] === $source->id
@@ -6745,10 +6753,18 @@ final class Game
                 }
             }
         }
-        // `Activate only if CARDNAME is suspended.`
+        // An emblem's.
+        foreach ($this->emblems($seat) as $emblem) {
+            foreach (array_keys($emblem->definition()->activated) as $index) {
+                if ($this->canActivate($seat, $emblem->id, $index)) {
+                    $abilities[] = [$emblem->id, $index];
+                }
+            }
+        }
+        // `Activate only if CARDNAME is suspended.`, `Put CARDNAME from exile onto the battlefield.`
         foreach ($this->exile as $id) {
-            foreach ($this->isSuspended($this->objects[$id]) ? $this->objects[$id]->definition()->activated : [] as $index => $ability) {
-                if (($ability['suspended'] ?? false) && $this->canActivate($seat, $id, $index)) {
+            foreach ($this->objects[$id]->faceDown ? [] : $this->objects[$id]->definition()->activated as $index => $ability) {
+                if (($ability['suspended'] ?? $ability['exiled'] ?? false) && $this->canActivate($seat, $id, $index)) {
                     $abilities[] = [$id, $index];
                 }
             }
@@ -6876,6 +6892,10 @@ final class Game
         if ($fromExile && (! $this->isSuspended($object) || $object->owner !== $seat)) {
             return 'That card is not suspended.';
         }
+        if (($object?->definition()->activated[$index]['exiled'] ?? false) && ($object->zone !== GameObject::EXILE || $object->owner !== $seat || $object->faceDown)) {
+            return 'That card is not in exile.';
+        }
+        $fromExile = $fromExile || $object?->zone === GameObject::EXILE && ($object->definition()->activated[$index]['exiled'] ?? false) || $object?->zone === GameObject::COMMAND && in_array($object, $this->emblems($seat), true);
         if (! $fromHand && ! $fromGraveyard && ! $fromExile && ($object === null || $object->zone !== GameObject::BATTLEFIELD || ! self::mayActivate($seat, $object, $index))) {
             return 'You do not control that permanent.';
         }
@@ -7460,7 +7480,7 @@ final class Game
         }
         $effects = isset($sacrificed) ? $this->telling($ability['effects'], 'sacrificed', $sacrificed) : $ability['effects'];
         $effects = ($ability['suspended'] ?? false) ? self::doneInExile($effects, $object->incarnation) : $effects;
-        if (($ability['graveyard'] ?? false) && ! ($cost['exileSelf'] ?? false)) {
+        if (($ability['graveyard'] ?? $ability['exiled'] ?? $ability['entersFrom'] ?? false) && ! ($cost['exileSelf'] ?? false)) {
             $effects = array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['graveyardSelf' => $object->incarnation] + $effect : $effect, $effects);
         }
         if ($cost['exileBattlefield'] ?? false) {
@@ -12075,6 +12095,7 @@ final class Game
             'dayNight' => $this->dayNight,
             'extraTurns' => $this->extraTurns,
             'turns' => $this->savedTurns(),
+            'steering' => $this->savedSteering(),
             'freerun' => $this->freerun,
             'prevent' => $this->prevent,
             'pacts' => $this->pacts,
@@ -12264,6 +12285,7 @@ final class Game
         $game->dayNight = isset($data['dayNight']) ? (string) $data['dayNight'] : null;
         $game->extraTurns = array_map('intval', (array) ($data['extraTurns'] ?? []));
         $game->restoreTurns($data['turns'] ?? null);
+        $game->restoreSteering($data['steering'] ?? null);
         // Older games did not count them: every other turn, as without extra ones.
         foreach ($game->players as $seat => $player) {
             $player->turns = (int) ($data['players'][$seat]['turns'] ?? intdiv($game->turn + ($seat === $game->startingPlayer ? 1 : 0), 2));

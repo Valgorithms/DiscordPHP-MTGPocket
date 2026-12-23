@@ -98,7 +98,7 @@ final class PanelActions
             'sacpick', 'sacpage', 'sacreset' => $this->sacrificePanel($matchId, $playerId, $action, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0), $ints),
             'mode' => $act(fn (Game $game, int $seat) => $game->chooseMode($seat, (int) ($values[0] ?? 0))),
             'pass' => $act(fn (Game $game, int $seat) => $game->pass($seat)),
-            'auto' => [$this->matches->act($matchId, $playerId, fn (Game $game, int $seat) => $game->setAutoPass($seat, ! ($game->autoPass[$seat] ?? true))), false],
+            'auto' => [$this->matches->act($matchId, $playerId, fn (Game $game, int $seat) => $game->setAutoPass($seat, ! ($game->autoPass[$seat] ?? true)), true), false],
             'play' => $this->play($matchId, $playerId, ...array_pad(explode(':', (string) ($values[0] ?? '0'), 2), 2, '')),
             'x' => $this->castStep($matchId, $playerId, fn (array $cast) => ['x' => max(0, (int) ($values[0] ?? 0))] + $cast),
             'tgt' => $this->castStep($matchId, $playerId, fn (array $cast) => ['targets' => [...(array) ($cast['targets'] ?? []), (string) ($values[0] ?? '')]] + $cast),
@@ -203,7 +203,7 @@ final class PanelActions
     {
         $match = $this->matches->find($matchId) ?? throw new \OutOfBoundsException('That match no longer exists.');
         $game = $match->game;
-        $seat = $game->seatOf($playerId);
+        $seat = $game->seatPlayedBy($playerId);
         $choice = $game->choiceAwaiting();
         if ($option !== 'accept' || $seat === null || ($choice['type'] ?? null) !== 'optional_madness'
             || ($choice['seat'] ?? null) !== $seat || ($choice['id'] ?? null) !== $choiceId || ! $game->canCastMadness($seat)) {
@@ -228,7 +228,7 @@ final class PanelActions
             return $this->castStep($matchId, $playerId, fn () => ['id' => $id, 'how' => $how, 'targets' => []]);
         }
         if ($options !== null && ! $card->isLand() && (Game::castLeavesX($card, $options) || count(Game::castTargetKinds($card, $options, $match->game)) > 0)) {
-            $seat = $match->game->seatOf($playerId);
+            $seat = $match->game->seatPlayedBy($playerId);
             if ($seat === null || ! $match->game->canCast($seat, $id, $how)) {
                 throw new GameException("You cannot cast {$card->name} that way now.");
             }
@@ -326,7 +326,7 @@ final class PanelActions
     {
         [$id, $index] = array_map('intval', array_pad(explode('.', $value, 2), 2, '0'));
         $match = $this->matches->find($matchId) ?? throw new \OutOfBoundsException('That match no longer exists.');
-        $seat = $match->game?->seatOf($playerId);
+        $seat = $match->game?->seatPlayedBy($playerId);
         if ($seat === null || ! $match->game->canActivate($seat, $id, $index)) {
             throw new GameException('You cannot activate that ability now.');
         }
@@ -366,7 +366,7 @@ final class PanelActions
             throw new GameException('Pick the ability to activate first.');
         }
         [$id, $index] = [(int) $activate['id'], (int) $activate['index']];
-        $seat = $match->game->seatOf($playerId);
+        $seat = $match->game->seatPlayedBy($playerId);
         // What can't be activated is refused by the game, with its reason.
         if ($seat !== null && $match->game->canActivate($seat, $id, $index)
             && ($match->game->abilityLeavesX($id, $index) && ! isset($activate['x']) || count($activate['targets']) < count($match->game->abilityKinds($seat, $id, $index, $activate['x'] ?? null)))) {
@@ -395,7 +395,7 @@ final class PanelActions
             return $choice;
         });
         $trigger = $match->game?->triggerAwaitingTargets();
-        if ($trigger === null || $match->game->seatOf($playerId) !== $trigger['controller']) {
+        if ($trigger === null || $match->game->seatPlayedBy($playerId) !== $trigger['controller']) {
             $this->matches->choose($matchId, $playerId, fn (array $choice) => array_diff_key($choice, ['trigger' => true]));
 
             throw new GameException('No ability of yours is waiting for targets.');

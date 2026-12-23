@@ -54,9 +54,10 @@ final class PracticeBot
      */
     public static function play(Game $game, int $seat): void
     {
-        for ($moves = 0; $game->stage !== Game::OVER && $game->decision($seat) !== null; $moves++) {
+        $own = $seat;
+        for ($moves = 0; $game->stage !== Game::OVER && ($seat = self::seatToPlay($game, $own)) !== null; $moves++) {
             if ($moves >= self::MOVE_LIMIT) {
-                $game->concede($seat);
+                $game->concede($own);
 
                 return;
             }
@@ -64,7 +65,7 @@ final class PracticeBot
                 return; // A held interaction requires review; do not concede or spin.
             }
             try {
-                $moved = self::act($game, $seat);
+                $moved = $seat !== $own && self::wastes($game, $seat) || self::act($game, $seat);
             } catch (GameException) {
                 $moved = false;
             }
@@ -73,10 +74,52 @@ final class PracticeBot
                 if ($game->decision($seat) === 'priority') {
                     $game->pass($seat);
                 } else {
-                    $game->concede($seat);
+                    $game->concede($own);
                 }
             }
         }
+    }
+
+    /**
+     * The seat the bot has to decide something for: its own, or its opponent's while it controls them.
+     *
+     * @param Game $game
+     * @param int  $own
+     *
+     * @return int|null
+     */
+    private static function seatToPlay(Game $game, int $own): ?int
+    {
+        foreach ($game->waitingOn() as $seat) {
+            if ($game->decidesFor($seat) === $own) {
+                return $seat;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Does nothing with a turn of its opponent that the bot controls, where it may.
+     *
+     * @param Game $game
+     * @param int  $seat The opponent's.
+     *
+     * @return bool Whether that was all there was to decide.
+     */
+    private static function wastes(Game $game, int $seat): bool
+    {
+        try {
+            match ($game->decision($seat)) {
+                'priority' => $game->pass($seat),
+                'attack' => $game->declareAttackers($seat, []),
+                default => throw new GameException('That has to be decided.'),
+            };
+        } catch (GameException) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

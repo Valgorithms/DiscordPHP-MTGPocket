@@ -397,11 +397,15 @@ final class CardDefinition
             if (isset($change['colors'])) {
                 $is['colors'] = array_values(array_unique([...($change['addsColors'] ?? false) ? $is['colors'] : [], ...$change['colors']]));
             }
+            $is['name'] = $change['name'] ?? $is['name'];
             if (isset($change['legendary'])) {
                 $is['supertypes'] = array_values(array_unique([...$change['legendary'] ? ['Legendary'] : [], ...array_diff($is['supertypes'], ['Legendary'])]));
             }
             if (isset($change['snow'])) {
                 $is['supertypes'] = array_values(array_unique([...array_diff($is['supertypes'], ['Snow']), ...$change['snow'] ? ['Snow'] : []]));
+            }
+            if (isset($change['landTypes'])) {
+                $is['subtypes'] = array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Land'));
             }
             if (isset($change['creatureTypes'])) {
                 // All of them is what changeling says (rule 702.73a).

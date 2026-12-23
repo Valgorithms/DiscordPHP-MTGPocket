@@ -161,6 +161,7 @@ trait Turns
         $this->players[$this->active]->turns++;
         $this->phases = ['next' => [], 'late' => [], 'now' => null, 'then' => null];
         [$this->combats, $this->mains, $this->upkeeps] = [0, 0, 0];
+        $this->steersNow('turn');
     }
 
     /** What a saved game keeps of this. */
