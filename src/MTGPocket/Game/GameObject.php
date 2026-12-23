@@ -243,6 +243,9 @@ final class GameObject
      */
     public array $mutations = [];
 
+    /** Whether the first card merged with it is its other half, with which it melded (rule 701.42). */
+    public bool $melded = false;
+
     /** @var array{card: array, end: bool, was: array|null}|null What it is a copy of: its card data, whether until end of turn, and what it was a copy of before that. */
     private ?array $copying = null;
 
@@ -373,6 +376,9 @@ final class GameObject
         if ($this->faceDown) {
             return $this->faceDownDefinition ??= CardDefinition::of($this->printed()->faceDownCard($this->veil));
         }
+        if ($this->melded && count($this->mutations) === 1 && $this->copying === null) {
+            return $this->printed()->melded;
+        }
         if ($this->mutations !== []) {
             return $this->mutatedDefinition ??= CardDefinition::of($this->mergedCard());
         }
@@ -390,7 +396,8 @@ final class GameObject
      * Mana value before a battlefield departure; X is zero off the stack.
      * An unmerged transforming card uses its front cost on either face, while
      * face-down, modal and copied single-face definitions retain their own cost.
-     * This does not model meld or general copy/continuous-effect layers.
+     * A melded permanent has that of both its halves (rule 202.3c).
+     * This does not model general copy/continuous-effect layers.
      *
      * @return int
      */
@@ -399,6 +406,9 @@ final class GameObject
         if (! $this->faceDown && $this->mutations === [] && $this->transformed
             && in_array($this->printed()->card['layout'] ?? null, ['transform', 'flip'], true) && $this->printed()->back !== null) {
             return $this->printed()->cost->manaValue();
+        }
+        if ($this->melded && ! $this->faceDown && $this->copying === null) {
+            return $this->printed()->cost->manaValue() + CardDefinition::of($this->mutations[0]['card'])->cost->manaValue();
         }
 
         return $this->definition()->cost->manaValue();
@@ -419,6 +429,13 @@ final class GameObject
         $this->mutatedDefinition = null;
     }
 
+    /** Melds with its other half: one permanent of two cards. */
+    public function meldWith(GameObject $other): void
+    {
+        $this->addMutation($other->id, $other->card, false);
+        $this->melded = true;
+    }
+
     /**
      * The merged permanent: the top card's characteristics with every card's abilities (rule 721.2).
      *
@@ -426,9 +443,10 @@ final class GameObject
      */
     private function mergedCard(): array
     {
-        $top = $this->copying['card'] ?? $this->card;
-        $cards = [$top, ...array_column($this->mutations, 'card')];
-        foreach ($this->mutations as $mutation) {
+        $top = $this->copying['card'] ?? ($this->melded ? $this->printed()->melded->card : $this->card);
+        $mutations = $this->melded ? array_slice($this->mutations, 1) : $this->mutations;
+        $cards = [$top, ...array_column($mutations, 'card')];
+        foreach ($mutations as $mutation) {
             if ($mutation['over']) {
                 $top = $mutation['card'];
             }
@@ -629,7 +647,7 @@ final class GameObject
         $this->playedWith = 0;
         $this->exiledBy = null;
         $this->rebound = false;
-        $this->mutations = [];
+        [$this->mutations, $this->melded] = [[], false];
         $this->mutatedDefinition = null;
         if ($this->copying !== null) {
             $this->copying = $this->definition = $this->faceDownDefinition = null;
@@ -726,6 +744,7 @@ final class GameObject
             'exiledBy' => $this->exiledBy,
             'rebound' => $this->rebound,
             'mutations' => $this->mutations,
+            'melded' => $this->melded,
             'copying' => $this->copying,
             'bestowed' => $this->bestowed,
             'chosen' => $this->chosen,
@@ -888,6 +907,7 @@ final class GameObject
         }
         $object->rebound = (bool) ($data['rebound'] ?? false);
         $object->mutations = array_values((array) ($data['mutations'] ?? []));
+        $object->melded = ($data['melded'] ?? false) && $object->mutations !== [];
         $copying = $data['copying'] ?? null;
         if ($copying !== null && (! is_array($copying) || array_keys($copying) !== ['card', 'end', 'was'] || ! is_array($copying['card']) || ! is_string($copying['card']['type'] ?? null)
             || ! is_bool($copying['end']) && (! is_array($copying['end']) || ! is_string($copying['end']['until'] ?? null) || ! is_int($copying['end']['seat'] ?? null) || ! is_int($copying['end']['by'] ?? null) || ! is_int($copying['end']['incarnation'] ?? null)) || $copying['was'] !== null && ($copying['end'] === false || ! is_array($copying['was']) || ! is_string($copying['was']['type'] ?? null)))) {

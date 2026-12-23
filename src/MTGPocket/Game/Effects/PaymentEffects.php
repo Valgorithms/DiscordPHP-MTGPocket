@@ -124,162 +124,19 @@ trait PaymentEffects
         $this->pacts[] = ['seat' => $fx->controller, 'cost' => $fx->effect['cost'], 'turn' => $this->turn, 'name' => $fx->source->name(), 'lose' => (bool) ($fx->effect['lose'] ?? false)];
     }
 
-    /** `pay` */
+    /**
+     * `you may discard a card. When you do, …`: its controller chooses, as with
+     * `If you do, draw a card.`; see discard(). Everything else that a trigger
+     * may ask for is an `optional_cost`.
+     *
+     * @param EffectContext $fx
+     *
+     * @return void
+     */
     private function effectPay(EffectContext $fx): void
     {
-        // `you may behold a Dragon. If you do, …`: a Dragon card in your hand or a Dragon you control, whenever there is one.
-        if (preg_match('/^behold (\w+)$/', $fx->effect['cost'], $m)) {
-            $beheld = array_filter(
-                [...array_map(fn (int $id) => $this->objects[$id], $this->players[$fx->controller]->hand), ...$this->permanents($fx->controller)],
-                fn (GameObject $o) => $o->id !== $fx->source->id && in_array($m[1], $o->definition()->subtypes, true)
-            );
-            if ($beheld !== []) {
-                $this->log("{$this->players[$fx->controller]->name} beholds ".reset($beheld)->name()." for {$fx->source->name()}.");
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
-        // `you may discard a card. When you do, …`: its controller chooses, as with `If you do, draw a card.`; see discard().
-        if ($fx->effect['cost'] === 'discard') {
-            if ($this->players[$fx->controller]->hand !== []) {
-                $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'count' => 1, 'next' => [], 'may' => true, 'then' => array_map(fn (array $then) => [$then, $fx->target], $fx->effect['then'])];
-
-                return;
-            }
-
-            return;
-        }
-        // `you may sacrifice a Food (it, CARDNAME). If you do, …`, `you may mill two cards. …`: whenever it can.
-        // `you may pay 2 life. …`: while 10 or more life would be left.
-        if (preg_match('/^(?:sacrifice (?:self|((?:other )?(?:sub:\w+|\{.+\})))|mill (\d+)|life (\d+))$/', $fx->effect['cost'], $m)) {
-            $paid = match (true) {
-                ($m[1] ?? '') !== '' => $this->fodder($fx->controller, $fx->source, (str_starts_with($m[1], 'other ') ? 'other ' : 'any ').preg_replace('/^(?:other )?(?:sub:)?/', '', $m[1])),
-                ($m[2] ?? '') !== '' => true,
-                ($m[3] ?? '') !== '' => $this->players[$fx->controller]->life - (int) $m[3] >= 10,
-                default => $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && $fx->self->controller === $fx->controller ? $fx->self : null,
-            };
-            if ($paid === null || $paid === false) {
-                return;
-            }
-            if ($paid instanceof GameObject) {
-                $this->log("{$this->players[$fx->controller]->name} sacrifices {$paid->name()} for {$fx->source->name()}.");
-                $fx->effect['then'] = $this->telling($fx->effect['then'], 'sacrificed', $this->pinTarget("o:{$paid->id}"));
-                $this->sacrifice($paid);
-            } elseif (($m[2] ?? '') !== '') {
-                $this->mill($fx->controller, (int) $m[2]);
-            } else {
-                $this->players[$fx->controller]->life -= (int) $m[3];
-                $this->lostLife($fx->controller, (int) $m[3]);
-                $this->log("{$this->players[$fx->controller]->name} pays {$m[3]} life for {$fx->source->name()}.");
-            }
-            $this->afterPaying($fx->effect['then'], $fx->target);
-
-            return;
-        }
-        // `When CARDNAME dies, you may exile it. If you do, …`: while it is still that card in the graveyard.
-        if ($fx->effect['cost'] === 'exile self') {
-            if ($fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD) {
-                $this->log("{$this->players[$fx->controller]->name} exiles {$fx->affected->name()} from their graveyard.");
-                $this->moveTo($fx->affected, GameObject::EXILE);
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
-        // `you may exile a card from your graveyard. If you do, …`: lands first, then the lowest mana value; see graveFodder().
-        // `you may return a land you control to its owner's hand. …`: only a land already tapped for mana.
-        if (preg_match('/^(?:exile grave (\d+)|bounce land)$/', $fx->effect['cost'], $m)) {
-            if (($m[1] ?? '') !== '') {
-                if (($exiled = $this->graveFodder($fx->controller, (int) $m[1])) === null) {
-                    return;
-                }
-                foreach ($exiled as $card) {
-                    $this->moveTo($card, GameObject::EXILE);
-                }
-                $this->log("{$this->players[$fx->controller]->name} exiles ".implode(', ', array_map(fn (GameObject $c) => $c->name(), $exiled))." from their graveyard for {$fx->source->name()}.");
-            } else {
-                $lands = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $o->tapped && $o->definition()->isLand()));
-                if ($lands === []) {
-                    return;
-                }
-                $this->log("{$this->players[$fx->controller]->name} returns {$lands[0]->name()} to their hand for {$fx->source->name()}.");
-                $this->moveTo($lands[0], GameObject::HAND);
-            }
-            $this->afterPaying($fx->effect['then'], $fx->target);
-
-            return;
-        }
-        // `you may forage. If you do, …`: three cards from your graveyard, else a Food, whenever it can.
-        if ($fx->effect['cost'] === 'forage') {
-            $exiled = $this->graveFodder($fx->controller, 3);
-            $food = $exiled === null ? $this->fodder($fx->controller, $fx->source, 'any Food') : null;
-            if ($exiled !== null || $food !== null) {
-                foreach ($exiled ?? [] as $card) {
-                    $this->moveTo($card, GameObject::EXILE);
-                }
-                if ($food !== null) {
-                    $this->sacrifice($food);
-                }
-                $this->log("{$this->players[$fx->controller]->name} forages for {$fx->source->name()}.");
-                $this->foraged($fx->controller);
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
-        // `you may tap an untapped creature you control. If you do, …`: the weakest one, whenever there is one.
-        if (preg_match('/^tap (creature|artifact)( other)?$/', $fx->effect['cost'], $m)) {
-            $tapped = $this->weakest($fx->controller, fn (GameObject $o) => ! $o->tapped && (($m[2] ?? '') === '' || $o->id !== $fx->source->id)
-                && ($m[1] === 'creature' ? $this->isCreature($o) : $o->definition()->is('Artifact')));
-            if ($tapped !== null) {
-                $tapped->tapped = true;
-                $this->log("{$this->players[$fx->controller]->name} taps {$tapped->name()} for {$fx->source->name()}.");
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
-        // `you may collect evidence 4. If you do, …`: when the graveyard has enough, highest mana values first; see evidence().
-        if (preg_match('/^evidence (\d+)$/', $fx->effect['cost'], $m)) {
-            if (($evidence = $this->evidence($fx->controller, $fx->source->id, (int) $m[1])) !== null) {
-                foreach ($evidence as $exiled) {
-                    $this->moveTo($this->objects[$exiled], GameObject::EXILE);
-                }
-                $this->log("{$this->players[$fx->controller]->name} collects evidence {$m[1]} for {$fx->source->name()}.");
-                $this->tell('did:evidence', $fx->controller);
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
-        // `you may sacrifice another creature. If you do, …`: only something cheap to lose, a token or a small creature.
-        if (preg_match('/^sacrifice (\w+)( other)?$/', $fx->effect['cost'], $m)) {
-            $fodder = $this->weakest($fx->controller, fn (GameObject $o) => (($m[2] ?? '') === '' || $o->id !== $fx->source->id)
-                && ($m[1] === 'permanent' || ($m[1] === 'creature' ? $this->isCreature($o) : $o->definition()->is(ucfirst($m[1])))));
-            if ($fodder !== null && ($fodder->definition()->isToken() || ($this->isCreature($fodder) && $this->power($fodder) + $this->toughness($fodder) <= 2))) {
-                $this->log("{$this->players[$fx->controller]->name} sacrifices {$fodder->name()} for {$fx->source->name()}.");
-                $fx->effect['then'] = $this->telling($fx->effect['then'], 'sacrificed', $this->pinTarget("o:{$fodder->id}"));
-                $this->sacrifice($fodder);
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
-        // `you may pay {2}{G}. If you do, …`: paid when it can be; `{E}{E}` from its controller's energy.
-        $energy = str_contains($fx->effect['cost'], '{E}') ? substr_count($fx->effect['cost'], '{E}') : 0;
-        if ($energy > 0 ? $this->players[$fx->controller]->energy >= $energy : ($payment = $this->payFor($fx->controller, $fx->effect['cost'])) !== null) {
-            if ($energy > 0) {
-                $this->players[$fx->controller]->energy -= $energy;
-            } else {
-                if ($this->pay($fx->controller, $payment, ['kind' => 'resolution'])) {
-                    $this->pendingChoice['nestedSteps'] = array_map(fn (array $next) => [$next, $fx->target], $fx->effect['then']);
-
-                    return;
-                }
-            }
-            $this->log("{$this->players[$fx->controller]->name} pays {$fx->effect['cost']} for {$fx->source->name()}.");
-            $this->afterPaying($fx->effect['then'], $fx->target);
+        if ($this->players[$fx->controller]->hand !== []) {
+            $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'count' => 1, 'next' => [], 'may' => true, 'then' => array_map(fn (array $then) => [$then, $fx->target], $fx->effect['then'])];
         }
     }
 

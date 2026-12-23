@@ -22,6 +22,9 @@ namespace MTGPocket\Game;
  */
 trait TransformText
 {
+    /** What stands for a comma within a name while a line is read. */
+    private const string NAME_COMMA = '‚';
+
     /**
      * Said one way: `Tap CARDNAME, then transform it.` is about CARDNAME both
      * times, and what is exiled at end of combat only comes back then.
@@ -32,6 +35,9 @@ trait TransformText
      */
     private static function saidTransforming(string $text): string
     {
+        if (str_contains($text, ', then meld them into ')) {
+            return implode("\n", array_map(self::saidMelding(...), explode("\n", $text)));
+        }
         if (! preg_match('/\btransform/', $text)) {
             return $text;
         }
@@ -56,6 +62,37 @@ trait TransformText
     }
 
     /**
+     * `if you both own and control CARDNAME and a creature named NAME, exile
+     * them, then meld them into RESULT` (rule 701.42), as a condition and an
+     * effect that both say the name, in which a comma ends nothing.
+     *
+     * @param string $line
+     *
+     * @return string
+     */
+    private static function saidMelding(string $line): string
+    {
+        $plain = fn (string $name): string => str_replace(',', self::NAME_COMMA, $name);
+        $with = '';
+        $line = (string) preg_replace_callback('/\b(If |if |and )you both own and control CARDNAME and an? (creature|land|artifact) named (.+?), (?=exile them, |you may pay )/', function (array $m) use ($plain, &$with): string {
+            $with = $plain($m[3]);
+
+            return "{$m[1]}CARDNAME could meld with the {$m[2]} {$with}, ";
+        }, $line);
+        $line = (string) preg_replace_callback('/\bIf CARDNAME and a creature named (.+?) are attacking, and you both own and control them, (?=exile them, )/', function (array $m) use ($plain, &$with): string {
+            $with = $plain($m[1]);
+
+            return "If CARDNAME is attacking and CARDNAME could meld with the attacking creature {$with}, ";
+        }, $line);
+
+        return $with === '' ? $line : (string) preg_replace_callback(
+            '/\b([Ee])xile them, then meld them into ([^.\n]+)\.(?: It enters (tapped and attacking)\.)?/',
+            fn (array $m): string => ($m[1] === 'E' ? 'Meld' : 'meld')." CARDNAME with {$with} into ".$plain($m[2]).(isset($m[3]) ? ' tapped and attacking' : '').'.',
+            $line
+        );
+    }
+
+    /**
      * One effect that transforms something.
      *
      * @param string $s Without its final period.
@@ -64,6 +101,9 @@ trait TransformText
      */
     private static function turnsOver(string $s): ?array
     {
+        if (preg_match('/^meld CARDNAME with (.+) into .+?( tapped and attacking)?$/i', $s, $m)) {
+            return ['type' => 'meld', 'self' => true, 'with' => Selector::nameNumber(str_replace(self::NAME_COMMA, ',', $m[1]))] + (isset($m[2]) ? ['attacking' => true] : []);
+        }
         if (preg_match('/^transform CARDNAME$/i', $s)) {
             return ['type' => 'transform', 'self' => true];
         }

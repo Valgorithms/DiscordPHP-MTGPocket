@@ -89,6 +89,8 @@ final class CardPoolImporterTest extends StorageTestCase
         $pdo->exec('UPDATE "cards" SET "faceName" = \'Seed Suture\', "manaCost" = \'{G/W}\', "text" = \'Put a +1/+1 counter on target creature. You gain 1 life.\', "types" = \'Sorcery\' WHERE "uuid" = \'prep-back\'');
         $pdo->exec('UPDATE "cards" SET "name" = \'Wear // Tear\', "layout" = \'split\', "types" = \'Instant\' WHERE "uuid" LIKE \'split-%\'');
         $pdo->exec('UPDATE "cards" SET "faceName" = \'Tear\', "manaCost" = \'{W}\', "text" = \'Destroy target enchantment.\' WHERE "uuid" = \'split-right\'');
+        // What two cards meld into has a name and an entry of its own.
+        $pdo->exec('INSERT INTO "cards" ("uuid", "name", "setCode", "number", "rarity", "manaValue", "type", "side", "layout", "faceName") VALUES (\'rats\', \'Rats // Host\', \'FUT\', \'1\', \'common\', 2, \'Card\', \'a\', \'meld\', \'Rats\'), (\'host\', \'Host\', \'FUT\', \'1b\', \'common\', 7, \'Card\', \'b\', \'meld\', \'Host\')');
         $pdo->exec('UPDATE "cards" SET "manaCost" = \'{R}\', "text" = \'Lightning Bolt deals 3 damage to any target.\', "types" = \'Instant\' WHERE "uuid" = \'bolt\'');
         // Official decks, for rentals.
         $pdo->exec('CREATE TABLE "setDecks" ("code" TEXT, "name" TEXT, "type" TEXT, "releaseDate" TEXT, "mainBoard" TEXT, "sideBoard" TEXT, "commander" TEXT)');
@@ -122,6 +124,12 @@ final class CardPoolImporterTest extends StorageTestCase
     {
         $pool = (new CardPoolImporter($this->database))->import('TSB');
         $this->assertSame(['akroma'], $pool->uuids('W', 'rare'));
+    }
+
+    public function testKeepsWhatACardMeldsInto(): void
+    {
+        $pool = (new CardPoolImporter($this->database))->import('FUT');
+        $this->assertSame([1, 'Host'], [$pool->size(), $pool->card('rats')['melded']['name'] ?? null]);
     }
 
     public function testSortsBoosterCardsByColorAndRarity(): void

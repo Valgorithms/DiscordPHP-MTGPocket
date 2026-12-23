@@ -285,6 +285,7 @@ final class EntryLifeChoiceTest extends GameTestCase
         $game->playLand(0, $forest->id);
         $game->pass(0);
         $game->pass(1);
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $game->choosePick(0, $game->choiceAwaiting()['id'], $id);
         $this->assertSame('entry_life', $game->decision(0));
         $this->assertSame(20, $game->players[0]->life);

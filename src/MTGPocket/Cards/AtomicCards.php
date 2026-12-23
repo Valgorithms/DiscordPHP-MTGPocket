@@ -25,9 +25,10 @@ final class AtomicCards
 
     /**
      * Where the second face of a layout goes: a back (rule 712), or what a flip card turns into (rule 710); a prepare spell; the
-     * right half of a split card (rule 709), and that of one with aftermath (rule 702.127); an Adventure or Omen (rule 715).
+     * right half of a split card (rule 709), and that of one with aftermath (rule 702.127); an Adventure or Omen (rule 715);
+     * and what a card melds into with its other half (rule 712.4), which is listed under a name of its own.
      */
-    public const array SECOND = ['transform' => 'back', 'modal_dfc' => 'back', 'flip' => 'back', 'prepare' => 'prepare', 'split' => 'split', 'aftermath' => 'aftermath', 'adventure' => 'adventure'];
+    public const array SECOND = ['transform' => 'back', 'modal_dfc' => 'back', 'flip' => 'back', 'prepare' => 'prepare', 'split' => 'split', 'aftermath' => 'aftermath', 'adventure' => 'adventure', 'meld' => 'melded'];
 
     /**
      * @param string  $name

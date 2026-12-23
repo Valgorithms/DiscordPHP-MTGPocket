@@ -466,9 +466,7 @@ Storm', ['p:1'], 0, 'Sorcery');
         $land = $this->lands(0, 'Mountain', 1)[0];
         $this->uses($gun, ['p:1']);
         $this->next();
-        if (($choice = $this->game->choiceAwaiting()) !== null) {
-            $this->game->chooseOptional($choice['seat'], $choice['id'], true);
-        }
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
         $this->resolves();
         $this->assertSame(16, $this->life(1));
         $this->assertTrue($this->game->objects[$land]->tapped);

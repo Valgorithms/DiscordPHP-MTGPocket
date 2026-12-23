@@ -448,6 +448,7 @@ final class OtherwiseTextTest extends GameTestCase
         $this->made(0, 'Creature', 'Whenever another creature you control enters, you may pay {G}. If you do, put a +1/+1 counter on it. If it\'s a Unicorn, put two +1/+1 counters on it instead.');
         foreach (['Creature — Elf' => 1, 'Creature — Unicorn' => 2] as $type => $counters) {
             $one = $this->casts('', [], $type);
+            $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
             $this->assertSame($counters, $this->counters($one), $type);
         }
     }

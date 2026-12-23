@@ -332,6 +332,7 @@ final class EventTextTest extends GameTestCase
         $this->made(0, 'Enchantment', 'Whenever another creature you control enters, you may pay {G}. If you do, put a +1/+1 counter on it.');
         $this->lands(0, 'Forest', 1);
         $bear = $this->play('Creature — Bear');
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
         $this->assertStats(3, 3, $bear);
     }
 

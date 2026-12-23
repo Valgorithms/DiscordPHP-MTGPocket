@@ -1009,6 +1009,15 @@ final class ModernCardTextTest extends GameTestCase
         return new CardDefinition(self::more($name));
     }
 
+    /** Resolves, and has whoever may pay something for it do so. */
+    private function resolveAndPay(): void
+    {
+        $this->resolve();
+        $choice = $this->game->choiceAwaiting();
+        $this->assertSame('optional_cost', $this->game->decision($choice['seat'] ?? 0), 'Its player is asked.');
+        $this->game->chooseOptional($choice['seat'], 'optional_cost', $choice['id'], 'accept');
+    }
+
     private function resolve(): void
     {
         $this->keepTargets();
@@ -5419,7 +5428,7 @@ final class ModernCardTextTest extends GameTestCase
         }
         $this->passUntil(Step::DeclareAttackers, 5);
         $game->declareAttackers(0, [$raider]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->resolve();
         $this->assertSame([3, 2], [$game->objects[$forager]->counter('+1/+1'), $game->objects[$raider]->counter('+1/+1')], 'A `you may forage` payment counts too.');
     }
@@ -6678,7 +6687,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Mountain', 2);
         $this->passUntil(Step::DeclareAttackers, 3);
         $game->declareAttackers(0, [$champion]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(1, $game->objects[$champion]->counter('+1/+1'));
 
         // Without the mana, nothing happens.
@@ -6750,7 +6759,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->players[0]->energy = 3;
         $this->passUntil(Step::DeclareAttackers, 3);
         $game->declareAttackers(0, [$champion]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(1, $game->objects[$champion]->counter('+1/+1'));
         $this->assertSame(1, $game->players[0]->energy);
     }
@@ -8292,7 +8301,7 @@ final class ModernCardTextTest extends GameTestCase
         $hand = count($game->players[0]->hand);
         $game->cast(0, $this->put(0, 'Bargainer Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame([GameObject::GRAVEYARD, $hand + 2], [$game->objects[$thopter]->zone, count($game->players[0]->hand)]);
     }
 
@@ -10486,9 +10495,8 @@ final class ModernCardTextTest extends GameTestCase
         $giant = $game->addCard(0, self::card('Hill Giant'), GameObject::GRAVEYARD);
         $hand = count($game->players[0]->hand);
         $game->cast(0, $this->put(0, 'Detective Lite', GameObject::HAND));
-        while ($game->stack !== [] || $game->pendingTriggers !== []) {
-            $this->resolve();
-        }
+        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame($hand + 1, count($game->players[0]->hand), 'Evidence collected: a card was drawn.');
         $this->assertSame(GameObject::EXILE, $this->zone($giant->id));
     }
@@ -10882,7 +10890,7 @@ final class ModernCardTextTest extends GameTestCase
         $thopter = $this->put(0, 'Ornithopter', GameObject::BATTLEFIELD);
         $game->cast(0, $this->put(0, 'Reflex Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame([GameObject::GRAVEYARD, $hand + 2], [$game->objects[$thopter]->zone, count($game->players[0]->hand)]);
 
         $this->lands(0, 'Forest', 2);
@@ -11246,7 +11254,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Mountain', 2);
         $game->cast(0, $this->put(0, 'Beholder Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertCount($before + 2 + 2, $game->permanents(0), 'Two lands, itself and a Treasure.');
 
         $thopter = $this->put(0, 'Ornithopter', GameObject::BATTLEFIELD);
@@ -11329,7 +11337,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Plains', 4);
         $game->cast(0, $this->put(0, 'Pay Smash Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($bird), 'Paid {2}: the artifact is destroyed.');
 
         $giant = $game->addCard(1, self::card('Hill Giant'), GameObject::BATTLEFIELD)->id;
@@ -11338,7 +11346,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $this->put(0, 'Sac Bolt Lite', GameObject::HAND));
         $this->resolve();
         $game->chooseTriggerTargets(0, ["o:{$giant}"]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($elves), 'The Elves are sacrificed.');
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($giant), 'Three damage to the Giant.');
     }
@@ -11361,7 +11369,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->addCard(0, self::card('Lightning Bolt'), GameObject::GRAVEYARD);
         $this->passUntil(Step::DeclareAttackers, 5);
         $game->declareAttackers(0, [$raider]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(4, $game->power($game->objects[$raider]), 'Foraged: +2/+0.');
         $this->assertSame([], $game->players[0]->graveyard, 'Three cards exiled.');
 
@@ -11370,7 +11378,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->passUntil(Step::DeclareAttackers, 7);
         $hand = count($game->players[0]->hand);
         $game->declareAttackers(0, [$scout]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertTrue($game->objects[$bird]->tapped, 'The Ornithopter is tapped.');
         $this->assertCount($hand + 1, $game->players[0]->hand, 'And a card drawn.');
     }
@@ -11408,26 +11416,27 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame(GameObject::GRAVEYARD, $saved->objects[$bears]->zone, 'Discarded after a restart: 2 damage.');
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($bears));
 
-        // Pay 2 life to draw, while 10 or more is left; mill two to draw.
+        // Pay 2 life to draw, while there is as much; mill two to draw.
         $this->lands(0, 'Swamp', 2);
         $hand = count($game->players[0]->hand);
         $game->cast(0, $this->put(0, 'Life Tap Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(18, $this->life(0));
         $this->assertCount($hand + 1, $game->players[0]->hand);
-        $game->players[0]->life = 11;
+        $game->players[0]->life = 1;
         $this->lands(0, 'Swamp', 2);
         $game->cast(0, $this->put(0, 'Life Tap Lite', GameObject::HAND));
         $this->resolve();
         $this->resolve();
-        $this->assertSame(11, $this->life(0), 'Not below 10.');
+        $this->assertNull($game->choiceAwaiting(), 'With 1 life there is nothing to ask.');
+        $this->assertSame(1, $this->life(0));
 
         $this->lands(0, 'Island', 2);
         $library = count($game->players[0]->library);
         $game->cast(0, $this->put(0, 'Mill Peek Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertCount($library - 3, $game->players[0]->library, 'Two milled and one drawn.');
     }
 
@@ -11442,9 +11451,11 @@ final class ModernCardTextTest extends GameTestCase
         $this->passUntil(Step::DeclareAttackers, 3);
         $hand = count($game->players[0]->hand);
         $game->declareAttackers(0, [$snack, $faerie]);
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame([], array_filter($game->permanents(0), fn (GameObject $o) => $o->name() === 'Food'), 'The Food is sacrificed.');
         $this->assertCount($hand + 1, $game->players[0]->hand);
+        $this->passUntil(Step::CombatDamage);
+        $this->resolveAndPay();
         $this->passUntil(Step::PostcombatMain);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($faerie), 'It sacrificed itself after dealing damage.');
         $this->assertCount($hand + 3, $game->players[0]->hand);
@@ -11477,14 +11488,14 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Plains', 2);
         $game->cast(0, $this->put(0, 'Grave Snack Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame([22, GameObject::EXILE], [$this->life(0), $this->zone($bolt)]);
 
         $this->lands(0, 'Island', 2);
         $hand = count($game->players[0]->hand);
         $game->cast(0, $this->put(0, 'Land Bounce Lite', GameObject::HAND));
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertCount($hand + 2, $game->players[0]->hand, 'A tapped land back to hand, and a card drawn.');
     }
 
@@ -11526,7 +11537,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Mountain', 1);
         $game->cast(0, $game->addCard(0, self::card('Lightning Bolt'), GameObject::HAND)->id, 0, ["o:{$cleric}"]);
         $this->resolve();
-        $this->resolve();
+        $this->resolveAndPay();
         $this->assertSame(GameObject::EXILE, $this->zone($cleric), 'Exiled from the graveyard.');
         $this->assertCount(1, array_filter($game->permanents(0), fn (GameObject $o) => $o->name() === 'Spirit Token'));
     }

@@ -44,6 +44,10 @@ trait Copies
             return array_replace($down, ['name' => '', 'text' => str_ends_with($down['text'], 'Ward {2}') ? 'Ward {2}' : '']);
         }
 
+        // Of a melded permanent, what the two are together (rule 712.4d).
+        if ($object->melded && ! $object->isCopying()) {
+            return $printed->melded->card;
+        }
         if ($token) {
             return $printed->card;
         }

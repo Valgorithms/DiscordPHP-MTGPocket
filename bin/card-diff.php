@@ -73,6 +73,10 @@ if (! is_file($cards) || filemtime($cards) < max(filemtime($source), filemtime(_
     $out = fopen($cards.'.new', 'w');
     foreach ($build as $name => $faces) {
         if (($faces[0]['legalities'] ?? []) !== []) {
+            // What a card melds into is listed under its own name.
+            if (($faces[0]['layout'] ?? '') === 'meld' && str_contains((string) $name, ' // ')) {
+                $faces[1] ??= $build[explode(' // ', (string) $name)[1]][0] ?? null;
+            }
             fwrite($out, json_encode([isset($faces[0]['legalities']['modern']), AtomicCards::card((string) $name, $faces)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)."\n");
         }
     }

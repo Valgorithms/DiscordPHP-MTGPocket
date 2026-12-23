@@ -99,7 +99,9 @@ final class PracticeBot
                 + (isset($choice['payer']) ? array_sum(array_column(array_filter($choice['then'], fn (array $effect) => $effect['type'] === 'damage'), 'amount')) : 0);
             // Nor do for nothing, any number of times, what could go on until it has lost.
             $again = array_column($choice['then'] ?? [], 'type') === ['repeat'] && ($choice['mana'] ?? '') === '' && ($choice['items'] ?? []) === [];
-            $accept = ! $again && $game->canPayOptional($seat, $choice['type']) && ! ($draws && $game->players[$seat]->library === []) && ($life === 0 || $game->players[$seat]->life > $life + 5);
+            // Nor give up more than a token or a small creature for something of its own.
+            $dear = ! isset($choice['payer']) && array_filter($game->wouldSacrifice($seat), fn (GameObject $o) => ! $o->definition()->isToken() && (! $game->isCreature($o) || $game->power($o) + $game->toughness($o) > 2)) !== [];
+            $accept = ! $again && ! $dear && $game->canPayOptional($seat, $choice['type']) && ! ($draws && $game->players[$seat]->library === []) && ($life === 0 || $game->players[$seat]->life > $life + 5);
             $game->chooseOptional($seat, $choice['type'], $choice['id'], $accept ? 'accept' : 'decline');
 
             return true;
