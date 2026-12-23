@@ -119,7 +119,7 @@ trait ManaSources
      * @param bool   $convoke   Untapped creatures can be tapped for {1} or one mana of their color (rule 702.51).
      * @param bool   $improvise Untapped artifacts can be tapped for {1} (rule 702.126).
      *
-     * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, ways: array<int, array>, limited: array<int, int>, riders: string[], mana: int[]}|null
+     * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, ways: array<int, array>, limited: array<int, int>, riders: string[], mana: int[], convoked: int[]}|null
      *         `ways` are those of {@see ManaText} its sources are used in, `limited` how much is taken from which limited
      *         mana in the pool, `riders` what the mana does to the spell, and `mana` what is tapped for mana.
      */
@@ -197,7 +197,7 @@ trait ManaSources
                 unset($plan['from']);
                 $plan['spent'] .= $from === '' ? '' : ":{$from}";
 
-                return $plan + ['life' => $total, 'ways' => $ways, 'riders' => $riders, 'mana' => $mana];
+                return $plan + ['life' => $total, 'ways' => $ways, 'riders' => $riders, 'mana' => $mana, 'convoked' => array_keys(array_filter($chosen, fn (array $way) => $way['convoke'] ?? false))];
             }
         }
 

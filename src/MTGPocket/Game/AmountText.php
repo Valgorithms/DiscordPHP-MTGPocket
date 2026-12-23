@@ -43,7 +43,7 @@ trait AmountText
     /** The number read in place of X: one that no card has. */
     private const int STAND_IN = 97;
 
-    private const array STATS = ['power' => 'power', 'toughness' => 'toughness', 'mana value' => 'mv'];
+    private const array STATS = ['power' => 'power', 'toughness' => 'toughness', 'mana value' => 'mv', 'mana cost' => 'cost'];
 
     /** Amounts with no parts. */
     private const array QUANTITIES = [
@@ -142,7 +142,7 @@ trait AmountText
             return ($of = self::quantity($m[2])) === null || str_contains($of, ' + ') ? null : ($m[1] === 'twice' ? 2 : 3)." * {$of}";
         }
         if (preg_match('/^(\w+) (plus|minus) (.+)$/', $text, $m) && is_int($n = self::amount($m[1]))) {
-            return ($of = self::quantity($m[3])) === null || str_contains($of, ' + ') ? null : $n.($m[2] === 'plus' ? ' + ' : ' - ').$of;
+            return ($of = $m[3] === 'X' ? 'x' : self::quantity($m[3])) === null || str_contains($of, ' + ') ? null : $n.($m[2] === 'plus' ? ' + ' : ' - ').$of;
         }
         if (str_contains($text, ' plus ')) {
             [$one, $other] = explode(' plus ', $text, 2);
@@ -152,6 +152,9 @@ trait AmountText
         }
         if (preg_match('/^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?$/', $text, $m)) {
             return 'devotion '.implode('', array_map(self::colorLetter(...), array_slice($m, 1)));
+        }
+        if (preg_match('/^the greatest number of (.+) a player controls$/', $text, $m)) {
+            return ($of = self::countOf("{$m[1]} you control")) === null || ! str_starts_with($of, 'board you ') ? null : 'mostly'.substr($of, 9);
         }
         if (preg_match('/^the (?:total )?number of (.+)$/', $text, $m)) {
             return self::numberOf($m[1]);
@@ -248,7 +251,7 @@ trait AmountText
         if (preg_match('/^card types? among (cards? exiled .+)$/', $text, $m)) {
             return ($among = self::exiledCards($m[1])) === null ? null : "cardtypes {$among}";
         }
-        if (preg_match('/^(?:different (power|toughness|mana value)s?|(colors?)) among (.+)$/', $text, $m) || preg_match('/^(?:differently named)()() (.+)$/', $text, $m)) {
+        if (preg_match('/^(?:different (power|toughness|mana value|mana cost)s?|(colors?)) among (.+)$/', $text, $m) || preg_match('/^(?:differently named)()() (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[3])) === null || ! preg_match('/^(?:board|grave|exile) /', $among) ? null
                 : 'various '.(self::STATS[$m[1]] ?? ($m[2] !== '' ? 'colors' : 'name'))." {$among}";
         }
@@ -294,6 +297,10 @@ trait AmountText
         // How many a player chose to pay; see CostText::chosenNumber().
         if (preg_match('/^CHOSENX( plus one)?$/', $text, $m)) {
             return isset($m[1]) ? '1 + x' : 'x';
+        }
+        // `for each creature it devoured`; see EnteringText.
+        if (preg_match('/^(.+) (?:it|CARDNAME) devoured$/', $text, $m)) {
+            return ($what = self::whatFits($m[1], false)) === null ? null : "devoured {{$what}}";
         }
         // `for each creature blocking it beyond the first`
         if (preg_match('/^(.+) beyond the first$/', $text, $m)) {

@@ -281,6 +281,9 @@ trait Quantities
         if ($count === 'curses') {
             return count(array_filter($this->permanents(), fn (GameObject $o) => $source->enchantedPlayer !== null && $o->enchantedPlayer === $source->enchantedPlayer && in_array('Curse', $o->definition()->subtypes, true)));
         }
+        if ($word === 'devoured') {
+            return $this->devouredBy($source, $rest);
+        }
         if ($count === 'chosen_number') {
             return (int) $source->chosen;
         }
@@ -359,6 +362,7 @@ trait Quantities
             // How many more you have than an opponent does.
             'leading' => count($this->among('board', 'you', $rest, $controller, $source, $which)) - count($this->among('board', 'opp', $rest, $controller, $source, $which)),
             'ahead' => count($this->among('board', 'opp', $rest, $controller, $source, $which)) - count($this->among('board', 'you', $rest, $controller, $source, $which)),
+            'mostly' => max(array_map(fn (string $who) => count($this->among('board', $who, $rest, $controller, $source, $which)), ['you', 'opp'])),
             'gained' => $player->gainedTurn === $this->turn ? $player->gained : 0,
             'kicked' => $source->kicks,
             'mutated' => count($source->mutations),
@@ -443,6 +447,7 @@ trait Quantities
 
         return match ($statistic) {
             'name' => array_map(fn (GameObject $o) => $o->name(), $objects),
+            'cost' => array_map(fn (GameObject $o) => (string) $o->definition()->cost, $objects),
             'colors' => array_merge([], ...array_map(fn (GameObject $o) => $o->definition()->colors, $objects)),
             'subtypes' => array_merge([], ...array_map(fn (GameObject $o) => $this->isCreature($o) ? self::creatureTypesOf($o) : $o->definition()->subtypes, $objects)),
             'size' => array_merge([], ...array_map(fn (GameObject $o) => [$this->power($o), $this->toughness($o)], $objects)),

@@ -26,7 +26,7 @@ namespace MTGPocket\Game;
 trait GroupText
 {
     /** What can be done to all of a group as it is to one target. */
-    private const string DONE_TO_ALL = 'put|tap|untap|remove|return|exile|destroy|transform';
+    private const string DONE_TO_ALL = 'put|tap|untap|remove|return|exile|destroy|transform|turn';
 
     /** The term for what the player that was chosen controls. */
     private const string AIMED = 'seat_is_AIMED';
@@ -86,7 +86,7 @@ trait GroupText
      */
     private static function doneToAll(string $sentence): ?array
     {
-        if (! preg_match('/^doing (?<does>(?:'.self::DONE_TO_ALL.')(?: [^."]+? (?:on|from))?) (?<how>all|each|an?|another|enchanted|equipped) (?<what>[^."]+?)(?<where> (?:to|on|onto|into) [^."]+)?$/i', $sentence, $m)) {
+        if (! preg_match('/^doing (?<does>(?:'.self::DONE_TO_ALL.')(?: [^."]+? (?:on|from))?) (?<how>all|each|an?|another|enchanted|equipped) (?<what>[^."]+?)(?<where> (?:to|on|onto|into) [^."]+| face (?:up|down))?$/i', $sentence, $m)) {
             return null;
         }
         if (($plain = self::effects(ucfirst(substr($sentence, 6)))) !== null) {

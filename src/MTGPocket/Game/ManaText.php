@@ -552,6 +552,7 @@ trait ManaText
             preg_match('/^(?:it|that creature) gains haste until end of turn$/', $does) === 1 => 'haste until end of turn',
             preg_match('/^(?:it|that creature) gains haste$/', $does) === 1 => 'haste',
             preg_match('/^(?:it|that creature) enters with an additional \+1\/\+1 counter on it$/', $does) === 1 => 'counter',
+            $does === 'it gains riot' => 'riot',
             preg_match('/^copy (?:that spell|it) and you may choose new targets for the copy$/', $does) === 1 => 'copied',
             default => null,
         };

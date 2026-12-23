@@ -54,7 +54,8 @@ trait OwnChoices
     {
         $zone = $effect['zone'] ?? GameObject::BATTLEFIELD;
         $all = match ($zone) {
-            GameObject::HAND => array_map(fn (int $id) => $this->objects[$id], $this->players[$seat]->hand),
+            // Not what is entering from there.
+            GameObject::HAND => array_map(fn (int $id) => $this->objects[$id], array_values(array_diff($this->players[$seat]->hand, array_column($this->pendingEntries, 'object')))),
             GameObject::GRAVEYARD => array_map(fn (int $id) => $this->objects[$id], $this->players[$seat]->graveyard),
             default => $this->permanents($seat),
         };
@@ -311,12 +312,21 @@ trait OwnChoices
                 $this->log("{$name($o)} puts {$does['counters']} -1/-1 on {$o->name()} (blight).");
                 $this->putCounters($o, '-1/-1', $does['counters']);
             },
+            'reveal' => function (GameObject $o) use ($name): void {
+                $this->log("{$name($o)} reveals {$o->name()}.");
+                $this->happens('revealed', $o->owner, $o);
+            },
+            'devour' => function (GameObject $o) use ($name): void {
+                $this->log("{$name($o)} has {$o->name()} devoured.");
+                $this->pendingEntries[0]['entryState']['devoured'][] = $o->id;
+                $this->sacrifice($o);
+            },
             default => function (GameObject $o) use ($name): void {
                 $this->log("{$name($o)} sacrifices {$o->name()}.");
                 $this->sacrifice($o);
             },
         };
-        if (in_array($does['do'], ['sacrifice', 'destroy'], true)) {
+        if (in_array($does['do'], ['sacrifice', 'destroy', 'devour'], true)) {
             $this->withDeathObservers($chosen, $act);
         } elseif ($does['do'] === 'discard') {
             // All that one player discards is discarded at once.
@@ -337,7 +347,7 @@ trait OwnChoices
         $resume = $choice['resume'] ?? null;
         $does = $choice['does'] ?? ['do' => 'sacrifice'];
         if ($version < 5 || $this->stage !== self::PLAYING || ! is_array($group) || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id'] ||
-            ! is_array($does) || ! in_array($does['do'] ?? null, ['sacrifice', 'destroy', 'exile', 'hand', 'battlefield', 'tap', 'untap', 'top', 'bottom', 'library', 'blight', 'discard'], true) || $does['do'] === 'blight' && (! is_int($does['counters'] ?? null) || $does['counters'] < 1) ||
+            ! is_array($does) || ! in_array($does['do'] ?? null, ['reveal', 'sacrifice', 'devour', 'destroy', 'exile', 'hand', 'battlefield', 'tap', 'untap', 'top', 'bottom', 'library', 'blight', 'discard'], true) || $does['do'] === 'blight' && (! is_int($does['counters'] ?? null) || $does['counters'] < 1) ||
             ! in_array($does['zone'] ?? null, in_array($does['do'], ['battlefield', 'top', 'bottom', 'library'], true) ? [GameObject::HAND, GameObject::GRAVEYARD] : [null, GameObject::HAND, GameObject::GRAVEYARD], true) ||
             ! is_int($choice['count'] ?? null) || $choice['count'] < 1 ||
             ! array_key_exists('selected', $group) || $group['selected'] !== null || ($choice['seat'] ?? null) !== ($group['seat'] ?? null) ||

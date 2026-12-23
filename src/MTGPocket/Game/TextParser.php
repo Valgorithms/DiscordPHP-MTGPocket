@@ -56,6 +56,7 @@ final class TextParser
     use XText;
     use BecomeText;
     use ChoiceText;
+    use EnteringText;
     use EventText;
     use FightText;
     use ConditionText;
@@ -481,7 +482,7 @@ final class TextParser
             'keywords' => [], 'mana' => null, 'entersTapped' => false, 'counters' => 0, 'effects' => [], 'modes' => [], 'choose' => null,
             'aura' => null, 'equipment' => null, 'triggered' => [], 'activated' => [], 'wardInstances' => [], 'wardLegacyClauses' => [], 'targetingTaxes' => [],
             'ward' => null, 'kicker' => null, 'kickerCounters' => 0, 'entwine' => null, 'flashback' => null, 'cycling' => null, 'cyclingFinds' => null, 'unearth' => null, 'bestow' => null, 'chooses' => null, 'stationBands' => [], 'maxSpeed' => null, 'countsAs' => null, 'yourTurnKeywords' => [], 'otherCounters' => [], 'costReductions' => [], 'altCosts' => [], 'morph' => null, 'levels' => [],
-            'entersAs' => null, 'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null, 'costItems' => [], 'abilityCosts' => [],
+            'entersAs' => null, 'asEnters' => [], 'minusCounters' => 0, 'tappedUnless' => null, 'anthem' => [], 'additionalCost' => null, 'costItems' => [], 'abilityCosts' => [],
             'unsupported' => [],
         ];
         $spell = ! $card->isPermanentCard();
@@ -721,10 +722,6 @@ final class TextParser
                 'Fuse' => 'fuse', 'Fuse.' => 'fuse',
                 // Converge: counters for each color spent, as sunburst does for a creature.
                 'Converge — CARDNAME enters with a +1/+1 counter on it for each color of mana spent to cast it.' => 'sunburst',
-                'CARDNAME escapes with a +1/+1 counter on it.' => 'escapes with 1',
-                'CARDNAME escapes with two +1/+1 counters on it.' => 'escapes with 2',
-                'CARDNAME escapes with three +1/+1 counters on it.' => 'escapes with 3',
-                'CARDNAME escapes with four +1/+1 counters on it.' => 'escapes with 4',
                 // Read by Game::canBlock().
                 "Creatures with power less than CARDNAME's power can't block it." => "can't be blocked by lesser power",
                 "CARDNAME can't block creatures with flying." => "can't block flying",
@@ -758,6 +755,11 @@ final class TextParser
                 // Read by Game::copyOnStack().
                 "CARDNAME can't be copied." => "can't be copied",
             ];
+            if (! $spell && preg_match('/^CARDNAME escapes with (\w+) \+1\/\+1 counters? on it\.$/', $line, $m) && is_int($n = self::amount($m[1]))) {
+                $result['keywords'][] = "escapes with {$n}";
+
+                continue;
+            }
             if (! $spell && preg_match('/^CARDNAME can be attached only to an? (.+)\.$/', $line, $m) && ($host = ObjectText::read($m[1])) !== null && $host['rest'] === '' && $host['creatures']) {
                 $result['keywords'][] = "attached only to {{$host['selector']}}";
 
@@ -1067,7 +1069,7 @@ final class TextParser
                 continue;
             }
             if (! $spell) {
-                if (! self::lastingThere($line, $result, $card) && ! self::conditional($line, $result, $card) && ! self::counting($line, $result)) {
+                if (! self::lastingThere($line, $result, $card) && ! self::conditional($line, $result, $card) && ! self::counting($line, $result) && ! self::entersAsSaid($line, $result)) {
                     $result['unsupported'][] = $line;
                 }
 
@@ -1437,6 +1439,7 @@ final class TextParser
         $text = (string) preg_replace_callback('/^CARDNAME and ((?:enchanted|equipped) creature) each get ((?!.* and )[^.\n"]+\.)$/m', fn (array $m) => "CARDNAME gets {$m[2]}\n".ucfirst($m[1])." gets {$m[2]}", $text);
         // `Whenever CARDNAME transforms into CARDNAME, it deals 2 damage to target opponent and 2 damage to target creature that player controls.`
         $text = (string) preg_replace('/^((?:When|Whenever) CARDNAME [^,.:"\n]+, |[^:"\n]*\bCARDNAME\b[^:"\n]*: )it (?=deals \w+ damage to target [^."\n]+ that player controls\.)/mi', '$1CARDNAME ', $text);
+        $text = self::entersInWords($text);
         // `CARDNAME enters tapped with two +1/+1 counters on it.`
         $text = (string) preg_replace('/^(CARDNAME enters) tapped (?:and )?(with [^.\n]+\.)$/m', "$1 tapped.\n$1 $2", $text);
         // `put X counters on CARDNAME, where X is …. If X is 4 or more, …`: what X was said to be.
@@ -2051,16 +2054,14 @@ final class TextParser
                 $found['counters'] = (int) $found['counters'] + (int) $m[1];
                 $found['keywords'][] = 'graft';
                 $found['triggered'][] = ['text' => $part, 'event' => 'graft', 'effects' => [['type' => 'graft', 'self' => true]]];
-            } elseif (preg_match('/^devour (\d+)$/i', $part, $m) && ! $spell) {
-                // Devour (rule 702.82): see Game::putOntoBattlefield().
-                $found['keywords'][] = "devour {$m[1]}";
-            } elseif ($word === 'unleash' && ! $spell) {
-                // Unleash (rule 702.98): always with the counter, so it can't block.
-                $found['counters'] = (int) $found['counters'] + 1;
-                $found['keywords'][] = 'unleash';
-            } elseif ($word === 'riot' && ! $spell) {
-                // Riot (rule 702.136): always the counter, not haste.
-                $found['counters'] = (int) $found['counters'] + 1;
+            } elseif (! $spell && ($does = self::devours($part)) !== null) {
+                // Devour (rule 702.82): see EnteringText.
+                $found['keywords'][] = strtolower($part);
+                array_push($found['asEnters'], ...$does);
+            } elseif (in_array($word, ['unleash', 'riot'], true) && ! $spell) {
+                // Unleash (rule 702.98) and riot (rule 702.136): its controller chooses; see Entering.
+                $found['asEnters'][] = ['type' => $word];
+                $found['keywords'][] = $word;
             } elseif (preg_match('/^fading (\d+)$/i', $part, $m) && ! $spell) {
                 // Fading (rule 702.32): sacrifice only when an upkeep cannot remove a fade counter.
                 $found['keywords'][] = "fading {$m[1]}";
@@ -2434,6 +2435,10 @@ final class TextParser
 
             return true;
         }
+        // `As CARDNAME enters, mill four cards.`: done before it is there; see Entering.
+        if (self::asItEnters($line, $result)) {
+            return true;
+        }
         if (preg_match('/^CARDNAME enters(?: the battlefield)? tapped unless a player has (\d+) or less life\.?$/', $line, $match)) {
             $result['tappedUnless'] = ['player_life' => (int) $match[1]];
 
@@ -2484,7 +2489,7 @@ final class TextParser
             return true;
         }
         // `CARDNAME enters with a +1/+1 counter on it for each other creature you control.`: counted as it enters; see Game::perCount().
-        if (preg_match('/^CARDNAME enters(?: the battlefield)? with an? \+1\/\+1 counter on it for each (?:(other creature|creature|artifact|land|enchantment|[A-Z][a-z]+) you control|(creature |artifact |land |instant |sorcery )?(card) in your (graveyard|hand)|(opponent) you have|(creature that died this turn))\.?$/', $line, $match)
+        if ($result['counters'] === 0 && preg_match('/^CARDNAME enters(?: the battlefield)? with an? \+1\/\+1 counter on it for each (?:(other creature|creature|artifact|land|enchantment|[A-Z][a-z]+) you control|(creature |artifact |land |instant |sorcery )?(card) in your (graveyard|hand)|(opponent) you have|(creature that died this turn))\.?$/', $line, $match)
             && ($per = ($match[6] ?? '') !== '' ? 'died' : self::per([null, null, $match[1], $match[2] ?? '', $match[3] ?? '', $match[4] ?? '', $match[5] ?? ''])) !== null) {
             $result['counters'] = "per:{$per}";
 
@@ -4237,7 +4242,7 @@ final class TextParser
             return $pile;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\bexile (?!target|all ).+ from a graveyard$|\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
