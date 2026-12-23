@@ -794,6 +794,13 @@ final class TextParser
 
                 continue;
             }
+            // `Delirium — CARDNAME has cascade as long as …`: see Game::cascade().
+            if (preg_match('/^(?:'.self::ABILITY_WORDS.' — )?CARDNAME has cascade as long as (.+)\.$/u', $line, $m) && ($if = self::condition($m[1])) !== null) {
+                $result['keywords'][] = "cascade if {$if}";
+                $result['triggered'][] = ['text' => 'Cascade', 'event' => 'cascade', 'effects' => [['type' => 'cascade']]];
+
+                continue;
+            }
             if (($certain = self::uncountered($line)) !== null && (! $spell || str_contains($certain, ' own '))) {
                 $result['keywords'][] = $certain;
 
@@ -3443,6 +3450,16 @@ final class TextParser
         // `{8}: Return CARDNAME from your graveyard to the battlefield tapped with a finality counter on it.`
         if (($there = self::worksThere($line, $result, 'activated')) !== null) {
             return $there;
+        }
+        // `{3}{B/G}: Put CARDNAME from exile onto the battlefield tapped.`: as from a graveyard, where that is.
+        if (preg_match('/^(?<cost>[^:"]+: )Put CARDNAME from (?<zone>your hand|exile) onto the battlefield(?<how>(?: tapped(?: and attacking)?)?\. ?[^"]*)$/', $line, $m)) {
+            $read = ['activated' => []] + $result;
+            if (! self::activated("{$m['cost']}Return CARDNAME from your graveyard to the battlefield{$m['how']}", $read) || count($read['activated']) !== 1) {
+                return false;
+            }
+            $result['activated'][] = ['text' => $line] + ($m['zone'] === 'exile' ? ['exiled' => true] : ['hand' => true, 'entersFrom' => true]) + array_diff_key($read['activated'][0], ['graveyard' => true]);
+
+            return true;
         }
         // Exhaust (rule 702.177): `Exhaust — {cost}: …` activates only once.
         [$ever, $exhaust] = [false, false];

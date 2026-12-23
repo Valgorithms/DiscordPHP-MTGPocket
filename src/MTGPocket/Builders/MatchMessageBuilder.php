@@ -458,8 +458,10 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 default => OptionalChoices::has($game->decision($seat)) ? OptionalChoices::text($game->choiceAwaiting(), 'status')
                     : ($game->stack === [] ? 'act or pass' : 'respond or pass'),
             };
-            $lines[] = "<@{$player->id}> to {$what}";
-            $ids[] = $player->id;
+            // Whoever controls that player this turn; see Steering.
+            $by = $game->players[$game->decidesFor($seat)];
+            $lines[] = "<@{$by->id}> to {$what}".($by === $player ? '' : " for {$player->name}");
+            $ids[] = $by->id;
         }
 
         return ['text' => '⏳ Waiting on '.implode(' and ', $lines).'.', 'ids' => $ids];
@@ -640,13 +642,16 @@ class MatchMessageBuilder extends PocketMessageBuilder
     {
         $message = static::panel();
         $game = $match->game;
-        $seat = $game?->seatOf($playerId);
+        $seat = $game?->seatPlayedBy($playerId);
         if ($game === null || $seat === null) {
             return $message->addComponent(Container::new()->addComponent(TextDisplay::new('You are not playing in this game.')));
         }
 
         $player = $game->players[$seat];
-        $decision = $game->decision($seat);
+        $by = $game->players[$game->decidesFor($seat)];
+        $steers = $player->id !== $playerId;
+        // Whoever is controlled this turn sees their cards, and decides nothing.
+        $decision = $by->id === $playerId ? $game->decision($seat) : null;
         $choice = $match->choice($playerId);
         if ($decision === 'sacrifice' && ($choice['sacrifice']['id'] ?? null) !== $game->choiceAwaiting()['id']) {
             $choice['sacrifice'] = ['id' => $game->choiceAwaiting()['id'], 'page' => 0, 'selected' => []];
@@ -659,7 +664,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         $sources = count($game->manaSources($seat));
         $container->addComponent(TextDisplay::new(sprintf(
-            "### 🃏 Your hand (%d)\n-# ❤️ %d · %s%s",
+            "### 🃏 %s hand (%d)\n-# ❤️ %d · %s%s",
+            $steers ? "{$player->name}'s" : 'Your',
             count($player->hand),
             $player->life,
             Text::plural($sources, 'untapped mana source'),
@@ -699,7 +705,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
             }
         }
         $container->addComponent(TextDisplay::new($hand === [] ? '*Your hand is empty.*' : Text::clip(implode("\n", $hand), 2500)));
-        $prompt = self::prompt($game, $seat, $decision, $choice);
+        $prompt = match (true) {
+            $by->id !== $playerId => "🎭 **{$by->name}** makes your decisions now.",
+            $steers => "🎭 You make **{$player->name}**'s decisions now.\n".self::prompt($game, $seat, $decision, $choice),
+            default => self::prompt($game, $seat, $decision, $choice),
+        };
         if ($match->isTutorial() && ($tip = Tutorial::tip($game, $seat, $decision, $choice)) !== null) {
             $prompt .= "\n-# 💡 {$tip}";
         }
@@ -1018,14 +1028,14 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 }
                 $message->addComponent(ActionRow::new()
                     ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('pass'))->setLabel($game->stack === [] ? 'Pass priority' : 'Let it resolve'))
-                    ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('auto'))->setLabel(($game->autoPass[$seat] ?? true) ? 'Auto-pass: on' : 'Auto-pass: off'))
+                    ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('auto'))->setLabel(($game->autoPass[$game->seatOf($playerId)] ?? true) ? 'Auto-pass: on' : 'Auto-pass: off'))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('panel'))->setLabel('Refresh')));
                 break;
 
             default:
                 $message->addComponent(ActionRow::new()
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('panel'))->setLabel('Refresh'))
-                    ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('auto'))->setLabel(($game->autoPass[$seat] ?? true) ? 'Auto-pass: on' : 'Auto-pass: off')));
+                    ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('auto'))->setLabel(($game->autoPass[$game->seatOf($playerId)] ?? true) ? 'Auto-pass: on' : 'Auto-pass: off')));
         }
 
         return $message;

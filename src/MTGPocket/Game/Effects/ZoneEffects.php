@@ -63,6 +63,8 @@ trait ZoneEffects
         if (isset($fx->effect['all'])) {
             $doomed = $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source);
             if ($fx->effect['type'] === 'destroy') {
+                // All at once: what one of them makes indestructible stays, also if that one goes first.
+                $doomed = array_values(array_filter($doomed, fn (GameObject $object) => ! $this->hasKeyword($object, 'indestructible')));
                 $this->withDeathObservers($doomed, fn (GameObject $object) => $this->destroy($object, ! ($fx->effect['noRegen'] ?? false)));
             } elseif (! ($fx->effect['until'] ?? false) || $fx->self?->zone === GameObject::BATTLEFIELD) {
                 foreach ($doomed as $object) {

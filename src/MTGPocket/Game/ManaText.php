@@ -541,6 +541,9 @@ trait ManaText
 
             return $kind === null ? null : [rtrim("cast {$n[2]} {$kind}")];
         }
+        if (preg_match('/^(?:a spell|spells) from anywhere other than your hand$/', $what)) {
+            return ['cast elsewhere'];
+        }
         if (($kind = self::manaKind((string) preg_replace('/^an? /', '', $what))) !== null) {
             return ["cast {$kind}"];
         }

@@ -270,6 +270,8 @@ trait BecomeText
                 if (isset($m[1])) {
                     $found['change']['loses'] = true;
                 }
+            } elseif (preg_match('/^loses? all land types and abilities$/', $clause)) {
+                $found['change'] += ['landTypes' => false, 'loses' => true];
             } elseif (preg_match('/^loses? all creature types$/', $clause)) {
                 $found['change']['creatureTypes'] = false;
             } elseif (preg_match('/^(loses?|can\'t have or gain) ((?:[a-z ]+(?:,? and |, )?)+)$/', $clause, $m)) {
@@ -421,6 +423,10 @@ trait BecomeText
             return true;
         }
         $text = (string) preg_replace('/^(?:an?|the) /', '', $text);
+        // `a legendary creature named Mileva, the Stalwart`: a comma in it is a `_` by now, see WordingText.
+        if (preg_match('/^(.+?) named ([A-Z][\w\'-]*(?:_[\w \'-]+)?)$/u', $text, $m)) {
+            [$text, $change['name']] = [$m[1], str_replace('_', ', ', $m[2])];
+        }
         // `a legendary 4/4 red Dragon creature`: its size is said after that.
         $text = (string) preg_replace('/^(legendary) (\w+\/\w+) /', '$2 $1 ', $text);
         if (preg_match('/^(\w+)\/(\w+) (.+)$/', $text, $m)) {

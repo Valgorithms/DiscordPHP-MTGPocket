@@ -343,6 +343,8 @@ trait OwnChoices
             },
         };
         if (in_array($does['do'], ['sacrifice', 'destroy', 'devour'], true)) {
+            // All at once: what one of them makes indestructible stays, also if that one goes first.
+            $chosen = $does['do'] === 'destroy' ? array_filter($chosen, fn (GameObject $o) => ! $this->hasKeyword($o, 'indestructible')) : $chosen;
             $this->withDeathObservers($chosen, $act);
         } elseif ($does['do'] === 'discard') {
             // All that one player discards is discarded at once.

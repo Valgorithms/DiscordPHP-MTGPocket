@@ -96,6 +96,47 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame('Prodigal Pyromancer', $match->game->objects[$needle]->chosen);
     }
 
+    /** `You control target player during that player's next turn.`: one player has the panel of the other's turn, who can only concede. */
+    public function testATurnThatTheOtherPlayerDecides(): void
+    {
+        $match = $this->startMatch();
+        $panel = new PanelActions($this->pocket->matches);
+        $ids = [self::ALICE, self::BOB];
+        $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        $active = $match->game->active;
+        [$master, $puppet] = [$ids[$active], $ids[1 - $active]];
+        $names = [self::ALICE => 'Alice', self::BOB => 'Bob'];
+        $match = $this->modifyGame($match, function (Game $game) use ($active, &$fears, &$land): void {
+            $fears = $game->addCard($active, ['uuid' => 'fears', 'name' => 'Worst Fears', 'type' => 'Sorcery', 'manaCost' => '{0}', 'text' => "You control target player during that player's next turn. Exile Worst Fears."], GameObject::HAND)->id;
+            $land = $game->addCard(1 - $active, ['uuid' => 'isle', 'name' => 'Lone Isle', 'type' => 'Land', 'text' => '{T}: Add {U}.'], GameObject::HAND)->id;
+        });
+        $panel->run($match->id, $master, 'play', [], [(string) $fears]);
+        [$match] = $panel->run($match->id, $master, 'tgt', [], ['p:'.(1 - $active)]);
+        for ($i = 0; $i < 60 && ! ($match->game->active !== $active && $match->game->decision(1 - $active) === 'priority' && $match->game->step === Step::PrecombatMain); $i++) {
+            $match = $this->modifyGame($match, function (Game $game): void {
+                match ($game->decision($seat = $game->waitingOn()[0])) {
+                    'attack' => $game->declareAttackers($seat, []),
+                    'discard' => $game->discard($seat, array_slice($game->players[$seat]->hand, 0, $game->discardCount())),
+                    default => $game->pass($seat),
+                };
+            });
+        }
+        $this->assertSame(1 - $active, $match->game->active);
+        $json = fn (string $player): string => (string) json_encode(MatchMessageBuilder::actions($match, $player), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->assertSame([$master], MatchMessageBuilder::waiting($match)['ids']);
+        $this->assertStringContainsString("You make **{$names[$puppet]}**'s decisions now.", $json($master));
+        $this->assertStringContainsString("{$names[$puppet]}'s hand", $json($master));
+        $this->assertStringContainsString('Lone Isle', $json($master));
+        $this->assertStringContainsString("**{$names[$master]}** makes your decisions now.", $json($puppet));
+        $this->assertStringNotContainsString('Pass priority', $json($puppet));
+        $this->assertException(fn () => $panel->run($match->id, $puppet, 'play', [], [(string) $land]), "{$names[$master]} makes your decisions now.");
+        [$match] = $panel->run($match->id, $master, 'play', [], [(string) $land]);
+        $this->assertSame([GameObject::BATTLEFIELD, 1 - $active], [$match->game->objects[$land]->zone, $match->game->objects[$land]->controller]);
+        $match = $this->pocket->matches->leave($puppet);
+        $this->assertSame([Game::OVER, $active], [$match->game->stage, $match->game->winner]);
+    }
+
     /** A creature type is picked from those offered, or typed; a color has a name. */
     public function testChoosingATypeAndAColorInThePanel(): void
     {
