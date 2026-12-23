@@ -220,7 +220,8 @@ trait TokenEffects
     {
         // `For each token you control, create a token that's a copy of it.`
         $all = isset($fx->effect['of'])
-            ? array_filter($this->permanents(), fn (GameObject $o) => $this->selects($o, Selector::described($fx->effect['of']), $fx->controller, $fx->source)) : array_filter([$this->copied($fx->effect, $fx)]);
+            ? (str_starts_with($fx->effect['of'], 'exile ') ? $this->exiledCards(substr($fx->effect['of'], 6), $fx->source, $fx->controller, $fx->sourceIncarnation)
+                : $this->selected(Selector::group($fx->effect['of']), $fx->controller, $fx->source)) : $this->oneCopied($fx->effect, $fx);
         foreach ($all as $of) {
             // An unmerged transforming copy keeps both faces and enters on the same face.
             $transformed = ! $of->faceDown && $of->mutations === [] && $of->transformed && ($of->printed()->card['layout'] ?? null) === 'transform';
@@ -243,16 +244,31 @@ trait TokenEffects
     /** `become_copy` */
     private function effectBecomeCopy(EffectContext $fx): void
     {
-        $of = $this->copied($fx->effect, $fx);
+        $of = $this->oneCopied($fx->effect, $fx)[0] ?? null;
         if ($of === null) {
             return;
         }
+        $until = $fx->effect['until'] ?? null;
         $card = self::exceptedCard($this->copiableCard($of), $fx->effect['except'] ?? [], $fx->source);
-        $who = isset($fx->effect['who'])
-            ? array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $of->id && $this->selects($o, Selector::described($fx->effect['who']), $fx->controller, $of)) : array_filter([isset($fx->effect['with']) ? $this->targetObject((string) $fx->effect['with']) : $fx->self]);
-        foreach ($who as $object) {
-            $this->log("{$object->name()} becomes a copy of {$of->name()}".(isset($fx->effect['until']) ? ' until end of turn' : '').'.');
-            $object->becomeCopy($card, isset($fx->effect['until']));
+        $who = match ($fx->effect['who'] ?? '') {
+            '' => [isset($fx->effect['with']) ? $this->targetObject((string) $fx->effect['with']) : $fx->self],
+            'that' => [$fx->affected],
+            'host' => [$this->objects[$fx->source->attachedTo ?? -1] ?? null],
+            default => array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $of->id && (! isset($fx->effect['but']) || $o->id !== $fx->source->id)
+                && $this->selects($o, Selector::described($fx->effect['who']), $fx->controller, $of)),
+        };
+        foreach (array_filter($who) as $object) {
+            $lasts = $until === null || $until === 'end' ? $until === 'end' : [
+                'until' => $until, 'seat' => $fx->controller, 'by' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation,
+            ];
+            // It never begins when what it waits for is over already (rule 611.2b).
+            if (is_array($lasts) && ! $this->stillLasts($object, ['lasts' => $lasts])) {
+                continue;
+            }
+            $this->log("{$object->name()} becomes a copy of {$of->name()}".match ($until) {
+                null => '', 'end' => ' until end of turn', 'next turn' => " until {$this->players[$fx->controller]->name}'s next turn", default => ' for now',
+            }.'.');
+            $object->becomeCopy($card, $lasts);
         }
         $this->giveAbilities();
     }

@@ -106,7 +106,7 @@ trait EventText
             // The first may leave out how it ends (`CARDNAME or equipped creature attacks`, `you cast or copy a spell`), the second how it starts (`CARDNAME enters or attacks`).
             // `another creature or artifact you control enters` is one event: an artifact creature is both.
             $lefts = [$left];
-            for ($words = preg_match('/^Whenever (?:CARDNAME|(?:equipped|enchanted) creature)$| (?:cast|create|gain|sacrifice|deals|attacks?|blocks?)$/', $left) ? explode(' ', $right) : []; count($words) > 1;) {
+            for ($words = preg_match('/^Whenever (?:CARDNAME|(?:equipped|enchanted) creature)$| (?:casts?|create|gain|sacrifice|deals|attacks?|blocks?)$/', $left) ? explode(' ', $right) : []; count($words) > 1;) {
                 array_shift($words);
                 $lefts[] = $left.' '.implode(' ', $words);
             }

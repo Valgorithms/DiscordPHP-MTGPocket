@@ -1122,7 +1122,9 @@ final class Game
             $object->damage = 0;
             $object->deathtouched = false;
             $object->damagedBy = [];
-            $object->endCopy();
+            if ($object->copiesUntil() === true) {
+                $object->endCopy();
+            }
             $object->shields = 0;
         }
         $this->endEffects('turn');
@@ -2834,6 +2836,7 @@ final class Game
             'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? [])]))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
+        $this->copiedByMana($committed);
         if ($options['alt'] === 'warp') {
             $this->warpedTurn = $this->turn;
         }
@@ -4382,6 +4385,7 @@ final class Game
         $source = $this->objects[$item['object']];
         $this->spentOnThis = (string) ($item['spent'] ?? '');
         $this->doer = $item['controller'];
+        $this->resolving = $item;
         [$this->exiler, $this->exiledBefore, $this->happenedToPay] = [[$source->id, $item['incarnation']], $item['exiled'] ?? [], $item['paid'] ?? []];
         $permanent = $self === null ? null : $this->objects[$self[0]];
         if ($permanent !== null && ($permanent->zone !== GameObject::BATTLEFIELD || $permanent->incarnation !== $self[1])) {
@@ -6716,6 +6720,9 @@ final class Game
         if (self::leavesX($cost)) {
             if ($x === null && $this->abilityXs($seat, $id, $index, 1) === []) {
                 return "There is no X you can choose for {$card->name}'s ability.";
+            }
+            if ($x !== null && ($only = $this->onlyX($seat, $id, $index)) !== null && $x !== $only) {
+                return "X is {$only} for {$card->name}'s ability.";
             }
             $cost = $x === null ? ['items' => []] + (($cost['loyalty'] ?? null) === '-X' ? ['loyalty' => 0] : []) + $cost : self::costWithX($cost, $x);
         }
@@ -9246,7 +9253,7 @@ final class Game
         $card = $object->printed();
         $faceDown = $faceDown || isset($entryState['down']);
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -9285,7 +9292,7 @@ final class Game
             $this->keepLinked($object, $before);
         }
         if ($copy !== []) {
-            $object->becomeCopy($copy);
+            $object->becomeCopy($copy, $entryState['copyEnds'] ?? false);
         }
         [$object->spent, $object->kicks, $object->castX] = [$spent, $kicks, $x];
         $object->chosen = $entryState['chosen'] ?? null;
@@ -9675,6 +9682,12 @@ final class Game
             $object = $this->objects[$entry['object']];
             $card = $object->printed();
             // Clone: what it enters as a copy of, and what an Aura it becomes enchants; the rest is asked of what it is then.
+            if (! $entry['faceDown'] && ! isset($entry['entryState']['copy']) && ($of = $this->mustEnterAs($card, $entry['controller'])) !== null) {
+                $this->pendingEntries[0]['entryState']['copy'] = $this->copiableCard($of);
+                $this->log("{$object->name()} enters as a copy of {$of->name()}.");
+
+                continue;
+            }
             if (! $entry['faceDown'] && $card->entersAs !== null) {
                 if (! isset($entry['entryState']['copy'])) {
                     if (($cards = $this->mayEnterAs($card->entersAs, $entry['controller'], $object)) !== []) {

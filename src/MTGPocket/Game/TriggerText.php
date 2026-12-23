@@ -598,6 +598,9 @@ trait TriggerText
     /** `create a token that's a copy of that creature`, `have CARDNAME become a copy of it`: what the event was about; see CopyText::copySource(). */
     private static function copyingThatOne(string $event, string $text): string
     {
+        // `for as long as CARDNAME remains attached to it, that creature becomes a copy of …`
+        $text = preg_match(self::ABOUT_ONE, $event) ? (string) preg_replace('/\bthat (?:creature|permanent|artifact|land)(?= becomes? a copy of )/i', 'THATONE', $text, 1) : $text;
+
         return preg_match(self::ABOUT_ONE, $event) && ! preg_match('/\btarget\b.*(?:a copy|copies) of (?:it|that) /', $text) ? (string) preg_replace('/\b(a copy|copies) of (?:it|that [a-z]+)(?=[., ]|$)/', '$1 of THATONE', $text, 1) : $text;
     }
 

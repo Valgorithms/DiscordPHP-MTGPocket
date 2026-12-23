@@ -205,15 +205,21 @@ trait Changes
         }
         foreach ($this->phasedToo() as $id) {
             $object = $this->objects[$id];
-            if ($object->untilEndOfTurn === []) {
+            $copies = $object->copiesUntil();
+            if ($object->untilEndOfTurn === [] && ! is_array($copies)) {
                 continue;
             }
-            $object->untilEndOfTurn = array_values(array_filter($object->untilEndOfTurn, fn (array $effect) => match ($ends) {
+            $lasts = fn (array $effect): bool => match ($ends) {
                 'turn' => isset($effect['lasts']) && $effect['lasts']['until'] !== 'combat',
                 'combat' => ($effect['lasts']['until'] ?? '') !== 'combat',
                 'next turn' => ($effect['lasts']['until'] ?? '') !== 'next turn' || $effect['lasts']['seat'] !== $this->active,
                 default => $this->stillLasts($object, $effect),
-            }));
+            };
+            $object->untilEndOfTurn = array_values(array_filter($object->untilEndOfTurn, $lasts));
+            // `CARDNAME becomes a copy of target creature until your next turn.`
+            if (is_array($copies) && ! $lasts(['lasts' => $copies])) {
+                $object->endCopy();
+            }
         }
     }
 

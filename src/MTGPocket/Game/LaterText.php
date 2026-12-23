@@ -95,9 +95,11 @@ trait LaterText
         // `Copy the next instant or sorcery spell you cast this turn when you cast it.`
         $sentence = (string) preg_replace('/^copy the next ([^.]*?(?:spell|ability)(?: with [^.]+?)?) you (cast|activate) this turn when you \2 it$/i', 'When you next $2 a $1 this turn, copy that spell', $sentence);
         $sentence = (string) preg_replace('/^(When you next \w+ )a (?=[aeiou])/', '$1an ', $sentence);
+        // `If you attacked this turn, when you next cast an instant or sorcery spell this turn, copy that spell an additional time.`: once more, whatever else does.
+        $sentence = (string) preg_replace('/^(when you next cast .+?, copy that spell) an additional time$/i', '$1', $sentence);
         // `When you next cast an instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.`: all of that is what the ability does.
         $after = implode('. ', array_slice($sentences, $at + 1));
-        if ($after !== '' && preg_match('/^(?:Until end of turn, )?when/i', $sentence) && preg_match('/\b(?:it|its|that|those|them|the copy)\b/i', $after)
+        if ($after !== '' && preg_match('/^(?:Until end of turn, )?when/i', $sentence) && preg_match('/\b(?:it|its|that|those|them|the cop(?:y|ies))\b/i', $after)
             && ($later = self::waitingAbility("{$sentence}. ".rtrim($after, '.'))) !== null) {
             return [$later, count($sentences)];
         }

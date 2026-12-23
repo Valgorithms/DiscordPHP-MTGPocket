@@ -55,6 +55,9 @@ trait Later
     /** What mana was spent on the ability that is being activated or resolves; see GameObject::$spent. */
     private string $spentOnThis = '';
 
+    /** @var array|null The spell or ability that resolves now, as it was on the stack. */
+    private ?array $resolving = null;
+
     /** @var int[] Where in it what paid for it begins and ends, if anything did. */
     private array $happenedToPay = [];
 
@@ -143,7 +146,8 @@ trait Later
         $entry = [
             'source' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation, 'controller' => $fx->controller,
             'when' => $fx->effect['when'], 'text' => $fx->effect['text'], 'turn' => $this->turn,
-        ] + array_intersect_key($fx->effect, ['lasts' => true]);
+            // `Copy that spell X times.`: the X that was paid for what said so.
+        ] + array_intersect_key($fx->effect, ['lasts' => true]) + ($fx->x > 0 ? ['x' => $fx->x] : []);
         if (isset($fx->effect['ability'])) {
             $about = $fx->effect['those'] ?? false;
             if (! $about || $objects !== []) {
@@ -187,7 +191,7 @@ trait Later
                 continue;
             }
             unset($this->later[$index]);
-            $this->pendingTriggers[] = array_intersect_key($entry, ['source' => 1, 'incarnation' => 1, 'controller' => 1, 'effects' => 1, 'text' => 1]) + [
+            $this->pendingTriggers[] = array_intersect_key($entry, ['source' => 1, 'incarnation' => 1, 'controller' => 1, 'effects' => 1, 'text' => 1, 'x' => 1]) + [
                 'kinds' => self::targetKindsOf($entry['effects']), 'label' => "{$this->objects[$entry['source']]->name()}'s ability",
             ];
         }
@@ -203,6 +207,9 @@ trait Later
             }
             $before = count($this->pendingTriggers);
             $this->trigger($this->objects[$entry['source']], $event, $entry['controller'], $entry['incarnation'], $context, $was, null, [$entry['ability']]);
+            for ($i = $before; isset($entry['x']) && $i < count($this->pendingTriggers); $i++) {
+                $this->pendingTriggers[$i] += ['x' => $entry['x']];
+            }
             if (($entry['once'] ?? false) && count($this->pendingTriggers) > $before) {
                 unset($this->later[$index]);
             }
@@ -259,7 +266,7 @@ trait Later
         }
         foreach ($saved as $entry) {
             if (! is_array($entry) || ! isset($this->objects[$entry['source'] ?? -1]) || ! is_int($entry['incarnation'] ?? null) || ! isset($this->players[$entry['controller'] ?? -1])
-                || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
+                || ! is_int($entry['x'] ?? 0) || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
                 throw new GameException('Invalid saved delayed ability.');
             }
         }

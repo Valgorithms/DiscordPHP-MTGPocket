@@ -285,10 +285,15 @@ trait PlayText
         } elseif ($m['more'].$m['else'] !== '') {
             // `by discarding a card rather than paying its mana cost`
             $cost = self::costOf(self::asCost($m['more'].$m['else']));
-            if ($cost === null || $cost['mana'] !== '' || isset($rule['free'])) {
+            if ($cost === null || $m['else'] === '' && $cost['mana'] !== '' || isset($rule['free'])) {
                 return null;
             }
-            $rule += ['items' => $cost['items']] + ($m['else'] === '' ? [] : ['free' => true]);
+            // `by paying {1} rather than paying its mana cost`
+            $rule += ['items' => $cost['items']] + match (true) {
+                $m['else'] === '' => [],
+                $cost['mana'] === '' => ['free' => true],
+                default => ['mana' => $cost['mana']],
+            };
         }
         while (preg_match('/^\. (?=\S)(.+)$/s', substr($text, $length), $more) && preg_match(self::STILL_PLAYING, $more[1])) {
             [$found, $m] = [null, []];

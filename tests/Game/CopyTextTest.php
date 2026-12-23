@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace MTGPocket\Tests\Game;
 
-use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\GameObject;
@@ -27,88 +26,8 @@ use MTGPocket\Tutorial\PracticeBot;
  * @covers \MTGPocket\Game\Copies
  * @covers \MTGPocket\Game\Effects\TokenEffects
  */
-final class CopyTextTest extends GameTestCase
+final class CopyTextTest extends CopyTestCase
 {
-    private const string CLONE = 'You may have Clone enter as a copy of any creature on the battlefield';
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->newGame();
-    }
-
-    private static function reads(string $text, string $type = 'Sorcery', string $name = 'Zorp'): CardDefinition
-    {
-        return new CardDefinition(['name' => $name, 'type' => $type, 'text' => $text, 'manaCost' => '{2}'] + (str_contains($type, 'Creature') ? ['power' => '2', 'toughness' => '2'] : []));
-    }
-
-    private function bear(int $seat, string $name = 'Bear', string $text = '', array $more = [], string $type = 'Creature — Bear', string $zone = GameObject::BATTLEFIELD): int
-    {
-        return $this->made($seat, $type, $text, $more + ['name' => $name, 'colors' => ['G'], 'manaCost' => '{1}{G}'], $zone);
-    }
-
-    /** Resolves the stack, saving and loading before every step, until it is done or a player must choose. */
-    protected function settle(): void
-    {
-        for ($i = 0; $i < 12 && $this->game->stack !== [] && $this->game->choiceAwaiting() === null; $i++) {
-            $this->restore();
-            $this->resolveOne();
-        }
-        $this->restore();
-    }
-
-    /** Casts a free spell with a text, and resolves it. */
-    private function does(string $text, array $targets = [], int $x = 0, array $more = [], string $type = 'Sorcery'): int
-    {
-        $id = $this->made(0, $type, $text, $more, GameObject::HAND);
-        $this->game->cast(0, $id, $x, array_map(fn (int $target) => "o:{$target}", $targets));
-        $this->settle();
-
-        return $id;
-    }
-
-    /** Casts a free Clone with an exception, and has it copy something. */
-    private function clones(?int $what, string $text = self::CLONE.'.', int $x = 0, string $type = 'Creature — Shapeshifter', array $more = []): GameObject
-    {
-        $id = $this->does($text, [], $x, $more + ['name' => 'Clone', 'power' => '0', 'toughness' => '0'], $type);
-        $this->answer($what);
-
-        return $this->game->objects[$id];
-    }
-
-    private function answer(?int $what, int $seat = 0): void
-    {
-        $this->assertSame('pick', $this->game->decision($seat));
-        $this->game->choosePick($seat, $this->game->choiceAwaiting()['id'], $what);
-        $this->settle();
-    }
-
-    /** @return GameObject[] A player's tokens, the oldest first. */
-    private function tokens(int $seat): array
-    {
-        return array_values(array_filter($this->game->permanents($seat), fn (GameObject $o) => $o->definition()->isToken()));
-    }
-
-    /** What something is, briefly: `Bear 2/2 G Creature — Bear`. */
-    private function is(GameObject|int $object): string
-    {
-        $object = is_int($object) ? $this->game->objects[$object] : $object;
-        $card = $object->definition();
-
-        return implode(' ', array_filter([$card->name, $this->game->isCreature($object) ? "{$this->game->power($object)}/{$this->game->toughness($object)}" : '', implode($card->colors), $card->typeLine]));
-    }
-
-    private function rejects(callable $call): void
-    {
-        $before = $this->game->toArray();
-        try {
-            $call();
-            $this->fail('An illegal answer was taken.');
-        } catch (GameException) {
-            $this->assertSame($before, $this->game->toArray());
-        }
-    }
-
     /** @dataProvider exceptions */
     public function testHowACopyDiffers(string $except, string $expected, array $keywords = []): void
     {
@@ -133,6 +52,9 @@ final class CopyTextTest extends GameTestCase
             ["it's a 1/1 red Balloon creature in addition to its other colors and types and it has flying and haste", 'Ayula 1/1 GR Legendary Creature — Bear Balloon', ['flying', 'haste']],
             ["it's an artifact in addition to its other types", 'Ayula 2/2 G Legendary Artifact Creature — Bear'],
             ["its name is Mishra's Warform and it's a 4/4 Construct artifact creature in addition to its other types", "Mishra's Warform 4/4 G Legendary Artifact Creature — Bear Construct"],
+            ["it isn't legendary and is a Mutant in addition to its other types", 'Ayula 2/2 G Creature — Bear Mutant'],
+            ["it's a 1/1 black and green Insect", 'Ayula 1/1 BG Legendary Creature — Insect'],
+            ["it's 7/5 and it has flying", 'Ayula 7/5 G Legendary Creature — Bear', ['flying']],
             ['it enters with two additional +1/+1 counters on it', 'Ayula 4/4 G Legendary Creature — Bear'],
         ];
     }
@@ -149,6 +71,10 @@ final class CopyTextTest extends GameTestCase
             ["Create a token that's a copy of target creature, except it's bigger."],
             ["Create a token that's a copy of target creature, except it's a Frog and it glows."],
             ["Create a token that's a copy of target player."],
+            ["For each player, create a token that's a copy of them."],
+            ["Create a token that's a copy of a card exiled with the wrong hat."],
+            ['Creatures you control that glow enter as a copy of CARDNAME.', 'Enchantment'],
+            ['Until the moon is full, CARDNAME becomes a copy of target creature.', 'Creature'],
             ["Create a token that's a copy of that creature."],
             ['Until end of turn, it becomes a copy of target creature.'],
             ['You may have Zorp enter as a copy of any creature that owes you money.', 'Creature'],

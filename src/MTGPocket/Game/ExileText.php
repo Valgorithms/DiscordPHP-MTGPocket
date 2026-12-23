@@ -196,7 +196,7 @@ trait ExileText
             $last = array_key_last($found);
             if ($last !== null && $found[$last] === 'Choose a card exiled with CARDNAME' && preg_match('/^You may (?:play|cast) that card /', $sentence)) {
                 $found[$last] .= '. '.$sentence;
-            } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|(?:that|those|the exiled) cards?|each card exiled with CARDNAME)$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
+            } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME)$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
                 $found[$last] .= '. '.$sentence;
             } elseif ($last !== null && preg_match('/^If you (?:do|don\'t), /', $sentence) && preg_match('/\bcopy .*\byou may cast the cop(?:y|ies)\b[^.]*$/i', $found[$last]) && self::castCopies("{$found[$last]}. {$sentence}") !== null) {
                 $found[$last] .= '. '.$sentence;
@@ -223,7 +223,7 @@ trait ExileText
 
             return ($rule[1] ?? null) !== strlen($m[1]) ? null : ['type' => 'may_play', 'linked' => true, 'choose' => true] + $rule[0];
         }
-        if (! preg_match('/^(?:then )?copy (?<which>it|(?:that|those|the exiled) cards?|each card exiled with CARDNAME)(?:\.|,)? (?:then )?(?<may>you may cast .*?\bthe cop(?:y|ies)\b.*)$/is', $sentence, $m)) {
+        if (! preg_match('/^(?:then )?copy (?<which>it|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME)(?:\.|,)? (?:then )?(?<may>you may cast .*?\bthe cop(?:y|ies)\b.*)$/is', $sentence, $m)) {
             return null;
         }
         $may = (string) preg_replace(['/\b(any number|up to \w+|one) of the copies\b/i', '/\bthe copies\b/i', '/\bthe copy\b/i'], ['$1 of COPIES', 'those cards', 'that card'], $m['may']);
@@ -235,6 +235,7 @@ trait ExileText
 
         return ['type' => 'may_play'] + match (strtolower($m['which'])) {
             'each card exiled with cardname' => ['linked' => true],
+            'a card exiled with cardname' => ['linked' => true, 'choose' => true],
             'the exiled card' => ['of' => 'one {any}'],
             'the exiled cards' => ['of' => 'them {any}'],
             default => ['exiled' => true],

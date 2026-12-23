@@ -281,6 +281,7 @@ trait OnStack
         if (! self::isAbility($item)) {
             // `Whenever you cast or copy an instant or sorcery spell, …`
             $this->announce('you_copy_kind', $this->watchers($controller), $copy['object']);
+            $this->tell('one:copied', $controller, $this->objects[$copy['object']]);
         }
         if ($targets === []) {
             return $copy;
@@ -290,6 +291,26 @@ trait OnStack
         }
 
         return $copy;
+    }
+
+    /**
+     * `When that mana is spent to cast an instant or sorcery spell, copy that
+     * spell and you may choose new targets for the copy.`: one for each such mana.
+     *
+     * @param array $item The spell, as it was just cast.
+     *
+     * @return void
+     */
+    private function copiedByMana(array $item): void
+    {
+        foreach (preg_grep('/^copied \d+$/', $item['riders'] ?? []) as $rider) {
+            $source = $this->objects[(int) substr($rider, 7)];
+            $this->pendingTriggers[] = [
+                'source' => $source->id, 'incarnation' => $source->incarnation, 'controller' => $item['controller'],
+                'effects' => [['type' => 'copy_spell', 'stack' => $item['id'], 'was' => $item, 'new' => true]], 'kinds' => [],
+                'label' => "{$source->name()}'s ability", 'text' => 'When that mana is spent to cast this spell, copy that spell and you may choose new targets for the copy.',
+            ];
+        }
     }
 
     /** What happens once the targets of a copy, or the new ones of a spell or ability, are known. */
@@ -474,6 +495,12 @@ trait OnStack
     private function effectCopySpell(EffectContext $fx): void
     {
         $effect = $fx->effect;
+        if (isset($effect['own'])) {
+            // The spell that resolves, or the one its own ability is about.
+            $own = array_values(array_filter($this->stack, fn (array $on) => ! self::isAbility($on) && $on['object'] === $fx->source->id));
+            $effect['was'] = $this->resolving !== null && ! self::isAbility($this->resolving) ? $this->resolving : $own[0] ?? null;
+            $effect['stack'] = 0;
+        }
         $item = isset($effect['stack']) ? $this->stackItem($effect['stack']) ?? $effect['was'] ?? null : $this->stackItem((int) substr((string) $fx->target, 2));
         if ($item === null) {
             return;

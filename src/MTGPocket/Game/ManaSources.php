@@ -185,7 +185,7 @@ trait ManaSources
                 foreach ([...array_map(fn (int $id) => [$chosen[$id]['riders'] ?? [], $id], array_keys($chosen)), ...array_map(fn (int $index) => [$player->manaPool->limited()[$index]['riders'], $player->manaPool->limited()[$index]['source']], array_keys($plan['limited']))] as [$all, $id]) {
                     foreach ($all as $rider) {
                         if ($this->maySpend($rider['only'], $this->objects[$id] ?? null)) {
-                            $riders[] = $rider['does'];
+                            $riders[] = $rider['does'] === 'copied' ? "copied {$id}" : $rider['does'];
                         }
                     }
                 }
