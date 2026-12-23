@@ -401,6 +401,10 @@ trait BecomeText
         if (preg_match('/^(.*?) (?:that\'s|that is|that are) still (?:an? )?(?:lands?|artifacts?|planeswalkers?|enchantments?)(.*)$/', $text, $m)) {
             [$still, $text] = [true, $m[1].$m[2]];
         }
+        // `a 4/4 Spirit artifact creature that's no longer an Equipment`
+        if (preg_match('/^(.+?) that\'s no longer an (Equipment)(.*)$/', $text, $m)) {
+            [$text, $change['sheds']] = [$m[1].$m[3], $m[2]];
+        }
         if (preg_match('/^(.+?) named ([A-Z][\w\' -]+)$/', $text, $m)) {
             [$text, $change['name']] = [$m[1], $m[2]];
         }

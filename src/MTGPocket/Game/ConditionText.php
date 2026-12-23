@@ -356,6 +356,7 @@ trait ConditionText
             (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|prowl|sneak|blitz|dash|overload|mayhem) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
             in_array($text, ['CARDNAME was cast from a graveyard', 'CARDNAME was cast from your graveyard'], true) => 'cast_as graveyard',
             $text === 'CARDNAME was cast from anywhere other than your hand', $text === "CARDNAME wasn't cast from your hand" => 'ELSE cast_as hand',
+            (bool) preg_match('/^CARDNAME entered from your (graveyard|exile|library) or was cast from your \g1$/', $text, $m) => "self {did:entered_{$m[1]}:you}",
             $text === 'CARDNAME was foretold' => 'cast_as foretell',
             $text === 'CARDNAME escaped' => 'cast_as escape',
             (bool) preg_match("/^you('ve| haven't) completed ([A-Z][\\w' ]+)$/", $text, $m) => ($m[1] === "'ve" ? '' : 'NOT ')."completed {$m[2]}",
@@ -564,8 +565,10 @@ trait ConditionText
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
+            (bool) preg_match("/^{$it} was (enchanted by an Aura you control)$/", $text, $m) => ["permanent that is {$m[1]}", false],
+            (bool) preg_match("/^{$it} was (cast for its \w+ cost)$/", $text, $m) => ["permanent that was {$m[1]}", false],
             // `… if it entered from your graveyard or you cast it from your graveyard`
-            (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?:(?<of>a|your) )?(?<there>graveyard|(?<!a |your )exile))$/", $text, $m)
+            (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile|library) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?:(?<of>a|your) )?(?<there>graveyard|(?<!a |your )exile))$/", $text, $m)
                 => ['permanent that entered or was cast from '.ltrim(($m['of'] ?? $m['whose']).' ').($m['there'] ?? $m['zone']), false],
             // `if it shares a card type with the exiled card`; see AlikeText.
             (bool) preg_match("/^(?:it|(?:that|the) (?:creature|permanent|artifact|land|enchantment|card|target|spell)) (?:(doesn't|didn't) )?shares? ((?:an?|at least one) (?:".AlikeText::WHAT.')s? with [^,]+)$/', $text, $m) => ["permanent that shares {$m[2]}", $m[1] !== ''],

@@ -138,10 +138,13 @@ trait HappeningText
         ['tap (?<object>.+) for mana', 'one:produced'],
         ['exert (?<object>an? .+)', 'one:exerted'],
         ['draw a card', 'did:drew'],
+        // Of the first card each turn; see Standing.
+        ['reveal an? (?:(?<kind>.+) )?card this way', 'one:shown'],
         ['draw a card except the first one (?:you|they) draw in each of (?:your|their) draw steps', 'did:drew', ['how' => ['further']]],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
         ['discard an? (?<kind>.*\bcard .+)', 'one:discarded'],
+        ['sacrifice CARDNAME while casting a spell with (?<how>emerge)', 'one:sacrificed', ['is' => 'self']],
         ['sacrifice (?<object>.+)', 'one:sacrificed'],
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['get one or more \{E\}', 'did:energized'],
@@ -163,6 +166,7 @@ trait HappeningText
         ['pay life', 'did:paid'],
         ['choose a creature as your Ring-bearer', 'did:chose_bearer'],
         ['activate a ninjutsu ability', 'did:infiltrated'],
+        ['(?<how>foretell|plot) a card', 'did:put_by'],
         ['activate CARDNAME\'s (?<how>outlast) ability', 'one:activated', ['is' => 'self']],
         ['collect evidence', 'did:evidence'],
         ['become the monarch', 'did:crowned'],
@@ -260,7 +264,7 @@ trait HappeningText
     {
         [$event, $extra] = [$said['event'], $said['extra']];
         // Which ones they were is not remembered.
-        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', (string) preg_replace('/\b(?:look at|reveal) the top \w+ cards of your library\. [^"]*$/i', '', str_replace(["CARDNAME to the battlefield transformed under its owner's control", 'if it entered or was cast from '], ['CARDNAME', ''], $does))) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
+        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', (string) preg_replace('/\b(?:look at|reveal) the top \w+ cards of your library\. [^"]*$/i', '', str_replace(['exile it face down', 'You may play that card for', 'You may cast that card for', 'as long as it remains exiled', 'to cast that spell', "CARDNAME to the battlefield transformed under its owner's control", 'if it entered or was cast from '], ['', '', '', '', '', 'CARDNAME', ''], $does))) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
             return false;
         }
         unset($extra['either']);
@@ -281,7 +285,7 @@ trait HappeningText
         // `Whenever an opponent draws a card, they lose 1 life.`
         $does = (string) preg_replace(['/^((?:if [^,]+, )?)they (lose|discard|mill|sacrifice|draw|gain|return)\b/', "/\\bthat opponent\\b/"], ['$1that player $2s', 'that player'], $does);
         // An Aura put onto what the event is about, not onto this one, is not read yet.
-        if (($extra['is'] ?? null) !== 'self' && str_contains($does, ' attached to it')) {
+        if (($extra['is'] ?? null) !== 'self' && preg_match('/(?<!that was) attached to it/', $does)) {
             return false;
         }
         // `… crews a Vehicle, that Vehicle gains haste …`: the one the event names last.
@@ -345,7 +349,7 @@ trait HappeningText
         if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about'])) {
             $does = (string) preg_replace("/(?<=equal to |where X is )(?:its|that (?:creature|permanent|spell)'s) (?=(?:power|toughness|mana value)\\b)/", "THAT's ", $does);
         }
-        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
+        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', preg_match('/\b(?:exile|look at) the top\b/', $does) ? (string) preg_replace('/\b(?:play|cast) (?:it|that card|that spell)\b|\bexile it face down\b|\bit remains exiled\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
             || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whom) ? 'whom' : (isset($whose) ? 'whose' : true)))) === null) {
             return false;
         }
@@ -616,7 +620,7 @@ trait HappeningText
                 $kind = match (true) {
                     str_ends_with($event, 'cast') => self::spellKind($words, $m['limit'] ?? ''),
                     // `a noncreature nonland card`
-                    $event === 'one:discarded' && ($read = ObjectText::read(str_contains($words, 'card ') ? $words : "{$words} card", str_contains($words, 'card '))) !== null && $read['rest'] === '' && $read['noun'] === 'card' => "{{$read['selector']}}",
+                    in_array($event, ['one:discarded', 'one:shown'], true) && ($read = ObjectText::read(str_contains($words, 'card ') ? $words : "{$words} card", str_contains($words, 'card '))) !== null && $read['rest'] === '' && $read['noun'] === 'card' => "{{$read['selector']}}",
                     default => self::kindOf($words),
                 };
                 if ($kind === null) {

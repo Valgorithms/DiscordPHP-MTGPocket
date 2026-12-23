@@ -693,6 +693,8 @@ trait CostText
         }
         // `Each creature spell you cast costs {1} less to cast if it has mutate.`, as `with mutate`; `Dash costs you pay cost {2} less.`
         $line = (string) preg_replace(['/^Each (.+ spell) you cast costs (\S+ (?:less|more) to cast) if it has ([a-z ]+)\.$/', '/^(Dash|Evoke|Blitz|Warp) costs you pay cost (\S+ (?:less|more))\.$/'], ['Each $1 you cast with $3 costs $2.', 'Spells you cast for their $1 cost cost $2 to cast.'], $line);
+        // `Each spell a player casts costs {1} more to cast for each other spell that player has cast this turn.`: counted for whoever casts it.
+        $line = (string) preg_replace('/^Each spell a player casts costs (\{\d\} more to cast) for each other spell that player has cast this turn\.$/', "Spells cost \$1 for each spell you've cast this turn.", $line, 1, $theirs);
         // `Each spell costs {3} more to cast except during its controller's turn.`
         $line = (string) preg_replace("/ except during its controller's turn\.$/", '.', $line, 1, $offTurn);
         // `This effect can't reduce the amount of mana CARDNAME costs by more than {5}.`
@@ -705,7 +707,7 @@ trait CostText
         if (($change = self::changeBy($m[4], $m[5], $m[6] !== '' ? $m[6] : $m[7])) === null) {
             return false;
         }
-        $change += ($m[8] !== '' ? ['only' => true] : []) + ($offTurn > 0 ? ['offTurn' => true] : []) + ($most !== null ? ['most' => $most] : []);
+        $change += ($m[8] !== '' ? ['only' => true] : []) + ($theirs > 0 ? ['theirs' => true] : []) + ($offTurn > 0 ? ['offTurn' => true] : []) + ($most !== null ? ['most' => $most] : []);
         if ($m[1] !== '') {
             $if = $m[1] === 'During' ? (['your turn' => 'your_turn', 'turns other than yours' => 'not_your_turn'][$m[2]] ?? null) : self::condition($m[2]);
             if ($if === null || isset($change['if'])) {
@@ -744,6 +746,12 @@ trait CostText
         if (preg_match('/^(.+) for their (\w+) cost$/', $m[3], $way)) {
             $change['way'] = strtolower($way[2]);
             $m[3] = $way[1];
+        }
+        // `Spells you cast but don't own`
+        if (preg_match("/^spells you cast (?:but|that you) don't own$/i", $m[3])) {
+            $result['costReductions'][] = ['kind' => '{not:owned}', 'who' => 'yours'] + $change;
+
+            return true;
         }
         // `Creature spells with flying you cast`: who casts them first.
         $m[3] = (string) preg_replace('/^(.*\bspells?)( with .+?)( you cast| your opponents cast| enchanted player casts)/i', '$1$3$2', $m[3]);

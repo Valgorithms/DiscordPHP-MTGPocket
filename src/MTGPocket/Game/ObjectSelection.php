@@ -80,6 +80,8 @@ trait ObjectSelection
                 'facedown' => $object->faceDown,
                 'vanilla' => $this->isVanilla($object),
                 'stuck' => $this->isStuckTo($object, $value, $controller, $source),
+                'cast' => in_array((string) $value, explode(' ', $object->castAs), true),
+                'within' => $object->battlefieldManaValue() <= count($this->players[$object->controller]->graveyard),
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
                 'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
                 'grown' => $this->isCreature($object) && $this->power($object) > $this->basePower($object),
@@ -167,6 +169,19 @@ trait ObjectSelection
         return array_filter($this->attachments($object), fn (GameObject $o) => array_diff(explode('+', $what), $o->definition()->subtypes, $o->definition()->supertypes, [$o->definition()->name], $o->id === $source?->id ? [] : ['other'], $o->controller === $source?->controller ? ['yours'] : []) === []) !== [];
     }
 
+    /** How many of those were attached to it as it left the battlefield; see {@see foes()}. */
+    private function wore(GameObject $object, string $what, ?GameObject $source): int
+    {
+        $worn = $this->foes($object->id, 'attached', 'now');
+        $yours = array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "worn by {$object->id}" && $fact[1] === $source?->controller), 2);
+
+        return count(array_filter($worn, function (int $id) use ($what, $source, $yours): bool {
+            $is = $this->objects[$id]->definition();
+
+            return array_diff(explode('+', $what), $is->subtypes, $is->supertypes, [$is->name], $id === $source?->id ? [] : ['other'], in_array($id, $yours, true) ? ['yours'] : []) === [];
+        }));
+    }
+
     /**
      * The zone whose objects a selector is about.
      *
@@ -249,7 +264,7 @@ trait ObjectSelection
                 'tapped', 'attacking', 'blocking', 'unblocked', 'blocked', 'enchanted', 'equipped', 'modified', 'renowned', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
                 'attacks' => $source !== null && $onField && $this->selects($object, $term, $source->controller, $source),
-                'wears' => $this->isCreature($object) && $this->wears($object, (string) $value, $source),
+                'wears' => $onField ? $this->isCreature($object) && $this->wears($object, (string) $value, $source) : $this->wore($object, (string) $value, $source) > 0,
                 default => match (Selector::number($term)[0] ?? null) {
                     // X counts on the stack (rule 202.3e).
                     'mv' => Selector::compare($term, $characteristics?->manaValue ?? $card->cost->manaValue($this->xOnStack($object))),

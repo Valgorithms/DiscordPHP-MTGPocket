@@ -441,17 +441,36 @@ trait CounterEffects
         }
     }
 
-    /** `more_of_each`: another counter of each kind that a permanent or player has. */
+    /**
+     * `more_of_each`: another counter of each kind that a permanent or player has, or with `single` of one that its player chooses.
+     * With `from` it is a kind that some of those have and it does not.
+     */
     private function effectMoreOfEach(EffectContext $fx): void
     {
-        if (str_starts_with((string) $fx->target, 'p:')) {
-            $player = $this->players[(int) substr((string) $fx->target, 2)];
-            foreach (['poison', 'energy'] as $kind) {
-                $player->{$kind} += $player->{$kind} > 0 ? $this->playerCountersBecome(1, $kind, $fx->controller, $player->seat) : 0;
+        $player = str_starts_with((string) $fx->target, 'p:') ? $this->players[(int) substr((string) $fx->target, 2)] : null;
+        if ($player === null && $fx->affected?->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $has = $player !== null ? array_filter(['poison' => $player->poison, 'energy' => $player->energy]) : array_filter($fx->affected->counters);
+        $kinds = array_map(strval(...), array_keys($has));
+        if (isset($fx->effect['from'])) {
+            $all = array_map(fn (GameObject $object) => array_keys(array_filter($object->counters)), array_filter($this->permanents(), fn (GameObject $object) => $this->objectFits($object, $fx->effect['from'], null, $fx->source)));
+            $kinds = array_values(array_diff(array_unique(array_map(strval(...), array_merge(...array_values($all)))), $kinds));
+        }
+        if ($fx->effect['single'] ?? false) {
+            if (! isset($fx->effect['said']) && count($kinds) > 1) {
+                $this->askForWord($fx->controller, $fx->source, 'counter', $kinds, $fx->effect);
+                $this->pendingChoice['aim'] = $fx->target;
+
+                return;
             }
-        } elseif ($fx->affected?->zone === GameObject::BATTLEFIELD) {
-            foreach (array_keys(array_filter($fx->affected->counters)) as $kind) {
-                $this->putCounters($fx->affected, (string) $kind, 1, $fx->controller);
+            $kinds = array_intersect($kinds, [$fx->effect['said'] ?? $kinds[0] ?? null]);
+        }
+        foreach ($kinds as $kind) {
+            if ($player !== null) {
+                $player->{$kind} += $this->playerCountersBecome(1, $kind, $fx->controller, $player->seat);
+            } else {
+                $this->putCounters($fx->affected, $kind, 1, $fx->controller);
             }
         }
     }

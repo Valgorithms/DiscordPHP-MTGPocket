@@ -350,7 +350,7 @@ trait PlayText
                 $found = ['any' => true];
             } elseif ($rule['lasts'] !== 'now' && preg_match('/^You may cast ([\w ]+) spells this way without paying their mana costs(?=$|\.)/i', $more[1], $m)) {
                 $found = ($kind = self::cardsToPlay("{$m[1]} card")) === null ? null : ['also' => ['cast' => true, 'free' => true, 'filter' => $kind]];
-            } elseif (preg_match('/^Each land played this way enters tapped(?=$|\.)/i', $more[1], $m)) {
+            } elseif (preg_match('/^(?:Each land played this way|If you do, it) enters tapped(?=$|\.)/i', $more[1], $m)) {
                 $found = ['tapped' => true];
             } elseif ($rule['lasts'] !== 'now' && preg_match('/^When(?:ever)? you (?:play a card|cast a spell) this way, ([^.]+)(?=$|\.)/i', $more[1], $m)) {
                 $does = self::effects(ucfirst($m[1]).'.');

@@ -404,6 +404,9 @@ final class CardDefinition
             if (isset($change['snow'])) {
                 $is['supertypes'] = array_values(array_unique([...array_diff($is['supertypes'], ['Snow']), ...$change['snow'] ? ['Snow'] : []]));
             }
+            if (isset($change['sheds'])) {
+                $is['subtypes'] = array_values(array_diff($is['subtypes'], [$change['sheds']]));
+            }
             if (isset($change['landTypes'])) {
                 $is['subtypes'] = array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Land'));
             }

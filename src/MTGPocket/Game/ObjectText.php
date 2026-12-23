@@ -152,7 +152,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| of (?:that crowd|those just now)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| of (?:that crowd|those just now)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -220,6 +220,7 @@ final class ObjectText
                         $name === 'kw' => ['with', $value],
                         $name === 'counter' && str_contains($value, '*') => ['with', preg_replace(['/^(.+)\*(\d+)$/', '/ any /'], ['$2 or more $1 counters', ' '], $value)],
                         $name === 'counter' => ['with', $value === 'any' ? 'a counter' : "a {$value} counter"],
+                        $name === 'cast' => ['who', "that was cast for its {$value} cost"],
                         $name === 'you' => ['who', 'you control'],
                         $name === 'opp' => ['who', 'an opponent controls'],
                         $name === 'sub' => ['noun', $value],
@@ -425,7 +426,7 @@ final class ObjectText
             return $counted;
         }
         // `a creature that entered or was cast from a graveyard`: asked as it enters, or right after.
-        if (preg_match('/^ that (?:entered or was cast from (?:(?<whose>a|your) )?(?<zone>graveyard|exile))(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ that (?:entered or was cast from (?:(?<whose>a|your) )?(?<zone>graveyard|exile|library))(?![\w\'-])/', $text, $m)) {
             return [["did:entered_{$m['zone']}".($m['whose'] === 'your' ? ':you' : '')], strlen($m[0]), false];
         }
         // `a creature dealt damage this turn by a source you controlled`
@@ -546,6 +547,14 @@ final class ObjectText
         }
         if (preg_match('/^ with an activated ability( that isn\'t a mana ability| with \{T\} in its cost)?(?![\w\'-]| (?:that|with) )/', $text, $m)) {
             return [['acts:'.['' => 'any', ' t' => 'nomana', ' w' => 'tap'][substr($m[1] ?? '', 0, 2)]], strlen($m[0]), false];
+        }
+        // `if that creature was cast for its warp cost`
+        if (preg_match('/^ that was cast for its (dash|evoke|warp|blitz|prowl|surge|spectacle|emerge|mutate|escape|madness) cost(?![\w\'-])/', $text, $m)) {
+            return [["cast:{$m[1]}"], strlen($m[0]), false];
+        }
+        // `creature with mana value less than or equal to the number of cards in its controller's graveyard`
+        if (preg_match('/^ with mana value less than or equal to the number of cards in its controller\'s graveyard(?![\w\'-])/', $text, $m)) {
+            return [['within:grave'], strlen($m[0]), true];
         }
         // `a creature with power greater than its base power`
         if (preg_match('/^ (?:each )?with power greater than (?:its|their) base power(?![\w\'-])/', $text, $m)) {

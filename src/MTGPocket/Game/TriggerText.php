@@ -186,7 +186,7 @@ trait TriggerText
     private const array CASTER_KIND = ['you cast' => 'you_cast_kind', 'an opponent casts' => 'opponent_cast_kind'];
 
     /** Words that would name the creatures a "one or more" trigger does not remember. */
-    private const string THEM = 'it|its|they|them|their|those creatures';
+    private const string THEM = 'it|its(?! owner\'s hand)|they|them|their|those creatures';
 
     /**
      * What each wording waits for. The last group is what the ability does. A row holds:
@@ -280,6 +280,7 @@ trait TriggerText
         ['/^Whenever day becomes night or night becomes day, (.+)$/', 'day_night'],
         // Cards moving to and from a graveyard; see Game::moveTo() and Game::removeFromZone().
         ['/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? leaves? your graveyard, (.+)$/', 'left_graveyard_yours', ['not' => self::THEM.'|that card|those cards', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
+        ['/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? leaves? an opponent\'s graveyard, (.+)$/', 'left_graveyard_theirs', ['not' => self::THEM.'|that card|those cards', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
         ["/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? (?:is|are) put into (your|an opponent's) graveyard from anywhere, (.+)$/", [3, ['your' => 'card_to_graveyard_yours', 'an opponent\'s' => 'card_to_graveyard_opponent']], ['not' => self::THEM.'|that card|those cards|that player', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
         // "One or more": the first of them, while the others wait with it.
         ['/^Whenever one or more (other )?([A-Z][a-z]+) you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['not' => self::THEM, 'subtype' => 2, 'extra' => ['objectKind' => '$2', 'batch' => true, 'other' => '?$1']]],
@@ -1348,8 +1349,13 @@ trait TriggerText
         if (($entering || in_array($event, ['blocks_creature', 'blocked_by_creature'], true)) && ! str_contains($text, 'target')) {
             $text = (string) preg_replace('/^((?:CARDNAME|it|each [^.,]+) deals (?:\w+ damage|damage equal to [^.]+?) to )'.($entering ? '(?:it|that (?:creature|permanent))' : 'that creature').'(?=[.,]|$| and )/', '$1THATONE', $text);
         }
+        // `When another creature enters, sacrifice CARDNAME. If you do, CARDNAME deals 4 damage to that creature.`: nothing before it is about another one.
+        $own = 0;
+        if ($entering) {
+            $text = (string) preg_replace('/^((?:sacrifice CARDNAME|draw a card|you gain \w+ life|put an? \S+ counter on CARDNAME)(?:\. (?:If [^,.]+, )?|, then )CARDNAME deals \w+ damage to )that (?:creature|permanent)(?=\.?$)/i', '$1THATONE', $text, 1, $own);
+        }
         if (str_contains($text, 'THATONE') && ($effects = self::effects($text)) !== null) {
-            $effects = self::aboutThatOne($effects);
+            $effects = $own > 0 ? $effects : self::aboutThatOne($effects);
             // `Whenever CARDNAME blocks (becomes blocked by) a creature, that creature gets -1/-0 …`: the other creature; "it" stays CARDNAME.
         } elseif (in_array($event, ['blocks_creature', 'blocked_by_creature'], true) && str_contains($text, 'that creature') && ! str_contains($text, 'target') && ! str_contains($text, 'CARDNAME')) {
             $effects = self::effects(str_replace('that creature', 'CARDNAME', $text));
@@ -1485,6 +1491,12 @@ trait TriggerText
      */
     private static function itselfAsCost(string $pay): ?array
     {
+        if (str_starts_with($pay, 'exile self, ')) {
+            [$itself, $more] = [self::itselfAsCost('exile self'), self::costOf(substr($pay, 12))];
+
+            return $more === null ? null : ['mana' => $more['mana'], 'items' => [...$itself['items'], ...$more['items']]];
+        }
+
         return match ($pay) {
             'sacrifice self' => ['mana' => '', 'items' => [['do' => 'sacrifice', 'n' => 1, 'self' => true, 'text' => 'sacrifice CARDNAME']]],
             'exile self' => ['mana' => '', 'items' => [['do' => 'exile', 'n' => 1, 'self' => GameObject::GRAVEYARD, 'text' => 'exile CARDNAME']]],
@@ -1567,6 +1579,10 @@ trait TriggerText
         // `When CARDNAME dies, you may exile it. If you do, …`: the card it became in the graveyard; see Game's `pay` effect.
         if ((self::$there || in_array($event, ['dies', 'to_graveyard'], true)) && preg_match('/^you may exile (?:it|CARDNAME)\. If you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ['exile self', $match[1]];
+        }
+        // `you may exile it and collect evidence 4. If you do, …`
+        if ((self::$there || in_array($event, ['dies', 'to_graveyard'], true)) && preg_match('/^you may exile (?:it|CARDNAME) and ([^.]+)\. If you do, (.+)$/u', $text, $match) && self::costOf($match[1]) !== null) {
+            [$pay, $text] = ["exile self, {$match[1]}", $match[2]];
         }
         if ((self::$there || in_array($event, ['dies', 'to_graveyard'], true)) && preg_match('/^you may exile (?:it|CARDNAME)\. When you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ['exile self', "afterwards: {$match[1]}"];

@@ -49,6 +49,10 @@ trait Endowing
                     if ($source->controller !== $seat || isset($rule['in']) && ! in_array($object->zone, $rule['in'], true)) {
                         continue;
                     }
+                    // `Each nonland card in your hand without foretell`: the card itself, not with what it is given here.
+                    if (isset($rule['lacks']) && Selector::cardTerm($object->copiable(), "says:{$rule['lacks']}")) {
+                        continue;
+                    }
                     if (! $this->objectFits($object, $rule['what'], null, $source) && $rule['what'] !== '{any}' || ($rule['first'] ?? false) && $this->castThisTurn($seat, $rule['what']) > 0) {
                         continue;
                     }
@@ -60,8 +64,8 @@ trait Endowing
             }
         }
         foreach ($before as $id) {
-            // A spell has what it was cast with.
-            if (! isset($now[$id]) && $this->objects[$id]->zone !== GameObject::STACK) {
+            // A spell has what it was cast with, a foretold card what it was foretold with.
+            if (! isset($now[$id]) && $this->objects[$id]->zone !== GameObject::STACK && ! ($this->objects[$id]->zone === GameObject::EXILE && $this->objects[$id]->exiledBy === 'foretell')) {
                 $this->objects[$id]->endow([]);
             }
         }

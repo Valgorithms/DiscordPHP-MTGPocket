@@ -44,6 +44,8 @@ trait WordChoices
         'moved' => [],
         // Whether one more counter is put on it, or one is taken off; see CounterEffects::effectTally().
         'tally' => ['more' => 'Put another one on it', 'less' => 'Remove one from it'],
+        // Which kind of counter; see CounterEffects::effectMoreOfEach().
+        'counter' => [],
         // The X of a cost that may be paid, or `no`; see ChosenX.
         'x' => [],
         // Which door of a Room is locked or unlocked; see Faces.
@@ -470,7 +472,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);

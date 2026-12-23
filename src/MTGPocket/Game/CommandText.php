@@ -43,15 +43,17 @@ trait CommandText
     private static function commandEffects(string $sentence): ?array
     {
         // `That player can't gain life for the rest of the game.`: nothing takes an emblem away either.
-        if (preg_match('/^(?<who>(?:target|that) (?:player|opponent)) can\'t gain life for the rest of the game$/i', $sentence, $m)) {
+        $for = [];
+        if (preg_match('/^(?<who>(?:target|that) (?:player|opponent)) can\'t gain life (?<for>for the rest of the game|this turn)$/i', $sentence, $m)) {
             $m['text'] = "You can't gain life.";
+            $for = $m['for'] === 'this turn' ? ['lasts' => 'turn'] : [];
         } elseif (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
             return null;
         }
         $text = $m['text'] ?? "={$m['first']}".(isset($m['second']) ? "\n={$m['second']}" : '');
         $who = self::plainSentence($m['who'].(strtolower($m['who']) === 'you' ? ' lose' : ' loses').' 1 life');
 
-        return $who === null || count($who) !== 1 || $who[0]['type'] !== 'lose_life' ? null : [['type' => 'emblem', 'text' => $text] + array_diff_key($who[0], ['type' => true, 'amount' => true])];
+        return $who === null || count($who) !== 1 || $who[0]['type'] !== 'lose_life' ? null : [['type' => 'emblem', 'text' => $text] + $for + array_diff_key($who[0], ['type' => true, 'amount' => true])];
     }
 
     /**
@@ -72,6 +74,9 @@ trait CommandText
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
         } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn| rather than only once| as though none of its loyalty abilities have been activated this turn)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
+        } elseif (preg_match('/^(At the beginning of each combat) this turn(, .+)$/i', $sentence, $m)) {
+            // `At the beginning of each combat this turn, untap all creatures that attacked this turn.`
+            [$when, $rule] = ['this turn', ucfirst($m[1]).$m[2]];
         } elseif (preg_match('/^(If .+? '.self::WOULD_GO.') this turn(, .+)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', $m[1].$m[2]];
         } elseif (preg_match('/^(If a creature would enter the battlefield under an opponent\'s control) this turn(, .+)$/', $sentence, $m)) {
@@ -87,7 +92,7 @@ trait CommandText
             return null;
         }
         // `If you control a creature with power 4 or greater, creatures can't block this turn.`: asked once, as anything else is.
-        if (preg_match('/\btarget\b|CARDNAME|\bX\b|(?<!^The )"(?!legend rule"|(?<=legend rule") doesn)| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere', 'replaced']) !== []) {
+        if (preg_match('/\btarget\b|CARDNAME|\bX\b|(?<!^The )"(?!legend rule"|(?<=legend rule") doesn)| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere', 'replaced', ...(str_starts_with($rule, 'At the beginning of each combat, ') ? ['each_combat'] : [])]) !== []) {
             return null;
         }
         // What changes permanents changes those there are now (rule 611.2c); who can't attack or block is about any.

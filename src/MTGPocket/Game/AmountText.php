@@ -80,7 +80,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['taken' => 'taken', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked'];
+    private const array DEEDS_DONE = ['taken' => 'taken', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -94,6 +94,7 @@ trait AmountText
         'cards? (?:they|that player)(?:\'ve| have| has) drawn this turn' => 'drawn its:player',
         'cards? your opponents have drawn this turn' => 'drawn opp',
         'cards? looked at while scrying this way' => 'that_many',
+        'Auras? you controlled that (?:was|were) attached to (?:it|CARDNAME)' => 'that_wore',
         'dilemmas? you\'ve faced this turn' => 'happened you dilemma - {any}',
         'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',

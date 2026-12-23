@@ -515,7 +515,7 @@ trait TopText
             return true;
         }
         // The first comma after `card`, or after what follows it.
-        if (! preg_match("/^(if (?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) )(an? .*?\\bcard(?: with [^,]+| that [^,]+)?), (?=\\w)/i", $then, $all)) {
+        if (! preg_match("/^(if (?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) )(an? .*?\\bcard(?: with [^,]+| that [^,]+| of the chosen type)?), (?=\\w)/i", $then, $all)) {
             return false;
         }
         $m = [$all[0], $all[2]];

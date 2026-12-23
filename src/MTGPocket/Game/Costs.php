@@ -623,7 +623,8 @@ trait Costs
             $change['each'] === 'targets' => $targets !== null ? count(array_filter($targets, fn ($target) => $target !== '-'))
                 : ($change['amount'] < 0 ? 0 : count(self::targetKindsOf($this->objects[$counts]->printed()->effects))),
             str_starts_with($change['each'], 'aimed ') => $this->aimedCount(substr($change['each'], 6), $asker, $seat, $targets, $change['amount'] > 0),
-            default => $this->costCount($seat, $counts, $change['each'], $asker),
+            // `Spells your opponents cast cost {1} more to cast for each … you control.`: what is counted is of who says so.
+            default => $this->costCount(isset($change['theirs']) ? $seat : $you, $counts, $change['each'], $asker),
         };
         $times = isset($change['most']) && $change['amount'] > 0 ? min($times, intdiv($change['most'], $change['amount'])) : $times;
         $colored = str_repeat($change['colored'] ?? '', $times);

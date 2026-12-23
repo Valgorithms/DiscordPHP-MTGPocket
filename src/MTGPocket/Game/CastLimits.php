@@ -42,6 +42,10 @@ trait CastLimits
             }
         }
         foreach ($fx->effect['rules'] as $rule) {
+            // `You can cast only one more spell this turn.`: than those cast already.
+            if (isset($rule['further'])) {
+                $rule = ['more' => $this->castThisTurn($fx->controller, $rule['what']) + $rule['further']] + array_diff_key($rule, ['further' => true]);
+            }
             $rule['what'] = $this->countedOut($rule['what'], $fx->source, $fx->controller, $fx->x, $fx->sourceIncarnation, $fx->target);
             $this->bans[] = ['rule' => $rule, 'source' => $fx->source->id, 'controller' => $fx->controller, 'seat' => $seat, 'lasts' => $fx->effect['lasts'], 'turn' => $this->turn];
         }
@@ -50,7 +54,7 @@ trait CastLimits
     /**
      * What stops a player doing something with an object.
      *
-     * @param string     $deed    `cast`, `land`, `activate` or `enter`.
+     * @param string     $deed    `cast`, `land`, `activate`, `enter` or `unmask`.
      * @param int        $seat
      * @param GameObject $object  The card, or the source of the ability.
      * @param array|null $ability Null for one that makes mana.
@@ -122,7 +126,7 @@ trait CastLimits
         && (! isset($rule['notFrom']) || ! in_array($object->zone, $rule['notFrom'], true))
         && (! ($rule['mana'] ?? false) || $ability !== null && ! self::isManaAbility($ability))
         && (! isset($rule['loyalty']) || $rule['loyalty'] === isset($ability['cost']['loyalty']))
-        && ($rule['what'] === '{any}' || $this->objectFits($object, $rule['what'], null, $source))
+        && ($rule['what'] === '{any}' || $this->objectFits($object, ($rule['theirs'] ?? false) ? $this->countedOut($rule['what'], $source, $seat) : $rule['what'], null, $source))
         && (! isset($rule['more']) || $this->castThisTurn($seat, $rule['what']) >= $rule['more'])
         && (! isset($rule['if']) || $this->conditionMet($rule['if'], $source, $seat));
     }

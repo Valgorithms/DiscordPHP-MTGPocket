@@ -44,6 +44,11 @@ trait FaceDown
     private function turnFaceUp(GameObject $object, bool $mega = false): void
     {
         $player = $this->players[$object->controller]->name;
+        if (($holder = $this->forbiddenBy('unmask', $object->controller, $object)) !== null) {
+            $this->log("{$holder} keeps a permanent of {$player} face down.");
+
+            return;
+        }
         if (! $object->printed()->isPermanentCard()) {
             $this->log("{$player} reveals a face-down creature: it is {$object->printed()->name}, and stays face down.");
 

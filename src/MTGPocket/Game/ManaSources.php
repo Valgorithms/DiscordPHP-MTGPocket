@@ -512,7 +512,7 @@ trait ManaSources
     }
 
     /** Nothing, for {@see tappedFor()}. */
-    private const array ONLY_TAPPED = ['makes' => null, 'one' => false, 'times' => 1, 'adds' => []];
+    private const array ONLY_TAPPED = ['makes' => null, 'one' => false, 'many' => false, 'times' => 1, 'adds' => []];
 
     /**
      * What is said of permanents a player taps for mana, and who says it; see {@see ManaText::tappingMakes()}.
@@ -558,8 +558,8 @@ trait ManaSources
      * @param GameObject $object
      * @param array[]    $tapping See {@see readyWays()}.
      *
-     * @return array{makes: string[]|null, one: bool, times: int, adds: array<int, array{if: string|null, adds: string[]|string}>}
-     *     `makes` are the colors it makes instead, `one` of them alone; `adds` is what is added, each with the colors it can be,
+     * @return array{makes: string[]|null, one: bool, many: bool, times: int, adds: array<int, array{if: string|null, adds: string[]|string}>}
+     *     `makes` are the colors it makes instead, `one` of them alone, or only if it makes `many`; `adds` is what is added, each with the colors it can be,
      *     or `same` for one of a type it makes, `if` it makes some of that color.
      */
     private function tappedFor(GameObject $object, array $tapping): array
@@ -578,8 +578,8 @@ trait ManaSources
             if ($m['does'] === 'times') {
                 $taps['times'] *= (int) $m['made'];
             } elseif ($m['does'] === 'makes') {
-                [$made, $one] = explode(' ', $m['made']) + [1 => null];
-                [$taps['makes'], $taps['one']] = [$colors($made, $from), $taps['one'] || $one !== null];
+                [$made, $one, $many] = explode(' ', $m['made']) + [1 => null, 2 => null];
+                [$taps['makes'], $taps['one'], $taps['many']] = [$colors($made, $from), $taps['one'] || $one !== null, $many !== null];
             } else {
                 foreach (explode(' ', $m['made']) as $word) {
                     $taps['adds'][] = ['if' => $m['for'] === '' ? null : $colors($m['for'], $from)[0], 'adds' => $word === 'same' ? 'same' : $colors($word, $from)];
@@ -609,8 +609,10 @@ trait ManaSources
      */
     private static function asTapped(array $ability, array $taps): array
     {
-        if ($taps['makes'] !== null) {
-            $count = $taps['one'] ? 1 : max($ability['count'], count($ability['fixed'] ?? []));
+        $count = max($ability['count'], count($ability['fixed'] ?? []));
+        // `for two or more mana`: with what else makes it more, but not what is added to it.
+        if ($taps['makes'] !== null && (! $taps['many'] || $count * $taps['times'] > 1)) {
+            $count = $taps['one'] ? 1 : $count;
             $ability = ['count' => $count, 'colors' => $taps['makes']] + ($count > 1 && count($taps['makes']) > 1 ? ['same' => true] : []) + array_diff_key($ability, ['fixed' => 1, 'same' => 1, 'pain' => 1]);
         }
         $made = $ability['fixed'] ?? array_fill(0, $ability['count'], $ability['colors']);

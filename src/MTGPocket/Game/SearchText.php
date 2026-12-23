@@ -199,7 +199,7 @@ trait SearchText
      */
     private static function searching(string $sentence): ?array
     {
-        if (! preg_match('/^(?<who>you may |(?:target player|target opponent|that player|its controller|its owner|that \w+\'s controller|each player|each opponent) (?:may )?|)search(?:es)? (?<where>.+?) for (?<what>.+?)(?<then>(?:, | and (?=reveal|put|exile)|\. )(?:(?:and |then )?(?:reveals?|puts?|exiles?|shuffles?|that player shuffles) ?|If ).*)$/i', $sentence, $m)
+        if (! preg_match('/^(?<who>you may |(?:target player|target opponent|that player|its controller|its owner|that \w+\'s controller|each player|each opponent) (?:may )?|)search(?:es)? (?<where>.+?) for (?<what>.+?)(?<then>(?:, | and (?=reveal|put|exile)|\. )(?:(?:and |then )?(?:reveals?|puts?|exiles?|shuffles?|that player shuffles|sets?) ?|If ).*)$/i', $sentence, $m)
             || ($zones = self::searchedZones($m['where'], $who = strtolower(trim((string) preg_replace('/\bmay $/i', '', $m['who']))))) === null
             || ($what = self::searchedFor(str_contains($m['where'], 'outside the game') ? (string) preg_replace('/ you own\b/', '', $m['what']) : $m['what'])) === null || ($then = self::afterSearch($m['then'])) === null) {
             return null;

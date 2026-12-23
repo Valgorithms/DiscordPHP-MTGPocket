@@ -42,7 +42,7 @@ trait CastText
     public const string FORBIDS = 'forbids ';
 
     /** Unread lines worth a look. */
-    private const string FORBIDDING = "/\\bcan cast spells only \\b|\\bcan't (?:be (?:cast|played|activated)|cast|play|activate|enter the battlefield)\\b/";
+    private const string FORBIDDING = "/\\bcan cast (?:spells only|only one more spell)\\b|\\bcan't (?:be (?:cast|played|activated|turned face up)|cast|play|activate|enter the battlefield)\\b/";
 
     private const array FORBIDDEN = [
         'your opponents' => 'opp', 'each opponent' => 'opp', 'opponents' => 'opp', 'players' => 'all', 'each player' => 'all', 'you' => 'you', 'enchanted player' => 'worn', 'defending player' => 'opp',
@@ -202,6 +202,14 @@ trait CastText
 
             return $read === null || $read['rest'] !== '' ? null : ['rules' => [['who' => 'all', 'deed' => 'activate', 'what' => "{{$read['selector']}}"] + (isset($m[2]) ? ['mana' => true] : [])], 'who' => 'all', 'whom' => '', 'lasts' => null];
         }
+        // `Permanents your opponents control can't be turned face up during your turn`
+        if (preg_match("/^Permanents (?<who>your opponents|you) control can't be turned face up(?<when> during your turn)?$/", $text, $m)) {
+            return ['rules' => [['who' => self::FORBIDDEN[$m['who']], 'deed' => 'unmask', 'what' => '{any}'] + (isset($m['when']) ? ['when' => 'your turn'] : [])], 'who' => 'all', 'whom' => '', 'lasts' => null];
+        }
+        // `You can cast only one more spell this turn`
+        if ($text === 'You can cast only one more spell this turn') {
+            return ['rules' => [['who' => 'you', 'deed' => 'cast', 'what' => '{any}', 'further' => 1]], 'who' => 'you', 'whom' => 'you', 'lasts' => 'turn'];
+        }
         [$lasts, $rule] = [null, []];
         $times = implode('|', array_keys(self::FORBIDDEN_FOR));
         if (preg_match("/^(until your next turn|until the end of your next turn|until end of turn|this turn), (.+)$/i", $text, $m) || preg_match("/^(.+) ({$times})$/", $text, $n)) {
@@ -287,10 +295,12 @@ trait CastText
             return $what === null ? null : [['deed' => 'cast', 'what' => $what, 'more' => $m[1] === 'one' ? 1 : 2]];
         }
         if (preg_match('/^(?<deed>cast|play) (?:additional )?(?<what>.*?)(?<noun>spells?|lands|land cards)(?<limit> (?:with|of) .+?)?(?<from> from .+)?$/', $deed, $m) && ($m['deed'] === 'cast') === str_starts_with($m['noun'], 'spell')) {
+            // `with mana value greater than the number of lands that player controls`: counted for whoever casts it.
+            $m['limit'] = str_replace('that player controls', 'you control', $m['limit'] ?? '', $theirs);
             $what = $m['deed'] === 'play' ? ($m['what'] === '' && ($m['limit'] ?? '') === '' ? '{any}' : null) : self::spellsForbidden(rtrim($m['what']), $m['limit'] ?? '');
             $from = self::zonesForbidden($m['from'] ?? '');
 
-            return $what === null || $from === null ? null : [['deed' => $m['deed'] === 'cast' ? 'cast' : 'land', 'what' => $what] + $from];
+            return $what === null || $from === null ? null : [['deed' => $m['deed'] === 'cast' ? 'cast' : 'land', 'what' => $what] + $from + ($theirs > 0 ? ['theirs' => true] : [])];
         }
         if ($deed === "activate planeswalkers' loyalty abilities" || $deed === 'activate loyalty abilities of planeswalkers') {
             return [['deed' => 'activate', 'what' => '{planeswalker}', 'loyalty' => true]];

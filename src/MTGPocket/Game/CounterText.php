@@ -103,6 +103,12 @@ trait CounterText
         if (preg_match("/^put an? {$kinds}counter on (target .+) or remove one from it$/i", $sentence, $m) && $m[1] !== '' && ($where = $on($m[2])) !== null) {
             return [['type' => 'tally', 'kind' => $m[1]] + $where];
         }
+        if (preg_match('/^put another counter of one kind already on (.+) on it$/i', $sentence, $m) && ($where = $m[1] === 'target permanent or player' ? ['target' => 'permanent_or_player'] : $on($m[1])) !== null) {
+            return [['type' => 'more_of_each', 'single' => true] + $where];
+        }
+        if (preg_match('/^put a counter of a kind among permanents you control that it doesn\'t have on (.+)$/i', $sentence, $m) && ($where = $on($m[1])) !== null) {
+            return [['type' => 'more_of_each', 'single' => true, 'from' => '{permanent&you}'] + $where];
+        }
         if (preg_match('/^double the number of (each kind of counter|([+-]\d\/[+-]\d|[a-z]+) counters) on (.+)$/i', $sentence, $m) && ($where = $on($m[3])) !== null) {
             return [['type' => 'double_counters'] + ($m[2] === '+1/+1' ? [] : ['kind' => $m[2] === '' ? 'any' : $m[2]]) + $where];
         }

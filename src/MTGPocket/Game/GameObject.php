@@ -470,7 +470,9 @@ final class GameObject
         if (($this->endowedDefinition[0] ?? null) !== $card) {
             // `The flashback cost is equal to its mana cost.`: a card without one can't be cast that way.
             $cost = (string) ($card->card['manaCost'] ?? '');
-            $lines = $cost === '' ? preg_grep('/#COST/', $this->endowed, PREG_GREP_INVERT) : str_replace('#COST', $cost, $this->endowed);
+            $lines = $cost === '' ? preg_grep('/#COST/', $this->endowed, PREG_GREP_INVERT)
+                // `its mana cost reduced by {2}`: only its generic mana is.
+                : preg_replace_callback('/#COST(?:-(\d))?/', fn (array $m) => isset($m[1]) ? Mana\ManaCost::parse($cost)->reduced((int) $m[1]) : $cost, $this->endowed);
             // What it becomes: `creature cards you own that aren't on the battlefield are Elves in addition to their other types`.
             $changes = TextParser::changesAmong($lines);
             $lines = preg_grep('/^'.TextParser::BECOMES.'/', $lines, PREG_GREP_INVERT);

@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |unpaid ';
+    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid ';
 
     /**
      * A line that is such a rule.
@@ -149,6 +149,10 @@ trait StandingText
         }
         if (preg_match('/^Ninjutsu abilities you activate cost \{(\d+)\} less to activate$/', $line, $m)) {
             return "way less ninjutsu {$m[1]}";
+        }
+        // Keranos, God of Storms: told as `one:shown` as it is drawn.
+        if (preg_match('/^Reveal the first card you draw (?:each turn|(?<own>on each of your turns))$/', $line, $m)) {
+            return isset($m['own']) ? 'shows own you' : 'shows first you';
         }
         if ($line === 'You may foretell cards from your hand on any player\'s turn') {
             return 'foretells always you';
