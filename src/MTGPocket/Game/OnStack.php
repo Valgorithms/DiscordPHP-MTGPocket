@@ -559,6 +559,17 @@ trait OnStack
         }
     }
 
+    /** `uncounterable`: `Target spell can't be countered.` */
+    private function effectUncounterable(EffectContext $fx): void
+    {
+        $id = $fx->effect['stack'] ?? (int) substr((string) $fx->target, 2);
+        foreach ($this->stack as $at => $item) {
+            if ($item['id'] === $id) {
+                $this->stack[$at]['riders'] = array_values(array_unique([...$item['riders'] ?? [], 'uncounterable']));
+            }
+        }
+    }
+
     /** `retarget` */
     private function effectRetarget(EffectContext $fx): void
     {

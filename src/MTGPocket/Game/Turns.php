@@ -91,6 +91,12 @@ trait Turns
     private function skips(string $what, int $seat): bool
     {
         $player = $this->players[$seat];
+        // `Players skip their upkeep steps.`
+        if (array_filter($this->standing('skips'), fn (array $rule) => $rule[1] === "any {$what}" || $rule[1] === ($rule[0]->controller === $seat ? 'you' : 'opp')." {$what}") !== []) {
+            $this->log("{$player->name} skips their {$what}.");
+
+            return true;
+        }
         if (($player->skips[$what] ?? 0) < 1) {
             return false;
         }

@@ -54,7 +54,7 @@ trait DoneByText
      */
     private static function doneBy(string $text): ?array
     {
-        if (! preg_match('/^doing (?<who>'.implode('|', array_keys(self::DOERS)).') (?<does>(?:may )?(?:'.self::DOES_WHAT.')\b.+)$/is', $text, $m) || ($does = self::saidToYou($m['does'])) === null) {
+        if (! preg_match('/^doing (?<who>'.implode('|', array_keys(self::DOERS)).') (?<does>(?:may )?(?:'.self::DOES_WHAT.')\b.*)$/is', $text, $m) || ($does = self::saidToYou($m['does'])) === null) {
             return null;
         }
         foreach (self::inSentences($does) as $said) {

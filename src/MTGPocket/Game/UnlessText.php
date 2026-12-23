@@ -47,11 +47,33 @@ trait UnlessText
     ];
 
     /**
-     * @param string $sentence
+     * What follows if they do pay, or don't: `Counter target spell unless its
+     * controller pays {2}. If they do, surveil 2.`
+     *
+     * @param string $text
      *
      * @return array[]|null
      */
-    private static function unlessPaid(string $sentence): ?array
+    private static function unlessThen(string $text): ?array
+    {
+        if (! preg_match('/^(?<unless>[^."]+ unless [^."]+)\. If (?:they|that player|its controller) (?<not>do|does|don\'t|doesn\'t), (?<then>[^"]+)$/s', $text, $m)
+            || ($unless = self::unlessPaid($m['unless'], true)) === null || count($unless) !== 1 || $unless[0]['type'] !== 'unless'
+            || ($then = self::effects(ucfirst($m['then']))) === null || self::aimless($then) || self::targetKindsIn($then)) {
+            return null;
+        }
+        $part = str_ends_with($m['not'], "n't") ? 'else' : 'paid';
+        $unless[0][$part] = [...$unless[0][$part] ?? [], ...$then];
+
+        return $unless;
+    }
+
+    /**
+     * @param string $sentence
+     * @param bool   $asked    Whether its controller is always asked, since something follows.
+     *
+     * @return array[]|null
+     */
+    private static function unlessPaid(string $sentence, bool $asked = false): ?array
     {
         if (($read = self::unlessOfEach($sentence)) !== null) {
             return $read;
@@ -74,7 +96,7 @@ trait UnlessText
                 return null;
             }
             // Mana for a counterspell is paid by whoever can, unasked; see SpellEffects::effectCounter().
-            if ($else[0]['type'] === 'counter' && count($ways) === 1 && $ways[0]['mana'] !== '' && $ways[0]['items'] === []) {
+            if (! $asked && $else[0]['type'] === 'counter' && count($ways) === 1 && $ways[0]['mana'] !== '' && $ways[0]['items'] === []) {
                 return [$else[0] + ['unless' => $ways[0]['mana']]];
             }
 

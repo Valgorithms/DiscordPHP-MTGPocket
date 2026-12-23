@@ -1145,7 +1145,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'trigger' => isset($game->triggerAwaitingTargets()['options'])
                 ? (isset($game->triggerAwaitingTargets()['keep']) ? 'You may choose new targets for **' : 'Change the target of **').$game->triggerAwaitingTargets()['label'].'**.'
                 : 'Choose targets for **'.$game->triggerAwaitingTargets()['label'].'**, which just triggered: '.$game->triggerAwaitingTargets()['text'],
-            'scry', 'surveil' => ucfirst($decision).' '.count($game->choiceAwaiting()['cards']).": from the top of your library, these are\n"
+            'scry', 'surveil' => (isset($game->choiceAwaiting()['explores']) ? "{$game->choiceAwaiting()['explores']} explores " : ucfirst($decision).' ').count($game->choiceAwaiting()['cards']).": from the top of your library, these are\n"
                 .implode("\n", array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), $game->choiceAwaiting()['cards']))
                 ."\nChoose any to put ".($decision === 'scry' ? 'on the bottom' : 'into your graveyard').', or keep them all on top.',
             'look' => match (true) {

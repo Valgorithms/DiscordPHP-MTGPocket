@@ -113,6 +113,8 @@ trait CastLimits
             }
         && match ($rule['when'] ?? null) {
             'your turn' => $this->active === $controller,
+            'other turns' => $this->active !== $seat,
+            'instant speed' => ! $this->sorcerySpeed($seat),
             'combat' => in_array($this->step, [Step::BeginCombat, Step::DeclareAttackers, Step::DeclareBlockers, Step::FirstStrikeDamage, Step::CombatDamage, Step::EndCombat], true),
             default => true,
         }

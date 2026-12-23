@@ -144,7 +144,7 @@ final class TokenTextTest extends GameTestCase
             'Create a Gizmo token.',
             'Create a 1/1 white Soldier creature token with dancing.',
             'Create a 1/1 white Soldier creature token with "This creature dances."',
-            'Create a Food token or a Treasure token.',
+            'Create a Food token or a Treasure token for each opponent.',
             'Create a Royal Role token.',
             'Create a Dancer Role token attached to target creature.',
             'Create a tapped Sunstone token.',

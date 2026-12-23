@@ -309,6 +309,11 @@ trait StackText
         if (preg_match('/^'.self::THAT.' enters with (?<n>\w+) additional (?<kind>\S+) counters? on it$/i', $sentence, $m) && is_int($n = self::amount($m['n']))) {
             return ['type' => 'enters_with', 'amount' => $n, 'kind' => $m['kind'], 'thatStack' => true];
         }
+        if (preg_match('/^(?:target (?<target>[^,.]*spell)|(?<that>'.self::THAT.')) can\'t be countered(?: this turn)?$/i', $sentence, $m)) {
+            $kind = $m['target'] === '' ? null : self::onStack($m['target']);
+
+            return $m['target'] !== '' && $kind === null ? null : ['type' => 'uncounterable'] + ($kind === null ? ['thatStack' => true] : ['target' => $kind]);
+        }
         $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if )[^,.]+?)?)|(?<that>'.self::THAT.')';
         $aim = function (array $m): ?array {
             if (($m['target'] ?? '') === '') {

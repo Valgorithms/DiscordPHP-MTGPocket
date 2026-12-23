@@ -74,6 +74,7 @@ final class TextParser
     use MomentText;
     use PreventText;
     use KeywordText;
+    use WordingText;
     use LaterText;
     use ManaText;
     use OfferText;
@@ -1380,7 +1381,7 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
-        $text = self::keywordsInFull((string) $text);
+        $text = self::reworded(self::keywordsInFull((string) $text));
         // `Radiance — Choose a color. Target creature …`: a choice that begins the whole of it.
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
         // `If that spell has mana value 5 or greater, …`
@@ -3702,7 +3703,7 @@ final class TextParser
         if (! array_key_exists($text, self::$known[$as])) {
             $said = $as === 'effect' ? $text : self::sayingItsCost(self::aboutItsCounters($text));
             $read = $said !== $text ? self::effects($said) : null;
-            $read ??= $as === 'effect' ? self::readEffect($text) : self::rolledEffects($text) ?? self::readEffects($text) ?? self::costedEffects($text) ?? self::optionalTarget($text) ?? self::offered($text) ?? self::doneBy($text) ?? self::reflexive($text) ?? self::laterEffects($text)
+            $read ??= $as === 'effect' ? self::readEffect($text) : self::rolledEffects($text) ?? self::readEffects($text) ?? self::costedEffects($text) ?? self::optionalTarget($text) ?? self::offered($text) ?? self::unlessThen($text) ?? self::doneBy($text) ?? self::reflexive($text) ?? self::laterEffects($text)
                 ?? self::otherwiseEffects($text);
             // Bounded: the bot runs for weeks.
             if (count(self::$known[$as]) >= self::KNOWN) {
@@ -4926,10 +4927,10 @@ final class TextParser
             return true;
         }
         // `Clash with an opponent. If you win, …`: those effects only when the clash is won.
-        if (preg_match('/^If you win, (.+)$/', $sentence, $m) && in_array('clash', array_column($effects, 'type'), true)
-            && (($won = self::effects($m[1])) !== null || ($won = self::thatCreature($m[1], $effects)) !== null)) {
+        if (preg_match("/^If you (win|don't win), (.+)$/", $sentence, $m) && in_array('clash', array_column($effects, 'type'), true)
+            && (($won = self::effects($m[2])) !== null || ($won = self::thatCreature($m[2], $effects)) !== null)) {
             foreach ($won as $effect) {
-                $effects[] = $effect + ['ifWon' => true];
+                $effects[] = $effect + ['ifWon' => $m[1] === 'win'];
             }
 
             return true;
@@ -5024,9 +5025,9 @@ final class TextParser
             return true;
         }
         // `Target creature you control gets +1/+1 until end of turn. It endures 1.`: that creature, not the spell.
-        if ((in_array($effects[$last]['target'] ?? null, self::CREATURE_KINDS, true) || ($effects[$last]['sameTarget'] ?? false))
-            && preg_match('/^(?:It|That creature) endures (\w+)$/', $sentence, $m) && is_int($n = self::amount(strtolower($m[1])))) {
-            $effects[] = ['type' => 'endure', 'amount' => $n, 'sameTarget' => true];
+        if ((in_array($effects[$last]['target'] ?? null, self::CREATURE_KINDS, true) || $effects[$last]['type'] === 'reanimate' && isset($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false))
+            && preg_match('/^(?:It|That creature) (endures \w+|explores)$/i', $sentence, $m) && ($does = self::effect('CARDNAME '.lcfirst($m[1]))) !== null) {
+            $effects[] = ['sameTarget' => true] + array_diff_key($does, ['self' => true]);
 
             return true;
         }
@@ -5249,11 +5250,8 @@ final class TextParser
             return ['type' => 'top_self', 'self' => true, 'under' => array_search(strtolower($m[1]), ['', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'], true)];
         }
         // Explore (rule 701.44).
-        if ($s === 'CARDNAME explores') {
-            return ['type' => 'explore', 'self' => true];
-        }
-        if (preg_match('/^target creature (you control )?explores$/i', $s, $m)) {
-            return ['type' => 'explore', 'target' => isset($m[1]) ? 'creature_you_control' : 'creature'];
+        if (preg_match('/^(?:CARDNAME|target creature(?<yours> you control)?) explores(?<x> X times)?$/i', $s, $m)) {
+            return ['type' => 'explore'] + (str_starts_with($s, 'CARDNAME') ? ['self' => true] : ['target' => ($m['yours'] ?? '') === '' ? 'creature' : 'creature_you_control']) + (isset($m['x']) ? ['amount' => 'X'] : []);
         }
         if (preg_match("/^CARDNAME deals (\\w+) damage to ({$targets})$/i", $s, $m) && ($n = self::amount($m[1])) !== null) {
             return ['type' => 'damage', 'amount' => $n, 'target' => self::TARGETS[strtolower($m[2])]];
@@ -5756,7 +5754,7 @@ final class TextParser
         if (preg_match('/^attach (?:it|CARDNAME) to target creature you control$/', $s)) {
             return ['type' => 'attach', 'target' => 'creature_you_control'];
         }
-        if (preg_match('/^(untap|tap|destroy|regenerate) (that creature|that permanent|it)$/i', $s, $m)) {
+        if (preg_match('/^(untap|tap|destroy|regenerate) (that (?:creature|permanent|artifact|land|planeswalker|Vehicle)|it)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'sameTarget' => true];
         }
         // `For each kind of counter on target permanent or player, give that permanent or player another counter of that kind.`

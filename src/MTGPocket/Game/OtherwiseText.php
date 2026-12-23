@@ -45,6 +45,9 @@ trait OtherwiseText
         if (preg_match('/^If you do, /i', $m['first'])) {
             return "{$m['before']}{$m['first']}. If you don't, {$m['else']}";
         }
+        if (preg_match('/^If you win, /i', $m['first'])) {
+            return "{$m['before']}{$m['first']}. If you don't win, {$m['else']}";
+        }
         if (preg_match('/^If you win the flip, /i', $m['first'])) {
             return "{$m['before']}{$m['first']}. If you lose the flip, {$m['else']}";
         }
@@ -208,7 +211,7 @@ trait OtherwiseText
     {
         $done = self::whetherDone($sentence, $effects);
         // `If you control a Forest, those creatures …`: nothing it asks is about what came before.
-        $asks = $done === null && ($effects === [] || preg_match('/^(?:Then )?if (?:it|its|that|the|those|they|them)\b/i', $sentence)) && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before)));
+        $asks = $done === null && ($effects === [] || preg_match('/^(?:Then )?if (?!it\'s (?:not )?(?:your turn|day|night)\b)(?:it|its|that|the|those|they|them)\b/i', $sentence)) && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before)));
         if ($asks || in_array('top', array_column($effects, 'type'), true) && ! str_starts_with($sentence, 'If untrue: ') || preg_match('/\binstead\b/', $sentence)) {
             return null;
         }
@@ -228,6 +231,11 @@ trait OtherwiseText
         $all = self::effects(implode('. ', [...$before, ucfirst($does)]).'.');
         // `Then if …, put two +1/+1 counters on that token.`: once it is made, not as it is.
         $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : self::aboutThose($does, $effects) ?? [];
+        // `Tap target creature. If it's your turn, put a stun counter on it.`: together they would be one effect, so it is read after something else.
+        if ($then === [] && count($aimed = array_column($effects, 'target')) === 1) {
+            $chosen = self::effects('Choose target '.(in_array($aimed[0], self::CREATURE_KINDS, true) || str_contains($aimed[0], 'creature') ? 'creature' : 'permanent').'. '.ucfirst($does).'.');
+            $then = ($chosen[0]['type'] ?? null) === 'chosen' ? array_slice($chosen, 1) : [];
+        }
         if ($then === [] || array_filter($then, fn (array $effect) => isset($effect['ifCondition'])) !== []) {
             return null;
         }

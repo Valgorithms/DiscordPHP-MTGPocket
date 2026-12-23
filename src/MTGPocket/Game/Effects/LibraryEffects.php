@@ -60,21 +60,35 @@ trait LibraryEffects
         ];
     }
 
-    /** `explore` */
+    /** `explore` (rule 701.44), as often as `amount` says. */
     private function effectExplore(EffectContext $fx): void
     {
-        // A land goes to hand; otherwise a +1/+1 counter, and the card stays on top.
-        $top = end($this->players[$fx->controller]->library);
-        if ($top !== false && $this->objects[$top]->definition()->isLand()) {
+        $times = isset($fx->effect['amount']) ? $fx->amount : 1;
+        if ($times < 1) {
+            return;
+        }
+        if ($times > 1) {
+            array_unshift($this->nextSteps, [['amount' => $times - 1] + array_diff_key($fx->effect, ['xIs' => true]), $fx->target]);
+        }
+        $seat = $fx->affected->controller ?? $fx->controller;
+        $top = end($this->players[$seat]->library);
+        $land = $top !== false && $this->objects[$top]->definition()->isLand();
+        // A land goes to hand; otherwise a +1/+1 counter, and its controller may put the card into their graveyard.
+        if ($land) {
             $this->moveTo($this->objects[$top], GameObject::HAND);
-            $this->log("{$this->players[$fx->controller]->name} explores and puts {$this->objects[$top]->name()} into their hand.");
-        } elseif ($fx->affected !== null) {
-            $this->putCounters($fx->affected, '+1/+1', 1, $fx->controller);
+            $this->log("{$this->players[$seat]->name} explores and puts {$this->objects[$top]->name()} into their hand.");
+        } elseif ($fx->affected?->zone === GameObject::BATTLEFIELD) {
+            $this->putCounters($fx->affected, '+1/+1', 1, $seat);
             $this->log("{$fx->affected->name()} explores and gets a +1/+1 counter.");
         }
-        // `Whenever a creature you control explores, …`
-        foreach ($fx->affected !== null ? $this->watchers($fx->affected->controller) : [] as $permanent) {
-            $this->trigger($permanent, 'creature_explores', $permanent->controller, null, $fx->affected->id);
+        // `Whenever a creature you control explores, …`, `… explores a land card, …`
+        foreach ($fx->affected !== null ? $this->watchers($seat) : [] as $permanent) {
+            foreach (['creature_explores', ...$top === false ? [] : [$land ? 'creature_explores_land' : 'creature_explores_nonland']] as $event) {
+                $this->trigger($permanent, $event, $permanent->controller, null, $fx->affected->id);
+            }
+        }
+        if ($top !== false && ! $land) {
+            $this->pendingChoice = ['type' => 'surveil', 'seat' => $seat, 'cards' => [$top], 'explores' => $fx->affected?->name() ?? $fx->source->name()];
         }
     }
 

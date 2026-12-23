@@ -19,6 +19,7 @@ namespace MTGPocket\Game;
  *
  * - `enter tapped {selector}`: `Nonbasic lands your opponents control enter tapped.`;
  * - `untaps along {selector}`: `Untap all artifacts you control during each other player's untap step.`;
+ * - `no legend rule {selector}`, `skips any upkeep step`, `lives on you`, `draws one opp`, `more lands any 1`;
  * - `hand size you is 10`, `hand size opp less 2`: `Each opponent's maximum hand size is reduced by two.`
  *
  * @since 0.8.0
@@ -26,7 +27,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'enter tapped \{|untaps along \{|hand size ';
+    private const string STANDS = 'enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size ';
 
     /**
      * A line that is such a rule.
@@ -41,10 +42,25 @@ trait StandingText
         if (str_contains($line, '. ')) {
             return null;
         }
-        if (preg_match('/^(?:each |all )?(?<which>.+?) enters?(?: the battlefield)? tapped$/i', $line, $m) && ! str_starts_with($line, 'CARDNAME')) {
+        if (preg_match('/^(?:each |all )?(?<which>.+?) enters?(?: the battlefield)? (?<how>(?:un)?tapped)$/i', $line, $m) && ! str_starts_with($line, 'CARDNAME')) {
             $which = self::whichPermanents(lcfirst($m['which'])) ?? self::whichPermanents($m['which']);
 
-            return $which === null ? null : "enter tapped {{$which}}";
+            return $which === null ? null : "enter {$m['how']} {{$which}}";
+        }
+        if (preg_match('/^The "legend rule" doesn\'t apply(?: to (?<which>.+))?$/', $line, $m)) {
+            $which = isset($m['which']) ? self::whichPermanents($m['which']) : 'any';
+
+            return $which === null ? null : "no legend rule {{$which}}";
+        }
+        $whose = ['you' => 'you', 'players' => 'any', 'each player' => 'any', 'each opponent' => 'opp', 'your opponents' => 'opp'];
+        if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?<what>upkeep|draw|untap) steps?$/i', $line, $m)) {
+            return 'skips '.$whose[strtolower($m['who'] ?: 'you')]." {$m['what']} step";
+        }
+        if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) (?:(?<lives>don\'t lose the game for having 0 or less life)|can\'t draw more than one card each turn)$/i', $line, $m)) {
+            return (($m['lives'] ?? '') !== '' ? 'lives on ' : 'draws one ').$whose[strtolower($m['who'])];
+        }
+        if (preg_match('/^(?<who>you|each player) may play (?<n>an|two|three) additional lands? on each of (?:your|their) turns$/i', $line, $m)) {
+            return 'more lands '.$whose[strtolower($m['who'])].' '.self::amount($m['n']);
         }
         if (preg_match('/^untap (?:(?<self>CARDNAME)|(?:all|each) (?<which>.+)) during each (?:other player|opponent)\'s untap step$/i', $line, $m)) {
             $which = $m['self'] !== '' ? 'not:other' : self::whichPermanents($m['which']);

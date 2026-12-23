@@ -868,7 +868,7 @@ final class Game
                     $object->sick = false;
                     if ($object->frozen || in_array($object->id, $held, true)) {
                         $object->frozen = false;
-                    } elseif (! $this->hasKeyword($object, "doesn't untap")) {
+                    } elseif (! $this->hasKeyword($object, "doesn't untap") && ! $this->hasKeyword($object, "can't become untapped")) {
                         if ($object->tapped && $object->counter('stun') > 0) {
                             // Stun counters (rule 122.1d): one is removed instead of untapping.
                             $object->addCounters('stun', -1);
@@ -884,6 +884,11 @@ final class Game
 
             case Step::Upkeep:
             case Step::End:
+                if ($step === Step::Upkeep && $this->skips('upkeep step', $this->active)) {
+                    $this->enterStep($this->stepAfter());
+
+                    return;
+                }
                 $this->upkeeps += (int) ($step === Step::Upkeep);
                 $this->updateControl();
                 // What is revealed from an opening hand, which the hands still are.
@@ -1738,7 +1743,7 @@ final class Game
         if (($holder = $this->forbiddenBy('land', $seat, $object)) !== null) {
             return "{$holder} stops you playing {$object->name()}.";
         }
-        if ($this->players[$seat]->landsPlayed >= 1 + count(array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'additional land')))) {
+        if ($this->players[$seat]->landsPlayed >= $this->landsEachTurn($seat)) {
             return 'You have already played a land this turn.';
         }
 
@@ -4474,7 +4479,7 @@ final class Game
 
                 continue;
             }
-            if (($effect['ifWon'] ?? false) && ! ($item['won'] ?? false)) {
+            if (isset($effect['ifWon']) && $effect['ifWon'] !== ($item['won'] ?? false)) {
                 continue;
             }
             // `you may <cost>. If you do, …`, `… unless you <cost>`: once it is paid, or when it cannot be, what follows from that.
@@ -4860,7 +4865,7 @@ final class Game
         $kept = $count - count($away);
         $this->pendingChoice = null;
         $this->log(
-            "{$player->name} ".($choice['type'] === 'scry' ? 'scries' : 'surveils')." {$count}: {$kept} on top, ".count($away).($choice['type'] === 'scry' ? ' on the bottom' : ' into the graveyard').'.',
+            isset($choice['explores']) ? "{$choice['explores']} leaves the card it revealed ".($kept === 1 ? 'on top.' : 'in the graveyard.') : "{$player->name} ".($choice['type'] === 'scry' ? 'scries' : 'surveils')." {$count}: {$kept} on top, ".count($away).($choice['type'] === 'scry' ? ' on the bottom' : ' into the graveyard').'.',
             $seat,
             "{$choice['type']} {$kept}/{$count}",
         );
@@ -4975,6 +4980,9 @@ final class Game
     /** Apply an effect's tap or untap to one permanent, including stun replacement. */
     private function setTappedByEffect(GameObject $object, bool $tapped): void
     {
+        if (! $tapped && $object->tapped && $this->hasKeyword($object, "can't become untapped")) {
+            return;
+        }
         if (! $tapped && $object->tapped && $object->counter('stun') > 0) {
             $object->addCounters('stun', -1);
         } else {
@@ -8148,6 +8156,9 @@ final class Game
     /** Protection, and what else makes an Aura or Equipment fall off (rule 702.16): all but one that says it stays. */
     private function shedBy(GameObject $host, GameObject $attached): bool
     {
+        if ($this->mayNotWear($host, $attached)) {
+            return true;
+        }
         if (! $this->protectedFrom($host, $attached) || $this->hasKeyword($attached, 'stays attached')) {
             return false;
         }
@@ -9296,6 +9307,9 @@ final class Game
         if ($this->stage === self::PLAYING && $this->dredge($seat)) {
             return true;
         }
+        if ($this->stage === self::PLAYING && $this->drawsNoMore($seat)) {
+            return false;
+        }
         $id = array_pop($player->library);
         if ($id === null) {
             $player->drewFromEmpty = true;
@@ -9448,8 +9462,8 @@ final class Game
         $this->touch($object);
         $object->prepared = ! $faceDown && in_array('enters prepared', $card->keywords, true) && $card->prepare !== null;
         $untapped = $card->entersTappedUnless === null || $this->entersUntapped($object, $controller, $payLife ?? false);
-        $object->tapped = $tapped || ($entryState['tapped'] ?? false) || $card->entersTapped || ! $untapped
-            || $this->entersTappedByRule($object);
+        $object->tapped = ($tapped || ($entryState['tapped'] ?? false) || $card->entersTapped || ! $untapped || $this->isAmong('enter tapped', $object, true))
+            && ! $this->isAmong('enter untapped', $object, true);
         // Entering tapped is not becoming tapped, nor is coming back untapped becoming untapped; see checkStateBasedActions().
         $this->seenTapped = array_values(array_diff($this->seenTapped, [$object->id]));
         if ($object->tapped) {
@@ -10471,7 +10485,7 @@ final class Game
                     continue;
                 }
                 $reason = match (true) {
-                    $player->life <= 0 => 'has no life left',
+                    $player->life <= 0 && ! $this->livesOn($player->seat) => 'has no life left',
                     max([0, ...$player->commanderDamage]) >= self::COMMANDER_DAMAGE => 'has taken '.self::COMMANDER_DAMAGE.' combat damage from one commander',
                     $player->drewFromEmpty => 'tried to draw from an empty library',
                     $player->poison >= 10 => 'has ten poison counters',
@@ -10545,7 +10559,7 @@ final class Game
                         $changed = true;
                     }
                 }
-                if ($card->isLegendary()) {
+                if ($card->isLegendary() && ! $this->isAmong('no legend rule', $object)) {
                     $legends[$object->controller.':'.$card->name][] = $id;
                 }
                 if (in_array('Role', $card->subtypes, true) && $object->attachedTo !== null) {

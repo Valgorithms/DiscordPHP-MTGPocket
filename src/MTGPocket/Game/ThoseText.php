@@ -51,6 +51,10 @@ trait ThoseText
             return $found === null || $found['rest'] !== '' || $found['noun'] !== '' || $effects === [] || ($does = self::doneToOne("{$m['does']} that creature")) === null ? null
                 : [['type' => 'each_done', 'did' => "those {$found['selector']}", 'effects' => $does]];
         }
+        // `Destroy any of them that are Walls.`
+        if (preg_match('/^(?<does>Destroy|Exile|Tap|Untap) (?:any|each) of (?:them|those \w+) that(?:\'s an?| are) (?<what>[^,]+)$/', $sentence, $m) && ($did = self::doneToThose($effects)) !== null) {
+            return ($what = self::whatFits($m['what'])) === null ? null : [['type' => 'each_done', 'did' => "{$did} {$what}", 'effects' => self::doneToOne("{$m['does']} that creature")]];
+        }
         // `Put X +1/+1 counters on each of them, where X is …`, `… and you gain X life`: the rest of it on its own.
         if (preg_match('/^(?<does>.+?)(?<also> and (?:you )?gain X life)?, where X is (?<much>[^,]+)$/', $sentence, $m)) {
             $done = self::aboutThose((string) preg_replace('/\bX\b/', (string) self::STAND_IN, $m['does'], -1, $wanted), $effects);

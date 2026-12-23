@@ -26,7 +26,7 @@ namespace MTGPocket\Game;
  *  - `deed`: `cast`, `land`, `activate` or `enter` (the battlefield);
  *  - `what`: a selector in braces, of the spell, the land or the source;
  *  - `from` or `notFrom`: zones; `more`: only what goes beyond so many each turn;
- *  - `when`: `your turn` (of who says so) or `combat`; `if` or `unless`: a condition;
+ *  - `when`: `your turn` (of who says so), `other turns` (than that player's own), `instant speed` or `combat`; `if` or `unless`: a condition;
  *  - `mana`: that mana abilities may still be activated; `loyalty`: only loyalty abilities, or
  *    any but those.
  *
@@ -42,7 +42,7 @@ trait CastText
     public const string FORBIDS = 'forbids ';
 
     /** Unread lines worth a look. */
-    private const string FORBIDDING = "/\\bcan't (?:be (?:cast|played|activated)|cast|play|activate|enter the battlefield)\\b/";
+    private const string FORBIDDING = "/\\bcan cast spells only \\b|\\bcan't (?:be (?:cast|played|activated)|cast|play|activate|enter the battlefield)\\b/";
 
     private const array FORBIDDEN = [
         'your opponents' => 'opp', 'each opponent' => 'opp', 'opponents' => 'opp', 'players' => 'all', 'each player' => 'all', 'you' => 'you', 'enchanted player' => 'worn', 'defending player' => 'opp',
@@ -204,6 +204,9 @@ trait CastText
         }
         if (preg_match('/^(During your turn|During combat), (.+)$/', $text, $m)) {
             [$rule['when'], $text] = [$m[1] === 'During combat' ? 'combat' : 'your turn', $m[2]];
+        }
+        if (preg_match('/^(.+) can cast spells only (during their own turns|any time they could cast a sorcery)$/', $text, $m)) {
+            [$rule['when'], $text] = [$m[2] === 'during their own turns' ? 'other turns' : 'instant speed', "{$m[1]} can't cast spells"];
         }
         if (preg_match('/^(.+) during combat$/', $text, $m)) {
             [$rule['when'], $text] = ['combat', $m[1]];
