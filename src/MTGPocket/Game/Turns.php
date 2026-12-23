@@ -124,6 +124,12 @@ trait Turns
         return $next === null ? $then : self::PHASES[$next][0];
     }
 
+    /** Whether anything has a rule that is about everyone. */
+    private function rulesOut(string $keyword): bool
+    {
+        return array_filter($this->rulers(), fn (GameObject $ruler) => $this->hasKeyword($ruler, $keyword)) !== [];
+    }
+
     /** Whose turn is next: one after another, whatever extra turns came between and with those that are skipped left out. */
     private function beginTurn(): void
     {
@@ -131,7 +137,7 @@ trait Turns
         do {
             $this->extraTurn = $this->extraTurns !== [];
             $this->active = $this->extraTurn ? array_shift($this->extraTurns) : ($last = $this->opponent($last));
-        } while ($this->skips('turn', $this->active));
+        } while ($this->extraTurn && $this->rulesOut('skips extra turns') || $this->skips('turn', $this->active));
         $this->lastTurn = $last;
         $this->phases = ['next' => [], 'late' => [], 'now' => null, 'then' => null];
         [$this->combats, $this->mains, $this->upkeeps] = [0, 0, 0];

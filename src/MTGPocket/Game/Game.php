@@ -101,6 +101,7 @@ final class Game
     use PaymentEffects;
     use PermanentEffects;
     use PlayerEffects;
+    use Replacing;
     use SpellEffects;
     use TokenEffects;
     use ZoneEffects;
@@ -1192,7 +1193,9 @@ final class Game
             $this->discardCards($from, $ids);
             // `If you do, draw a card.`
             if ($ids !== [] && ($this->pendingChoice['draw'] ?? 0) > 0) {
+                $this->applying = true;
                 $this->draw($seat, $this->pendingChoice['draw']);
+                $this->applying = false;
             }
         }
         $choice = $this->pendingChoice;
@@ -1277,9 +1280,16 @@ final class Game
                 $this->trigger($object, 'madness', $object->owner);
                 $this->log("{$object->name()} is exiled (madness).");
             } else {
-                $this->moveTo($object, GameObject::GRAVEYARD);
-                // For mayhem: discarded this turn.
-                [$object->exiledBy, $object->exiledOn] = ['discarded', $this->turn];
+                $enters = $this->doer !== $seat && $this->applying ? (string) current(preg_grep('/^enters when discarded \d+$/', $object->printed()->keywords)) : '';
+                if ($enters !== '') {
+                    // `If a spell or ability an opponent controls causes you to discard CARDNAME, put it onto the battlefield instead …`
+                    $this->log("{$object->name()} is put onto the battlefield instead of into the graveyard.");
+                    $this->putOntoBattlefield($object, $seat, entryState: ['counters' => array_filter(['+1/+1' => (int) substr($enters, 22)])]);
+                } else {
+                    $this->moveTo($object, GameObject::GRAVEYARD);
+                    // For mayhem: discarded this turn.
+                    [$object->exiledBy, $object->exiledOn] = ['discarded', $this->turn];
+                }
             }
             $this->ownTrigger($object, 'one:discarded', $seat, $incarnation, ['whose' => $this->doer]);
         }
@@ -4377,6 +4387,8 @@ final class Game
      */
     private function runSteps(array $item, array $steps, ?array $self): void
     {
+        // What came of something done just before, such as a card that is replaced as it is drawn.
+        [$steps, $this->nextSteps] = [[...$this->nextSteps, ...$steps], []];
         if ($this->pendingChoice !== null) {
             $this->pendingChoice['resume'] = ['item' => $item, 'steps' => $steps, 'self' => $self, 'followed' => $this->followed];
             $this->sealDamageChoice();
@@ -4504,6 +4516,13 @@ final class Game
 
                 continue;
             }
+            // Something else is followed for a while, and then this again; see Replacing::doInstead().
+            if ($effect['type'] === 'stand_in') {
+                [$item, $self] = isset($effect['item']) ? [$effect['item'] + ['outer' => [$item, $self]], $effect['self']] : $item['outer'];
+                $this->runSteps($item, $steps, $self);
+
+                return;
+            }
             if ($effect['type'] === 'acting') {
                 $item = $this->acting($item, $effect);
 
@@ -4573,7 +4592,9 @@ final class Game
                 }
                 $by = $card->owner;
             }
+            $this->applying = true;
             $waits = $this->applyEffect($effect, $source, $permanent, $by, $item['x'], $target, (int) $item['incarnation']);
+            $this->applying = false;
             [$steps, $this->nextSteps] = [[...$this->nextSteps, ...$steps], []];
             if ($waits) {
                 $steps = array_merge($this->pendingChoice['nestedSteps'] ?? [], $steps);
@@ -4589,6 +4610,9 @@ final class Game
             }
         }
 
+        if ($item['quiet'] ?? false) {
+            return;
+        }
         $this->log((self::isAbility($item) ? $item['label'] : $source->name()).' resolves.');
         $this->handleNothing(false);
         if (! self::isAbility($item) && ($item['alt'] ?? '') === 'awaken') {
@@ -4612,7 +4636,9 @@ final class Game
     {
         $this->log("{$this->players[$seat]->name} gets {$source->name()}'s gift.");
         if ($gift === 'card') {
+            $this->applying = true;
             $this->draw($seat, 1);
+            $this->applying = false;
 
             return;
         }
@@ -5209,6 +5235,23 @@ final class Game
      */
     private function createToken(array $token, int $controller, array $entryState = [], bool $transformed = false): GameObject
     {
+        if (! $this->creatingTokens && ($made = $this->tokensInstead($controller, $token, 1)) !== [[$token, 1, true]]) {
+            // One made by itself: twice that many, or something else, is created all the same.
+            $this->creatingTokens = true;
+            $first = null;
+            foreach ($made as [$card, $many, $own]) {
+                for ($i = 0; $i < $many; $i++) {
+                    $one = $own ? $this->createToken($card, $controller, $entryState, $transformed && $card === $token) : $this->createToken($card, $controller);
+                    $first ??= $one;
+                }
+            }
+            $this->creatingTokens = false;
+            foreach ($this->watchers($controller) as $permanent) {
+                $this->trigger($permanent, 'you_create_tokens', $controller);
+            }
+
+            return $first;
+        }
         $object = new GameObject($this->nextId++, $controller, ['token' => true] + $token, GameObject::GONE);
         $this->objects[$object->id] = $object;
         $this->putOntoBattlefield($object, $controller, transformed: $transformed, entryState: $entryState);
@@ -5218,14 +5261,6 @@ final class Game
             if (! $this->creatingTokens) {
                 $this->trigger($permanent, 'you_create_tokens', $controller);
             }
-        }
-        // One made by itself: twice that many are created all the same.
-        if (! $this->creatingTokens && ($more = $this->tokensBecome($controller, 1) - 1) > 0) {
-            $this->creatingTokens = true;
-            for ($i = 0; $i < $more; $i++) {
-                $this->createToken($token, $controller, $entryState, $transformed);
-            }
-            $this->creatingTokens = false;
         }
 
         return $object;
@@ -8709,6 +8744,7 @@ final class Game
         if ($this->lifeIsFixed($seat)) {
             return;
         }
+        $amount = $this->lifeInstead('lose', $seat, $amount);
         $this->players[$seat]->life -= $amount;
         $this->lostLife($seat, $amount);
     }
@@ -8802,7 +8838,7 @@ final class Game
             if (in_array('infect', $damageKeywords, true)) {
                 $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller);
             } else {
-                $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $amount);
+                $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $this->lifeInstead('lose', (int) $parts[1], $amount));
                 $this->lostLife((int) $parts[1], $lost);
             }
             $this->happens('hitter', $source->controller, $source);
@@ -8982,6 +9018,14 @@ final class Game
         // `… you gain twice that much life instead.`
         foreach ($this->permanents($seat) as $permanent) {
             $amount = min(self::MOST_DAMAGE, $amount * max(1, $this->keywordAmount($permanent, 'gain life times')));
+        }
+        $amount = $this->lifeInstead('gain', $seat, $amount);
+        if ($amount < 0) {
+            // `If an opponent would gain life, that player loses that much life instead.`
+            $this->log("{$this->players[$seat]->name} loses ".-$amount.' life instead of gaining it.');
+            $this->losesLife($seat, -$amount);
+
+            return;
         }
         $player = $this->players[$seat];
         $player->life += $amount;
@@ -9181,54 +9225,66 @@ final class Game
         return $seats;
     }
 
-    private function draw(int $seat, int $count): void
+    /** @param string[] $beyond The rules that made this happen; see {@see Replacing}. */
+    private function draw(int $seat, int $count, array $beyond = []): void
+    {
+        $this->lastDrawn = [];
+        $empty = $this->players[$seat]->drewFromEmpty;
+        $drawn = $this->drawEach($seat, $count, $beyond);
+        if ($this->stage === self::PLAYING && $drawn > 0 && $this->players[$seat]->drewFromEmpty === $empty) {
+            $this->note("{$this->players[$seat]->name} draws ".($drawn === 1 ? 'a card' : "{$drawn} cards").'.', $seat);
+        }
+    }
+
+    /** Draws one card, or dredges; false when there is none left. */
+    private function drawOne(int $seat): bool
     {
         $player = $this->players[$seat];
-        $this->lastDrawn = [];
-        for ($i = 0; $i < $count; $i++) {
-            if ($this->stage === self::PLAYING && $this->dredge($seat)) {
-                continue;
-            }
-            $id = array_pop($player->library);
-            if ($id === null) {
-                $player->drewFromEmpty = true;
+        if ($this->stage === self::PLAYING && $this->dredge($seat)) {
+            return true;
+        }
+        $id = array_pop($player->library);
+        if ($id === null) {
+            $player->drewFromEmpty = true;
 
-                return;
-            }
-            $this->objects[$id]->moveTo(GameObject::HAND);
-            $this->lastDrawn[] = $player->hand[] = $id;
-            if ($this->stage === self::PLAYING) {
-                if ($player->drawnTurn !== $this->turn) {
-                    [$player->drawn, $player->drawnTurn] = [0, $this->turn];
-                }
-                // "Whenever you draw a card, …"
-                foreach ($this->watchers($seat) as $permanent) {
-                    $this->trigger($permanent, 'you_draw', $seat);
-                }
-                // `Whenever an opponent draws a card, …`; `Whenever a player draws a card, …`
-                foreach ($this->watchers() as $permanent) {
-                    $this->trigger($permanent, 'any_draw', $permanent->controller, null, $seat);
-                    if ($permanent->controller !== $seat) {
-                        $this->trigger($permanent, 'opponent_draw', $permanent->controller, null, $seat);
-                    }
-                }
-                $this->tell('did:drew', $seat, null, ['nth' => $player->drawn + 1]);
-                // Miracle (rule 702.94): revealed as the first card drawn this turn.
-                if ($player->drawn === 0 && isset($this->objects[$id]->printed()->altCosts['miracle'])) {
-                    $this->objects[$id]->miracle = $this->turn.':'.$this->step->name;
-                    $this->log("{$player->name} reveals {$this->objects[$id]->name()} (miracle {$this->objects[$id]->printed()->altCosts['miracle']}).");
-                }
-                // "Whenever you draw your second card each turn, …"
-                if (++$player->drawn === 2) {
-                    foreach ($this->watchers($seat) as $permanent) {
-                        $this->trigger($permanent, 'second_draw', $seat);
-                    }
-                }
-            }
+            return false;
         }
+        $this->objects[$id]->moveTo(GameObject::HAND);
+        $this->lastDrawn[] = $player->hand[] = $id;
         if ($this->stage === self::PLAYING) {
-            $this->note("{$player->name} draws ".($count === 1 ? 'a card' : "{$count} cards").'.', $seat);
+            if ($player->drawnTurn !== $this->turn) {
+                [$player->drawn, $player->drawnTurn] = [0, $this->turn];
+            }
+            // "Whenever you draw a card, …"
+            foreach ($this->watchers($seat) as $permanent) {
+                $this->trigger($permanent, 'you_draw', $seat);
+            }
+            // `Whenever an opponent draws a card, …`; `Whenever a player draws a card, …`
+            foreach ($this->watchers() as $permanent) {
+                $this->trigger($permanent, 'any_draw', $permanent->controller, null, $seat);
+                if ($permanent->controller !== $seat) {
+                    $this->trigger($permanent, 'opponent_draw', $permanent->controller, null, $seat);
+                }
+            }
+            if ($this->step === Step::Draw && $seat === $this->active) {
+                // `… except the first one you draw in each of your draw steps`
+                $this->happened[] = ['step_drew', $seat, 1, ''];
+            }
+            $this->tell('did:drew', $seat, null, ['nth' => $player->drawn + 1]);
+            // Miracle (rule 702.94): revealed as the first card drawn this turn.
+            if ($player->drawn === 0 && isset($this->objects[$id]->printed()->altCosts['miracle'])) {
+                $this->objects[$id]->miracle = $this->turn.':'.$this->step->name;
+                $this->log("{$player->name} reveals {$this->objects[$id]->name()} (miracle {$this->objects[$id]->printed()->altCosts['miracle']}).");
+            }
+            // "Whenever you draw your second card each turn, …"
+            if (++$player->drawn === 2) {
+                foreach ($this->watchers($seat) as $permanent) {
+                    $this->trigger($permanent, 'second_draw', $seat);
+                }
+            }
         }
+
+        return true;
     }
 
     /**
@@ -9248,6 +9304,18 @@ final class Game
             $this->log("{$holder} keeps {$object->printed()->name} from entering the battlefield.");
 
             return;
+        }
+        // `If a nontoken creature would enter and it wasn't cast, exile it instead.`
+        $instead = $this->stage === self::PLAYING && ! isset($entryState['replaced']) ? $this->entersInstead($object, $controller, isset($entryState['cast'])) : null;
+        if ($instead !== null) {
+            if ($instead[0] === 'exiled') {
+                $object->zone === GameObject::EXILE ? null : $this->moveTo($object, GameObject::EXILE);
+
+                return;
+            }
+            $controller = $instead[0] === 'yours' ? $instead[1] : $controller;
+            $tapped = $tapped || $instead[0] === 'attacking';
+            $entryState = ['replaced' => true] + ($instead[0] === 'attacking' ? ['tapped' => true, 'attacking' => in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)] : []) + $entryState;
         }
         // A land's optional payment is chosen before it changes zones. Other
         // entries in this batch wait too; no entry triggers fire prematurely.
@@ -10360,6 +10428,8 @@ final class Game
                 if ($reason !== null && $this->cantLose($player->seat)) {
                     // A draw from an empty library counts only until the next check (rule 704.5b).
                     $player->drewFromEmpty = false;
+                } elseif ($reason !== null && $this->insteadOfDefeat($player->seat)) {
+                    $changed = true;
                 } elseif ($reason !== null) {
                     $this->lose($player, $reason);
                     $changed = true;

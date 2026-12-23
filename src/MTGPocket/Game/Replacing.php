@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game;
+
+/**
+ * Applies what happens instead of something that would happen to a player
+ * or to what they make; see {@see ReplaceText}.
+ *
+ * A rule replaces the same event only once (rule 614.5): what it makes
+ * happen instead carries the rules that were used, as `beyond`.
+ *
+ * @since 0.8.0
+ */
+trait Replacing
+{
+    /** Whether an effect of a spell or ability is being applied, so that what it leads to follows in {@see $nextSteps}. */
+    private bool $applying = false;
+
+    /**
+     * The rules about something that would happen to a player, the oldest first.
+     *
+     * @param string   $would
+     * @param int      $seat
+     * @param string[] $beyond Those that were used already.
+     *
+     * @return array<string, array{0: GameObject, 1: array}> By who has it and which of its rules it is.
+     */
+    private function replacements(string $would, int $seat, array $beyond = []): array
+    {
+        $rules = [];
+        foreach ($this->stage === self::PLAYING ? $this->rulers() : [] as $holder) {
+            foreach ($holder->definition()->triggered === [] ? [] : $holder->definition()->triggersOn('replaced') as $index => $rule) {
+                $key = "{$holder->id}:{$holder->incarnation}:{$index}";
+                if ($rule['would'] === $would && ! in_array($key, $beyond, true) && $this->gained($holder, $rule)
+                    && match ($rule['who']) {
+                        'you' => $holder->controller === $seat,
+                        'opp' => $holder->controller !== $seat,
+                        default => true,
+                    } && (! isset($rule['holds']) || $this->conditionMet($rule['holds'], $holder, $holder->controller))) {
+                    $rules[$key] = [$holder, $rule];
+                }
+            }
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Draws cards one at a time, each of them unless something else happens instead.
+     *
+     * @param int      $seat
+     * @param int      $count
+     * @param string[] $beyond The rules that made this happen.
+     *
+     * @return int How many cards were drawn, not counting those that were replaced.
+     */
+    private function drawEach(int $seat, int $count, array $beyond = []): int
+    {
+        $drawn = 0;
+        if ($count > 0) {
+            // `If you would draw one or more cards, you draw that many cards plus one instead.`
+            foreach (array_filter($this->replacements('draw', $seat, $beyond), fn (array $found) => isset($found[1]['more'])) as $key => [$holder, $rule]) {
+                [$count, $beyond[]] = [$count + $rule['more'], $key];
+            }
+        }
+        for ($i = 0; $i < $count; $i++) {
+            $first = $this->step === Step::Draw && $seat === $this->active && ! in_array(['step_drew', $seat, 1, ''], $this->happened, true);
+            $rules = array_filter($this->replacements('draw', $seat, $beyond), fn (array $found) => ! isset($found[1]['more']) && ! ($first && isset($found[1]['but'])));
+            if ($rules === []) {
+                if (! $this->drawOne($seat)) {
+                    return $drawn;
+                }
+                $drawn++;
+
+                continue;
+            }
+            // Of several, drawing more comes first, so that each card can still be replaced.
+            uasort($rules, fn (array $one, array $two) => (int) ! self::onlyDraws($one[1]) <=> (int) ! self::onlyDraws($two[1]));
+            $key = array_key_first($rules);
+            [$holder, $rule] = $rules[$key];
+            $used = [...$beyond, $key];
+            $does = $rule['effects'];
+            $by = $holder->controller;
+            $this->log("{$holder->name()} replaces a card {$this->players[$seat]->name} would draw.");
+            if (! ($rule['may'] ?? false)) {
+                while (($does[0]['type'] ?? null) === 'draw' && array_diff_key($does[0], ['type' => true, 'amount' => true, 'you' => true]) === [] && is_int($does[0]['amount'])) {
+                    $drawn += $this->drawEach($by, array_shift($does)['amount'], $used);
+                }
+            }
+            if ($does === []) {
+                continue;
+            }
+            $does = self::beyond($does, $used);
+            if ($rule['may'] ?? false) {
+                // They can also draw it after all.
+                $does = [['type' => 'optional_cost', 'text' => $rule['text'], 'mana' => '', 'items' => [], 'then' => $does, 'else' => [['type' => 'draw', 'amount' => 1, 'beyond' => $used]]]];
+            }
+            $left = $count - $i - 1;
+            // The cards after it are drawn once this one is done with.
+            $this->doInstead($holder, $by, $does, $left === 0 ? [] : [['type' => 'done_by', 'player' => $seat, 'does' => [['type' => 'draw', 'amount' => $left, 'beyond' => $beyond]]]]);
+
+            return $drawn;
+        }
+
+        return $drawn;
+    }
+
+    /** Whether a rule does nothing but draw cards. */
+    private static function onlyDraws(array $rule): bool
+    {
+        return ! ($rule['may'] ?? false) && $rule['effects'] !== [] && array_diff(array_column($rule['effects'], 'type'), ['draw']) === [];
+    }
+
+    /** Effects whose own draws are not replaced by the same rules once more. */
+    private static function beyond(array $effects, array $used): array
+    {
+        foreach ($effects as $key => $effect) {
+            if (is_array($effect)) {
+                $effects[$key] = self::beyond($effect, $used) + (($effect['type'] ?? null) === 'draw' ? ['beyond' => $used] : []);
+            }
+        }
+
+        return $effects;
+    }
+
+    /**
+     * Has a player do something instead, whatever they are asked for it: as
+     * part of what is resolving, or by itself.
+     *
+     * @param GameObject $holder The permanent with the rule.
+     * @param int        $seat
+     * @param array[]    $does
+     * @param array[]    $after  What was interrupted.
+     */
+    private function doInstead(GameObject $holder, int $seat, array $does, array $after = []): void
+    {
+        $item = [
+            'id' => 0, 'object' => $holder->id, 'incarnation' => $holder->incarnation, 'controller' => $seat, 'x' => 0, 'targets' => [],
+            'kind' => 'ability', 'effects' => [], 'kinds' => [], 'label' => $holder->name(), 'quiet' => true,
+        ];
+        $self = $holder->zone === GameObject::BATTLEFIELD ? [$holder->id, $holder->incarnation] : null;
+        $steps = $this->stepsFor($does, null);
+        $after = array_map(fn (array $effect) => [$effect, null], $after);
+        if ($this->applying) {
+            // In between, it is that permanent whose text is followed.
+            array_push($this->nextSteps, [['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...$steps, ...[[['type' => 'stand_in'], null]], ...$after);
+
+            return;
+        }
+        $this->runSteps($item, [...$steps, ...$after], $self);
+    }
+
+    /**
+     * How much life a player gains or loses instead.
+     *
+     * @param string $would  `gain` or `lose`.
+     * @param int    $seat
+     * @param int    $amount
+     *
+     * @return int As little as the opposite, when a gain becomes a loss.
+     */
+    private function lifeInstead(string $would, int $seat, int $amount): int
+    {
+        foreach ($amount > 0 ? $this->replacements($would, $seat) : [] as [$holder, $rule]) {
+            if ($rule['turned'] ?? false) {
+                return -$amount;
+            }
+            $amount = min(self::MOST_DAMAGE, $amount * $rule['times']);
+        }
+
+        return $amount;
+    }
+
+    /**
+     * What tokens are created instead of these.
+     *
+     * @param int   $seat
+     * @param array $token
+     * @param int   $n
+     *
+     * @return list<array{0: array, 1: int, 2: bool}> Each kind, how many, and whether it is what would have been created or stands in for it.
+     */
+    private function tokensInstead(int $seat, array $token, int $n): array
+    {
+        $made = [];
+        $look = [[$token, $this->tokensBecome($seat, $n), true, []]];
+        while ($look !== []) {
+            [$card, $many, $own, $used] = array_shift($look);
+            $rules = $many <= 0 ? [] : array_filter($this->replacements('create', $seat, $used), fn (array $found) => ! isset($found[1]['kind'])
+                || $this->matchesFilter(CardDefinition::of(['token' => true] + $card), $found[1]['kind']));
+            if ($rules === []) {
+                $made[] = [$card, $many, $own];
+
+                continue;
+            }
+            // What makes them something else comes last, so that everything about them has been asked.
+            uasort($rules, fn (array $one, array $two) => isset($one[1]['as']) <=> isset($two[1]['as']));
+            $key = array_key_first($rules);
+            $rule = $rules[$key][1];
+            $used[] = $key;
+            $more = array_map(fn (array $as) => [$as, $many, $own, $used], $rule['as'] ?? []);
+            array_unshift($look, ...($more !== [] ? $more : [[$card, min(self::MOST_TOKENS, $many * ($rule['times'] ?? 1)), $own, $used]]));
+            if (isset($rule['plus'])) {
+                $look[] = [$rule['plus'], ($rule['each'] ?? false) ? $many : 1, false, $used];
+            }
+        }
+
+        return $made;
+    }
+
+    /**
+     * What happens instead to a permanent that would enter.
+     *
+     * @param GameObject $object
+     * @param int        $seat Under whose control.
+     * @param bool       $cast
+     *
+     * @return array{0: string, 1: int}|null `exiled`, `yours` or `attacking`, and who has the rule.
+     */
+    private function entersInstead(GameObject $object, int $seat, bool $cast): ?array
+    {
+        foreach ($this->replacements('enter', $seat) as [$holder, $rule]) {
+            if (! (($rule['uncast'] ?? false) && $cast) && ! (($rule['nontoken'] ?? false) && $object->printed()->isToken()) && $this->matchesFilter($object->printed(), $rule['kind'])) {
+                $this->log("{$holder->name()} changes how {$object->printed()->name} enters.");
+
+                return [$rule['how'], $holder->controller];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Does what happens instead of losing the game, if anything does.
+     *
+     * @param int $seat
+     *
+     * @return bool Whether something did.
+     */
+    private function insteadOfDefeat(int $seat): bool
+    {
+        foreach ($this->replacements('end', $seat) as [$holder, $rule]) {
+            $this->players[$seat]->drewFromEmpty = false;
+            $this->log("{$this->players[$seat]->name} would lose the game, but {$holder->name()} does something else instead.");
+            $this->doInstead($holder, $seat, $rule['effects']);
+
+            return true;
+        }
+
+        return false;
+    }
+}

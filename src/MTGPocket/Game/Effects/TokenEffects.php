@@ -117,7 +117,9 @@ trait TokenEffects
     private function createTokens(int $for, EffectContext $fx, ?array $copy = null, bool $transformed = false, ?GameObject $of = null): void
     {
         $card = $copy ?? (array) $fx->effect['token'];
-        $count = $this->tokensBecome($for, $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount);
+        $asked = $card;
+        $made = $this->tokensInstead($for, $card, $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount);
+        $count = array_sum(array_column($made, 1));
         // Copies that copy themselves double every turn, and all matches share one process.
         $room = max(0, self::MOST_TOKENS - count(array_filter($this->permanents($for), fn (GameObject $permanent) => $permanent->definition()->isToken())));
         if ($count > $room) {
@@ -154,9 +156,16 @@ trait TokenEffects
         }
         $this->creatingTokens = true;
         $created = [];
-        for ($i = 0; $i < $count; $i++) {
-            $token = $this->createToken($card, $for, $entry, $transformed);
+        $printed = $card;
+        // Each of those that will be made, one after another, as far as there is room.
+        $made = array_slice(array_merge(...array_map(fn (array $kind) => array_fill(0, min(self::MOST_TOKENS, $kind[1]), [$kind[0], $kind[2]]), $made)), 0, $count);
+        foreach ($made as [$card, $own]) {
+            $card = $card === $asked ? $printed : $card;
+            $token = $own ? $this->createToken($card, $for, $entry, $transformed && $card === $printed) : $this->createToken($card, $for);
             $created[] = $token;
+            if (! $own) {
+                continue;
+            }
             if (isset($fx->effect['counters'])) {
                 $counters = is_array($fx->effect['counters']) ? $this->settled(self::knowingX(['type' => 'counter'] + $fx->effect['counters'], $fx->x), $fx->source, $fx->controller, $fx->target, $fx->sourceIncarnation)['amount'] : $fx->effect['counters'];
                 $this->putCounters($token, $fx->effect['kind'] ?? '+1/+1', $counters === 'X' ? $fx->x : (int) $counters, $fx->controller);

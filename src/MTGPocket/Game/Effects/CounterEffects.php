@@ -281,6 +281,16 @@ trait CounterEffects
      */
     private function proliferate(int $seat, array $opponents): void
     {
+        // `If you would proliferate, proliferate twice instead.`
+        $times = 2 ** min(6, count(array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'proliferates twice'))));
+        for ($i = 0; $i < $times; $i++) {
+            $this->proliferateOnce($seat, $opponents);
+        }
+    }
+
+    /** @param int[] $opponents */
+    private function proliferateOnce(int $seat, array $opponents): void
+    {
         foreach ($this->permanents() as $object) {
             $yours = $object->controller === $seat;
             foreach (array_keys($object->counters) as $kind) {

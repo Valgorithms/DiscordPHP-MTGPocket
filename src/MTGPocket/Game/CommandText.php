@@ -71,6 +71,8 @@ trait CommandText
             [$when, $rule] = ['this turn', ucfirst($m[1]).str_replace(' this turn', '', $m[2])];
         } elseif (preg_match('/^(If .+? '.self::WOULD_GO.') this turn(, .+)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', $m[1].$m[2]];
+        } elseif (preg_match('/^(If a creature would enter the battlefield under an opponent\'s control) this turn(, .+)$/', $sentence, $m)) {
+            [$when, $rule] = ['this turn', $m[1].$m[2]];
         } elseif (preg_match('/^(You may cast spells from your hand) this turn( without paying their mana costs)$/i', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1].$m[2])];
         } elseif (preg_match('/^(.*\bspells\b.* costs? \{.+ to cast) until your next turn$/i', $sentence, $m)) {
@@ -82,7 +84,7 @@ trait CommandText
             return null;
         }
         // `If you control a creature with power 4 or greater, creatures can't block this turn.`: asked once, as anything else is.
-        if (preg_match('/\btarget|CARDNAME|\bX\b|"| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere']) !== []) {
+        if (preg_match('/\btarget|CARDNAME|\bX\b|"| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere', 'replaced']) !== []) {
             return null;
         }
         // What changes permanents changes those there are now (rule 611.2c); who can't attack or block is about any.
