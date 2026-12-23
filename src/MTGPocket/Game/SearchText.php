@@ -490,11 +490,13 @@ trait SearchText
     /** How what was found enters: ` tapped`, ` attached to CARDNAME`, ` with a stun counter on it`. */
     private static function searchedEntry(string $how, array &$found): bool
     {
-        if (preg_match('/^(.*) attached to (CARDNAME|it|that creature|target creature(?: you control)?)$/', $how, $m)) {
+        if (preg_match('/^(.*) attached to (CARDNAME|it|that (?:creature|player)|enchanted player|target (?:creature(?: you control)?|player|opponent))$/', $how, $m)) {
             $how = $m[1];
             $found += match (true) {
                 $m[2] === 'CARDNAME', $m[2] === 'it' => ['attached' => true],
                 $m[2] === 'that creature' => ['attached' => true, 'sameTarget' => true],
+                // A Curse is put on a player.
+                $m[2] === 'enchanted player', $m[2] === 'that player' => ['attached' => true, 'wearer' => true],
                 default => ['attached' => true, 'target' => self::TARGETS[$m[2]]],
             };
         }

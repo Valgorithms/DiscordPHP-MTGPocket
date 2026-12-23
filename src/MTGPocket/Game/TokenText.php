@@ -157,6 +157,13 @@ trait TokenText
                 $effect += str_contains($part[0], 'attacking') ? ['attacking' => true] : ['tapped' => true];
             } elseif (preg_match("/^,? that(?:'s| are) (all colors|(?:{$colors})(?:(?:, and |, | and )(?:{$colors}))*)(?= named | with |$)/", $rest, $part) && $color === []) {
                 $color = $part[1] === 'all colors' ? ['W', 'U', 'B', 'R', 'G'] : $letters($part[1]);
+            } elseif ($count === 1 && preg_match("/^ that's blocking (.+)$/", $rest, $part)) {
+                // `… creature token that's blocking target creature attacking you.`: that one is its target.
+                $aimed = $part[1] === 'CARDNAME' || $part[1] === 'it' ? [] : self::plainSentence("Destroy {$part[1]}");
+                if ($aimed === null || $aimed !== [] && (count($aimed) !== 1 || ! isset($aimed[0]['target']))) {
+                    return null;
+                }
+                $effect += ['blocking' => true] + ($aimed === [] ? ['self' => true] : ['target' => $aimed[0]['target']]);
             } elseif (preg_match('/^ attached to (.+)$/', $rest, $part) && end($subtypes) === 'Role' && $count === 1) {
                 $attach = match (true) {
                     in_array($part[1], ['it', 'CARDNAME'], true) => ['self' => true],

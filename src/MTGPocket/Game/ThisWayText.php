@@ -63,6 +63,10 @@ trait ThisWayText
         if (preg_match('/^(?:(\S+) )?counters? removed(?: from [^,]+)? this way$/', $text, $m)) {
             return 'way uncounted'.(($m[1] ?? '') === '' ? '' : ":{$m[1]}").' any';
         }
+        // `for each spell and ability countered this way`
+        if (preg_match('/^(?:spells?|abilit(?:y|ies)|spells? and abilit(?:y|ies)) countered this way$/', $text)) {
+            return 'way countered_all any';
+        }
         $text = (string) preg_replace("/\\breturned\\K to (?:your hand|(?:its|their) owners?'s? hands?)(?= this way$)/", '', $text);
         $text = (string) preg_replace('/\bput into your hand(?= this way$)/', 'returned', $text);
         // `creature cards put into your graveyard this way`: from anywhere, but no tokens.
@@ -72,6 +76,10 @@ trait ThisWayText
             return preg_replace('/^did \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
         }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        // `cards of the chosen color milled this way`
+        if (preg_match("/^cards? of the chosen (color|type|card type) ({$deeds}) this way$/", $text, $m)) {
+            return 'did '.self::DEEDS_DONE[$m[2]].($m[1] === 'color' ? ' {hued_is_chosen}' : ' {kind_is_chosen}');
+        }
         if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|land)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
             // `Spirits sacrificed this way`
             return preg_match("/^([A-Z]\\w+) ({$deeds}) this way$/", $text, $m) && ($what = self::whatFits($m[1], false)) !== null ? 'did '.self::DEEDS_DONE[$m[2]]." {{$what}}" : null;

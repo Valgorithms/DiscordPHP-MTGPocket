@@ -48,6 +48,9 @@ trait Turns
 
     private int $upkeeps = 0;
 
+    /** What is added to a player's seat when their extra turn has no untap step. */
+    private const int WITHOUT_UNTAP = 100;
+
     /** Whether this turn is an extra one, and whose turn the last one that was not is. */
     private bool $extraTurn = false;
 
@@ -61,7 +64,7 @@ trait Turns
         $effect = $fx->effect + ($fx->target === null && ! isset($fx->effect['each']) ? ['you' => true] : []);
         foreach ($this->whoLoses($effect, $fx->target, $fx->controller) as $seat) {
             // The most recently created is taken first (rule 500.7).
-            array_unshift($this->extraTurns, ...array_fill(0, $turns, $seat));
+            array_unshift($this->extraTurns, ...array_fill(0, $turns, $seat + (isset($fx->effect['skips']) ? self::WITHOUT_UNTAP : 0)));
             $this->log("{$this->players[$seat]->name} will take ".($turns === 1 ? 'an extra turn' : "{$turns} extra turns").' after this one.');
         }
     }
@@ -142,7 +145,11 @@ trait Turns
         $last = $this->lastTurn ?? $this->active;
         do {
             $this->extraTurn = $this->extraTurns !== [];
-            $this->active = $this->extraTurn ? array_shift($this->extraTurns) : ($last = $this->opponent($last));
+            $next = $this->extraTurn ? array_shift($this->extraTurns) : ($last = $this->opponent($last));
+            $this->active = $next % self::WITHOUT_UNTAP;
+            if ($next >= self::WITHOUT_UNTAP) {
+                $this->players[$this->active]->skips['untap step'] = ($this->players[$this->active]->skips['untap step'] ?? 0) + 1;
+            }
         } while ($this->extraTurn && $this->rulesOut('skips extra turns') || $this->skips('turn', $this->active));
         $this->lastTurn = $last;
         $this->players[$this->active]->turns++;

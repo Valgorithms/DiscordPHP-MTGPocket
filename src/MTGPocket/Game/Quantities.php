@@ -169,6 +169,10 @@ trait Quantities
 
                 return implode('+', $this->foes((int) $id, $m[2], $m[3])) ?: '0';
             }
+            // `Create X tokens. … destroy all other creatures.`: what was just made, moved or chosen stays; see CompoundText::sparing().
+            if ($count === 'stays') {
+                return implode('+', array_unique([...$this->handledLast(), ...(str_starts_with((string) $target, 'o:') ? [explode(':', (string) $target)[1]] : [])])) ?: '0';
+            }
             // `that shares a color with it`, `… with a creature you control`; see AlikeText.
             if (preg_match('/^(self|host|target|prior|that|sacrificed) (types|kins|hues|lands)$/', $count, $m)) {
                 $one = ['self' => "o:{$source->id}:".($incarnation ?? $source->incarnation), 'host' => $source->attachedTo === null ? null : "o:{$source->attachedTo}", 'target' => $target][$m[1]] ?? null;

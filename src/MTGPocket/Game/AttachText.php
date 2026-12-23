@@ -41,7 +41,13 @@ trait AttachText
      */
     private static function attaches(string $sentence): ?array
     {
-        if (preg_match('/^unattach (?<what>.+?)(?: from (?<from>target .+))?$/i', $sentence, $m)) {
+        if (preg_match('/^unattach (?<what>.+?)(?: from (?<from>target .+|that creature))?$/i', $sentence, $m)) {
+            if (($m['from'] ?? '') === 'that creature') {
+                $found = self::unattaches($m['what'], 'target creature');
+
+                return $found === null || count($found) !== 1 ? null : [['sameTarget' => true] + array_diff_key($found[0], ['target' => true])];
+            }
+
             return self::unattaches($m['what'], $m['from'] ?? '');
         }
         if (! preg_match('/^attach (?<what>.+?) to (?<to>CARDNAME|THATONE|(?:up to one )?(?:another )?target .+|an? .+|another .+)$/i', $sentence, $m)) {

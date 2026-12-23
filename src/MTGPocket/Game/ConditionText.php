@@ -70,6 +70,8 @@ trait ConditionText
         'there are no cards in your library' => 'library_le 0',
         'CARDNAME was cast' => 'cast_it',
         'CARDNAME is your Ring-bearer' => 'ring_bearer',
+        'you control a Ring-bearer' => 'has_ring_bearer',
+        "you don't control a Ring-bearer" => 'NOT has_ring_bearer',
         "CARDNAME hasn't dealt damage yet" => 'NOT dealt any',
         "CARDNAME hasn't dealt combat damage yet" => 'NOT dealt combat',
         'enchanted creature is attacking alone' => 'worn {attacking} AND NOT counts 2 board all {attacking}',
