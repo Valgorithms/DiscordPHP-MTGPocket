@@ -297,6 +297,6 @@ final class TokenTextTest extends GameTestCase
         $this->assertSame([2, 22], [count($this->tokens(0)), $this->life(0)]);
         // Only the sacrifice is spared by paying.
         $card = self::reads('At the beginning of your upkeep, put a +1/+1 counter on Zorp, then sacrifice Zorp unless you pay {1}.', 'Creature');
-        $this->assertSame(['counters', 'sac_unless'], array_column($card->triggered[0]['effects'], 'type'));
+        $this->assertSame(['counters', 'optional_cost'], array_column($card->triggered[0]['effects'], 'type'));
     }
 }

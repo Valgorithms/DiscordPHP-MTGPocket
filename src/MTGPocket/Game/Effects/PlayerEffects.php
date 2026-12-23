@@ -43,31 +43,6 @@ trait PlayerEffects
         $this->gainLife((isset($fx->effect['target']) || isset($fx->effect['player'])) && str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $fx->controller, $fx->amount);
     }
 
-    /** `extort` */
-    private function effectExtort(EffectContext $fx): void
-    {
-        if (($payment = $this->payFor($fx->controller, '{W/B}')) === null) {
-            return;
-        }
-        if ($this->pay($fx->controller, $payment, ['kind' => 'resolution'])) {
-            $this->pendingChoice['nestedSteps'] = [[['type' => 'paid_extort'], null]];
-
-            return;
-        }
-        $this->effectPaidExtort($fx);
-    }
-
-    /** `paid_extort` */
-    private function effectPaidExtort(EffectContext $fx): void
-    {
-        foreach ($fx->opponents as $seat) {
-            $this->players[$seat]->life--;
-            $this->lostLife($seat, 1);
-        }
-        $this->gainLife($fx->controller, count($fx->opponents));
-        $this->log("{$this->players[$fx->controller]->name} extorts.");
-    }
-
     /**
      * Who loses life or the game, or gets poison counters.
      *

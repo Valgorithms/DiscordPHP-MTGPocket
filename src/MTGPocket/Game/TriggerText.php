@@ -263,7 +263,6 @@ trait TriggerText
         ['/^At the beginning of each of your main phases, (.+)$/', '', ['whole' => ['first_main', 'postcombat_main']]],
         ['/^At the beginning of each of your postcombat main phases, (.+)$/', 'postcombat_main'],
         ["/^At the beginning of combat on each opponent's turn, (.+)$/", 'opponent_combat', ['reword' => ['/\bthat player controls\b/', 'an opponent controls']]],
-        ['/^At the beginning of your (?:first|precombat) main phase, (you may pay \{.+)$/', 'readPayToTransform'],
         ['/^At the beginning of your (first|precombat|second|postcombat) main phase, (.+)$/', [1, ['first' => 'first_main', 'precombat' => 'first_main', 'second' => 'second_main', 'postcombat' => 'postcombat_main']]],
         ["/^At the beginning of (?:enchanted player's (?:upkeep|first upkeep each turn|postcombat main phase)|each of enchanted player's postcombat main phases), (.+)$/", 'readCurse'],
         ['/^(?:Landfall — )?Whenever a land (?:you control enters|enters the battlefield under your control|enters under your control), (.+)$/', 'landfall'],
@@ -887,17 +886,6 @@ trait TriggerText
         return true;
     }
 
-    /** `At the beginning of your first main phase, you may pay {2}{G}. If you do, transform CARDNAME.` */
-    private static function readPayToTransform(string $line, array $m, array &$result): ?bool
-    {
-        if (! preg_match('/^you may pay '.self::COST.'\. If you do, transform CARDNAME\.?$/u', $m[1], $cost) || str_contains($cost[1], 'X')) {
-            return null;
-        }
-        self::addTriggers($result, $line, ['first_main'], [['type' => 'pay_transform', 'cost' => $cost[1], 'self' => true]]);
-
-        return true;
-    }
-
     /** `At the beginning of the upkeep of enchanted creature's controller, …`: "that player" controls it, and "it" is that creature. */
     private static function readHostStep(string $line, array $m, array &$result): ?bool
     {
@@ -1502,26 +1490,46 @@ trait TriggerText
         };
     }
 
+    /** Extort (rule 702.101), each time a spell is cast. */
+    private const array EXTORT = [
+        'type' => 'optional_cost', 'text' => 'You may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life', 'mana' => '{W/B}', 'items' => [],
+        'then' => [['type' => 'lose_life', 'amount' => 1, 'each' => 'opponent'], ['type' => 'gain_life', 'amount' => 1, 'perOpponent' => true]],
+    ];
+
     /**
-     * What the effect `pay` asked for before its player was asked, for games
-     * saved with one on the stack.
+     * What a game saved by an older version has on the stack: payments that
+     * were made for their player, who is asked now.
      *
-     * @param string $pay See {@see triggerPayment()}.
+     * @param array $effect
      *
-     * @return array{text: string, mana: string, items: array[]}|null
+     * @return array
      */
-    public static function olderPayment(string $pay): ?array
+    public static function olderPayment(array $effect): array
     {
+        $asks = fn (string $text, array $cost, array $more): array => ['type' => 'optional_cost', 'text' => ucfirst($text)] + $cost + $more;
+        $mana = ['mana' => $effect['cost'] ?? '', 'items' => []];
+        switch ($effect['type']) {
+            case 'extort':
+                return self::EXTORT;
+            case 'sac_unless':
+                return $asks("sacrifice CARDNAME unless you pay {$effect['cost']}", $mana, ['then' => [], 'else' => [['type' => 'sacrifice', 'self' => true]]]);
+            case 'pay_transform':
+                return $asks("you may pay {$effect['cost']}. If you do, transform CARDNAME", $mana, ['then' => [['type' => 'transform', 'self' => true]]]);
+        }
+        if ($effect['type'] !== 'pay' || $effect['cost'] === 'discard') {
+            return $effect;
+        }
         $said = (string) preg_replace([
             '/^((?:\{[^}]+\})+)$/', '/^life (\d+)$/', '/^mill (\d+)$/', '/^evidence /', '/^exile grave (\d+)$/', '/^bounce land$/',
             '/^(sacrifice) (?:other sub:(\w+)|(\w+) other)$/', '/^(sacrifice) (?:sub:)?(\w+)$/', '/^tap (\w+) other$/', '/^tap (\w+)$/', '/^behold (\w+)$/',
         ], [
             'pay $1', 'pay $1 life', 'mill $1 cards', 'collect evidence ', 'exile $1 cards from your graveyard', "return a land you control to its owner's hand",
             '$1 another $2$3', '$1 a $2', 'tap another untapped $1 you control', 'tap an untapped $1 you control', 'behold a $1',
-        ], $pay);
-        $cost = self::itselfAsCost($pay) ?? self::costOf($said);
+        ], $effect['cost']);
+        $cost = self::itselfAsCost($effect['cost']) ?? self::costOf($said);
 
-        return $cost === null ? null : ['text' => 'You may '.($cost['items'][0]['self'] ?? false ? $cost['items'][0]['text'] : $said)] + $cost;
+        return $cost === null ? $effect
+            : $asks('you may '.($cost['items'][0]['self'] ?? false ? $cost['items'][0]['text'] : $said), $cost, array_diff_key($effect, ['type' => true, 'cost' => true, 'self' => true]));
     }
 
     /**

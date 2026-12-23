@@ -47,8 +47,6 @@ final class EffectTable
         'emblem' => 'effectEmblem', 'monarch' => 'effectMonarch', 'venture' => 'effectVenture', 'counted' => 'effectCounted', 'initiative' => 'effectInitiative',
         'lose_game' => 'effectLoseGame',
         'lose_life' => 'effectLoseLife',
-        'extort' => 'effectExtort',
-        'paid_extort' => 'effectPaidExtort',
         'add_mana' => 'effectAddMana',
         'mana' => 'effectMana',
         'tap_or_untap' => 'effectTapOrUntap', 'turn_door' => 'effectTurnDoor',
@@ -218,7 +216,6 @@ final class EffectTable
         'endow_next' => 'effectEndowNext',
 
         // {@see PaymentEffects}
-        'sac_unless' => 'effectSacUnless',
         'cumulative_upkeep' => 'effectCumulativeUpkeep',
         'echo' => 'effectEcho',
         'optional_recover' => 'effectOptionalRecover',
@@ -228,7 +225,5 @@ final class EffectTable
         'sacrifice_unless_spent' => 'effectSacrificeUnlessSpent',
         'pact' => 'effectPact',
         'pay' => 'effectPay',
-        'pay_transform' => 'effectPayTransform',
-        'paid_transform' => 'effectPaidTransform',
     ];
 }

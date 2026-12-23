@@ -53,59 +53,49 @@ trait PaymentEffects
         $this->finishRecover($fx->source, $fx->sourceIncarnation ?? $fx->source->incarnation, true);
     }
 
-    /** `sac_unless` */
-    private function effectSacUnless(EffectContext $fx): void
-    {
-        // Paid when its controller can, else sacrificed.
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            if (($payment = $this->payFor($fx->controller, $fx->effect['cost'])) !== null) {
-                $this->pay($fx->controller, $payment, ['kind' => 'resolution']);
-                $this->log("{$this->players[$fx->controller]->name} pays {$fx->effect['cost']} for {$fx->affected->name()}.");
-            } else {
-                $this->log("{$this->players[$fx->controller]->name} sacrifices {$fx->affected->name()}.");
-                $this->sacrifice($fx->affected);
-            }
-        }
-    }
-
-    /** `cumulative_upkeep` */
+    /** `cumulative_upkeep`: an age counter, then its cost once for each, or it is sacrificed (rule 702.24a). */
     private function effectCumulativeUpkeep(EffectContext $fx): void
     {
-        // Cumulative upkeep: an age counter, then its cost once for each, paid when its controller can, or sacrificed (rule 702.24a).
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $this->putCounters($fx->affected, 'age', 1, $fx->controller);
-            $cost = str_repeat($fx->affected->definition()->altCosts['cumulative'], $fx->affected->counter('age'));
-            // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
-            $items = array_map(fn (array $item) => ['n' => $item['n'] * $fx->affected->counter('age')] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);
-            if ($this->costPlan($fx->controller, $fx->affected, $items) !== null
-                && ($payment = $this->payFor($fx->controller, $cost, 0, $this->costReserved($fx->controller, $fx->affected, $items))) !== null) {
-                $this->pay($fx->controller, $payment, ['kind' => 'resolution']);
-                $this->log("{$this->players[$fx->controller]->name} pays {$fx->affected->name()}'s cumulative upkeep".($cost === '' ? '' : " of {$cost}").'.');
-                if ($items !== []) {
-                    $this->payItems($fx->controller, $fx->affected, $items, $fx->affected->name());
-                }
-            } else {
-                $this->log("{$this->players[$fx->controller]->name} sacrifices {$fx->affected->name()} (cumulative upkeep).");
-                $this->sacrifice($fx->affected);
-            }
+        if ($fx->affected === null || $fx->affected->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $this->putCounters($fx->affected, 'age', 1, $fx->controller);
+        $age = $fx->affected->counter('age');
+        // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
+        $items = array_map(fn (array $item) => ['n' => $item['n'] * $age] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);
+        $this->askToPay("CARDNAME is sacrificed unless you pay its cumulative upkeep of :cost ({$age} times)", str_repeat($fx->affected->definition()->altCosts['cumulative'], $age), $items, [], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+    }
+
+    /** `echo`: paid once, or it is sacrificed (rule 702.30a). */
+    private function effectEcho(EffectContext $fx): void
+    {
+        if ($fx->affected === null || $fx->affected->echoPaid || $fx->affected->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $fx->affected->echoPaid = true;
+        if (! $this->isRuled('way free echo', $fx->controller)) {
+            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $fx->affected->definition()->altCosts['echo'], $fx->affected->printed()->costItems['echo'] ?? [], [], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
         }
     }
 
-    /** `echo` */
-    private function effectEcho(EffectContext $fx): void
+    /**
+     * Asks a player to pay for something the effect that is being applied
+     * leads to, next: an `optional_cost` like one a card says in words.
+     *
+     * @param string      $text  What to ask; `:cost` stands for the cost.
+     * @param string      $mana
+     * @param array[]     $items
+     * @param array[]     $then  What happens if it is paid.
+     * @param array[]     $else  What happens if it isn't, or can't be.
+     * @param string|null $aim
+     * @param int         $seat  Who is asked.
+     *
+     * @return void
+     */
+    private function askToPay(string $text, string $mana, array $items, array $then, array $else, ?string $aim, int $seat): void
     {
-        // Echo: paid when its controller can, otherwise sacrificed (rule 702.30a).
-        if ($fx->affected !== null && ! $fx->affected->echoPaid && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $fx->affected->echoPaid = true;
-            if (($payment = $this->wayPayment($fx->controller, $fx->affected, 'echo', $fx->affected->definition()->altCosts['echo'])) !== null) {
-                $this->pay($fx->controller, $payment, ['kind' => 'resolution']);
-                $this->payWay($fx->controller, $fx->affected, 'echo');
-                $this->log("{$this->players[$fx->controller]->name} pays echo for {$fx->affected->name()}.");
-            } else {
-                $this->log("{$this->players[$fx->controller]->name} sacrifices {$fx->affected->name()} (echo).");
-                $this->sacrifice($fx->affected);
-            }
-        }
+        $cost = implode(' and ', array_filter([$mana, $items === [] ? '' : self::sayItems($items)]));
+        $this->nextSteps[] = [['type' => 'optional_cost', 'payer' => $seat, 'text' => str_replace(':cost', $cost, $text), 'mana' => $mana, 'items' => $items, 'then' => $then, 'else' => $else], $aim];
     }
 
     /** `sacrifice_unless_spent` */
@@ -153,28 +143,4 @@ trait PaymentEffects
         array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, $target], $then));
     }
 
-    /** `pay_transform` */
-    private function effectPayTransform(EffectContext $fx): void
-    {
-        // `At the beginning of your first main phase, you may pay {N}. If you do, transform CARDNAME.`: paid when it can be.
-        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && ! $fx->self->transformed && ($payment = $this->payFor($fx->controller, $fx->effect['cost'])) !== null) {
-            if ($this->pay($fx->controller, $payment, ['kind' => 'resolution'])) {
-                $this->pendingChoice['nestedSteps'] = [[['type' => 'paid_transform', 'self' => true, 'cost' => $fx->effect['cost']], null]];
-
-                return;
-            }
-        } else {
-            return;
-        }
-        $this->effectPaidTransform($fx);
-    }
-
-    /** `paid_transform` */
-    private function effectPaidTransform(EffectContext $fx): void
-    {
-        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
-            $this->log("{$this->players[$fx->controller]->name} pays {$fx->effect['cost']}.");
-            $this->turnOver($fx->self);
-        }
-    }
 }

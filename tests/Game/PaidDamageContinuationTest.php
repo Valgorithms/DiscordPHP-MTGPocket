@@ -125,10 +125,8 @@ final class PaidDamageContinuationTest extends GameTestCase
         $source = $this->battlefield(0, 'Grizzly Bears');
         $hand = count($this->game->players[0]->hand);
         $this->queue([$effect], $source);
-        if ($effect['type'] === 'pay') {
-            // From a game saved by an older version; its player is asked now.
-            $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
-        }
+        // From a game saved by an older version; its player is asked now.
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
         $this->assertTrue($this->game->objects[$mana]->tapped);
         $this->assertSame([20, 20], [$this->life(0), $this->life(1)]);
         $this->assertCount($hand, $this->game->players[0]->hand);

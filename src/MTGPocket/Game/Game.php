@@ -4538,9 +4538,7 @@ final class Game
                 continue;
             }
             // A trigger that was on the stack as an older version saved the game.
-            if ($effect['type'] === 'pay' && $effect['cost'] !== 'discard' && ($older = TextParser::olderPayment($effect['cost'])) !== null) {
-                $effect = ['type' => 'optional_cost'] + $older + array_diff_key($effect, ['cost' => true, 'self' => true]);
-            }
+            $effect = TextParser::olderPayment($effect);
             // `you may pay {X}. If you do, …`: X was chosen, or `no`; see ChosenX.
             if ($effect['type'] === 'optional_cost' && isset($effect['said'])) {
                 if ($effect['said'] === 'no') {
@@ -4686,8 +4684,6 @@ final class Game
             $this->applying = false;
             [$steps, $this->nextSteps] = [[...$this->nextSteps, ...$steps], []];
             if ($waits) {
-                $steps = array_merge($this->pendingChoice['nestedSteps'] ?? [], $steps);
-                unset($this->pendingChoice['nestedSteps']);
                 $this->pendingChoice['resume'] = ['item' => $item, 'steps' => $steps, 'self' => $self, 'followed' => $this->followed];
                 if (($this->pendingChoice['type'] ?? null) === 'optional_madness') {
                     $this->pendingChoice['triggerId'] = $item['id'];
@@ -10026,6 +10022,9 @@ final class Game
         $steps = $resume['steps'];
         if ($kind === 'optional_cost') {
             if ($accept) {
+                if ($mana !== null) {
+                    $this->log("{$this->players[$seat]->name} pays {$mana} for {$choice['label']}.");
+                }
                 // Mana first; its damage, if any, waits until the rest is paid.
                 $source = $this->objects[$choice['object']];
                 $steps = [[['type' => 'paid_cost', 'seat' => $seat, 'items' => $choice['items'], 'then' => $choice['then']], $choice['aim']], ...$steps];

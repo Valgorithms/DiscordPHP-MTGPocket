@@ -334,7 +334,7 @@ final class KeywordTextTest extends CopyTestCase
     {
         $goo = $this->bear(0, 'Goo', 'Cumulative upkeep {R} or {G}');
         $this->lands(0, 'Forest', 1);
-        $this->passUntil(Step::PrecombatMain, 3);
+        $this->passUntil(Step::PrecombatMain, 3, 'accept');
         $this->assertSame([GameObject::BATTLEFIELD, 1], [$this->zone($goo), $this->game->objects[$goo]->counter('age')]);
         $this->passUntil(Step::PrecombatMain, 5);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($goo), 'Two age counters, one land.');

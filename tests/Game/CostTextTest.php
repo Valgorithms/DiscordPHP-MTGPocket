@@ -410,10 +410,10 @@ final class CostTextTest extends GameTestCase
         $this->settle();
         $lands = fn () => count(array_filter($this->game->permanents(0), fn (GameObject $o) => $o->definition()->isLand()));
         $hand = count($this->game->players[0]->hand);
-        $this->passUntil(Step::PrecombatMain, 3);
+        $this->passUntil(Step::PrecombatMain, 3, 'accept');
         $this->assertSame([1, GameObject::BATTLEFIELD, GameObject::BATTLEFIELD], [$lands(), $this->zone($kraken), $this->zone($echo)], 'One land for one age counter.');
         $this->assertCount($hand, $this->game->players[0]->hand, 'A card drawn, a card discarded for echo.');
-        $this->passUntil(Step::PrecombatMain, 5);
+        $this->passUntil(Step::PrecombatMain, 5, 'accept');
         $this->assertSame([1, GameObject::GRAVEYARD, GameObject::BATTLEFIELD], [$lands(), $this->zone($kraken), $this->zone($echo)], 'Two lands are needed now; echo is paid only once.');
     }
 

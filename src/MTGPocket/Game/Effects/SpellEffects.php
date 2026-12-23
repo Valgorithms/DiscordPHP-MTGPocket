@@ -51,12 +51,9 @@ trait SpellEffects
                     $this->pendingChoice['aim'] = $fx->target;
                     break;
                 }
-                // "… unless its controller pays {N}": they pay when they can (rule 118.12).
-                // `{X}`: the X this spell was cast with.
-                $unless = isset($fx->effect['unless']) ? str_replace('{X}', '{'.max(0, $fx->x).'}', $fx->effect['unless']) : null;
-                if ($unless !== null && ($payment = $this->payFor($item['controller'], $unless)) !== null) {
-                    $this->pay($item['controller'], $payment, ['kind' => 'resolution']);
-                    $this->log("{$this->players[$item['controller']]->name} pays {$unless}, so {$name} is not countered.");
+                // "… unless its controller pays {N}" (rule 118.12); `{X}`: the X this spell was cast with.
+                if (isset($fx->effect['unless'])) {
+                    $this->askToPay("{$name} is countered unless you pay :cost", str_replace('{X}', '{'.max(0, $fx->x).'}', $fx->effect['unless']), [], [], [['sameTarget' => true] + array_diff_key($fx->effect, ['unless' => true, 'target' => true])], $fx->target, $item['controller']);
                     break;
                 }
                 // `… that permanent loses all abilities …`: the one whose ability it was.
