@@ -637,6 +637,9 @@ final class PracticeBot
 
             return $cards;
         };
+        if ($does['do'] === 'choose') {
+            return self::chosen($game, $choice, $worth);
+        }
         if (isset($group['kinds'])) {
             return array_keys(Game::oneOfEach(array_map($inOrder, $group['kinds'])));
         }
@@ -648,6 +651,38 @@ final class PracticeBot
         }
 
         return $chosen;
+    }
+
+    /**
+     * What it chooses for something that is done after: the best card of a graveyard, the best of its own and the worst of its
+     * opponent's when the rest is lost, and otherwise the best of its opponent's, or the least it has.
+     *
+     * @param Game     $game
+     * @param array    $choice See {@see Game::choiceAwaiting()}.
+     * @param callable $worth  How much a card is worth, for {@see usort()}.
+     *
+     * @return int[]
+     */
+    private static function chosen(Game $game, array $choice, callable $worth): array
+    {
+        $group = $choice['groups'][$choice['group']];
+        $steps = json_encode($choice['resume']['steps'] ?? []);
+        $spares = str_contains($steps, 'not:now:chosen');
+        $good = $spares || isset($choice['does']['zone']) || preg_match('/"type":"(?:copy_token|counters|phase_out|barrier|regenerate|pump)"/', $steps) === 1;
+        $wanted = fn (int $id): bool => isset($choice['does']['zone']) || $good === ($game->objects[$id]->controller === $choice['seat']);
+        $inOrder = function (array $cards) use ($worth, $good, $wanted): array {
+            // Those of whom it is meant for come first: the best of them, or of the others the worst.
+            usort($cards, fn (int $a, int $b) => $wanted($b) <=> $wanted($a) ?: ($wanted($a) ? $worth($b) <=> $worth($a) : $worth($a) <=> $worth($b)));
+
+            return $cards;
+        };
+        if (isset($group['kinds'])) {
+            return array_keys(Game::oneOfEach(array_map($inOrder, $group['kinds'])));
+        }
+        $cards = $inOrder($choice['cards']);
+        $liked = count(array_filter($cards, $wanted));
+
+        return array_slice($cards, 0, max($choice['min'], min($choice['max'], $liked)));
     }
 
     /**

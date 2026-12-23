@@ -34,6 +34,9 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // Not other than CARDNAME: other than those that are chosen.
+        '/(\bfor each player, you choose [^.]+\. Then each player sacrifices all) other ([^.]+ they control)\b/i' => '$1 $2 not chosen this way',
+        '/(?<=\. )The creature is an? (?=[A-Z]\w+ in addition to its other types\.)/' => 'It\'s a ',
         // What is done later says nothing about the energy: in either order it is the same.
         '/(?<=\.) (You get (?:\{E\})+\.) (At the beginning of the next end step, [^.\n]*\bthat token\b[^.\n]*\.)/' => ' $2 $1',
         '/(?<=\}: )(CARDNAME)(?:\'s base power and toughness become| has base power and toughness) (?=\d+\/\d+\.)/' => '$1 becomes with base power and toughness ',

@@ -247,7 +247,8 @@ final class AlreadyAttachedTest extends CopyTestCase
     {
         [$mine, $theirs, $walker] = [$this->bear(0), $this->bear(1), $this->made(1, 'Planeswalker — Jace', '[+1]: Draw a card.', ['loyalty' => '3'])];
         $this->does('Choose a creature or planeswalker, then destroy all other creatures and planeswalkers.');
-        $this->answer($theirs);
+        $this->game->chooseSacrifice(0, $this->game->choiceAwaiting()['id'], [$theirs]);
+        $this->settle();
 
         $this->assertSame([GameObject::GRAVEYARD, GameObject::BATTLEFIELD, GameObject::GRAVEYARD], [$this->zone($mine), $this->zone($theirs), $this->zone($walker)]);
     }

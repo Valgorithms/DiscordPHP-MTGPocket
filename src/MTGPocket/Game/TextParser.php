@@ -84,6 +84,7 @@ final class TextParser
     use OtherwiseText;
     use InsteadText;
     use UnlessText;
+    use ChosenText;
     use EachWhoText;
     use ElsewhereText;
     use EndowText;
@@ -3989,6 +3990,9 @@ final class TextParser
                 continue;
             }
             if (($chosen = self::doneToChosenOne($sentence, array_slice($sentences, $index + 1))) !== null) {
+                return [...$effects, ...$chosen];
+            }
+            if (($chosen = self::chosenOnes($sentence, array_slice($sentences, $index + 1))) !== null) {
                 return [...$effects, ...$chosen];
             }
             $following = isset($sentences[$index + 1]);

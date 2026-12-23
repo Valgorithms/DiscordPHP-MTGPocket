@@ -90,6 +90,7 @@ trait ObjectSelection
                 'faceup' => self::isFaceUp($object),
                 // `card exiled with CARDNAME`
                 'linked' => $source !== null && $this->isLinked($object, $source),
+                'now' => $this->wasNow($object, $value),
                 'did' => $this->didThisTurn($object, $value, $controller),
                 'victim' => $source !== null && $this->isVictim($object->damagedBy, $value, $source),
                 // `creature that crewed it this turn`
@@ -226,6 +227,7 @@ trait ObjectSelection
                 'opp' => $source !== null && $controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),
+                'now' => $this->wasNow($object, $value),
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'card' => Selector::cardTerm($object->printed(), $value),
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),

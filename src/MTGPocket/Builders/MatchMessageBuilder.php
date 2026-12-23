@@ -84,6 +84,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'sacrifice' => 'sacrifice', 'keep' => 'keep', 'exile' => 'exile', 'hand' => 'return to hand', 'battlefield' => 'put onto the battlefield',
         'tap' => 'tap', 'untap' => 'untap', 'top' => 'put on top of your library', 'bottom' => 'put on the bottom of your library',
         'library' => 'shuffle into your library', 'discard' => 'discard', 'destroy' => 'destroy', 'devour' => 'devour', 'reveal' => 'reveal', 'blight' => 'put -1/-1 counters on',
+        'choose' => 'pick',
     ];
 
     /** What is said when a word is to be chosen; the reasons are those of {@see Game::WORDS}. */
@@ -1259,7 +1260,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'library' => 'You shuffle the rest into your library.',
             default => "You {$does['do']} the rest.",
         };
-        $lines = ["Choose {$how} to ".self::OWN_DEEDS[($does['keep'] ?? false) ? 'keep' : $does['do']].'.'.(($does['keep'] ?? false) ? " {$rest}" : '')
+        $lines = [($does['do'] === 'choose' ? "Choose {$how}. What the card does next is done to these, or to all but these." : "Choose {$how} to ".self::OWN_DEEDS[($does['keep'] ?? false) ? 'keep' : $does['do']].'.').(($does['keep'] ?? false) ? " {$rest}" : '')
             .(isset($group['kinds']) ? ' One of each kind it names.' : '').(isset($group['total']) ? " Their total power can be at most {$group['total']}." : '')
             .(isset($group['few']) ? ' What you leave out stays tapped.' : ' All selections wait until every player has chosen.'),
             'Selected: '.(($choice['sacrifice']['selected'] ?? []) === [] ? 'none' : $names($choice['sacrifice']['selected']))];
