@@ -786,8 +786,8 @@ final class TextParser
 
                 continue;
             }
-            // `Cast CARDNAME only during combat.`: a spell says it of itself, too.
-            if (($only = self::ownLimit($line)) !== null) {
+            // `Cast CARDNAME only during combat.`, `Spend only black mana on X.`: a spell says it of itself, too.
+            if (($only = self::ownLimit($line) ?? self::ownMana($line)) !== null) {
                 $result['keywords'][] = $only;
 
                 continue;
@@ -3469,6 +3469,21 @@ final class TextParser
 
             return true;
         }
+        // `{X}: … Spend only black mana on X.`
+        if (preg_match('/^(\{X\}.*\.) (Spend only [^.]+ mana on X\.)$/', $line, $x) && ($as = self::manaForX($x[2])) !== null) {
+            $found = $result;
+            $before = count($found['activated'] ?? []);
+            if (! self::activated($x[1], $found)) {
+                return false;
+            }
+            for ($i = $before; $i < count($found['activated']); $i++) {
+                $found['activated'][$i]['cost']['xAs'] = $as;
+                $found['activated'][$i]['text'] = $line;
+            }
+            $result = $found;
+
+            return true;
+        }
         // Reinforce (rule 702.77): `Reinforce 2—{1}{W}`.
         if (preg_match('/^Reinforce (\w+)—((?:\{[0-9WUBRGCX\/]+\})+)\.?$/u', $line, $reinforce) && (is_int($n = self::amount($reinforce[1])) || $n === 'X' && str_contains($reinforce[2], '{X}'))) {
             $line = "{$reinforce[2]}, Discard CARDNAME: Put {$reinforce[1]} +1/+1 counter".($n === 1 ? '' : 's').' on target creature.';
@@ -4475,6 +4490,12 @@ final class TextParser
             $does = self::sentenceEffects(ucfirst(trim(preg_replace('/s\b/', '', $m[1], 1)." {$m[2]}")));
 
             return $does === null || array_filter($does, fn (array $effect) => isset($effect['target']) || isset($effect['sameTarget'])) !== [] ? null : array_map(fn (array $effect) => $effect + ['byItsOwner' => true], $does);
+        }
+        // `For each Rat you control, create a Wicked Role token attached to that Rat.`: one of them for each.
+        if (preg_match('/^for each (?<what>[^,]+), (?<does>create [^"]+ token attached to) (?:it|that \w+)$/i', $sentence, $m)) {
+            [$which, $does] = [self::whichPermanents($m['what']), self::doneToOne(ucfirst($m['does']).' that creature')];
+
+            return $which === null || $does === null || str_contains($which, '#') ? null : [['type' => 'each_done', 'did' => "all {$which}", 'effects' => $does]];
         }
         // `For each Shrine you control, create a 1/1 red Monk creature token.`
         if (preg_match('/^for each ([^,]+), (?:you )?(create .+)$/i', $sentence, $m)) {

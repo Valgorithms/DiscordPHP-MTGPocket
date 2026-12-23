@@ -255,6 +255,7 @@ trait ConditionText
         $if = match (true) {
             // `4 or more damage was dealt to CARDNAME this turn`
             (bool) preg_match('/^(\w+) or more damage was dealt to (?:CARDNAME|it) this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} self harmed",
+            $text === 'CARDNAME dealt combat damage to you this turn' => 'self {did:hitter:you_combat}',
             (bool) preg_match('/^CARDNAME dealt damage to (an opponent|you) this turn$/', $text, $m) => 'self {did:hitter:'.($m[1] === 'you' ? 'you' : 'opp').'}',
             (bool) preg_match('/^you put (?:an?|one or more) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on CARDNAME this turn$/', $text, $m) => 'self {did:countered'.(($m[1] ?? '') === '' ? '' : "_{$m[1]}").':you}',
             (bool) preg_match('/^this ability has resolved (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times resolved @",

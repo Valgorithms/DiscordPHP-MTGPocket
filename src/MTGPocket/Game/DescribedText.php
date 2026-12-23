@@ -105,7 +105,7 @@ trait DescribedText
     /** Whether some of a line is among what was not read, which may say `the chosen color` for `the color of your choice`; see choosingFirst(). */
     private static function isUnread(string $line, array $unsupported): bool
     {
-        $chosen = (string) preg_replace(['/\bthe '.self::CHOSEN.' of your choice\b/', '/\bthe chosen (?:creature|basic land|card) type\b/', '/\bthat color\b/'], ['the chosen $1', 'the chosen type', 'the chosen color'], $line);
+        $chosen = (string) preg_replace(['/\bthe '.self::CHOSEN.'(?: or colors)? of your choice\b/', '/\bthe chosen (?:creature|basic land|card) type\b/', '/\bthat color\b/'], ['the chosen $1', 'the chosen type', 'the chosen color'], $line);
 
         return array_filter($unsupported, fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line) || $chosen !== $line && str_contains($chosen, trim($unread, '•. '))) !== [];
     }
@@ -545,7 +545,7 @@ trait DescribedText
         }
         $asks = match (true) {
             (bool) preg_match('/(?:^|[&|:])(?:pow_|tou_|bulky|square|grown)/', $found['selector']) => ['asks' => 2],
-            (bool) preg_match('/(?:^|[&|:])kw:/', $found['selector']) => ['asks' => 1],
+            (bool) preg_match('/(?:^|[&|:])(?:kw:|vanilla)/', $found['selector']) => ['asks' => 1],
             default => [],
         };
         $who = match ($found['whose']) {

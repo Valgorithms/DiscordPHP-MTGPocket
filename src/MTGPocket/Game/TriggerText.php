@@ -512,7 +512,7 @@ trait TriggerText
             }
             for ($i = $before; $i < count($found['triggered']); $i++) {
                 $effects = $found['triggered'][$i]['effects'];
-                $asks = array_keys(array_filter($effects, fn (array $effect) => ($effect['type'] === 'optional_cost' || $effect['type'] === 'may_play' && $effect['lasts'] === 'now') && ! isset($effect['ifCondition'])));
+                $asks = array_keys(array_filter($effects, fn (array $effect) => (in_array($effect['type'], ['optional_cost', 'pay'], true) || $effect['type'] === 'may_play' && $effect['lasts'] === 'now') && ! isset($effect['ifCondition'])));
                 if (count($asks) !== 1) {
                     return false;
                 }

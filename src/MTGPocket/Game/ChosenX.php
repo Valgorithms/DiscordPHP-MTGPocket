@@ -64,10 +64,10 @@ trait ChosenX
         ] + (isset($item['what']) ? ['what' => self::kindsForX([$item['what']], $x)[0]] : []) + $item, $items);
     }
 
-    /** A cost with X chosen. `x` stays, for what cares whether it had one. */
+    /** A cost with X chosen. `x` stays, for what cares whether it had one, and `xAs` is the only mana it can be paid with. */
     private static function costWithX(array $cost, int $x): array
     {
-        return self::leavesX($cost) ? ['x' => $x] + (isset($cost['mana']) ? ['mana' => str_replace('{X}', "{{$x}}", $cost['mana'])] : [])
+        return self::leavesX($cost) ? ['x' => $x] + (isset($cost['mana']) ? ['mana' => str_replace('{X}', isset($cost['xAs']) && $x > 0 ? str_repeat("{{$cost['xAs']}}", $x) : "{{$x}}", $cost['mana'])] : [])
             + (isset($cost['items']) ? ['items' => self::itemsWithX($cost['items'], $x)] : [])
             + (($cost['loyalty'] ?? null) === '-X' ? ['loyalty' => -$x] : []) + $cost : $cost;
     }

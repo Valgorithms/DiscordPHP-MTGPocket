@@ -688,7 +688,7 @@ trait CostText
         }
         // `Creature spells with flying you cast`: who casts them first.
         $m[3] = (string) preg_replace('/^(.*\bspells?)( with .+?)( you cast| your opponents cast| enchanted player casts)/i', '$1$3$2', $m[3]);
-        if (! preg_match("/^(.*?)( you cast| your opponents cast| enchanted player casts)?( with .+?)?(?: from (your graveyard|exile|your graveyard or from exile|anywhere other than your hand))?(?: that(?:'s| are) (.+?))?(?: that targets? (.+))?$/", (string) preg_replace('/^[Ee]ach /', '', $m[3]), $of)) {
+        if (! preg_match("/^(.*?)( you cast| your opponents cast| enchanted player casts)?( with .+?| that share an? .+?)?(?: from (your graveyard|exile|your graveyard or from exile|anywhere other than your hand))?(?: that(?:'s| are) (.+?))?(?: that targets? (.+))?$/", (string) preg_replace('/^[Ee]ach /', '', $m[3]), $of)) {
             return false;
         }
         $of += [2 => '', 3 => '', 4 => '', 5 => '', 6 => ''];
@@ -713,8 +713,8 @@ trait CostText
             } else {
                 // `Creature spells with flying`, `spells … with flash`
                 $words = (string) preg_replace('/\bspells\b/i', 'spell', $words).$of[3];
-                $words = (string) preg_replace('/^spell with/i', 'permanent with', $words);
-                $named = str_contains($words, ' chosen ');
+                $words = (string) preg_replace('/^spell (?=with|that share)/i', 'permanent ', str_replace(' that share ', ' that shares ', $words));
+                $named = preg_match('/ chosen | that shares /', $words) === 1;
                 $read = ObjectText::read($words, $named) ?? ObjectText::read(lcfirst($words), $named);
                 if ($read === null || $read['rest'] !== '') {
                     return false;

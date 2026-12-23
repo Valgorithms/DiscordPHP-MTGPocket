@@ -467,6 +467,20 @@ trait WordingText
         '/\b([Cc]reate a )((?:white|blue|black|red|green|colorless) \w+ creature token with )(?="|zq)/' => '${1}0/0 $2',
         '/\bdeals? damage to any target equal to the number of times that spell was kicked\./' => 'deal X damage to any target, where X is the number of times that spell was kicked.',
         '/\bfor any number of cards that have mana value (\d+), /' => 'for any number of cards with mana value $1, ',
+        // `Return up to one target artifact card, up to one target instant card, … from your graveyard to your hand.`: one after another.
+        '/\bcard((?: with no abilities)?), (?:and )?(?=up to one target [^.]* from your graveyard to your hand\.)/' => 'card$1 from your graveyard to your hand. Return ',
+        '/^For each color, return up to one target creature card of that color from your graveyard to your hand\.$/m' => 'Return up to one target white creature card from your graveyard to your hand. Return up to one target blue creature card from your graveyard to your hand. Return up to one target black creature card from your graveyard to your hand. Return up to one target red creature card from your graveyard to your hand. Return up to one target green creature card from your graveyard to your hand.',
+        '/^At the beginning of your upkeep, put a \+1\/\+1 counter on CARDNAME for each card in your hand, then remove a \+1\/\+1 counter from CARDNAME for each card in target opponent\'s hand\.$/m' => 'At the beginning of your upkeep, choose target opponent. Put a +1/+1 counter on CARDNAME for each card in your hand. Then remove a +1/+1 counter from CARDNAME for each card in that player\'s hand.',
+        '/^(Whenever CARDNAME deals combat damage to a player), you may put a creature card and\/or a land card from your hand onto the battlefield\.$/m' => '$1, you may put a creature card from your hand onto the battlefield. You may put a land card from your hand onto the battlefield.',
+        '/^Then if you control four or more Treasures, sacrifice CARDNAME\. If you do, /m' => 'Then if you control four or more Treasures, sacrifice CARDNAME and ',
+        '/^(Whenever a player )plays a land or casts a spell, (if it shares [^\n]+)$/m' => "$1plays a land, $2\n$1casts a spell, $2",
+        '/^(Whenever a player (?:plays a land|casts a spell)), if it (shares an? [^,]+ with (?:the exiled card|a card exiled with CARDNAME)), /m' => '$1 that $2, ',
+        '/\bcast a spell from the top of your library if it (shares an? [^.]+)\.$/m' => 'cast a spell that $1 from the top of your library.',
+        '/\beach creature you control other than CARDNAME that shares\b/' => 'each other creature you control that shares',
+        // All at once, so that nothing has come off before it is destroyed.
+        '/\b([Dd])estroy all creatures and all permanents attached to creatures\./' => '$1estroy all creatures and attached permanents.',
+        '/\b([Ee])xile all (creatures[^.]*?) from the battlefield and all (creature[^.]*? cards[^.]*?) from all graveyards\./' => '$1xile all $2. Exile all $3 from all graveyards.',
+        '/^Return all creatures on the battlefield and all creature cards in graveyards to their owners\' hands\.$/m' => 'Return all creatures to their owners\' hands. Return all creature cards from all graveyards to their owners\' hands.',
     ];
 
     /** A text said in the words that are read. */

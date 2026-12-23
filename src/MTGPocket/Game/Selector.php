@@ -438,6 +438,8 @@ final class Selector
             'twofaced' => in_array($card->card['layout'] ?? null, ['transform', 'modal_dfc', 'meld', 'reversible_card'], true),
             'acts' => self::hasActivated($card, $value),
             'hues' => count($card->colors) === (int) $value,
+            // Without reminder text; a basic land has the ability of its type.
+            'vanilla' => trim((string) preg_replace('/\([^)]*\)/', '', $card->text)) === '' && ! $card->isLand(),
             'bulky' => $card->isCreature() && (int) $card->toughness > (int) $card->power,
             'square' => $card->isCreature() && (int) $card->toughness === (int) $card->power,
             // `Cycling {2}`, `Flashback—…`, `Swampcycling {2}`: at the start of a line or in a list of keywords.

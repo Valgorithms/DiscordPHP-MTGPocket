@@ -91,6 +91,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'mana' => ['status' => 'choose what mana to add with', 'select' => 'Add mana of this color…', 'prompt' => 'choose what mana it adds. The mana stays in your pool until the step ends, unless the card says otherwise.'],
         'name' => ['status' => 'choose a card name for', 'select' => 'Choose a card name…', 'prompt' => 'choose a card name. Pick one of these, or type any other.'],
         'color' => ['status' => 'choose a color for', 'select' => 'Choose a color…', 'prompt' => 'choose a color.'],
+        'colors' => ['status' => 'choose one or more colors for', 'select' => 'Choose a color…', 'prompt' => 'choose a color, then another one, or no other.'],
         'type' => ['status' => 'choose a creature type for', 'select' => 'Choose a creature type…', 'prompt' => 'choose a creature type.'],
         'land type' => ['status' => 'choose a basic land type for', 'select' => 'Choose a basic land type…', 'prompt' => 'choose a basic land type.'],
         'card type' => ['status' => 'choose a card type for', 'select' => 'Choose a card type…', 'prompt' => 'choose a card type.'],
@@ -1256,7 +1257,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
             default => "You {$does['do']} the rest.",
         };
         $lines = ["Choose {$how} to ".self::OWN_DEEDS[($does['keep'] ?? false) ? 'keep' : $does['do']].'.'.(($does['keep'] ?? false) ? " {$rest}" : '')
-            .(isset($group['kinds']) ? ' One of each kind it names.' : '').(isset($group['total']) ? " Their total power can be at most {$group['total']}." : '').' All selections wait until every player has chosen.',
+            .(isset($group['kinds']) ? ' One of each kind it names.' : '').(isset($group['total']) ? " Their total power can be at most {$group['total']}." : '')
+            .(isset($group['few']) ? ' What you leave out stays tapped.' : ' All selections wait until every player has chosen.'),
             'Selected: '.(($choice['sacrifice']['selected'] ?? []) === [] ? 'none' : $names($choice['sacrifice']['selected']))];
         foreach ($pending['groups'] as $group) {
             if ($group['selected'] !== null && $group['selected'] !== []) {

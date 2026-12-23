@@ -635,7 +635,7 @@ final class PracticeBot
         }
         $chosen = [];
         foreach (array_slice($inOrder($choice['cards']), 0, $gains || isset($group['total']) ? null : $choice['min']) as $id) {
-            if (count($chosen) < $choice['max'] && (! isset($group['total']) || array_sum(array_map(fn (int $one) => $game->power($game->objects[$one]), [...$chosen, $id])) <= $group['total'])) {
+            if (count($chosen) < $choice['max'] && Game::fitsFew($group['few'] ?? [], [...$chosen, $id]) && (! isset($group['total']) || array_sum(array_map(fn (int $one) => $game->power($game->objects[$one]), [...$chosen, $id])) <= $group['total'])) {
                 $chosen[] = $id;
             }
         }

@@ -480,6 +480,10 @@ trait PlayText
         // `During your turn, you may cast cards exiled with CARDNAME and you may cast them as though they had flash.`
         $text = (string) preg_replace('/^(you may .+) and (?:you may cast (?:them|it)|cast (?:them|it)) as though (?:they|it) had flash$/i', '$1', $text, 1, $flash);
         $rule += $flash === 1 ? ['flash' => true] : [];
+        // `You may cast CARDNAME from your graveyard using its blitz ability.`: only that way.
+        if (preg_match('/^(you may cast .+ from your graveyard) using (?:its|their) (blitz|warp|bestow|mutate|sneak|dash|evoke) abilit(?:y|ies)$/i', $text, $m)) {
+            [$text, $rule['alt']] = [$m[1], $m[2]];
+        }
         if (preg_match('/^(?<may>.+), and (?:mana of any type can be spent|you may spend mana as though it were mana of any (?:color|type)) to cast (?:that spell|those spells|it|them)$/i', $text, $m)) {
             [$text, $rule['any']] = [$m['may'], true];
         }
@@ -573,12 +577,12 @@ trait PlayText
         $filters = [];
         // `Spider spells and noncreature spells`, `an Aura or Equipment spell`
         foreach ((array) preg_split('/(?<=spells) and /', $m['spells']) as $kind) {
-            if (! preg_match('/^(?:an? )?((?:[^.]+? )?)spells?((?: (?:with|of the chosen) [^.]+)?)$/', $kind, $k)) {
+            if (! preg_match('/^(?:an? )?((?:[^.]+? )?)spells?((?: (?:with|of the chosen|that shares? an?) [^.]+)?)$/', $kind, $k)) {
                 return null;
             }
             $filters[] = trim($k[1].$k[2]) === '' ? 'any' : self::cardsToPlay("{$k[1]}card{$k[2]}");
         }
-        if (in_array(null, $filters, true) || count($filters) > 2 || preg_grep('/#(?!board,you|grave,you)/', $filters) !== [] || str_contains($filters[1] ?? '', '#')) {
+        if (in_array(null, $filters, true) || count($filters) > 2 || preg_grep('/#(?!(?:\w+,)?(?:board,you|grave,you|exile,with))/', $filters) !== [] || str_contains($filters[1] ?? '', '#')) {
             return null;
         }
 
