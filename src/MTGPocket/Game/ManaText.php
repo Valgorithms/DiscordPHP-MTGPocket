@@ -440,7 +440,7 @@ trait ManaText
         if ($text === "CARDNAME's colors") {
             return 'self';
         }
-        if (preg_match("/^the exiled card(?:'s|s') colors$/", $text)) {
+        if (preg_match("/^the exiled card(?:'s|s') colors$|^cards exiled with CARDNAME$/", $text)) {
             return 'exiled';
         }
         // `any type that a Gate you control could produce`

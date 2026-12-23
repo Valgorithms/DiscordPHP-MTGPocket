@@ -207,8 +207,10 @@ trait Exiled
         foreach ($keywords as $keyword) {
             if (str_starts_with($keyword, TextParser::EXILED_ABILITIES)) {
                 [$of, $by] = explode(' by:', substr($keyword, strlen(TextParser::EXILED_ABILITIES))) + [1 => $object->id];
+                [$of, $once] = str_ends_with($of, TextParser::ONLY_ONCE) ? [substr($of, 0, -strlen(TextParser::ONLY_ONCE)), true] : [$of, false];
                 foreach ($this->exiledCards($of, $this->objects[(int) $by], $this->objects[(int) $by]->controller) as $card) {
-                    array_push($lines, ...TextParser::activatedLines($card->printed()));
+                    $has = TextParser::activatedLines($card->printed());
+                    array_push($lines, ...($once ? array_map(TextParser::onceEachTurn(...), $has) : $has));
                 }
             }
         }

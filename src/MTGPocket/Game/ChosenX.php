@@ -190,7 +190,10 @@ trait ChosenX
     /** The lowest X that does anything: 0 where a mana value or power is compared with it. */
     private static function leastX(array $ability): int
     {
-        return preg_match('/X can\'t be 0/', $ability['text'] ?? '') !== 1 && preg_match('/_#(?:[^"]*,)?x\b/', (string) json_encode([$ability['effects'] ?? $ability['then'] ?? [], $ability['cost']['items'] ?? $ability['items'] ?? []])) ? 0 : 1;
+        // `Craft with four or more …`
+        $least = max([0, ...array_column($ability['cost']['items'] ?? [], 'least')]);
+
+        return $least > 0 ? $least : (preg_match('/X can\'t be 0/', $ability['text'] ?? '') !== 1 && preg_match('/_#(?:[^"]*,)?x\b/', (string) json_encode([$ability['effects'] ?? $ability['then'] ?? [], $ability['cost']['items'] ?? $ability['items'] ?? []])) ? 0 : 1);
     }
 
     /** Whether a player can pay what a cost with its X chosen asks for besides mana. */

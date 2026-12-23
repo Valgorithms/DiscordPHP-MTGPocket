@@ -245,6 +245,8 @@ trait Quantities
     private function quantity(string $count, GameObject $source, int $controller, ?int $incarnation = null, ?string $target = null, ?string $one = null): int
     {
         $of = fn (string $part): int => $this->quantity($part, $source, $controller, $incarnation, $target, $one);
+        // `mana from CARDNAME was spent to cast that spell`; see GameObject::manaSpent().
+        $count = str_replace('spent_from_this', "spent_from_#{$source->id}.", $count);
         // `for each opponent who lost life this turn`: a condition, whatever it says.
         if (str_starts_with($count, 'met ') && ! str_contains($count, ' + ')) {
             return (int) $this->conditionMet(substr($count, 4), $source, $controller);
@@ -717,14 +719,14 @@ trait Quantities
                     $effect[$if] = (string) preg_replace("/(?<!did )\\b{$word} \{/", "{$one} {", $effect[$if]);
                     // `if five or more mana was spent to cast that spell`: as it was cast, wherever it is by then.
                     if (preg_match('/^(?:NOT |ELSE )?counts /', $effect[$if])) {
-                        $effect[$if] = (string) preg_replace_callback("/(?<!did )\\b{$word} (mv|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$if]);
+                        $effect[$if] = (string) preg_replace_callback("/(?<!did )\\b{$word} (mv|spent[\\w#.]*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$if]);
                     }
                 }
             }
             foreach (['xIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.
-                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|kicked|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
+                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|kicked|spent[\\w#.]*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
                     $effect['one'] = $one;
                 }
             }

@@ -117,6 +117,9 @@ trait TriggerText
         '/^Whenever (another|a) creature you control enters, if it has power (\d+) or greater, /' => 'Whenever $1 creature you control with power $2 or greater enters, ',
         // `Whenever another creature you control enters, if it's a Human, …`: read as `Whenever another Human you control enters, …`.
         '/^Whenever (another|a) creature you control enters, if it\'s an? ([A-Z][a-z]+), /' => 'Whenever $1 $2 you control enters, ',
+        // The first time that so much attacks is the first time that this triggers.
+        '/^(Whenever you attack with creatures with total power \w+ or greater) for the first time each turn, (.+)$/' => '$1, $2 This ability triggers only once each turn.',
+        '/^Whenever you attack with creatures with total power (\w+) or greater, /' => 'Whenever you attack, if you attacked with creatures with total power $1 or greater this combat, ',
         // `Whenever you attack with two or more creatures, …`: an intervening if on how many attacked.
         '/^Whenever you attack with (\w+) or more creatures, /' => 'Whenever you attack, if you attacked with $1 or more creatures this combat, ',
         // `Whenever an opponent casts a spell during your turn, …`: an intervening if.
@@ -151,6 +154,7 @@ trait TriggerText
         '/^(Whenever [^,]+ attack) a player, /' => '$1, ',
         // Exert (rule 701.43): `You may exert CARDNAME as it attacks. When you do, …` is an attack trigger.
         '/^You may exert CARDNAME as it attacks\.(?=$| When you do, )/' => 'Whenever CARDNAME attacks, you may exert CARDNAME.',
+        "/^If CARDNAME hasn't been exerted this turn, you may exert it as it attacks\.(?=$| When you do, )/" => "Whenever CARDNAME attacks, if CARDNAME hasn't been exerted this turn, you may exert CARDNAME.",
     ];
 
     /** What says something of the spell itself, in an ability that triggers as it is cast: not `tap target creature and put a counter on it`. */

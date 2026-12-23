@@ -48,8 +48,19 @@ trait ExileText
         'in exile' => 'all',
     ];
 
+    /** What such a keyword ends with when each of those abilities can be activated only once each turn. */
+    public const string ONLY_ONCE = ' once';
+
     /** What a keyword starts with that gives the activated abilities of cards in exile; a selector follows. */
     public const string EXILED_ABILITIES = 'abilities of exiled ';
+
+    /**
+     * What a keyword starts with that stands for each `landwalk` or
+     * `protection` that one of others has: of the creature cards in every
+     * `grave`, the cards `exiled` with it or the creatures of `yours`; see
+     * Changes::settledChanges().
+     */
+    public const string SHARES = 'every ';
 
     /** What a keyword starts with that stops spells named as the cards in exile; `opp` or `all` follows. */
 
@@ -63,10 +74,10 @@ trait ExileText
      */
     private static function aboutExiled(string $line): ?string
     {
-        if (preg_match('/^CARDNAME has all activated abilities of (?:(the exiled card)|(?:all|each) (.+))\.$/', $line, $m)) {
+        if (preg_match('/^CARDNAME has all activated abilities of (?:(the exiled card)|(?:all|each) (.+?))(?<once> only once each turn)?\.$/', $line, $m)) {
             $of = $m[1] !== '' ? 'exile one {any}' : self::exiledCards($m[2]);
 
-            return $of === null ? null : self::EXILED_ABILITIES.substr($of, 6);
+            return $of === null ? null : self::EXILED_ABILITIES.substr($of, 6).(isset($m['once']) ? self::ONLY_ONCE : '');
         }
 
         return null;
@@ -84,6 +95,16 @@ trait ExileText
         $land = array_intersect_key(['Plains' => 'W', 'Island' => 'U', 'Swamp' => 'B', 'Mountain' => 'R', 'Forest' => 'G'], array_flip($card->subtypes));
 
         return [...array_values(array_map(fn (string $color) => "{T}: Add {{$color}}.", $land)), ...array_values(array_filter(self::lines($card), fn (string $line) => preg_match('/^(?:[^":.]+ — )?[^":.—]+: /u', $line) === 1))];
+    }
+
+    /** An activated ability, as it is written, that can be activated only once each turn. */
+    public static function onceEachTurn(string $line): string
+    {
+        return match (true) {
+            preg_match('/\bonly once(?: each turn)?\.$/', $line) === 1 => $line,
+            preg_match('/ Activate only [^.]+\.$/', $line) === 1 => substr($line, 0, -1).' and only once each turn.',
+            default => "{$line} Activate only once each turn.",
+        };
     }
 
     /**
@@ -297,7 +318,7 @@ trait ExileText
     private static function sameForEach(string $line): array
     {
         if (! preg_match('/^(?<all>.+)\. The same is true for (?<more>[a-z]+[a-z, ]*)\.$/', $line, $m) || ! preg_match('/^(?<on>(?:At|When|Whenever) [^,]+, )?(?<does>.*\b(?:has|have|gains?) (?<kw>[a-z]+(?: strike)?)\b.*)$/', $m['all'], $said)
-            || substr_count($said['does'], $said['kw']) !== 2 || preg_match('/\b(?:landwalk|protection|spells?)\b/', $m['more'])) {
+            || substr_count($said['does'], $said['kw']) !== 2 || preg_match('/\bspells?\b/', $m['more'])) {
             return [$line];
         }
         // `If a creature card with flying was exiled with CARDNAME's delve ability, CARDNAME has flying`: for as long as it is there.
@@ -305,7 +326,19 @@ trait ExileText
         if (! preg_match('/(?:^As long as | as long as | if )([^,]+)(?:, |$)/', $said['does'], $if) || self::staticCondition($if[1]) === null) {
             return [$line];
         }
-        $each = array_map(fn (string $keyword) => str_replace($said['kw'], $keyword, $said['does']).'.', [$said['kw'], ...preg_split('/,? and |, /', $m['more'])]);
+        // Which landwalk or protection is not said, so it is whichever those have; see SHARES.
+        $among = match (true) {
+            str_contains($if[1], ' in a graveyard') => ['grave', 'there are one or more creature cards in all graveyards'],
+            str_contains($if[1], ' exiled with CARDNAME ') => ['exiled', 'a card is exiled with CARDNAME'],
+            str_starts_with($if[1], 'a creature you control ') => ['yours', 'you control a creature'],
+            default => null,
+        };
+        if ($among === null && preg_match('/\b(?:landwalk|protection)\b/', $m['more'])) {
+            return [$line];
+        }
+        $each = array_map(fn (string $keyword) => in_array($keyword, ['landwalk', 'protection'], true)
+            ? str_replace([$if[1], $said['kw']], [$among[1], self::SHARES."{$keyword} of {$among[0]}"], $said['does']).'.'
+            : str_replace($said['kw'], $keyword, $said['does']).'.', [$said['kw'], ...preg_split('/,? and |, /', $m['more'])]);
 
         return $said['on'] === '' ? $each : [$said['on'].implode(' ', [$each[0], ...array_map(ucfirst(...), array_slice($each, 1))])];
     }

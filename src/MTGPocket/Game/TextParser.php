@@ -599,6 +599,9 @@ final class TextParser
                 }
                 while (isset($lines[$i + 1]) && ! preg_match('/^LEVEL /', $lines[$i + 1])) {
                     $keywords = self::keywordList(str_replace(',', ', ', $lines[++$i]));
+                    if ($keywords === null && preg_match("/^CARDNAME (can't be blocked)( .+)?\\.$/", $lines[$i], $match)) {
+                        $keywords = isset($match[2]) ? self::combatRule($match[1].$match[2]) : ["can't be blocked"];
+                    }
                     $before = $result;
                     if ($keywords === null && (self::preventing($lines[$i], $result) || self::triggered($lines[$i], $result) || self::activated($lines[$i], $result) || self::anthem($lines[$i], $result)) && array_diff_key($before, self::AT_LEVELS) === array_diff_key($result, self::AT_LEVELS)) {
                         // Any other ability it has only at that level.
@@ -906,14 +909,18 @@ final class TextParser
                     ($match[3] ?? '') !== '' => $match[3],
                     default => strtolower($match[2]),
                 };
-                $result['countsAs'] = ['of' => $of, 'power' => $match[1] !== 'toughness is', 'toughness' => $match[1] !== 'power is'];
+                if (! self::countsFor($result, $of, $match[1])) {
+                    $result['unsupported'][] = $line;
+                }
 
                 continue;
             }
             // `CARDNAME's power is equal to the number of Rats you control.`, `… of Lesson cards in your graveyard`: counted by Game::perCount().
             if (! $spell && preg_match("/^CARDNAME's (power and toughness are each|power is|toughness is) equal to the number of (?:([A-Z][a-z]+) you control|([A-Z][a-z]+) cards in your graveyard)\\.$/", $line, $match)
                 && ($type = self::subtypeOf(($match[3] ?? '') !== '' ? $match[3] : $match[2])) !== null) {
-                $result['countsAs'] = ['of' => (($match[3] ?? '') !== '' ? 'gy:{' : 'yours:{').self::typeSelector($type).'}', 'power' => $match[1] !== 'toughness is', 'toughness' => $match[1] !== 'power is'];
+                if (! self::countsFor($result, (($match[3] ?? '') !== '' ? 'gy:{' : 'yours:{').self::typeSelector($type).'}', $match[1])) {
+                    $result['unsupported'][] = $line;
+                }
 
                 continue;
             }
@@ -1809,6 +1816,19 @@ final class TextParser
 
             return true;
         }
+        // Craft (rule 702.167): exile it and what it is crafted with, from the battlefield or your graveyard, and it comes back transformed.
+        if (preg_match('/^Craft with (.+) '.self::COST.'$/i', $line, $m) && ($items = self::craftedWith($m[1])) !== null) {
+            $result['activated'][] = ['text' => $line, 'cost' => ['mana' => $m[2], 'exileBattlefield' => true, 'items' => $items],
+                'effects' => [['type' => 'return_self', 'self' => true, 'transformed' => true, 'crafted' => true]], 'sorcery' => true, 'once' => false];
+
+            return true;
+        }
+        // `Goblin offering` (rule 702.48): cast at any time by sacrificing one, which pays as much as its own mana cost; see Game::offered().
+        if (preg_match('/^([A-Z][a-z]+) offering$/', $line, $m)) {
+            $result['altCosts']['offering'] = "{sub:{$m[1]}|changeling}";
+
+            return true;
+        }
         // Emerge (rule 702.119): cast for this cost by sacrificing a creature, less that creature's mana value; see Game::emergeFodder().
         if (preg_match('/^Emerge '.self::COST.'\.?$/u', $line, $m) && ! str_contains($m[1], 'X')) {
             $result['altCosts']['emerge'] = $m[1];
@@ -2095,11 +2115,6 @@ final class TextParser
             } elseif (preg_match('/^saddle (\d+)$/i', $part, $m) && ! $spell) {
                 // Saddle (rule 702.171): like crew, but only as a sorcery, and it stays a creature.
                 $found['activated'][] = ['text' => $part, 'cost' => ['crew' => (int) $m[1]], 'effects' => [['type' => 'saddled', 'self' => true]], 'sorcery' => true, 'once' => false];
-            } elseif (preg_match('/^craft with (artifact|creature|land|[A-Z][a-z]+) '.self::COST.'$/i', $part, $m) && ! $spell
-                && (in_array(strtolower($m[1]), ['artifact', 'creature', 'land'], true) || self::subtypeOf($m[1]) !== null)) {
-                // Craft (rule 702.167): exile it and another artifact (yours, or a card from your graveyard), then return it transformed; see Game::craftMaterial().
-                $kind = in_array(strtolower($m[1]), ['artifact', 'creature', 'land'], true) ? strtolower($m[1]) : self::subtypeOf($m[1]);
-                $found['activated'][] = ['text' => $part, 'cost' => ['mana' => $m[2], 'craft' => $kind], 'effects' => [['type' => 'exile_transformed', 'self' => true]], 'sorcery' => true, 'once' => false];
             } elseif (preg_match('/^level up '.self::COST.'$/i', $part, $m) && ! $spell) {
                 $found['activated'][] = ['text' => $part, 'cost' => ['mana' => $m[1]], 'effects' => [['type' => 'level', 'self' => true]], 'sorcery' => true, 'once' => false];
             } else {
@@ -5365,7 +5380,7 @@ final class TextParser
             if (preg_match('/^protection from (?:white|blue|black|red|green|colorless|artifacts|creatures|enchantments|instants|sorceries|planeswalkers|sub:\w+|(?:spell )?\{[^{}]*\})$|^hexproof from \{/', $word)) {
                 continue;
             }
-            if (preg_match('/^(?:toxic|bushido) \d+$/', $word)) {
+            if (preg_match('/^(?:(?:toxic|bushido) \d+|'.self::SHARES.'(?:landwalk|protection) of (?:grave|exiled|yours))$/', $word)) {
                 continue;
             }
             // A granted ward: see Game::wardCost().
@@ -5995,8 +6010,8 @@ final class TextParser
             return ['type' => 'destroy', 'self' => true];
         }
         // `Whenever a creature attacks you, CARDNAME deals 1 damage to it.`, `… 1 damage to itself.`
-        if (preg_match('/^(?:CARDNAME|it) deals (\w+) damage to (that creature|that permanent|it|itself|THATONE)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
-            return ['type' => 'damage', 'amount' => $n, ['itself' => 'self', 'THATONE' => 'entering'][$m[2]] ?? 'sameTarget' => true];
+        if (preg_match('/^(?:CARDNAME|it) deals (\w+) damage to (that creature|that permanent|it|itself|THATONE|enchanted creature)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
+            return ['type' => 'damage', 'amount' => $n, ['itself' => 'self', 'THATONE' => 'entering', 'enchanted creature' => 'enchanted'][$m[2]] ?? 'sameTarget' => true];
         }
         // `Return target creature card with mana value 3 or less from your graveyard to the battlefield.`; see GraveyardText.
         if (($moved = self::fromGraveyard($s) ?? self::allFromGraveyard($s) ?? self::fromExile($s) ?? self::targetInExile($s) ?? self::castCopies($s)) !== null) {

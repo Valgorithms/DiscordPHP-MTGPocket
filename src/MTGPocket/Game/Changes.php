@@ -104,6 +104,12 @@ trait Changes
      */
     private function settledChanges(array $keywords, GameObject $source, int $controller, int $x = 0, ?int $incarnation = null): array
     {
+        $shares = preg_grep('/^'.TextParser::SHARES.'/', $keywords);
+        $keywords = array_diff($keywords, $shares);
+        foreach ($shares as $keyword) {
+            array_push($keywords, ...$this->shared(substr($keyword, strlen(TextParser::SHARES)), $source, $controller, $incarnation));
+        }
+
         return array_map(function (string $keyword) use ($source, $controller, $x, $incarnation): string {
             // `Foods you control have all activated abilities of all creature cards exiled with CARDNAME.`: with that one.
             if (str_starts_with($keyword, TextParser::EXILED_ABILITIES) && $source->zone === GameObject::BATTLEFIELD) {
@@ -131,6 +137,29 @@ trait Changes
 
             return TextParser::BECOMES.json_encode($change, JSON_THROW_ON_ERROR);
         }, $keywords);
+    }
+
+    /**
+     * Each landwalk or protection that one of others has.
+     *
+     * @param string     $what        `landwalk` or `protection`, and whose; see {@see ExileText::SHARES}.
+     * @param GameObject $source
+     * @param int        $controller
+     * @param int|null   $incarnation
+     *
+     * @return string[]
+     */
+    private function shared(string $what, GameObject $source, int $controller, ?int $incarnation): array
+    {
+        [$what, $whose] = explode(' of ', $what);
+        $has = match ($whose) {
+            'grave' => array_filter(array_map(fn (int $id) => $this->objects[$id], array_merge(...array_column($this->players, 'graveyard'))), fn (GameObject $o) => $o->printed()->isCreature()),
+            'exiled' => $this->exiledCards('with {any}', $source, $controller, $incarnation),
+            'yours' => array_filter($this->permanents($controller), $this->isCreature(...)),
+        };
+        $keywords = array_merge(...array_map(fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD ? $this->keywords($o) : $o->printed()->keywords, array_values($has)));
+
+        return array_values(array_unique(preg_grep($what === 'landwalk' ? '/^(?:plains|island|swamp|mountain|forest)walk$/' : '/^protection from /', $keywords)));
     }
 
     /**

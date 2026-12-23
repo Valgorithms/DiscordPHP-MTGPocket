@@ -42,6 +42,25 @@ trait WordingText
         '/ onto the battlefield under your control\. It enters tapped and attacking that player\./' => ' onto the battlefield tapped and attacking under your control.',
         // Necrodominance.
         '/\byou may pay any amount of life\. If you do, draw that many cards\./' => 'you may pay X life. If you do, draw X cards.',
+        // What something is crafted with is exiled with it; see TextParser::craftedWith().
+        '/\bthe exiled cards used to craft (?:it|CARDNAME)\b/' => 'cards exiled with CARDNAME',
+        '/\bthe exiled card used to craft (?:it|CARDNAME)\b/' => 'the exiled card',
+        '/\ban exiled (creature card) used to craft (?:it|CARDNAME)\b/' => 'a $1 exiled with CARDNAME',
+        // Locus of Enlightenment.
+        '/^(CARDNAME has )each activated ability of (cards exiled with )CARDNAME\. You may activate each of those abilities (only once each turn\.)$/m' => '$1all activated abilities of all $2it $3',
+        // Sutured Ghoul.
+        '/^(CARDNAME\'s )(power is equal to the total power of )the exiled cards and its (toughness is equal to )their (total toughness)\.$/m' => "$1$2cards exiled with CARDNAME.\n$1$3the $4 of cards exiled with CARDNAME.",
+        // Tecutlan, the Searing Rift.
+        '/^(Whenever you cast an? [^,\n]*?spell) using mana produced by CARDNAME, /m' => '$1, if mana from CARDNAME was spent to cast it, ',
+        // What an Aura does to what it is on, said another way.
+        '/^(When CARDNAME enters, )it (deals \d+ damage to enchanted creature\.)$/m' => '$1CARDNAME $2',
+        // Whether it is the first of the turn, said of the phase; what `it` is there is no matter.
+        "/\\. If it's the first combat phase of the turn, /" => '. If this is the first combat phase of the turn, ',
+        '/\bAt the end of the first combat phase on your turn, /' => "At end of combat on your turn, if it's the first combat phase of the turn, ",
+        // Bruce Banner.
+        "/^((?:Enrage — )?Whenever CARDNAME is dealt damage, put a \\+1\\/\\+1 counter on it\\. If )it's attacking, untap it and /m" => '$1CARDNAME is attacking, untap CARDNAME and ',
+        // Lightning Runner.
+        '/, then you may pay eight \{E\}\. If you (?:pay|do), /' => '. Then you may pay {E}{E}{E}{E}{E}{E}{E}{E}. If you do, ',
         // Surge of Salvation.
         '/^You and permanents you control gain (hexproof until end of turn\.)/m' => 'You gain $1 Permanents you control gain $1',
         // Summon: Choco/Mog: the name of what a chapter does.

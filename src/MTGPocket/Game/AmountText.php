@@ -510,6 +510,31 @@ trait AmountText
     }
 
     /**
+     * Has a creature's power, its toughness or both count something. Each can count something else.
+     *
+     * @param array  $result
+     * @param string $of
+     * @param string $stat   What is said of it: `power is`, `toughness is` or `power and toughness are each`.
+     * @param int    $more   How much more its toughness is.
+     *
+     * @return bool Whether nothing else is said of it already.
+     */
+    private static function countsFor(array &$result, string $of, string $stat, int $more = 0): bool
+    {
+        $counts = ['of' => $of, 'power' => $stat !== 'toughness is', 'toughness' => $stat !== 'power is'] + ($more > 0 ? ['more' => $more] : []);
+        if (($before = $result['countsAs']) !== null) {
+            if ($before['power'] && $counts['power'] || $before['toughness'] && $counts['toughness']) {
+                return false;
+            }
+            [$power, $toughness] = $counts['power'] ? [$counts, $before] : [$before, $counts];
+            $counts = ['of' => $power['of'], 'power' => true, 'toughness' => true, 'toughnessOf' => $toughness['of']];
+        }
+        $result['countsAs'] = $counts;
+
+        return true;
+    }
+
+    /**
      * Whether a count may feed a bonus that lasts: one that asks for a power
      * or a keyword would have to wait for itself.
      *
@@ -852,11 +877,8 @@ trait AmountText
         }
         // Tarmogoyf: `CARDNAME's power is equal to … and its toughness is equal to that number plus 1.`
         if (preg_match("/^CARDNAME's (power and toughness are each|power is|toughness is) equal to (.+?)( and its toughness is equal to that number plus 1)?$/", $line, $m)
-            && $result['countsAs'] === null && ($count = $itself(self::quantity($m[2]))) !== null && self::isSteady($count)) {
-            $more = isset($m[3]);
-            $result['countsAs'] = ['of' => $count, 'power' => $m[1] !== 'toughness is', 'toughness' => $m[1] !== 'power is' || $more] + ($more ? ['more' => 1] : []);
-
-            return true;
+            && ($count = $itself(self::quantity($m[2]))) !== null && self::isSteady($count)) {
+            return self::countsFor($result, $count, isset($m[3]) ? 'power and toughness are each' : $m[1], isset($m[3]) ? 1 : 0);
         }
         if (preg_match('/^CARDNAME gets ([+-]\d+)\/([+-]\d+) for each (.+)$/', $line, $m) && ($count = $itself(self::numberOf($m[3]))) !== null) {
             // `for each other creature you control with flying`: the others' keywords and powers first; see Combat::givenTo().

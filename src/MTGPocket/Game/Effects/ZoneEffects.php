@@ -161,6 +161,12 @@ trait ZoneEffects
                 return;
             }
             $this->log("{$fx->affected->name()} returns to the battlefield.");
+            if ($fx->effect['crafted'] ?? false) {
+                // `the exiled cards used to craft it`: linked to what it becomes (rule 702.167c).
+                foreach (array_intersect($this->exiledBefore, $this->exile) as $id) {
+                    $this->objects[$id]->exiledWith = ['id' => $fx->affected->id, 'incarnation' => $fx->affected->incarnation + 1] + ($this->objects[$id]->exiledWith ?? []);
+                }
+            }
             $this->putOntoBattlefield(
                 $fx->affected,
                 ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner,

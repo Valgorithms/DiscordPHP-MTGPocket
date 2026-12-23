@@ -89,6 +89,30 @@ trait CostText
     }
 
     /**
+     * What a permanent is crafted with, as what is exiled for it: `artifact`,
+     * `two creatures`, `one or more Dinosaurs`, `a Dinosaur, a Merfolk, and a Pirate`.
+     *
+     * @return array[]|null
+     */
+    private static function craftedWith(string $words): ?array
+    {
+        $items = [];
+        foreach (preg_split('/, (?:and )?/', $words) as $part) {
+            // `one or more`: an X, and of anything.
+            preg_match('/^(?:(?:(?<least>one|two|three|four) or more|(?<n>an?|one|two|three|four|five|six))\b ?)?(?<what>.*)$/i', $part, $m);
+            $what = $m['what'] === '' ? '' : self::costKind((string) preg_replace('/^nonlands\b/', 'nonland permanents', $m['what']));
+            if ($what === null) {
+                return null;
+            }
+            $n = ($m['n'] ?? '') === '' ? 1 : TextParser::amount($m['n']);
+            $items[] = ['do' => 'craft', 'n' => ($m['least'] ?? '') === '' ? $n : 'X', 'other' => true, 'text' => "exile {$part} to craft with"] + ($what === '' ? [] : ['what' => $what])
+                + (($m['least'] ?? '') === '' ? [] : ['least' => TextParser::amount($m['least'])]);
+        }
+
+        return $items;
+    }
+
+    /**
      * A cost that says `any number of`, `one or more` or `all` as one that
      * leaves an X to the player, and what is counted of it as that X:
      * `Remove any number of charge counters from CARDNAME: … for each charge counter removed this way`.
