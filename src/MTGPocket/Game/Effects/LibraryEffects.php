@@ -30,18 +30,18 @@ trait LibraryEffects
     {
         if (isset($fx->effect['each'])) {
             foreach (array_filter($this->turnOrderSeats(), fn (int $seat) => $fx->effect['each'] === 'player' || in_array($seat, $fx->opponents, true)) as $seat) {
-                $this->draw($seat, $fx->amount);
+                $this->draw($seat, $fx->amount, $fx->effect['beyond'] ?? []);
             }
 
             return;
         }
         if (isset($fx->effect['toController'])) {
             // `Return target creature to its owner's hand. Its controller draws a card.`
-            $this->draw(str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $this->objects[(int) explode(':', (string) $fx->target)[1]]->controller, $fx->amount);
+            $this->draw(str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : $this->objects[(int) explode(':', (string) $fx->target)[1]]->controller, $fx->amount, $fx->effect['beyond'] ?? []);
 
             return;
         }
-        $this->draw($fx->target !== null ? (int) substr($fx->target, 2) : (isset($fx->effect['opponent']) ? $this->opponent($fx->controller) : $fx->controller), $fx->amount);
+        $this->draw($fx->target !== null ? (int) substr($fx->target, 2) : (isset($fx->effect['opponent']) ? $this->opponent($fx->controller) : $fx->controller), $fx->amount, $fx->effect['beyond'] ?? []);
         if (($fx->effect['shows'] ?? false) && $this->lastDrawn !== []) {
             $this->log("{$this->players[$fx->controller]->name} reveals ".implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $this->lastDrawn)).'.');
         }

@@ -133,8 +133,17 @@ trait CounterText
         if (preg_match('/^If an opponent would mill one or more cards, they mill (?:(twice) that many cards|that many cards plus (\w+)) instead\.$/', $line, $m) && ($m[1] !== '' || is_int(self::amount($m[2])))) {
             return 'opponents mill '.($m[1] !== '' ? 'times 2' : 'plus '.self::amount($m[2]));
         }
+        if ($line === 'If you would proliferate, proliferate twice instead.') {
+            return 'proliferates twice';
+        }
+        if ($line === 'If a player would begin an extra turn, that player skips that turn instead.') {
+            return 'skips extra turns';
+        }
         if ($line === 'If you would get one or more {E}, you get twice that many {E} instead.') {
             return 'counters {any} energy times 2 you players';
+        }
+        if ($line === 'If you would get one or more {E}, you get that many plus one {E} instead.') {
+            return 'counters {any} energy plus 1 you players';
         }
         if ($line === 'If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.') {
             return 'counters {any} any half 2 opp players';

@@ -108,8 +108,8 @@ trait Counters
     {
         foreach ($n > 0 ? $this->rulers() : [] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
-                if (preg_match('/^counters \{.+\} (\w+) (times|half) (\d) (you|opp)(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true) && ($permanent->controller === $by) === ($m[4] === 'you')) {
-                    $n = $m[2] === 'half' ? intdiv($n, (int) $m[3]) : min(self::MOST_COUNTERS, $n * (int) $m[3]);
+                if (preg_match('/^counters \{.+\} (\w+) (times|half|plus) (\d) (you|opp)(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true) && ($permanent->controller === $by) === ($m[4] === 'you')) {
+                    $n = $m[2] === 'half' ? intdiv($n, (int) $m[3]) : min(self::MOST_COUNTERS, $m[2] === 'plus' ? $n + (int) $m[3] : $n * (int) $m[3]);
                 }
             }
         }

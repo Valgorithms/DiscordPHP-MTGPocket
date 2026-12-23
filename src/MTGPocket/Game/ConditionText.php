@@ -99,6 +99,7 @@ trait ConditionText
         'you have more cards in hand than each opponent' => 'hand_lead',
         'an opponent has more cards in hand than you' => 'hand_behind',
         'your life total is greater than or equal to your starting life total' => 'life_over 0',
+        'your library has no cards in it' => 'NOT counts 1 library you',
         'your life total is less than or equal to half your starting life total' => 'low_life you 0',
         'your life total is less than half your starting life total' => 'low_life you 1',
         "an opponent's life total is less than half their starting life total" => 'low_life opp 1',

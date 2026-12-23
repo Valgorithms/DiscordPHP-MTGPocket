@@ -107,6 +107,7 @@ final class TextParser
     use TopText;
     use OwnChoiceText;
     use OwnShareText;
+    use ReplaceText;
     use SpentText;
     use TokenText;
     use TriggerText;
@@ -785,6 +786,15 @@ final class TextParser
             if (! $spell && self::goingElsewhere($line, $result)) {
                 continue;
             }
+            if (! $spell && self::replacing($line, $result)) {
+                continue;
+            }
+            // Loxodon Smiter, Dodecapod; see Game::discardCards().
+            if (! $spell && preg_match('/^If a spell or ability an opponent controls causes you to discard CARDNAME, put it onto the battlefield(?: with (\w+) \+1\/\+1 counters on it)? instead of putting it into your graveyard\.$/', $line, $match) && (! isset($match[1]) || is_int(self::amount($match[1])))) {
+                $result['keywords'][] = 'enters when discarded '.(isset($match[1]) ? self::amount($match[1]) : 0);
+
+                continue;
+            }
             if (! $spell && ($luck = preg_replace(array_keys(self::LUCK), self::LUCK, $line)) !== $line) {
                 $result['keywords'][] = $luck;
 
@@ -929,7 +939,7 @@ final class TextParser
                 if (preg_match('/^CARDNAME (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?))\.?$/', $match[1], $has)
                     && ($keywords = self::keywordList(($has[3] ?? '') !== '' ? $has[3] : ($has[4] ?? ''))) !== null) {
                     $result['maxSpeed'] = ['power' => (int) ($has[1] ?? 0), 'toughness' => (int) ($has[2] ?? 0), 'keywords' => $keywords];
-                } elseif (self::triggered($match[1], $result) || self::activated($match[1], $result) || self::anthem($match[1], $result)) {
+                } elseif (self::replacing($match[1], $result) || self::triggered($match[1], $result) || self::activated($match[1], $result) || self::anthem($match[1], $result)) {
                     foreach (['triggered', 'activated', 'anthem'] as $key) {
                         foreach (array_slice(array_keys($result[$key]), count($before[$key])) as $index) {
                             $result[$key][$index]['maxSpeed'] = true;
