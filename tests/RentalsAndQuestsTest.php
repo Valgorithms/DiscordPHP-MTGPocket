@@ -129,6 +129,7 @@ final class RentalsAndQuestsTest extends PocketTestCase
         $this->assertSame(['Burn'], array_map(fn (RentalDeck $deck) => $deck->name, $rentals->available()));
         $this->assertSame(['rental:new-burn' => 'Burn (rental, NEW)'], $rentals->suggest('bu'));
         $this->assertSame('new-burn', $rentals->find('burn')->id);
+        $this->assertSame(['Spark', 'Spark'], array_column($rentals->find('burn')->sideCards(), 'name'));
         $this->assertSame('new-burn', $rentals->find('rental:new-burn')->id);
         $this->assertException(fn () => $rentals->find('Old Burn'), 'no longer for rent');
         $this->assertException(fn () => $rentals->find('Nope'), 'no rental deck called');

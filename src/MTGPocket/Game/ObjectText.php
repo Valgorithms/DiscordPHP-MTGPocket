@@ -411,6 +411,10 @@ final class ObjectText
         if (preg_match("/^ (?:you own (?:but don't|and don't) control|you own that (?:your opponents|an opponent) controls?|(you control but (?:don't|do not) own)|(you neither own nor control))(?![\\w'-])/", $text, $m)) {
             return [isset($m[2]) ? ['opp', 'not:owned'] : (isset($m[1]) ? ['you', 'not:owned'] : ['opp', 'owned']), strlen($m[0]), false];
         }
+        // `other nonland permanents you own and control`
+        if (preg_match("/^ you (?:own and control|control and own)(?![\\w'-])/", $text, $m)) {
+            return [['you', 'owned'], strlen($m[0]), false];
+        }
         // `target creature you own`; cards you own somewhere are read by ExileText and AmountText.
         if (preg_match('/^ you own(?=$|[.,:;]| (?:and|becomes?|gets?|gains?|has|have|to|under|until|enters?|dies)\b)/', $text)) {
             return [['owned'], 8, false];

@@ -57,6 +57,7 @@ final class TextParser
     use BecomeText;
     use ChoiceText;
     use EnteringText;
+    use OutsideText;
     use EventText;
     use FightText;
     use ConditionText;
@@ -755,6 +756,11 @@ final class TextParser
                 // Read by Game::copyOnStack().
                 "CARDNAME can't be copied." => "can't be copied",
             ];
+            if (($companion = self::companion($line)) !== null) {
+                $result['keywords'][] = $companion;
+
+                continue;
+            }
             if (! $spell && preg_match('/^CARDNAME escapes with (\w+) \+1\/\+1 counters? on it\.$/', $line, $m) && is_int($n = self::amount($m[1]))) {
                 $result['keywords'][] = "escapes with {$n}";
 
@@ -1397,7 +1403,7 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
-        $text = self::reworded(self::keywordsInFull((string) $text));
+        $text = self::fromOutside(self::reworded(self::keywordsInFull((string) $text)));
         // `Radiance — Choose a color. Target creature …`: a choice that begins the whole of it.
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
         // `If that spell has mana value 5 or greater, …`
@@ -4259,7 +4265,7 @@ final class TextParser
         if (preg_match('/^you may (exile an? [^.]*?\bcard(?: with [^.]+)? from your hand)$/i', $sentence, $m) && ($cost = self::costOf($m[1])) !== null && count($cost['items']) === 1 && $cost['mana'] === '') {
             return [['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => $cost['items'], 'then' => []]];
         }
-        if (preg_match('/ may (?:play|cast) /i', $sentence) && ($plays = self::playEffects($sentence)) !== null) {
+        if (preg_match('/ may (?:play|cast) |^cast any number of /i', $sentence) && ($plays = self::playEffects($sentence)) !== null) {
             return $plays;
         }
         // `Until end of turn, target creature gets +1/+0 and gains trample.`: most cards say it at the end.
@@ -5950,9 +5956,9 @@ final class TextParser
         if (preg_match("/^exile (each opponent's graveyard|all graveyards)$/i", $s, $m)) {
             return ['type' => 'exile_graveyard', 'each' => str_starts_with(strtolower($m[1]), 'each') ? 'opponent' : 'player'];
         }
-        // Learn (rule 701.48): without Lessons outside the game, the choice is to discard a card and draw one, or not.
+        // Learn (rule 701.48): a Lesson card from outside the game, or else discard a card and draw one, or neither.
         if (preg_match('/^learn$/i', $s)) {
-            return ['type' => 'discard', 'amount' => 1, 'may' => true, 'draw' => 1];
+            return ['type' => 'find', 'from' => ['outside'], 'library' => false, 'slots' => [['filter' => 'sub:Lesson', 'count' => 1]], 'reveal' => true, 'to' => 'hand', 'else' => [['type' => 'discard', 'amount' => 1, 'may' => true, 'draw' => 1]]];
         }
         // `You may discard a card. If you do, draw a card.`: see TextParser::modifies() for the draw.
         if (preg_match('/^you may discard a card$/i', $s)) {

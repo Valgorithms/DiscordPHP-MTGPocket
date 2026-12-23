@@ -209,8 +209,23 @@ final class RentalDeck
      */
     public function mainCards(): array
     {
+        return $this->copies($this->main);
+    }
+
+    /**
+     * The side deck in the same way.
+     *
+     * @return array[]
+     */
+    public function sideCards(): array
+    {
+        return $this->copies($this->side);
+    }
+
+    private function copies(array $entries): array
+    {
         $cards = [];
-        foreach ($this->main as $entry) {
+        foreach ($entries as $entry) {
             array_push($cards, ...array_fill(0, $entry['count'], $this->card($entry['card']['uuid'])));
         }
 

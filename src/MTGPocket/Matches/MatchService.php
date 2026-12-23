@@ -16,6 +16,7 @@ namespace MTGPocket\Matches;
 use MTGPocket\Cards\BasicLands;
 use MTGPocket\Decks\DeckBuilder;
 use MTGPocket\Game\Game;
+use MTGPocket\Models\CardCounts;
 use MTGPocket\Models\Deck;
 use MTGPocket\Modes\GameMode;
 use MTGPocket\Modes\GameModes;
@@ -576,7 +577,7 @@ final class MatchService
      * the decks they built from their picks.
      *
      * @param string   $event The draft's id.
-     * @param array{0: array{id: string, name: string, deckName: string, cards: array[]}, 1: array{id: string, name: string, deckName: string, cards: array[]}} $seats
+     * @param array{0: array{id: string, name: string, deckName: string, cards: array[], side?: array[]}, 1: array{id: string, name: string, deckName: string, cards: array[], side?: array[]}} $seats
      * @param GameMode $mode
      *
      * @throws \InvalidArgumentException When either player is in another match.
@@ -600,7 +601,7 @@ final class MatchService
             mode: $mode->id,
             event: $event,
         );
-        $this->begin($match, [$seats[0]['cards'], $seats[1]['cards']], $mode);
+        $this->begin($match, [$seats[0]['cards'], $seats[1]['cards']], $mode, [$seats[0]['side'] ?? [], $seats[1]['side'] ?? []]);
         $this->matches->save($match);
         foreach ($match->players as $player) {
             $this->matches->setLive($player['id'], $match->id);
@@ -795,8 +796,15 @@ final class MatchService
         if (RentalDeck::isRental($deck->id)) {
             return $this->rentals->find($deck->id)->mainCards();
         }
+
+        return $this->copies($deck->main);
+    }
+
+    /** @return array[] The card data of each copy. */
+    private function copies(CardCounts $counts): array
+    {
         $cards = [];
-        foreach ($deck->main as $key => $count) {
+        foreach ($counts as $key => $count) {
             array_push($cards, ...array_fill(0, $count, $this->decks->cardData((string) $key)));
         }
 
@@ -847,15 +855,16 @@ final class MatchService
      * @param MatchRecord          $match
      * @param array{0: array[], 1: array[]} $cards Each player's main deck as card data.
      * @param GameMode             $mode
+     * @param array<int, array[]|null> $sides Each player's side deck, when it is not that of a saved deck.
      *
      * @return void
      */
-    private function begin(MatchRecord $match, array $cards, GameMode $mode): void
+    private function begin(MatchRecord $match, array $cards, GameMode $mode, array $sides = []): void
     {
         $match->status = MatchRecord::PLAYING;
         $match->game = Game::start($match->id, [
-            ['id' => $match->players[0]['id'], 'name' => $match->players[0]['name'], 'cards' => $cards[0], 'commander' => $this->commanderCard($match->players[0], $mode)],
-            ['id' => $match->players[1]['id'], 'name' => $match->players[1]['name'], 'cards' => $cards[1], 'commander' => $this->commanderCard($match->players[1], $mode)],
+            ['id' => $match->players[0]['id'], 'name' => $match->players[0]['name'], 'cards' => $cards[0], 'commander' => $this->commanderCard($match->players[0], $mode), 'side' => $sides[0] ?? $this->sideCards($match->players[0], $mode), 'deckMin' => $mode->mainMin],
+            ['id' => $match->players[1]['id'], 'name' => $match->players[1]['name'], 'cards' => $cards[1], 'commander' => $this->commanderCard($match->players[1], $mode), 'side' => $sides[1] ?? $this->sideCards($match->players[1], $mode), 'deckMin' => $mode->mainMin],
         ], ($this->random)(), $mode->life);
         foreach ($match->practice ? [] : $match->players as $player) {
             if (RentalDeck::isRental((string) $player['deckId'])) {
@@ -881,6 +890,28 @@ final class MatchService
         $commander = $this->decks->find($player['id'], $deckId)->commander;
 
         return $commander === null ? null : $this->decks->cardData($commander);
+    }
+
+    /**
+     * A player's side deck as card data, one entry per copy: the cards they own
+     * from outside the game, for companions and cards that look there.
+     *
+     * @param array{id: string, deckId?: string|null} $player
+     * @param GameMode                                $mode
+     *
+     * @return array[]
+     */
+    private function sideCards(array $player, GameMode $mode): array
+    {
+        $deckId = (string) ($player['deckId'] ?? '');
+        if ($mode->sideMax === 0 || $deckId === '') {
+            return [];
+        }
+        if (RentalDeck::isRental($deckId)) {
+            return $this->rentals->find($deckId)->sideCards();
+        }
+
+        return $this->copies($this->decks->find($player['id'], $deckId)->side);
     }
 
     /**

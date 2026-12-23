@@ -29,7 +29,7 @@ trait Searches
         'hand' => 'into your hand', 'top' => 'on top of your library', 'battlefield' => 'onto the battlefield', 'tapped' => 'onto the battlefield tapped',
         'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'one of each' => 'onto the battlefield tapped and into your hand', 'either' => 'into your hand or graveyard',
         'bottom' => 'on the bottom of your library', 'stay' => 'aside', 'aside' => 'aside', 'pile' => 'into the first pile', 'face up' => 'into the face-up pile',
-        'discard' => 'into the graveyard, discarded',
+        'discard' => 'into the graveyard, discarded', 'shuffled' => 'into your library, shuffled',
     ];
 
     /**
@@ -188,8 +188,9 @@ trait Searches
         $host = $this->foundHost($effect, $fx);
         $waiting = array_column($this->pendingEntries, 'object');
         [$cards, $copies] = [[], []];
-        foreach (['library', ...($effect['from'] ?? [])] as $zone) {
-            foreach (array_reverse($zone === 'library' ? $this->searchable($seat, $owner, $fx->controller) : $this->players[$owner]->{$zone}) as $id) {
+        $zones = [...(($effect['library'] ?? true) ? ['library'] : []), ...($effect['from'] ?? [])];
+        foreach ($zones as $zone) {
+            foreach (array_reverse($zone === 'library' ? $this->searchable($seat, $owner, $fx->controller) : $this->searchedIn($owner, $zone)) as $id) {
                 $card = $this->objects[$id];
                 // No more copies of a name than can be taken, so that they don't crowd out other names.
                 if (in_array($id, $waiting, true) || ($copies[$zone][$card->printed()->name] ?? 0) >= (($effect['different'] ?? false) ? 1 : $most)
@@ -203,8 +204,10 @@ trait Searches
             }
         }
         if ($cards === [] || $most === 0) {
-            $this->log("{$this->players[$seat]->name} searches ".($seat === $owner ? 'their library' : "{$this->players[$owner]->name}'s library").' and finds nothing.');
-            $this->searched($seat, $owner);
+            if (in_array('library', $zones, true)) {
+                $this->log("{$this->players[$seat]->name} searches ".($seat === $owner ? 'their library' : "{$this->players[$owner]->name}'s library").' and finds nothing.');
+                $this->searched($seat, $owner);
+            }
             array_unshift($this->nextSteps, ...$this->stepsFor($effect['else'] ?? [], null));
 
             return;
@@ -296,19 +299,26 @@ trait Searches
             } elseif ($to === 'aside') {
                 // `… and reveal them. An opponent chooses two of those cards.`: it stays where it is until then.
                 $this->happens('found', $card->owner, $card);
-            } elseif ($to !== 'top') {
+            } elseif ($to === 'shuffled') {
+                $this->shuffleIn([$card]);
+            } elseif ($to === 'top') {
+                if ($card->zone !== GameObject::LIBRARY) {
+                    $this->moveTo($card, GameObject::LIBRARY);
+                }
+            } else {
                 $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]);
                 $card->exiledBy = $to === 'exile' && ($effect['down'] ?? false) ? 'face down' : $card->exiledBy;
             }
             $goes[$to.($tapped ? ' tapped' : '')][] = $card->printed()->name;
         }
         $player = $this->players[$seat];
-        $searches = "{$player->name} searches ".($seat === $owner ? 'their library' : "{$this->players[$owner]->name}'s library");
+        $library = $effect['library'] ?? true;
+        $searches = "{$player->name} searches ".($library ? ($seat === $owner ? 'their library' : "{$this->players[$owner]->name}'s library") : 'outside the game');
         if ($goes === []) {
             $this->log("{$searches} and takes nothing.");
         }
         foreach ($goes as $to => $names) {
-            $where = ['aside' => 'aside', 'hand' => 'into their hand', 'top' => 'on top of it', 'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'battlefield' => 'onto the battlefield', 'battlefield tapped' => 'onto the battlefield tapped'][$to];
+            $where = ['aside' => 'aside', 'hand' => 'into their hand', 'top' => 'on top of '.($library ? 'it' : 'their library'), 'shuffled' => 'into their library', 'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'battlefield' => 'onto the battlefield', 'battlefield tapped' => 'onto the battlefield tapped'][$to];
             // What nobody else gets to see is told to that player alone.
             $seen = ($effect['reveal'] ?? false) || ! in_array($to, ['hand', 'top'], true) && ! ($effect['down'] ?? false);
             $this->log($searches.' and puts '.($seen ? implode(', ', $names) : (count($names) === 1 ? 'a card' : count($names).' cards'))." {$where}.", $seat);
@@ -316,7 +326,9 @@ trait Searches
                 $this->note("{$player->name} finds ".implode(', ', $names).'.', $seat);
             }
         }
-        $this->searched($seat, $owner);
+        if ($library) {
+            $this->searched($seat, $owner);
+        }
         if (isset($goes['top'])) {
             // The first one chosen is the first to be drawn.
             $this->players[$owner]->library = [...array_values(array_diff($this->players[$owner]->library, $ids)), ...array_reverse($ids)];
@@ -350,7 +362,7 @@ trait Searches
         }
         foreach ($cards as $id) {
             $card = $this->objects[$id];
-            if ($card->owner !== $search['of'] || ! in_array($card->zone, [GameObject::LIBRARY, GameObject::HAND, GameObject::GRAVEYARD], true) || array_filter($search['slots'], fn (array $slot) => $this->fitsSearch($card, $slot)) === []) {
+            if ($card->owner !== $search['of'] || ! in_array($card->zone, [GameObject::LIBRARY, GameObject::HAND, GameObject::GRAVEYARD, GameObject::EXILE, GameObject::OUTSIDE], true) || array_filter($search['slots'], fn (array $slot) => $this->fitsSearch($card, $slot)) === []) {
                 throw new GameException($message);
             }
         }

@@ -167,6 +167,41 @@ final class MatchesTest extends PocketTestCase
         $this->assertSame(json_encode($match->game->toArray()), json_encode($reloaded->game->toArray()));
     }
 
+    /** A side deck comes along: its companion is revealed beside Keep, and taken from the list of plays. */
+    public function testACompanionOfTheSideDeckThroughThePanel(): void
+    {
+        $pool = new CardPool('CMP', 'Companions', '2020-04-24');
+        $pool->add(['uuid' => 'lurrus', 'name' => 'Lurrus', 'rarity' => 'rare', 'colors' => ['W'], 'manaValue' => 3.0, 'type' => 'Legendary Creature — Cat Nightmare', 'manaCost' => '{1}{W/B}{W/B}', 'power' => '3', 'toughness' => '2', 'text' => 'Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)']);
+        $this->pocket->pools->save($pool);
+        $this->pocket->inventories->addCards(self::ALICE, ['lurrus' => 1]);
+        $this->pocket->deckBuilder->add(self::ALICE, 'Gruul', 'lurrus', 1, true);
+        $match = $this->startMatch();
+        [$lurrus] = $match->game->players[0]->outside;
+        $this->assertSame([], $match->game->players[1]->outside);
+        $this->assertStringContainsString('Reveal a companion', json_encode(MatchMessageBuilder::actions($match, self::ALICE)));
+        $this->assertStringNotContainsString('Lurrus', json_encode(MatchMessageBuilder::board($match)));
+
+        $panel = new PanelActions($this->pocket->matches);
+        [$match, $changed] = $panel->run($match->id, self::ALICE, 'companion', [], [(string) $lurrus]);
+        $this->assertTrue($changed);
+        $this->assertStringNotContainsString('Reveal a companion', json_encode(MatchMessageBuilder::actions($match, self::ALICE)));
+        $panel->run($match->id, self::ALICE, 'keep');
+        [$match] = $panel->run($match->id, self::BOB, 'keep');
+        if ($match->game->active === 1) {
+            $match = $this->modifyGame($match, function (Game $game): void {
+                $game->active = $game->priority = 0;
+            });
+        }
+        $match = $this->modifyGame($match, function (Game $game): void {
+            foreach (range(1, 3) as $n) {
+                $game->addCard(0, $this->pocket->deckBuilder->cardData('basic:Mountain'), GameObject::BATTLEFIELD);
+            }
+        });
+        $this->assertStringContainsString('put your companion into your hand for {3}', json_encode(MatchMessageBuilder::actions($match, self::ALICE)));
+        [$match] = $panel->run($match->id, self::ALICE, 'play', [], ["{$lurrus}:companion"]);
+        $this->assertContains($lurrus, $match->game->players[0]->hand);
+    }
+
     public function testPlayingThroughThePanel(): void
     {
         $match = $this->startMatch();

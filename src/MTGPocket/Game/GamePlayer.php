@@ -106,6 +106,15 @@ final class GamePlayer
     /** @var int[] Object ids; the last is the top. */
     public array $graveyard = [];
 
+    /** @var int[] Their side deck: cards they own from outside the game; see {@see Outside}. */
+    public array $outside = [];
+
+    /** @var int[] Those of them that can be the companion of their deck. */
+    public array $companions = [];
+
+    /** The companion they revealed. */
+    public ?int $companion = null;
+
     public ManaPool $manaPool;
 
     public int $landsPlayed = 0;
@@ -194,7 +203,7 @@ final class GamePlayer
             'commanderDamage' => array_map(fn ($id, $damage) => [$id, $damage], array_keys($this->commanderDamage), $this->commanderDamage),
             'lost' => $this->lost,
             'lossReason' => $this->lossReason,
-        ];
+        ] + array_filter(['outside' => $this->outside, 'companions' => $this->companions, 'companion' => $this->companion]);
     }
 
     public static function fromArray(array $data): self
@@ -230,6 +239,9 @@ final class GamePlayer
         $player->library = array_map('intval', (array) $data['library']);
         $player->hand = array_map('intval', (array) $data['hand']);
         $player->graveyard = array_map('intval', (array) $data['graveyard']);
+        $player->outside = array_map('intval', (array) ($data['outside'] ?? []));
+        $player->companions = array_map('intval', (array) ($data['companions'] ?? []));
+        $player->companion = isset($data['companion']) ? (int) $data['companion'] : null;
         $player->manaPool = ManaPool::fromArray((array) ($data['manaPool'] ?? []));
         $player->landsPlayed = (int) ($data['landsPlayed'] ?? 0);
         $player->mulligans = (int) ($data['mulligans'] ?? 0);

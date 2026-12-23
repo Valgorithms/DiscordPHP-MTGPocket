@@ -207,6 +207,12 @@ trait UnlessText
 
                 continue;
             }
+            // `has you draw a card`: `you` is not who is asked.
+            if (preg_match('/^ha(?:s|ve) you draw (a card|\d+ cards)$/', $way, $m)) {
+                $ways[] = ['text' => "have an opponent draw {$m[1]}", 'mana' => '', 'items' => [], 'then' => [['type' => 'draw', 'amount' => max(1, (int) $m[1]), 'yourself' => true]]];
+
+                continue;
+            }
             // `gets five poison counters`, as {@see OutcomeText} says it.
             if (preg_match('/^loses (\d+) life$/', $way, $m) && ($n = (int) $m[1] - self::POISON) > 0) {
                 $ways[] = ['text' => "get {$n} poison counters", 'mana' => '', 'items' => [], 'then' => [['type' => 'poison', 'amount' => $n]]];

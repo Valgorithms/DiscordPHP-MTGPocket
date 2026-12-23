@@ -724,6 +724,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $message->addComponent(ActionRow::new()
                     ->addComponent(Button::new(Button::STYLE_SUCCESS, $id('keep'))->setLabel('Keep'))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('mull'))->setLabel('Mulligan')->setDisabled($player->mulligans >= Game::OPENING_HAND)));
+                if (($companions = $game->companions($seat)) !== []) {
+                    $message->addComponent(self::cardSelect($id('companion'), 'Reveal a companion for {3} later', $companions, $cardOption, 1, 1));
+                }
                 break;
 
             case 'bottom':
@@ -1309,6 +1312,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'unearth' => "unearth {$card->unearth}",
             'regrow' => (isset($card->altCosts['regrowTo']) ? 'return to the battlefield' : 'return to hand')." for {$card->costText('regrow')}",
             'foretell' => 'foretell for {2}',
+            'companion' => 'put your companion into your hand for {3}',
             'bloodrush' => "bloodrush {$card->altCosts['bloodrush']}",
             default => "{$how} {$card->costText($how)}",
         } : implode(', ', array_filter([

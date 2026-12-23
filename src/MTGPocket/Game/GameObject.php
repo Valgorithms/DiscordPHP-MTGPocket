@@ -36,6 +36,9 @@ final class GameObject
     /** Not a zone (rule 702.26d), but nothing finds what is phased out on the battlefield; see {@see Phasing}. */
     public const string PHASED = 'phased';
 
+    /** Outside the game: in the side deck of its owner; see {@see Outside}. */
+    public const string OUTSIDE = 'outside';
+
     /** Where commanders start and return to (rule 903.6). */
     public const string COMMAND = 'command';
 

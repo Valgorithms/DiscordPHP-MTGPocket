@@ -88,6 +88,7 @@ final class Game
     use Repeating;
     use OnStack;
     use OtherAbilities;
+    use Outside;
     use Searches;
     use Piles;
     use TopCards;
@@ -116,6 +117,9 @@ final class Game
     public const string OVER = 'over';
 
     public const int OPENING_HAND = 7;
+
+    /** How small a deck may be, when the game mode does not say. */
+    public const int DECK_MIN = 60;
 
     /** Combat damage from one commander that loses the game (rule 903.10a). */
     public const int COMMANDER_DAMAGE = 21;
@@ -210,7 +214,7 @@ final class Game
     private const array OF_THE_CARD = ['cycled', 'madness', 'to_graveyard_anywhere', 'to_graveyard_from_library', 'haunted_dies'];
 
     /** Ways in {@see plays()} that are not casting a spell. */
-    public const array SPECIAL_PLAYS = ['cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
+    public const array SPECIAL_PLAYS = ['companion', 'cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
 
     /** @var array<int, string|true> Attacking creatures, and what each attacks: true for the player; see {@see Battles}. */
     public array $attackers = [];
@@ -393,7 +397,7 @@ final class Game
      * opening hands drawn for the mulligan.
      *
      * @param string $id
-     * @param array<int, array{id: string, name: string, cards: array[], commander?: array|null}> $players Two players, each with their deck as a list of card data, and in Commander their commander's.
+     * @param array<int, array{id: string, name: string, cards: array[], commander?: array|null, side?: array[], deckMin?: int}> $players Two players, each with their deck as a list of card data, their side deck, how small a deck may be, and in Commander their commander's.
      * @param string $seed
      * @param int    $life  Each player's starting life.
      *
@@ -422,6 +426,12 @@ final class Game
                 $game->command[] = $object->id;
                 $game->commanders[$object->id] = 0;
             }
+            foreach ($player['side'] ?? [] as $card) {
+                $object = new GameObject($game->nextId++, $seat, $card, GameObject::OUTSIDE);
+                $game->objects[$object->id] = $object;
+                $game->players[$seat]->outside[] = $object->id;
+            }
+            $game->findCompanions($seat, (int) ($player['deckMin'] ?? self::DECK_MIN));
             $game->shuffle($seat);
         }
 
@@ -1438,6 +1448,9 @@ final class Game
                     $plays[] = ['id' => $id, 'how' => $way];
                 }
             }
+        }
+        if ($this->players[$seat]->companion !== null && $this->whyNotCompanion($seat, $this->players[$seat]->companion) === null) {
+            $plays[] = ['id' => $this->players[$seat]->companion, 'how' => 'companion'];
         }
         foreach ($this->exile as $id) {
             $exiled = $this->objects[$id];
@@ -10177,6 +10190,7 @@ final class Game
             GameObject::LIBRARY => $owner->library[] = $object->id,
             GameObject::EXILE => $this->exile[] = $object->id,
             GameObject::COMMAND => $this->command[] = $object->id,
+            GameObject::OUTSIDE => $owner->outside[] = $object->id,
             GameObject::GONE => null,
         };
         if ($shuffled && $zone === GameObject::LIBRARY) {
@@ -10374,6 +10388,9 @@ final class Game
                 break;
             case GameObject::COMMAND:
                 $this->command = $remove($this->command);
+                break;
+            case GameObject::OUTSIDE:
+                $owner->outside = $remove($owner->outside);
                 break;
             case GameObject::STACK:
                 $this->stack = array_values(array_filter($this->stack, fn (array $item) => self::isAbility($item) || $item['object'] !== $object->id));

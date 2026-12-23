@@ -192,7 +192,7 @@ trait SearchText
     {
         if (! preg_match('/^(?<who>you may |(?:target player|target opponent|that player|its controller|its owner|that \w+\'s controller|each player|each opponent) (?:may )?|)search(?:es)? (?<where>.+?) for (?<what>.+?)(?<then>(?:, | and (?=reveal|put|exile)|\. )(?:(?:and |then )?(?:reveals?|puts?|exiles?|shuffles?|that player shuffles) ?|If ).*)$/i', $sentence, $m)
             || ($zones = self::searchedZones($m['where'], $who = strtolower(trim((string) preg_replace('/\bmay $/i', '', $m['who']))))) === null
-            || ($what = self::searchedFor($m['what'])) === null || ($then = self::afterSearch($m['then'])) === null) {
+            || ($what = self::searchedFor(str_contains($m['where'], 'outside the game') ? (string) preg_replace('/ you own\b/', '', $m['what']) : $m['what'])) === null || ($then = self::afterSearch($m['then'])) === null) {
             return null;
         }
         $several = count($what['slots']) > 1 || $what['slots'][0]['count'] !== 1;
@@ -228,6 +228,13 @@ trait SearchText
      */
     private static function searchedZones(string $where, string $who): ?array
     {
+        // `outside the game`, `your library, graveyard, and/or outside the game`; see OutsideText.
+        if (str_contains($where, 'outside the game')) {
+            $zones = preg_split('/,? and\/or |, /', str_replace(['outside the game', 'your '], ['outside', ''], strtolower($where)));
+
+            return $who !== '' && $who !== 'you' || array_diff($zones, ['library', 'graveyard', 'hand', 'outside', 'exile']) !== [] ? null
+                : ['from' => array_values(array_diff($zones, ['library']))] + (in_array('library', $zones, true) ? [] : ['library' => false]);
+        }
         if (! preg_match("/^(your|their|target player's|target opponent's|that player's|an opponent's) (.+)$/i", $where, $m)) {
             return null;
         }
@@ -446,6 +453,9 @@ trait SearchText
                 (bool) preg_match("/^(?:that player )?shuffles? and puts? {$card} on top(?: of (?:your|their) library)?(?: in any order)?/i", $then, $m) => $goes('top'),
                 (bool) preg_match('/^(?:that player |each player (?:who searched their library this way )?)?shuffles?(?=$|[,.])/i', $then, $m), (bool) preg_match('/^If (?:you|they) search (?:your|their) library this way, (?:they )?shuffle/', $then, $m) => true,
                 (bool) preg_match("/^puts? {$card} into (?:your|their) hand or graveyard/i", $then, $m) => $goes('either'),
+                (bool) preg_match("/^shuffles? {$card} into (?:your|their) library/i", $then, $m) => $goes('shuffled'),
+                // From outside the game: the library stays as it was.
+                (bool) preg_match("/^puts? {$card} on top of (?:your|their) library$/i", $then, $m) => $goes('top'),
                 (bool) preg_match("/^puts? {$card} into (?:your|their|its owner's) (hand|graveyard)/i", $then, $m) => $goes($m[1]),
                 (bool) preg_match('/^puts? one (?:of them )?onto the battlefield tapped and the other into (?:your|their) hand/i', $then, $m) => $goes('split'),
                 // For what is said about them next; see topInWords().
