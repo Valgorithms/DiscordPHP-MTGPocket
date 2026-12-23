@@ -373,10 +373,11 @@ trait PermanentEffects
     /** `saddled` */
     private function effectSaddled(EffectContext $fx): void
     {
-        if ($fx->self !== null) {
-            $fx->self->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['saddled']];
-            $this->log("{$fx->self->name()} becomes saddled until end of turn.");
-            $this->nowManned($fx->self, 'saddled');
+        $mount = $fx->self ?? $fx->affected;
+        if ($mount !== null) {
+            $mount->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['saddled']];
+            $this->log("{$mount->name()} becomes saddled until end of turn.");
+            $this->nowManned($mount, 'saddled');
         }
     }
 

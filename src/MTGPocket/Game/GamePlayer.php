@@ -97,6 +97,9 @@ final class GamePlayer
     /** Their life when the turn began, to tell when they have lost life this turn. */
     public int $lifeMark = self::STARTING_LIFE;
 
+    /** How many turns of the game were this player's, with the one it is. */
+    public int $turns = 0;
+
     /** @var int[] Object ids; the last is the top. */
     public array $library = [];
 
@@ -178,6 +181,7 @@ final class GamePlayer
             'storied' => $this->storied,
             'speedTurn' => $this->speedTurn,
             'lifeMark' => $this->lifeMark,
+            'turns' => $this->turns,
             'drawn' => $this->drawn,
             'gained' => $this->gained,
             'gainedTurn' => $this->gainedTurn,
@@ -225,6 +229,7 @@ final class GamePlayer
         $player->storied = (bool) ($data['storied'] ?? false);
         $player->speedTurn = (int) ($data['speedTurn'] ?? 0);
         $player->lifeMark = (int) ($data['lifeMark'] ?? $player->life);
+        $player->turns = (int) ($data['turns'] ?? 0);
         $player->drawn = (int) ($data['drawn'] ?? 0);
         $player->drawnTurn = (int) ($data['drawnTurn'] ?? 0);
         $player->expended = (int) ($data['expended'] ?? 0);

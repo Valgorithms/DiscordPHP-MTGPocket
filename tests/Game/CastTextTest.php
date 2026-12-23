@@ -95,7 +95,7 @@ final class CastTextTest extends GameTestCase
 
     public function testWhatIsNotUnderstoodIsLeftUnread(): void
     {
-        foreach (["You can't cast this spell during your first, second, or third turns of the game.", "Players can't cast spells that rhyme.", "Your opponents can't cast or sing spells."] as $text) {
+        foreach (["You can't cast this spell during a full moon.", "Players can't cast spells that rhyme.", "Your opponents can't cast or sing spells."] as $text) {
             $this->assertNotSame([], (new CardDefinition(['name' => 'Reader', 'type' => 'Creature', 'text' => $text, 'manaCost' => '{1}', 'power' => '1', 'toughness' => '1']))->unsupported, $text);
         }
     }

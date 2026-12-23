@@ -654,6 +654,7 @@ final class Game
                 }
             }
         }
+        $this->players[$this->active]->turns = 1;
         $this->log("Turn 1: {$this->players[$this->active]->name}.", $this->active);
         $this->enterStep(Step::Untap);
         $this->settle();
@@ -5663,6 +5664,8 @@ final class Game
             'monarch' => ($n === 'none') === (($monarch = $this->monarch()) === null) && ($n === 'none' || ($n === 'you') === ($monarch === $controller)),
             'initiative' => ($first = $this->initiative()) !== null && ($n === 'you') === ($first === $controller),
             'speed' => $you->speed >= (int) $n,
+            // How many turns of the game were theirs, with this one.
+            'turns_begun' => $you->turns >= (int) $n,
             'storied' => $you->storied,
             // `as long as it hasn't dealt (combat) damage yet`
             'dealt' => $source->dealt !== '' && ($n === 'any' || $source->dealt === $n),
@@ -5985,7 +5988,7 @@ final class Game
                     (bool) ($effect['thatStack'] ?? false) && $this->causing !== null => ['stack' => $this->causing['id']] + ($effect['type'] === 'copy_spell' ? ['was' => $this->causing] : [])
                         + (isset($effect['times']) ? ['times' => str_replace('before:that', "before:{$this->causing['object']}", $effect['times'])] : []) + array_diff_key($effect, ['thatStack' => true]),
                     in_array($event, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true) => ['event' => $event]
-                        + (($effect['self'] ?? false) && $effect['type'] === 'return_self' ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
+                        + (($effect['self'] ?? false) && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'suspend', 'later'], true) ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
                     ($effect['target'] ?? null) === 'attacking_lesser' => ['target' => 'attacking_power_lt_'.$this->power($source)] + $effect,
                     in_array($effect['target'] ?? null, ['creature_other', '?creature_other'], true) => ['target' => str_replace('creature_other', "creature_not_{$source->id}", $effect['target'])] + $effect,
                     // `another target creature card from your graveyard`: not the source, even once it is there.
@@ -12065,6 +12068,10 @@ final class Game
         $game->dayNight = isset($data['dayNight']) ? (string) $data['dayNight'] : null;
         $game->extraTurns = array_map('intval', (array) ($data['extraTurns'] ?? []));
         $game->restoreTurns($data['turns'] ?? null);
+        // Older games did not count them: every other turn, as without extra ones.
+        foreach ($game->players as $seat => $player) {
+            $player->turns = (int) ($data['players'][$seat]['turns'] ?? intdiv($game->turn + ($seat === $game->startingPlayer ? 1 : 0), 2));
+        }
         $game->freerun = array_map('intval', (array) ($data['freerun'] ?? []));
         $game->prevent = array_map('intval', (array) ($data['prevent'] ?? []));
         $game->pacts = array_values((array) ($data['pacts'] ?? []));

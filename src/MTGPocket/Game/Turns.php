@@ -145,6 +145,7 @@ trait Turns
             $this->active = $this->extraTurn ? array_shift($this->extraTurns) : ($last = $this->opponent($last));
         } while ($this->extraTurn && $this->rulesOut('skips extra turns') || $this->skips('turn', $this->active));
         $this->lastTurn = $last;
+        $this->players[$this->active]->turns++;
         $this->phases = ['next' => [], 'late' => [], 'now' => null, 'then' => null];
         [$this->combats, $this->mains, $this->upkeeps] = [0, 0, 0];
     }
