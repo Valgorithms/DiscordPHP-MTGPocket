@@ -41,7 +41,7 @@ final class CardDefinition
         'vigilance', 'haste', 'defender', 'menace', 'indestructible', 'hexproof', 'shroud', 'flash', 'prowess',
         'fear', 'intimidate', 'shadow', 'skulk', 'infect', 'wither', 'devoid', 'changeling',
         'look at face-down any time', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'phasing', 'can\'t phase out', 'permanents can\'t phase in', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
-        'evolve', 'improvise', 'no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponent creatures enter tapped', 'opponent artifacts and creatures enter tapped', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
+        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
     ];
 
     /**
@@ -557,8 +557,8 @@ final class CardDefinition
             }
         }
         $this->activated = $activated;
-        $this->unsupported = [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->prepare?->unsupported ?? []),
-            ...($this->faces['adventure'] ?? null)?->unsupported ?? [], ...($this->faces['aftermath'] ?? null)?->unsupported ?? []];
+        $this->unsupported = array_map(TextParser::withoutMark(...), [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->prepare?->unsupported ?? []),
+            ...($this->faces['adventure'] ?? null)?->unsupported ?? [], ...($this->faces['aftermath'] ?? null)?->unsupported ?? []]);
     }
 
     /**

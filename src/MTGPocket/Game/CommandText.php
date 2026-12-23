@@ -30,8 +30,8 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
-        .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|counters \{|tokens times |entering \{|tapping )/';
+    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
+        .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|'.self::STANDS.'|counters \{|tokens times |entering \{|tapping )/';
 
     /**
      * A sentence that gives a player an emblem.
@@ -63,8 +63,8 @@ trait CommandText
     private static function rulesForNow(string $sentence): ?array
     {
         $sentence = (string) preg_replace('/^you gain ((?:hexproof|shroud|protection from [^.]+) until )/i', 'You have $1', $sentence);
-        if (preg_match('/^(You have [^.]+) (until end of turn|until your next turn)$/', $sentence, $m)) {
-            [$when, $rule] = [$m[2], $m[1]];
+        if (preg_match('/^(You have [^.]+) (until end of turn|until your next turn)$|^(.+) (for the rest of the game)$/', $sentence, $m)) {
+            [$when, $rule] = [end($m), ucfirst($m[3] ?? $m[1])];
         } elseif (preg_match('/^(until end of turn|until your next turn|until the end of your next turn|this turn), (.+)$/i', $sentence, $m)) {
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
         } elseif (preg_match('/^(.+?) this turn(| as though they had flash| and your opponents can\'t win the game this turn| rather than only once| as though none of its loyalty abilities have been activated this turn)$/', $sentence, $m)) {
@@ -94,7 +94,7 @@ trait CommandText
             }
         }
 
-        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn'][$when], 'you' => true]];
+        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn', 'for the rest of the game' => 'game'][$when], 'you' => true]];
     }
 
     /** Whether an emblem does all that a text says. */

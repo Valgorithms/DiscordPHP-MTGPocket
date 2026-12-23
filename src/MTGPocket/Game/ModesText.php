@@ -36,6 +36,9 @@ trait ModesText
     /** Stands for choosing, with the place of what is chosen: `you gain 98701 life`. */
     private const int CHOOSES_MODES = 98700;
 
+    /** What an activated ability that is one mode of several is marked with. */
+    public const string AS_A_MODE = ' Activate only as a mode.';
+
     /** How many are chosen, or which. */
     private const string HOW_MANY = "one or both|one or more|one that hasn't been chosen(?: this turn)?|one at random|up to X, where X is [^—]+?|(?:up to )?(?:one|two|three|X)|any number";
 
@@ -57,9 +60,17 @@ trait ModesText
                 'one that hasn\'t been chosen' => ' Activate only once.',
                 default => ' Activate only once each turn.',
             };
+            // That a mode was chosen matters to who asks for a dilemma; see TextParser::activated().
+            $limit = $limit === '' ? self::AS_A_MODE : substr($limit, 0, -1).' and only as a mode.';
 
             return implode("\n", array_map(fn (string $mode) => $m['cost'].($x === '' ? self::withoutItsName($mode) : rtrim(self::withoutItsName($mode), '.').$x).$limit, explode("\n• ", substr($m['modes'], strlen("\n• ")))));
         }, $text);
+    }
+
+    /** A line without what {@see eachModeForItsCost()} marked it with, as players see it. */
+    public static function withoutMark(string $line): string
+    {
+        return str_replace([self::AS_A_MODE, ' and only as a mode.'], ['', '.'], $line);
     }
 
     /** `Hail — Return up to one target creature …`: the name of a mode is flavor. */

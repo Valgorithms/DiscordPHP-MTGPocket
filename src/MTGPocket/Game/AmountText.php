@@ -85,6 +85,7 @@ trait AmountText
         'mana spent to cast (?:CARDNAME|it)' => 'self spent',
         'colors? of mana spent to cast that spell' => 'its:spell spent_colors',
         'cards? you\'ve drawn this turn' => 'drawn you',
+        'dilemmas? you\'ve faced this turn' => 'happened you dilemma - {any}',
         'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
@@ -235,8 +236,8 @@ trait AmountText
         if (preg_match('/^(white|blue|black|red|green) mana symbols? in the mana costs? of permanents you control$/', $text, $m)) {
             return 'devotion '.self::colorLetter($m[1]);
         }
-        if (preg_match('/^card types? among cards in (your graveyard|all graveyards)$/', $text, $m)) {
-            return 'cardtypes '.($m[1] === 'your graveyard' ? 'you' : 'all');
+        if (preg_match('/^card types? among cards in (your graveyard|all graveyards|your opponents\' graveyards)$/', $text, $m)) {
+            return 'cardtypes '.(['your graveyard' => 'you', 'all graveyards' => 'all'][$m[1]] ?? 'opp');
         }
         if (preg_match('/^card types? among (.*\bpermanents? you control)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "cardtypes {$among}";
@@ -310,10 +311,14 @@ trait AmountText
         if (preg_match('/^cards? named CARDNAME in (your graveyard|all graveyards|each graveyard)$/', $text, $m)) {
             return 'named '.($m[1] === 'your graveyard' ? 'you' : 'all').' grave';
         }
-        if (preg_match("/^(?:(.+) )?cards? in (your|its controller's|their|that player's|all|each) graveyards?$/", $text, $m)) {
+        if (preg_match("/^(?:(.+) )?cards? in (your|its controller's|their|that player's|your opponents'|all|each) graveyards?$/", $text, $m)) {
             $what = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);
 
-            return $what === null ? null : 'grave '.(['your' => 'you', 'all' => 'all', 'each' => 'all', "its controller's" => 'its:'][$m[2]] ?? 'its:player')." {{$what}}";
+            return $what === null ? null : 'grave '.(['your' => 'you', 'all' => 'all', 'each' => 'all', "your opponents'" => 'opp', "its controller's" => 'its:'][$m[2]] ?? 'its:player')." {{$what}}";
+        }
+        // `for each creature that crewed it this turn`
+        if (preg_match('/^creatures? that (?:crewed|saddled) (?:it|CARDNAME) this turn$/', $text)) {
+            return 'board all {creature&crewer:self}';
         }
         // `permanents you control that are creatures and/or Vehicles`
         $text = (string) preg_replace('/^permanents ((?:you|your opponents) control) that are (.+)$/', '$2 $1', $text);
@@ -595,7 +600,7 @@ trait AmountText
 
     private static function isAboutPlayer(string $target): bool
     {
-        return in_array(ltrim($target, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'player_or_battle', 'opponent_or_battle'], true);
+        return in_array(ltrim($target, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle'], true);
     }
 
     /**

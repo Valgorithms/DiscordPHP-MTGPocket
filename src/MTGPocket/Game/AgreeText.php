@@ -22,10 +22,12 @@ namespace MTGPocket\Game;
  * - `controller`, `players`: controlled by the same player, or by different ones;
  * - `share kins`, `differ kins`: a creature type in common or none, with the words of {@see AlikeText::SHARED};
  * - `total mv 3`, `total power X`: no more than that together;
- * - `lesser mv`: the second has no more than the first.
+ * - `lesser mv`: the second has no more than the first;
+ * - `theirs`: all but the first are controlled by the first, who is a player, or by its controller.
  *
  * With `agreeing` it is about so many targets in a row, rather than about
- * those of one clause. {@see Agreeing} holds players to it.
+ * those of one clause, and with `behind` the first of them is so many
+ * targets back. {@see Agreeing} holds players to it.
  *
  * @since 0.8.0
  */
@@ -70,6 +72,29 @@ trait AgreeText
         $first = array_key_first(array_filter($found ?? [], fn (array $effect) => isset($effect['target'])));
 
         return $first === null || ! isset($found[$first]['distinctTargets']) ? null : self::withRule($found, $first, $rule);
+    }
+
+    /**
+     * `… target player or planeswalker. CARDNAME deals 1 damage to target
+     * creature that player controls.`: a target that goes with the one before it.
+     *
+     * @param string  $sentence
+     * @param array[] $before   What came before.
+     *
+     * @return array[]|null
+     */
+    private static function targetOfTheirs(string $sentence, array $before): ?array
+    {
+        $who = array_column($before, 'target');
+        if ($who === [] || ! preg_match('/^\??(?:player|opponent)(?:_or_(?:planeswalker|battle))?$/', end($who))
+            || ! preg_match('/^(?<does>.*\btargets? [^.,"]+?) that player controls\b(?<after>.*)$/', $sentence, $m) || substr_count($sentence, 'target') !== 1 || str_contains($m['after'], 'that player')) {
+            return null;
+        }
+        $found = self::sentenceEffects(preg_replace('/^it /i', 'CARDNAME ', $m['does'].$m['after']));
+        $aimed = array_keys(array_filter($found ?? [], fn (array $effect) => isset($effect['target'])));
+
+        return $aimed === [] || isset($found[$aimed[0]]['agree']) ? null
+            : array_replace($found, [$aimed[0] => $found[$aimed[0]] + ['agree' => ['theirs'], 'agreeing' => count($aimed) + 1, 'behind' => 1]]);
     }
 
     /** Effects with a rule for the target at one of them, and those after it. */

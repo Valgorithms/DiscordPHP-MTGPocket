@@ -76,6 +76,8 @@ trait ObjectSelection
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
                 'did' => $this->didThisTurn($object, $value, $controller),
                 'victim' => $source !== null && $this->isVictim($object->damagedBy, $value, $source),
+                // `creature that crewed it this turn`
+                'crewer' => $source !== null && $this->didThisTurn($object, "crew of {$source->id}/{$source->incarnation}", $controller),
                 'kw' => $this->hasKeyword($object, $value),
                 'flier' => $this->isCreature($object) && $this->hasKeyword($object, 'flying'),
                 'changeling' => $this->isCreature($object) && Selector::cardTerm($object->definition(), $term),

@@ -125,6 +125,7 @@ trait Happenings
     private function crewedBy(array $crew, GameObject $vehicle, string $how): void
     {
         foreach ($crew as $id) {
+            $this->happens("crew of {$vehicle->id}/{$vehicle->incarnation}", $this->objects[$id]->controller, $this->objects[$id]);
             $this->tell('one:crews', $this->objects[$id]->controller, $this->objects[$id], ['to' => $vehicle, 'how' => [$how]]);
         }
     }
@@ -135,6 +136,13 @@ trait Happenings
         $this->happens($how, $object->controller, $object);
         $times = count(array_filter($this->happened, fn (array $fact) => $fact[0] === $how && $fact[2] === $object->id));
         $this->tell('one:manned', $object->controller, $object, ['how' => [$how], 'nth' => $times]);
+    }
+
+    /** A player faces a dilemma as they choose modes for a spell or ability. */
+    private function facesDilemma(int $seat, GameObject $source): void
+    {
+        $this->happens('dilemma', $seat, $source);
+        $this->tell('did:dilemma', $seat);
     }
 
     /** `Whenever a time counter is removed from CARDNAME while it's exiled, …` */

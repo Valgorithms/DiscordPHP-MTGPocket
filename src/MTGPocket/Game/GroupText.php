@@ -51,7 +51,7 @@ trait GroupText
             return null;
         }
         $aimed = array_values(array_filter($before, fn (array $effect) => isset($effect['target'])));
-        if ($m['target'] === '' && ($aimed === [] || ! preg_match('/^\??(?:player|opponent)$/', (string) end($aimed)['target']))) {
+        if ($m['target'] === '' && ($aimed === [] || ! preg_match('/^\??(?:player|opponent)(?:_or_(?:planeswalker|battle))?$/', (string) end($aimed)['target']))) {
             return null;
         }
         // Some sentences are only said of what is yours, others only of what is theirs.
