@@ -69,6 +69,7 @@ final class Game
     use Dividing;
     use ChosenX;
     use Permissions;
+    use Preparing;
     use Exiled;
     use Suspending;
     use Faces;
@@ -2859,7 +2860,7 @@ final class Game
         $object->castX = $x;
         // How it was cast is asked as a spell resolves, too.
         $object->castAs = $castAs = implode(' ', array_filter([$castFrom, $options['alt'], $options['exiled'], $options['grave'], $options['flashback'] ? 'flashback' : '', $options['kicks'] > 1 ? "kicked{$options['kicks']}" : '', ($options['team'] ?? false) ? 'team' : '',
-            $this->active === $seat && in_array($this->step, [Step::PrecombatMain, Step::PostcombatMain], true) ? 'main' : '', ...$this->hadAsCast($seat, $object)]));
+            $this->active === $seat && in_array($this->step, [Step::PrecombatMain, Step::PostcombatMain], true) ? 'main' : '', ($rule['lasts'] ?? null) === self::WHILE_PREPARED ? 'prepared' : '', ...$this->hadAsCast($seat, $object)]));
         if ($items !== []) {
             $this->sacrificedOne = $this->payItems($seat, $object, $items, $card->name);
         }
@@ -3523,7 +3524,7 @@ final class Game
             $this->happens('cast_kicked', $seat, $spell);
         }
         $kicked = $card->kicker !== null && ! in_array(TextParser::OPTIONAL_COST, $card->keywords, true) && $item !== false && $item['object'] === $spell->id && ($item['kicked'] ?? false);
-        $events = [...($from === GameObject::GRAVEYARD ? ['cast_from_graveyard'] : []), ...($from === GameObject::EXILE ? ['cast_from_exile'] : []), ...($from !== GameObject::HAND ? ['cast_not_from_hand'] : []), ...($kicked ? ['cast_kicked'] : []), ...($caster->cast === 1 ? ['first_spell', ...($this->active !== $seat ? ['first_spell_opponent_turn'] : [])] : []), ...($caster->cast === 2 ? ['second_spell'] : []), ...($caster->cast === 3 ? ['third_spell'] : []), 'cast_spell', ($this->active !== $seat ? 'cast_spell_opponent_turn' : 'cast_spell_your_turn'), ...($card->isCreature() ? ['cast_creature'] : ['cast_noncreature']), ...($card->is('Artifact') ? ['cast_artifact'] : []), ...($card->is('Enchantment') ? ['cast_enchantment'] : []), ...($card->isPermanentCard() ? [] : ['cast_instant_sorcery']),
+        $events = [...($from === GameObject::GRAVEYARD ? ['cast_from_graveyard'] : []), ...($from === GameObject::EXILE ? ['cast_from_exile'] : []), ...($from !== GameObject::HAND ? ['cast_not_from_hand'] : []), ...($kicked ? ['cast_kicked'] : []), ...(in_array('prepared', explode(' ', $spell->castAs), true) ? ['cast_prepared'] : []), ...($caster->cast === 1 ? ['first_spell', ...($this->active !== $seat ? ['first_spell_opponent_turn'] : [])] : []), ...($caster->cast === 2 ? ['second_spell'] : []), ...($caster->cast === 3 ? ['third_spell'] : []), 'cast_spell', ($this->active !== $seat ? 'cast_spell_opponent_turn' : 'cast_spell_your_turn'), ...($card->isCreature() ? ['cast_creature'] : ['cast_noncreature']), ...($card->is('Artifact') ? ['cast_artifact'] : []), ...($card->is('Enchantment') ? ['cast_enchantment'] : []), ...($card->isPermanentCard() ? [] : ['cast_instant_sorcery']),
             ...(array_intersect(['Spirit', 'Arcane'], $card->subtypes) !== [] ? ['cast_spirit_arcane'] : []),
             ...array_map(fn (string $color) => "cast_color_{$color}", $card->colors), ...(count($card->colors) > 1 ? ['cast_multicolored'] : [])];
         $this->castSpell = $spell->id;
@@ -5723,12 +5724,14 @@ final class Game
      */
     private function timesHappened(string $what, string $who, string $kind, ?int $except, int $controller, ?int $before = null): int
     {
+        // `put into your graveyard`: a card of yours, whoever controlled it.
+        [$kind, $owned] = str_ends_with($kind, '&owned}') ? [substr($kind, 0, -7).'}', true] : [$kind, false];
         $last = $before === null ? [] : array_filter($this->happened, fn (array $fact) => $fact[0] === $what && $fact[2] === $before);
 
-        $found = array_filter($last === [] ? $this->happened : array_slice($this->happened, 0, array_key_last($last)), function (array $fact) use ($what, $who, $kind, $except, $controller): bool {
+        $found = array_filter($last === [] ? $this->happened : array_slice($this->happened, 0, array_key_last($last)), function (array $fact) use ($what, $who, $kind, $owned, $except, $controller): bool {
             [$did, $seat, $id] = $fact;
 
-            return $did === $what && $id !== $except && ($who === 'any' || ($seat === $controller) === ($who === 'you')) && $this->isAFact($fact, $kind);
+            return $did === $what && $id !== $except && ($who === 'any' || ($seat === $controller) === ($who === 'you')) && (! $owned || $this->objects[$id]->owner === $controller) && $this->isAFact($fact, $kind);
         });
 
         // `Three or more creatures attacked this turn`: one that attacks or deals damage again is no other one.
@@ -6067,6 +6070,10 @@ final class Game
                     continue;
                 }
                 $again = "that:{$it->id} {$ability['itIs']}";
+            }
+            // `if you control five or more Mountains other than that one`
+            if (str_contains($ability['if'] ?? '', 'not:id:subject')) {
+                $ability['if'] = str_replace('not:id:subject', "not:id:{$subject}", $ability['if']);
             }
             if (isset($ability['if']) && ! $this->conditionMet($ability['if'], $source, $controller)) {
                 continue;
@@ -6759,9 +6766,6 @@ final class Game
         if (! self::isSpecialAction($ability) && ($holder = $this->forbiddenBy('activate', $seat, $object, $ability)) !== null) {
             return "{$holder} stops you activating abilities of {$card->name}.";
         }
-        if (($ability['prepare'] ?? false) && ! $object->prepared) {
-            return "{$card->name} is not prepared.";
-        }
         if ($ability['sorcery'] && ! $this->sorcerySpeed($seat) && ! (isset($ability['cost']['loyalty']) && $this->loyaltyRules($object, 'any') > 0)) {
             return "That ability of {$card->name} can be activated only in your own main phase, when the stack is empty.";
         }
@@ -7397,12 +7401,6 @@ final class Game
         if (preg_match('/\btimes (activated \d+)/', (string) json_encode($ability['effects']), $counts)) {
             $this->happens("{$counts[1]} {$object->incarnation}", $seat, $object);
         }
-        // Casting the copy of its prepare spell unprepares it.
-        if ($ability['prepare'] ?? false) {
-            $object->prepared = false;
-            $label = "A copy of {$object->definition()->prepare?->name}";
-        }
-
         $committed = $this->pushAbility([
             'source' => $object->id,
             'incarnation' => $object->incarnation,
@@ -10513,6 +10511,7 @@ final class Game
         $this->updateSpeed();
         $this->endEffects();
         $this->giveAbilities();
+        $this->keepPrepareSpells();
         // `Whenever CARDNAME (a creature you control) becomes tapped, …`: compared with the last check, wherever it was tapped.
         $tapped = [];
         foreach ($this->permanents() as $object) {

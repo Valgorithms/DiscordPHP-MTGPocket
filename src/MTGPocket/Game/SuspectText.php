@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game;
 
 /**
- * Reads who is suspected, and who no longer is (rule 701.60): a suspected
+ * Reads who becomes prepared, and who is suspected or no longer is (rule 701.60): a suspected
  * creature has menace and can't block until it leaves, or something says it
  * is not suspected any more.
  *
@@ -37,7 +37,10 @@ trait SuspectText
         if (preg_match('/^all suspected creatures( you control| your opponents control)? are no longer suspected$/i', $sentence, $m)) {
             return [['type' => 'suspect', 'all' => 'creature&suspected'.['' => '', ' you control' => '&you', ' your opponents control' => '&opp'][$m[1] ?? ''], 'off' => true]];
         }
+        // Who becomes prepared, or unprepared, is said in the same ways; see Preparing.
+        $type = preg_match('/ becomes? (un)?prepared$/', $sentence) ? 'prepare' : 'suspect';
         [$who, $off] = match (true) {
+            (bool) preg_match('/^(?<who>[^.,]+?) becomes? (?<un>un)?prepared$/i', $sentence, $m) => [lcfirst(str_replace('CARDNAME', 'cARDNAME', $m['who'])), ($m['un'] ?? '') !== ''],
             (bool) preg_match('/^(?:then )?suspect (?<who>[^.,]+)$/i', $sentence, $m) => [$m['who'], false],
             (bool) preg_match("/^(?<who>[^.,]+?)(?:'s| is| becomes) no longer suspected$/i", $sentence, $m) => [lcfirst(str_replace('CARDNAME', 'cARDNAME', $m['who'])), true],
             default => [null, false],
@@ -54,6 +57,6 @@ trait SuspectText
             return null;
         }
 
-        return array_map(fn (array $effect) => ['type' => 'suspect'] + ($off ? ['off' => true] : []) + $effect, $found);
+        return array_map(fn (array $effect) => ['type' => $type] + ($off ? ['off' => true] : []) + $effect, $found);
     }
 }

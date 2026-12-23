@@ -80,7 +80,7 @@ trait BecomeText
     {
         $end = str_ends_with($sentence, '.') ? '.' : '';
         $whole = $end === '' ? $sentence : substr($sentence, 0, -1);
-        preg_match_all('/(?:^|: |, (?:and |then )?| and (?=(?:it|they|(?:that|those) \w+) )|— |[•|] |\bthen |\byou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
+        preg_match_all('/(?:^|: |, (?:and |then )?| and (?=(?:it|they|(?:that|those) \w+) )|— |[•|] |\bthen |\b[Yy]ou may have |\bif you do, )/u', $whole, $starts, PREG_OFFSET_CAPTURE);
         // `As long as it's a Detective, it has …`: always so while that holds, not from then on.
         $always = preg_match('/^(?:.* — )?(?:As long as|During|While) /', $whole) === 1;
         foreach ($starts[0] as [$lead, $at]) {

@@ -168,6 +168,9 @@ trait AmountText
         if (preg_match('/^the (?:total )?amount of noncombat damage dealt to (you|your opponents) this turn$/', $text, $m)) {
             return 'burned '.($m[1] === 'you' ? 'you' : 'opp');
         }
+        if ($text === 'the greatest number of cards a player discarded this way') {
+            return 'did_most discarded {any}';
+        }
         // `the discarded card's mana value`, `the toughness of the card returned this way`; the card sacrificed as a cost is said below.
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
         if (preg_match("/^the (?<deed>{$deeds}) (?:card|creature|permanent|artifact)'s (?<stat>power|toughness|mana value)$/", $text, $m) && $m['deed'] !== 'sacrificed'
@@ -317,6 +320,10 @@ trait AmountText
         }
         // `for each other creature on the battlefield with flying`
         $text = (string) preg_replace('/^(.+?)( on the battlefield)( with(?:out)? .+)$/', '$1$3$2', $text);
+        // `permanent you control but don't own`
+        if (preg_match("/^(.+? you control)(?: but| that you)? don't own$/", $text, $m)) {
+            return ($all = self::countOf($m[1])) === null ? null : substr($all, 0, -1).'&not:owned}';
+        }
         // `permanents you own that your opponents control`
         if (preg_match('/^(.+?) you own that (your opponents control)$/', $text, $m)) {
             return ($all = self::countOf("{$m[1]} {$m[2]}")) === null ? null : substr($all, 0, -1).'&owned}';
@@ -382,11 +389,13 @@ trait AmountText
         $text = (string) preg_replace('/^other /', '', substr($text, 0, -10));
         // `for each other instant and sorcery spell you've cast before it this turn`; see Game::trigger().
         [$text, $other] = str_ends_with($text, ' cast before it') ? [substr($text, 0, -10), 'before:that'] : [$text, $other];
-        [$who, $did] = match (true) {
+        [$who, $did, $own] = match (true) {
             (bool) preg_match('/^(?<what>.+) that entered(?: the battlefield)? under your control$/', $text, $m) => ['you', 'entered'],
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^(?<what>.+) that left the battlefield under your control$/', $text, $m) => ['you', 'left'],
             (bool) preg_match('/^(?<what>.+?) (?:that died|(?:that were )?put into (?:a graveyard|graveyards) from the battlefield)$/', $text, $m) => ['any', 'buried'],
+            // Whose card it is, whoever controlled it.
+            (bool) preg_match('/^(?<what>.+?) (?:that (?:was|were) )?put into your graveyard from the battlefield$/', $text, $m) => ['any', 'buried', 'owned'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) you attacked with$/', $text, $m) => ['you', 'attacked'],
@@ -395,12 +404,12 @@ trait AmountText
             (bool) preg_match("/^(?:(?<what>.+) )?spells? you(?:'ve)? cast$/", $text, $m) => ['you', 'cast'],
             (bool) preg_match('/^(?:(?<what>.+) )?spells? cast$/', $text, $m) => ['any', 'cast'],
             default => [null, null],
-        };
+        } + [2 => null];
         if ($who === null || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], ! in_array($did, ['discarded', 'cast'], true))) === null || preg_match(self::LIVE, $what)) {
             return null;
         }
 
-        return "happened {$who} {$did} {$other} {{$what}}";
+        return "happened {$who} {$did} {$other} {{$what}".($own === null ? '' : "&{$own}").'}';
     }
 
     private static function colorLetter(string $color): string

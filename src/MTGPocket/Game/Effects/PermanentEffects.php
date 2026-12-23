@@ -360,9 +360,13 @@ trait PermanentEffects
     /** `prepare` */
     private function effectPrepare(EffectContext $fx): void
     {
-        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && ! $fx->self->prepared && $fx->self->printed()->prepare !== null) {
-            $fx->self->prepared = true;
-            $this->log("{$fx->self->name()} becomes prepared.");
+        foreach (match (true) {
+            isset($fx->effect['all']) => $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source),
+            $fx->effect['those'] ?? false => array_map(fn (int $id) => $this->objects[$id], $this->handledLast()),
+            $fx->effect['self'] ?? false => [$fx->self],
+            default => [$fx->affected],
+        } as $object) {
+            $this->setPrepared($object, ! ($fx->effect['off'] ?? false));
         }
     }
 

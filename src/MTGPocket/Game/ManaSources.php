@@ -88,6 +88,7 @@ trait ManaSources
                 $verb === 'activate' => ! self::isSpecialAction($on['ability']) && ($how === '' || ($on['ability']['effects'][0]['type'] ?? '') === 'attach'),
                 default => match ($how) {
                     '' => true,
+                    'elsewhere' => $object->zone !== GameObject::HAND,
                     'graveyard' => $object->zone === GameObject::GRAVEYARD,
                     'exile' => $object->zone === GameObject::EXILE,
                     'kicked' => $on['options']['kicked'] ?? false,

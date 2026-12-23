@@ -350,6 +350,9 @@ final class ObjectText
                 // `basic Swamp, Forest, or Island`: each of them basic.
                 $shared[] = 'basic';
                 array_shift($alternatives[0]['terms']);
+            } elseif ($shared === [] && in_array($alternatives[0]['terms'][0], ['attacking', 'blocking'], true) && self::every($alternatives, fn (array $a) => str_ends_with(end($a['terms']), '|changeling') && count($a['terms']) === ($a === $alternatives[0] ? 2 : 1))) {
+                // `attacking Wolf or Werewolf`: creatures alike, and both attack.
+                $shared[] = array_shift($alternatives[0]['terms']);
             } elseif ($shared !== [] || $adjective($alternatives[0]) && ! self::every($alternatives, fn (array $a) => $adjective($a))) {
                 // `tapped artifact or creature`: a reader cannot tell whether both are tapped.
                 return null;

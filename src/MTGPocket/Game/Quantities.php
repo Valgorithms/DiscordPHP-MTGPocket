@@ -295,6 +295,8 @@ trait Quantities
 
         return match ($word) {
             'did' => count($this->done($first, $second, $controller)),
+            // Of the players, whoever did the most of it.
+            'did_most' => max(array_map(fn (int $seat) => count($this->done("{$first}:you", $second, $seat)), array_keys($this->players))),
             'way' => $this->muchDone($first, $second, $controller),
             'library' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->library), $this->seatsOf($first, $controller, $which))),
             'drawn' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->drawnTurn === $this->turn ? $this->players[$seat]->drawn : 0, $this->seatsOf($first, $controller, $which))),

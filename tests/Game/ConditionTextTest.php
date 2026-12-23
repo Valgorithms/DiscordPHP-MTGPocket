@@ -81,8 +81,8 @@ final class ConditionTextTest extends GameTestCase
             ['Creature — Bear', "This creature can't attack unless you control two or more Elves that are older."],
             // The power of the others would wait for itself.
             ['Enchantment', 'Creatures you control get +1/+1 as long as creatures you control have total power 8 or greater.'],
-            // Other than the Forest that entered, which the engine does not leave out.
-            ['Creature — Bear', 'Whenever a Forest you control enters, if you control at least five other Forests, draw a card.'],
+            // Other than the Forest that became tapped, which the engine does not leave out.
+            ['Creature — Bear', 'Whenever a Forest you control becomes tapped, if you control at least five other Forests, draw a card.'],
             // Neither "and" nor "or" first is said.
             ['Artifact', '{T}: Draw a card. Activate only if you control a Swamp or a Forest and only if you gained life this turn.'],
             ['Artifact', '{T}: Draw a card. Activate only if a creature card is tapped in your graveyard.'],

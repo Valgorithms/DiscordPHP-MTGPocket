@@ -374,6 +374,8 @@ trait ManaText
             $made['only'] = $limit;
         } elseif (preg_match('/^This mana can\'t be spent to cast (?:a )?non(\w+) spells?$/', $sentence, $m) && ! isset($made['only']) && ($kind = self::manaKind($m[1])) !== null) {
             $made['only'] = ["cast {$kind}", 'activate', 'other'];
+        } elseif ($sentence === "This mana can't be spent to cast spells from your hand" && ! isset($made['only'])) {
+            $made['only'] = ['cast elsewhere', 'activate', 'other'];
         } elseif (preg_match('/^(?:If|When) (?:that mana|any of that mana|this mana) is spent (?:on|to cast) (.+?), (.+)$/', $sentence, $m)) {
             if (($rider = self::manaRider($m[1], $m[2])) === null) {
                 return false;
