@@ -376,7 +376,7 @@ trait CompoundText
     private static function wholeSpell(string $line, array $sentences): ?array
     {
         // In an ability `it` can be the card itself; in a spell it is what was just said.
-        if (count($sentences) < 2 || preg_match('/(?:^|\. |\band )(?:it|he|she) deals (?!damage equal to (?:twice )?its power to )/i', $line)) {
+        if (count($sentences) < 2 && ! preg_match('/\bchooses? .+(?:, then| and) /i', $line) || preg_match('/(?:^|\. |\band )(?:it|he|she) deals (?!damage equal to (?:twice )?its power to )/i', $line)) {
             return null;
         }
         $effects = self::effects($line);

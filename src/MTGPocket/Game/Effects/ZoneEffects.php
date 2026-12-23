@@ -318,7 +318,10 @@ trait ZoneEffects
     /** `chosen` */
     private function effectChosen(EffectContext $fx): void
     {
-        // The creature that fights; see the next effect.
+        // The creature that fights; see the next effect. And what is chosen this way.
+        if ($fx->affected !== null) {
+            $this->happens('chosen', $fx->controller, $fx->affected);
+        }
     }
 
     /** `return_own` */

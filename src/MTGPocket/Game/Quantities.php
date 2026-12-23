@@ -547,6 +547,12 @@ trait Quantities
         return false;
     }
 
+    /** Whether the spell or ability that resolves has done something to an object: `creatures not chosen this way`. */
+    private function wasNow(GameObject $object, string $what): bool
+    {
+        return array_filter($this->doneSoFar(), fn (array $fact) => $fact[0] === $what && $fact[2] === $object->id) !== [];
+    }
+
     /** @return array[] What has happened since the spell or ability began to resolve, or to pay for it. */
     private function doneSoFar(): array
     {
