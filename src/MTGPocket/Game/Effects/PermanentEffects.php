@@ -307,6 +307,8 @@ trait PermanentEffects
         $done = match ($who) {
             'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $o->zone === GameObject::BATTLEFIELD
                 && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
+            // `Put all creatures on the bottom of their owners' libraries.`
+            'all' => $this->selected(Selector::group($deed), $fx->controller, $fx->source),
             default => $this->done($deed, $kind, $fx->controller),
         };
         // `Destroy one of them at random.`

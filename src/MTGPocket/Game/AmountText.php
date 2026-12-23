@@ -96,6 +96,8 @@ trait AmountText
         '1 life you\'ve lost this turn' => 'lost you',
         'of that spell\'s colors' => 'its:spell colors',
         'attacking creatures?' => 'attacking',
+        'cards? in each opponent\'s hand' => 'hand opp',
+        '1 life lost by all players this turn' => 'lost all',
         'differently named dungeons? you\'ve completed' => 'dungeons',
     ];
 
@@ -144,6 +146,7 @@ trait AmountText
         }
         if (str_contains($text, ' plus ')) {
             [$one, $other] = explode(' plus ', $text, 2);
+            $other = is_int($n = self::amount($other)) ? (string) $n : $other;
 
             return ($one = self::quantity($one)) === null || ($other = ctype_digit($other) ? $other : self::quantity($other)) === null ? null : "{$one} + {$other}";
         }
@@ -153,8 +156,8 @@ trait AmountText
         if (preg_match('/^the (?:total )?number of (.+)$/', $text, $m)) {
             return self::numberOf($m[1]);
         }
-        if (preg_match('/^the (?:total )?(?:amount of )?life (?:lost by )?(you|your opponents|that player)(?: lost| have lost|\'ve lost)? this turn$/', $text, $m)) {
-            return 'lost '.['you' => 'you', 'your opponents' => 'opp', 'that player' => 'its:player'][$m[1]];
+        if (preg_match('/^the (?:total )?(?:amount of )?life (?:lost by )?(you|your opponents|that player|all players)(?: lost| have lost|\'ve lost)? this turn$/', $text, $m)) {
+            return 'lost '.['you' => 'you', 'your opponents' => 'opp', 'that player' => 'its:player', 'all players' => 'all'][$m[1]];
         }
         if (preg_match('/^the (?:total )?(?:amount of )?damage (?:already )?dealt to (you|your opponents|that player)(?: so far)? this turn$/', $text, $m)) {
             return 'hurt '.['you' => 'you', 'your opponents' => 'opp', 'that player' => 'its:player'][$m[1]];
@@ -268,6 +271,14 @@ trait AmountText
         if (preg_match('/^(?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:on|among) (.+)$/', $text, $m) && ($among = self::countOf($m[2])) !== null && str_starts_with($among, 'board ')) {
             return 'countered '.($m[1] === '' ? 'any' : $m[1]).' '.substr($among, 6);
         }
+        // `for each graveyard with seven or more cards in it`
+        if (preg_match('/^graveyards? with (\w+) or more cards in (?:it|them)$/', $text, $m) && is_int($n = self::amount($m[1]))) {
+            return "full_graves {$n}";
+        }
+        // `for each opponent who lost life this turn`: there is one, of whom it is so or not.
+        if (preg_match('/^opponents? who (.+)$/', $text, $m) && ($if = self::condition('an opponent '.(string) preg_replace(['/^(control|have)\b/', '/^haves\b/'], ['$1s', 'has'], $m[1]))) !== null && ! str_contains($if, '{') === ! str_contains($if, '}')) {
+            return "met {$if}";
+        }
         $count = self::countOfDone($text) ?? self::amountByChance($text) ?? self::countOf($text) ?? self::countOfHappened($text);
         // `for each legendary creature and planeswalker you control`: what is both is counted once.
         if ($count === null && preg_match('/^([\w ]*?(\w+)) and (\w+) you control$/', $text, $m) && ($one = self::countOf("{$m[1]} you control")) !== null && ($other = self::countOf("non{$m[2]} {$m[3]} you control")) !== null) {
@@ -297,6 +308,8 @@ trait AmountText
         if (preg_match('/^(cards?) (you own in exile and )?in your graveyard( that .+)$/', $text, $m) && ($read = ObjectText::read($m[1].$m[3], true)) !== null && $read['rest'] === '' && ! preg_match(self::LIVE, $read['selector'])) {
             return ($m[2] === '' ? '' : "exile you {{$read['selector']}} + ")."grave you {{$read['selector']}}";
         }
+        // `for each other creature on the battlefield with flying`
+        $text = (string) preg_replace('/^(.+?)( on the battlefield)( with(?:out)? .+)$/', '$1$3$2', $text);
         // `permanents you own that your opponents control`
         if (preg_match('/^(.+?) you own that (your opponents control)$/', $text, $m)) {
             return ($all = self::countOf("{$m[1]} {$m[2]}")) === null ? null : substr($all, 0, -1).'&owned}';
@@ -402,6 +415,12 @@ trait AmountText
         $live = (string) preg_replace('/\b(?:most|total|various) (?:power|toughness) (?=grave |exile )/', '', $count);
 
         return ! preg_match('/\b(?:power|toughness|size)\b|'.substr(self::FED_BACK, 1, -1).'/', str_replace('{', '&', $live)) && ! preg_match('/\b(?:that|target|prior|sacrificed|that_many)\b/', $count);
+    }
+
+    /** What a bonus with this count has to wait for: 1 for keywords, nothing if it can't be a bonus. A power would have to wait for itself. */
+    private static function asksOf(string $count): array
+    {
+        return preg_match('/\b(?:that|target|prior|sacrificed|that_many)\b|[{&|:](?:pow_|tou_|bulky|square)|\b(?:power|toughness|size)\b/', $count) === 1 ? [] : ['asks' => 1];
     }
 
     /**
@@ -729,7 +748,16 @@ trait AmountText
 
             return true;
         }
-        if (preg_match('/^CARDNAME gets ([+-]\d+)\/([+-]\d+) for each (.+)$/', $line, $m) && ($count = $itself(self::numberOf($m[3]))) !== null && self::isSteady($count)) {
+        if (preg_match('/^CARDNAME gets ([+-]\d+)\/([+-]\d+) for each (.+)$/', $line, $m) && ($count = $itself(self::numberOf($m[3]))) !== null) {
+            // `for each other creature you control with flying`: the others' keywords and powers first; see Combat::givenTo().
+            if (! self::isSteady($count)) {
+                if (($asks = self::asksOf($count)) === []) {
+                    return false;
+                }
+                $result['anthem'][] = ['power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => [], 'other' => false, 'self' => true, 'if' => 'always', 'per' => $count] + $asks;
+
+                return true;
+            }
             $result['keywords'][] = "gets {$m[1]}/{$m[2]} for each {$count}";
 
             return true;
@@ -745,7 +773,8 @@ trait AmountText
         if (preg_match('/^(.+ get [+-](?:\d+|X)\/[+-](?:\d+|X))(, where X is | for each )(.+?)( and have [^.]+)?$/', $line, $m)) {
             $x = $m[2] !== ' for each ';
             $count = $itself($x ? self::quantity($m[3]) : self::numberOf($m[3]));
-            if ($count === null || ! self::isSteady($count) || $x !== (bool) preg_match('/[+-]X/', $m[1])) {
+            $asks = $count === null || self::isSteady($count) ? [] : self::asksOf($count);
+            if ($count === null || $asks === [] && ! self::isSteady($count) || $x !== (bool) preg_match('/[+-]X/', $m[1])) {
                 return false;
             }
             $before = count($result['anthem']);
@@ -753,6 +782,9 @@ trait AmountText
                 return false;
             }
             $result['anthem'][$before]['per'] = $count;
+            if ($asks !== []) {
+                $result['anthem'][$before]['asks'] = max($asks['asks'], $result['anthem'][$before]['asks'] ?? 0);
+            }
 
             return true;
         }

@@ -179,6 +179,9 @@ trait Combat
             }
             $this->asking = $anthem['asks'];
             try {
+                if (isset($anthem['per'])) {
+                    $anthem['per'] = (string) $this->quantity($anthem['per'], $source, $source->controller);
+                }
                 if (isset($anthem['if']) && ! $this->conditionMet($anthem['if'], $source, $source->controller) || isset($anthem['subtype']) && ! $this->isOfType($object, $anthem['subtype'], $source)) {
                     unset($anthems[$index]);
 

@@ -124,6 +124,9 @@ trait DoneByText
     /** The same before what you do to something of your own: `Doing put a card from your hand on top of your library.`; see {@see OwnChoiceText::ownDeed()}. */
     private static function doingOwn(string $text): string
     {
+        // And before what is done to all of a group: `Doing put all creatures on the bottom of their owners' libraries.`; see {@see GroupText::doneToAll()}.
+        $text = (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::DONE_TO_ALL.') (?=(?:[^."]+ (?:on|from) )?(?:all|each|enchanted|equipped) )/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
+
         return (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::OWN_DEEDS.') (?![^."]*: )(?=[^."]*\b(?:your hand|your graveyard|you control)\b)/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
     }
 
@@ -132,7 +135,7 @@ trait DoneByText
     {
         array_walk_recursive($read, function (mixed &$value): void {
             if (is_string($value) && stripos($value, 'doing ') !== false) {
-                $value = (string) preg_replace_callback('/\b([Dd])oing ('.self::DOING.'|'.self::OWN_DEEDS.')\b/', fn (array $m) => $m[1] === 'D' ? ucfirst($m[2]) : $m[2], $value);
+                $value = (string) preg_replace_callback('/\b([Dd])oing ('.self::DOING.'|'.self::OWN_DEEDS.'|'.self::DONE_TO_ALL.')\b/', fn (array $m) => $m[1] === 'D' ? ucfirst($m[2]) : $m[2], $value);
             }
         });
 

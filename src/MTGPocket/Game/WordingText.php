@@ -30,7 +30,7 @@ trait WordingText
     private const string SEVERAL = '(?:(?:any number of |up to )?(?:one or )?(?:two|three|four|five|X)|any number of|one or more)';
 
     /** What is said without `you`, elsewhere. */
-    private const string YOURS = 'mill|incubate|investigate|surveil|proliferate|discover';
+    private const string YOURS = 'mill|incubate|investigate|surveil|proliferate|discover|scry';
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
@@ -53,7 +53,7 @@ trait WordingText
         '/\bIf that permanent (?=(?:is|was) an? )/' => 'If it ',
         '/(?<=their hand\. You choose a card from it\. )That player shuffles that card into their library\./' => 'That player puts that card on the bottom of their library. That player shuffles.',
         // What was sacrificed, removed or chosen just before.
-        '/\b(sacrifices an? (?:[\w-]+ )?creature(?: of their choice)?\. You (?:gain life|draw cards) equal to )that creature\'s (power|toughness)\b/' => '$1the greatest $2 among creatures sacrificed this way',
+        '/\b(sacrifices an? (?:[\w-]+ )?creature(?: of their choice| with the greatest power among creatures they control)?\. You (?:gain life|draw cards) equal to )(?:that creature\'s|its) (power|toughness)\b/' => '$1the greatest $2 among creatures sacrificed this way',
         '/^(Remove all [^.\n"]*?counters from [^.\n"]+\. )Draw that many cards\./m' => '$1Draw a card for each counter removed this way.',
         '/^(Draw a card for each )(creature you control[^.\n"]*)\. Those creatures (gain) /m' => '$1$2. Each $2 $3s ',
         '/^(Search target [^.\n"]+ and exile it\. )(You gain life equal to )its (mana value\. )(Then that player shuffles\.)/m' => "$1$4 $2the exiled card's $3",
@@ -63,12 +63,37 @@ trait WordingText
         '/^(Each player may [^.\n"]+?)(?:\. E|, then e)ach player who does ([\w-]+?)s (?=\w+ cards)/m' => '$1. If they do, they $2 ',
         "/^(You have no maximum hand size) and (don't lose the game for having 0 or less life\\.)$/m" => "$1.\nYou $2",
         '/(?<= damage to )the (?:land|creature|permanent|artifact)(?=\'s controller\b)/' => 'that permanent',
+        // Whose power it is, of a spell that has none.
+        '/^((?!When)[^.\n"]*\btarget (?:[\w-]+ )+creature\b[^.\n"]*\. (?:It can\'t be regenerated\. )?You gain life equal to )its (?=(?:power|toughness|mana value)\.)/m' => '$1that creature\'s ',
+        '/^((?!When)[^.\n"]*\btarget (?:[\w-]+ )*creature\b[^.\n"]*\. (?:You d|D)raw cards equal to )its (?=(?:power|toughness|mana value)\.)/m' => '$1that creature\'s ',
+        '/^(Put [^.\n"]+ on target creature you control), then it (?=deals damage equal to its power to target )/m' => '$1. It ',
         // One comma ends what is asked.
         '/\b(If (?:it|that \w+)(?:\'s| is| was) an? [A-Z]\w+), (?=[A-Z]\w+, (?:[A-Z]\w+, )?or [A-Z]\w+, )/' => '$1 or ',
         '/\b(If (?:it|that \w+)(?:\'s| is| was) an? (?:[A-Z]\w+ or )?[A-Z]\w+), (?:or )?(?=[A-Z]\w+, (?:or [A-Z]\w+, )?(?!or ))/' => '$1 or ',
         '/\b(If (?:it|that \w+)(?:\'s| is| was) an? (?:[A-Z]\w+ or )+[A-Z]\w+), or (?=[A-Z]\w+, )/' => '$1 or ',
+        // One of each to the hand of its own owner.
+        '/^(Return|Put) ((?:up to one )?target [^.\n"]+?) and ((?:up to one )?target [^.\n"]+?) (to|on top of|on the bottom of) their owners\' (hand|librar)(?:s|ies)\.$/m' => "$1 $2 $4 its owner's $5@. $1 $3 $4 its owner's $5@.",
+        // All but some.
+        '/\b(all|each) ((?:other )?[\w-]+) except for (lands|tokens) and (lands|tokens)(?=[. ])/' => "$1 $2 that aren't $3 or $4",
+        '/\beach creature except for (token)s you control(?=\.)/' => 'each creature your opponents control and each non$1 creature you control',
+        '/\beach creature except for creatures you control with (\w+)(?=\.)/' => 'each creature your opponents control and each creature you control without $1',
+        // What is one of two, among what you control.
+        '/^((?:[A-Z][a-z]+ creatures|[A-Z][a-z]+s)) you control and ((?:other )?[A-Z][a-z]+s) you control (?=ha|ge)/m' => '$1 and $2 you control ',
+        // It enchants a creature, whatever else it could.
+        '/^Enchanted permanent (?=gets [+-])/m' => 'Enchanted creature ',
+        // What it says of itself as it attacks.
+        '/^(Whenever CARDNAME attacks, (?:(?:(?!\btarget )[^.\n"])+ if|switch) )its (?=power)/m' => "$1CARDNAME's ",
+        '/^(At the beginning of your upkeep, [^.\n"]+ on equipped creature if )it\'s (?=\w+\.$)/m' => '$1equipped creature is ',
+        '/\b(more cards) in your hand(?=\.$)/m' => '$1 in hand',
+        '/\beach opponent who doesn\'t control ([^.,\n"]+?) (loses|discards) ([^.,\n"]+)\.$/m' => "each opponent $2 $3 if they don't control $1.",
+        '/^((?:Draw|You draw) cards|Discard your hand, then draw cards)( equal to the number of cards in )target opponent\'s hand\.$/m' => "Choose target opponent. $1$2that player's hand.",
+        '/(?<=\btapped )(artifact), (creature), and (land)(?= you control\b)/' => '$1, tapped $2, and tapped $3',
+        '/^Sacrifice any number of lands, then add that much \{C\}\.$/m' => 'Sacrifice any number of lands. Add {C} for each land sacrificed this way.',
+        '/^Exile all cards from all hands and graveyards\.$/m' => 'Each player exiles all cards from their hand. Exile all cards from all graveyards.',
+        '/^Exile all cards from all hands\.$/m' => 'Each player exiles all cards from their hand.',
+        '/\b(Other|other) (snow) and ([A-Z][a-z]+) creatures\b/' => '$1 creatures that are $2 or $3',
         // Who does it is you, in any case.
-        '/(?<=, )you (?=(?:'.self::YOURS.')\b)/' => '',
+        '/(?<=, |and |then |Then )you (?=(?:'.self::YOURS.')\b)/' => '',
         '/^Shuffle your library, then (?=exile )/m' => 'Shuffle your library. ',
     ];
 
@@ -77,6 +102,7 @@ trait WordingText
     {
         $text = (string) preg_replace(array_keys(self::REWORDED), array_values(self::REWORDED), $text);
         // A choice of two has no third.
+        $text = str_replace(["hand@.", "librar@."], ['hand.', 'library.'], $text);
         $text = str_replace(["\n• Create .", ', Choose one —'], ['', ', choose one —'], $text);
 
         // `You mill two cards.` begins a sentence as `Mill two cards.`

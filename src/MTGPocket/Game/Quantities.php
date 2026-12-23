@@ -226,6 +226,10 @@ trait Quantities
     private function quantity(string $count, GameObject $source, int $controller, ?int $incarnation = null, ?string $target = null, ?string $one = null): int
     {
         $of = fn (string $part): int => $this->quantity($part, $source, $controller, $incarnation, $target, $one);
+        // `for each opponent who lost life this turn`: a condition, whatever it says.
+        if (str_starts_with($count, 'met ') && ! str_contains($count, ' + ')) {
+            return (int) $this->conditionMet(substr($count, 4), $source, $controller);
+        }
         if (preg_match('/^(\d+) - (.+)$/', $count, $m)) {
             return (int) $m[1] - $of($m[2]);
         }
@@ -331,6 +335,7 @@ trait Quantities
                 ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
                 array_merge([], ...array_map(fn (GameObject $o) => $o->definition()->isLand() ? $o->definition()->subtypes : [], array_values($this->permanents($controller))))
             )),
+            'full_graves' => count(array_filter($this->players, fn (GamePlayer $one) => count($one->graveyard) >= (int) $rest)),
             'party' => $this->partySize($controller),
             'life' => $player->life,
             'starting_life' => $this->startingLife,
