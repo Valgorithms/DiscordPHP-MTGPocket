@@ -42,10 +42,10 @@ trait DoneByText
     private const string OWN_DEEDS = 'sacrifice|exile|return|put|tap|untap|choose|discard|reveal';
 
     /** What is said of one player and is not just the verb with an `s`. */
-    private const array SAID_TO_YOU = ['searches' => 'search', 'scries' => 'scry', 'amasses' => 'amass', 'does' => 'do', 'has' => 'have', 'discusses' => 'discuss'];
+    private const array SAID_TO_YOU = ['copies' => 'copy', 'searches' => 'search', 'scries' => 'scry', 'amasses' => 'amass', 'does' => 'do', 'has' => 'have', 'discusses' => 'discuss'];
 
     /** The verbs of what a player can do. */
-    private const string DOES_WHAT = 'searches|scries|amasses|(?:exile|return|put|draw|discard|mill|lose|gain|create|sacrifice|reveal|shuffle|choose|add|get|surveil|look|untap|tap|destroy|turn|investigate|discover|manifest|flip|roll|proliferate|venture|skip|pay|cast|play|connive|cloak|incubate|seek|take|attach|goad|regenerate)s';
+    private const string DOES_WHAT = 'copies|searches|scries|amasses|(?:exile|return|put|draw|discard|mill|lose|gain|create|sacrifice|reveal|shuffle|choose|add|get|surveil|look|untap|tap|destroy|turn|investigate|discover|manifest|flip|roll|proliferate|venture|skip|pay|cast|play|connive|cloak|incubate|seek|take|attach|goad|regenerate)s';
 
     /**
      * @param string $text One or more sentences about the same player.

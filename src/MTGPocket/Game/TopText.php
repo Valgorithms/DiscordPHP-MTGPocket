@@ -237,11 +237,18 @@ trait TopText
         if (count($aimed) > 1 || $aimed !== [] && (isset($top['target']) || isset($top['sameTarget']))) {
             return null;
         }
+        // `Each player reveals the top card of their library. For each creature card revealed this way, …`: once, when all of them have.
+        $after = [];
+        while (in_array($top['who'] ?? $top['whose'] ?? null, ['player', 'opponent'], true) && ($does = end($acts)['do'] ?? []) !== []
+            && count(array_filter($does, fn (array $effect) => ! isset($effect['target']) && preg_match('/\\bdid (?:revealed|milled|exiled) /', ($effect['did'] ?? '').' '.($effect['ifCondition'] ?? '')))) === count($does)) {
+            array_pop($acts);
+            $after = [...$does, ...$after];
+        }
         $top += ($aimed === [] ? [] : ['target' => $aimed[0]]) + ['acts' => $acts];
         // To look costs nothing, so only what can't be declined later is asked for before.
         $asks = $may && ($top['how'] !== 'look' || array_filter($acts, fn (array $act) => ! ($act['may'] ?? false) && ($act['when'] ?? null) !== 'took') !== []);
 
-        return $asks ? [['type' => 'optional_cost', 'text' => 'You may '.lcfirst(str_replace(['THATONE', 'THAT'], 'that creature', explode('. ', substr($text, 8))[0])), 'mana' => '', 'items' => [], 'then' => [$top]] + array_intersect_key($top, ['target' => true])] : [$top];
+        return $asks ? [['type' => 'optional_cost', 'text' => 'You may '.lcfirst(str_replace(['THATONE', 'THAT'], 'that creature', explode('. ', substr($text, 8))[0])), 'mana' => '', 'items' => [], 'then' => [$top, ...$after]] + array_intersect_key($top, ['target' => true])] : [$top, ...$after];
     }
 
     /**

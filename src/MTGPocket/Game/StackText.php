@@ -43,7 +43,7 @@ namespace MTGPocket\Game;
 trait StackText
 {
     /** Events that are about a spell or ability on the stack; see {@see OnStack::$causing}. */
-    private const string ABOUT_STACK = '/^(?:one:(?:cast|activated|targeted)|did:targeted|cast_\w+|(?:first|second|third)_spell\w*|(?:you|opponent|any)_cast\w*|opponent_(?:first|second)_spell|you_activate\w*|heroic\w*|\w*targeted\w*)$/';
+    private const string ABOUT_STACK = '/^(?:one:(?:cast|copied|activated|targeted)|did:targeted|cast_\w+|(?:first|second|third)_spell\w*|(?:you|opponent|any)_cast\w*|you_copy_kind|opponent_(?:first|second)_spell|you_activate\w*|heroic\w*|\w*targeted\w*)$/';
 
     /** The spell or ability an event is about, as an effect names it once it is known that there is one. */
     private const string THAT = 'that spell or ability';
@@ -333,6 +333,10 @@ trait StackText
 
             return ['type' => 'copy_spell'] + $about + $times + ($except === [] ? [] : ['except' => $except]) + ($m['by'] === '' ? [] : ['by' => ['that player' => 'caster', 'each other player' => 'others'][strtolower($m['by'])]]);
         }
+        // `You may copy CARDNAME and may choose a new target for the copy.`: the spell that says so, as it resolves.
+        if (preg_match('/^copy CARDNAME( with new targets)?$/i', $sentence, $m)) {
+            return ['type' => 'copy_spell', 'own' => true] + (isset($m[1]) ? ['new' => true] : []);
+        }
         // `The controller of target instant or sorcery spell copies it.`
         if (preg_match('/^the controller of target ([^,.]+? spell) copies it$/i', $sentence, $m) && ($kind = self::onStack($m[1])) !== null) {
             return ['type' => 'copy_spell', 'target' => $kind, 'by' => 'caster'];
@@ -394,16 +398,27 @@ trait StackText
         while (in_array($copy['type'], ['optional_cost', 'reflexive'], true) && ($copy['then'] ?? []) !== []) {
             $copy = &$copy['then'][array_key_last($copy['then'])];
         }
+        // `Copy target instant or sorcery spell, then return it to its owner's hand.`
+        if ($copy['type'] === 'copy_spell' && isset($copy['target']) && preg_match("/^Return that spell to its owner's hand$/", $sentence)) {
+            $effects[] = ['type' => 'bounce', 'sameTarget' => true];
+
+            return true;
+        }
         if ($copy['type'] !== 'copy_spell') {
             return false;
         }
-        if (preg_match('/^(?:If you do, )?(?:You|That player|Each of those players) may choose new targets for (?:the copy|the copies|that copy|those copies|their copy|the copy they control)$/', $sentence)) {
+        if (preg_match('/^(?:If you do, )?(?:[Yy]ou|They|That player|Each of those players) may choose new targets for (?:the copy|the copies|that copy|those copies|their copy|the copy they control)$/', $sentence)) {
             foreach ($effects as $i => $effect) {
                 if ($effect['type'] === 'copy_spell') {
                     $effects[$i]['new'] = true;
                 }
             }
             $copy['new'] = true;
+
+            return true;
+        }
+        if (preg_match("/^(?:If (?:it's|the copy is) a permanent spell, (?:the copy|it)|The copy) (gains|has) (.+)$/", $sentence, $m) && ($except = self::copyExceptions("it has {$m[2]}")) !== null) {
+            $copy['except'] = ($copy['except'] ?? []) + $except;
 
             return true;
         }
@@ -417,11 +432,6 @@ trait StackText
             return true;
         }
         if (($copy['each'] ?? null) !== null && preg_match('/^Each copy targets a different one of (?:those|them)\b[^.]*$/', $sentence)) {
-            return true;
-        }
-        if (preg_match("/^(?:If (?:it's|the copy is) a permanent spell, (?:the copy|it)|The copy) (gains|has) (.+)$/", $sentence, $m) && ($except = self::copyExceptions("it has {$m[2]}")) !== null) {
-            $copy['except'] = ($copy['except'] ?? []) + $except;
-
             return true;
         }
         // `If CARDNAME was cast from a graveyard, copy that spell twice instead.`

@@ -52,6 +52,12 @@ final class StackTextTest extends GameTestCase
         $this->game->activate($seat, $id, $index, self::aims($targets));
     }
 
+    /** The first way a player can cast a card there is. */
+    private function how(int $id): string
+    {
+        return array_values(array_filter($this->game->plays(0), fn (array $play) => $play['id'] === $id))[0]['how'];
+    }
+
     /** @return string[] */
     private static function aims(array $targets): array
     {
@@ -507,5 +513,133 @@ Overload {0}", [], GameObject::HAND);
         $this->chooses(1, 'p:0');
         $this->resolves();
         $this->assertSame([17, 14], [$this->life(0), $this->life(1)]);
+    }
+
+    public function testASpellIsCopiedAndReturned(): void
+    {
+        $bolt = $this->casts(self::BOLT, ['p:0'], 1);
+        $this->casts('Copy target instant or sorcery spell, then return it to its owner\'s hand. You may choose new targets for the copy.', [$this->spell($bolt)]);
+        $this->next();
+        $this->chooses(0, 'p:1');
+        $this->resolves();
+        $this->assertSame(['hand', 20, 17], [$this->zone($bolt), $this->life(0), $this->life(1)]);
+    }
+
+    public function testASpellCopiesItselfOnlyFromTheGraveyard(): void
+    {
+        $text = "Return target permanent card with mana value 3 or less from your graveyard to the battlefield. If this spell was cast from a graveyard, you may copy this spell and may choose a new target for the copy.\nFlashback {0}";
+        $cards = [$this->made(0, 'Creature — Bear', zone: GameObject::GRAVEYARD), $this->made(0, 'Artifact', zone: GameObject::GRAVEYARD), $this->made(0, 'Artifact', zone: GameObject::GRAVEYARD)];
+        $spell = $this->casts($text, [$cards[0]], type: 'Sorcery');
+        $this->resolves();
+        $this->assertSame(['battlefield', null], [$this->zone($cards[0]), $this->game->choiceAwaiting()]);
+        $this->game->cast(0, $spell, 0, ["o:{$cards[1]}"], 'fb');
+        $this->next();
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
+        $this->chooses(0, $cards[2]);
+        $this->resolves();
+        $this->assertSame(['battlefield', 'battlefield', 'exile'], [$this->zone($cards[1]), $this->zone($cards[2]), $this->zone($spell)]);
+    }
+
+    /** @dataProvider whatIsControlled */
+    public function testACopyForEachConditionThatHolds(array $types, int $tokens): void
+    {
+        foreach ($types as $type) {
+            $this->made(0, $type);
+        }
+        $this->casts("When you cast this spell from your hand, copy it if you control an artifact, then copy it if you control an enchantment. You may choose new targets for the copies.\nReturn target nonland permanent to its owner's hand. You create a 2/2 white Knight creature token with vigilance.", [$this->made(1, 'Creature — Bear')]);
+        $this->resolves();
+        $this->assertCount($tokens, array_filter($this->game->permanents(0), fn (GameObject $o) => $o->definition()->isToken()));
+    }
+
+    public static function whatIsControlled(): array
+    {
+        // Copies without a legal target do nothing: only the first to resolve finds the creature.
+        return ['nothing' => [[], 1], 'an artifact' => [['Artifact'], 1], 'both' => [['Artifact', 'Enchantment'], 1]];
+    }
+
+    public function testManaThatCopiesWhatItIsSpentOn(): void
+    {
+        $goggles = $this->made(0, 'Artifact', '{T}: Add {R}. When that mana is spent to cast a red instant or sorcery spell, copy that spell and you may choose new targets for the copy.');
+        $this->casts(self::BOLT, ['p:1'], more: ['manaCost' => '{R}', 'colors' => ['R']]);
+        $this->assertCount(2, $this->game->stack, 'The spell, and what the mana does.');
+        $this->next();
+        $this->chooses(0, 'p:1');
+        $this->resolves();
+        $this->assertSame(14, $this->life(1));
+        $this->game->objects[$goggles]->tapped = false;
+        $this->casts(self::BOLT, ['p:1'], more: ['manaCost' => '{1}', 'colors' => []]);
+        $this->assertCount(1, $this->game->stack, 'It is not red.');
+    }
+
+    public function testCastingAndCopying(): void
+    {
+        $this->made(1, 'Creature — Human', 'Whenever an opponent casts or copies an instant or sorcery spell, they lose 1 life.');
+        $mine = $this->made(0, 'Creature — Human', 'Whenever you copy an instant spell, put a +1/+1 counter on CARDNAME.');
+        $bolt = $this->casts(self::BOLT, ['p:1']);
+        $this->casts('Copy target instant or sorcery spell.', [$this->spell($bolt)]);
+        $this->casts('Copy target instant or sorcery spell.', [$this->spell($bolt)]);
+        $this->resolves();
+        $this->assertSame([15, 11, 4], [$this->life(0), $this->life(1), $this->game->power($this->game->objects[$mine])], 'Three spells were cast and two copied.');
+    }
+
+    public function testACopyFromTheGraveyard(): void
+    {
+        $blast = $this->made(0, 'Instant', "CARDNAME deals 2 damage to any target.\n{0}, Exile CARDNAME from your graveyard: Copy target instant or sorcery spell you control. You may choose new targets for the copy.", zone: GameObject::GRAVEYARD);
+        $theirs = $this->casts(self::BOLT, ['p:0'], 1);
+        $this->game->priority = 0;
+        $this->refuses(fn () => $this->uses($blast, [$this->spell($theirs)]));
+        $mine = $this->casts(self::BOLT, ['p:1']);
+        $this->uses($blast, [$this->spell($mine)]);
+        $this->assertSame('exile', $this->zone($blast));
+        $this->resolves();
+        $this->assertSame([17, 14], [$this->life(0), $this->life(1)]);
+    }
+
+    public function testTheNextSpellIsCopiedTwiceOrOnce(): void
+    {
+        $this->lands(0, 'Forest', 2);
+        $this->casts('When you next cast an instant or sorcery spell this turn, copy that spell X times. You may choose new targets for the copies.', more: ['manaCost' => '{X}'], x: 2);
+        $this->resolves();
+        $this->casts(self::BOLT, ['p:1']);
+        $this->resolves();
+        $this->assertSame(11, $this->life(1));
+        $this->casts(self::BOLT, ['p:1']);
+        $this->resolves();
+        $this->assertSame(8, $this->life(1), 'Only the next one.');
+    }
+
+    public function testAnImprintedSpellIsCopiedAndCast(): void
+    {
+        $bolt = $this->made(0, 'Instant', self::BOLT, ['manaCost' => '{1}'], GameObject::HAND);
+        $arcanist = $this->casts("When CARDNAME enters, you may exile an instant card from your hand.\n{X}, {T}: Copy the exiled card. You may cast the copy without paying its mana cost. X is the mana value of the exiled card.", type: 'Artifact');
+        $this->resolves();
+        $this->game->chooseOptional(0, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
+        $this->assertSame('exile', $this->zone($bolt));
+        $this->lands(0, 'Forest', 2);
+        $this->refuses(fn () => $this->game->activate(0, $arcanist, 0, [], 0));
+        $this->game->activate(0, $arcanist, 0, [], 1);
+        $this->next();
+        $this->assertSame('exile', $this->zone($bolt));
+        $copy = array_key_last($this->game->objects);
+        $this->game->cast(0, $copy, 0, ['p:1'], $this->how($copy));
+        $this->resolves();
+        $this->assertSame([17, 'exile'], [$this->life(1), $this->zone($bolt)]);
+    }
+
+    public function testARevealedCardIsCastForOneMana(): void
+    {
+        $this->made(0, 'Creature — Human', "Whenever you cast or copy an instant or sorcery spell, reveal the top card of your library. If it's a nonland card, you may cast it by paying {1} rather than paying its mana cost. If it's a land card, put it onto the battlefield.");
+        $forest = $this->made(0, 'Basic Land — Forest', zone: GameObject::LIBRARY);
+        $giant = $this->made(0, 'Creature — Giant', '', ['manaCost' => '{7}'], GameObject::LIBRARY);
+        $this->lands(0, 'Forest', 1);
+        $this->casts('You gain 1 life.');
+        $this->next();
+        $this->game->cast(0, $giant, 0, [], $this->how($giant));
+        $this->assertSame([], array_filter($this->game->permanents(0), fn (GameObject $o) => $o->definition()->isLand() && ! $o->tapped));
+        $this->resolves();
+        $this->assertSame(['battlefield', 'library'], [$this->zone($giant), $this->zone($forest)]);
+        $this->casts('You gain 1 life.');
+        $this->resolves();
+        $this->assertSame(['battlefield', 22], [$this->zone($forest), $this->life(0)]);
     }
 }

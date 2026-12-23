@@ -92,7 +92,7 @@ trait HappeningText
         ['becomes untapped', 'one:untapped'],
         ['is tapped for mana', 'one:produced'],
         ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls)?', 'one:targeted'],
-        ['has an ability activated', 'one:activated'],
+        ['has an ability activated(?: that isn\'t a mana ability)?', 'one:activated'],
         ['is turned face up', 'one:shown'],
         ['transforms', 'one:turned'],
         ['transforms into (?:CARDNAME|an? (?<kind>.+))', 'one:turned'],
@@ -122,6 +122,8 @@ trait HappeningText
         ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
+        ['copy a (?:(?<kind>.+) )?spell', 'one:copied'],
+        ['copy an (?<kind>.+) spell', 'one:copied'],
         ['tap CARDNAME for mana', 'one:produced', ['is' => 'self']],
         ['tap (?<object>.+) for mana', 'one:produced'],
         ['draw a card', 'did:drew'],
@@ -244,7 +246,7 @@ trait HappeningText
             return false;
         }
         // `Whenever a player casts an instant or sorcery spell, that player copies it.`: who copies it is part of that; see StackText.
-        if (in_array($event, ['one:cast', 'one:activated'], true) && preg_match('/^(?:that player|each other player) copies (?:it|that spell|that ability)\b/', $does)) {
+        if (in_array($event, ['one:cast', 'one:copied', 'one:activated'], true) && preg_match('/^(?:that player|each other player) copies (?:it|that spell|that ability)\b/', $does)) {
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
         // `each other player`, `each other creature`: other than one this does not say.
@@ -386,7 +388,7 @@ trait HappeningText
         }
         if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
             $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
-            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', '$1'], $m[3]);
+            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^copies\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', 'copy', '$1'], $m[3]);
 
             return self::doing($does, $by);
         }

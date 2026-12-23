@@ -66,7 +66,11 @@ trait ThoseText
         if ($did === null || ! preg_match('/\b(?:[Tt]hose|[Tt]hey|them|[Ii]t|[Tt]hat (?:creature|token|permanent))\b/', $sentence) || str_contains($sentence, 'CARDNAME')) {
             return null;
         }
-        $sentence = ucfirst((string) preg_replace('/^Then /', '', $sentence));
+        // `For each of them, create a token that's a copy of that creature.`
+        $sentence = ucfirst((string) preg_replace(['/^Then /', '/^For each of (?:them|those \w+), (?=create .*? (?:a copy|copies) of (?:it|that \w+)\b)/i'], '', $sentence, -1, $each));
+        if (($copied = str_contains($sentence, ' cop') ? self::copiedToken((string) preg_replace('/ (?:a copy|copies) of \K'.self::COPY_OF_IT.'(?=,|$)/', 'CARDNAME', $sentence)) : null) !== null && $each > 0) {
+            return [['type' => 'each_done', 'did' => $did, 'effects' => [['sameTarget' => true] + array_diff_key($copied, ['self' => true])]]];
+        }
         // `… and they gain vigilance until end of turn`: said of them, too.
         $said = [];
         foreach (preg_split('/ and (?=(?:they|those creatures) )/', $sentence) as $part) {

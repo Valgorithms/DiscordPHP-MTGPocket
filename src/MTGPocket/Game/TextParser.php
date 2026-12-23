@@ -999,7 +999,7 @@ final class TextParser
                 || ($card->isPlaneswalker() && self::loyalty($line, $result))
                 || (in_array('Saga', $card->subtypes, true) && self::chapter($line, $result))
                 || ((! $spell || preg_match('/^(?:[A-Z][\w ]* — )?When you cast CARDNAME\b/u', $line)) && self::triggered($line, $result))
-                || ((! $spell || str_contains($line, 'Discard CARDNAME:') || preg_match('/^(?:Reinforce |Forecast — )/u', $line)) && self::activated($line, $result))) {
+                || ((! $spell || str_contains($line, 'Discard CARDNAME:') || preg_match('/^[^".]*Exile CARDNAME from your graveyard: /', $line) || preg_match('/^(?:Reinforce |Forecast — )/u', $line)) && self::activated($line, $result))) {
                 continue;
             }
 
@@ -1345,7 +1345,9 @@ final class TextParser
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
         // `Radiance — Choose a color. Target creature …`: a choice that begins the whole of it.
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
-        $text = self::handedOver($text);
+        // `If that spell has mana value 5 or greater, …`
+        $text = (string) preg_replace('/\b(if that (?:spell|card|creature|permanent)) has mana value (\d+) or (greater|less)\b/i', "$1's mana value is $2 or $3", (string) $text);
+        $text = self::copiedInWords(self::handedOver($text));
         $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
         $text = str_replace(' you do not control', " you don't control", $text);
@@ -2269,6 +2271,11 @@ final class TextParser
             return true;
         }
         // Clone: what it enters as is chosen as it enters; see CopyText.
+        if (($as = self::othersEnterAs($line)) !== null) {
+            $result['keywords'][] = $as;
+
+            return true;
+        }
         if (($as = self::entersAsCopy($line)) !== null) {
             $result['entersAs'] = $as;
 
@@ -3201,7 +3208,9 @@ final class TextParser
     private static function chapter(string $line, array &$result): bool
     {
         $numerals = ['I' => 1, 'II' => 2, 'III' => 3, 'IV' => 4, 'V' => 5, 'VI' => 6];
-        if (! preg_match('/^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — (.+)$/u', $line, $match) || ($effects = self::effects($match[2])) === null) {
+        if (! preg_match('/^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — (.+)$/u', $line, $match)
+            // `I — Judgment Bolt — CARDNAME deals damage …`: a name for it says nothing.
+            || ($effects = self::effects($match[2]) ?? self::effects((string) preg_replace("/^(?!Choose |.*choice — )[A-Z][\\p{L}' -]+ — /u", '', $match[2]))) === null) {
             return false;
         }
         $chapters = array_map(fn (string $numeral) => $numerals[$numeral], explode(', ', $match[1]));
@@ -3448,11 +3457,14 @@ final class TextParser
         }
         // `X can't be 0.`: Game::abilityXs() never offers it.
         $text = $xCost ? (string) preg_replace('/ X can\'t be 0\.$/', '', $text) : $text;
+        // `X is the mana value of that card.`: there is only one X to choose.
+        $fixedX = $xCost && preg_match('/^(.+\.) X is (the mana value of (?:that|the exiled) card)\.$/', $text, $m) ? self::quantity(str_replace('that card', 'the exiled card', $m[2])) : null;
+        $text = $fixedX === null ? $text : $m[1];
         $effects = self::effects($text);
         // An X that nothing says is no number, and one that is paid does something.
         if ($effects === null || self::aimless($effects) || preg_match($xCost ? '/"distinctTargets":"X","targets"/' : '/"distinctTargets":"X"|"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects))
             || ! $xCost && in_array('X', array_column($effects, 'amount'), true)
-            || $xCost && ! self::saysX($effects) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
+            || $xCost && $fixedX === null && ! self::saysX($effects) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
             || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;
@@ -3464,7 +3476,7 @@ final class TextParser
         if ($who !== null && (Game::isManaAbility(['effects' => $effects, 'cost' => $cost]) || array_diff(array_keys($cost), ['mana', 'items', 'life', 'discard', 'fodder', 'fodderCount']) !== [] || array_filter($cost['items'] ?? [], fn (array $item) => isset($item['self'])) !== [])) {
             return false;
         }
-        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($together ? ['together' => -2 - (crc32($match[1]) % 1000000000)] : []) + ($who !== null ? ['who' => $who] : []) + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? in_array(GameObject::HAND, array_column($cost['items'] ?? [], 'self'), true)) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) || in_array(GameObject::GRAVEYARD, array_column($cost['items'] ?? [], 'self'), true) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
+        $result['activated'][] = ['text' => $line, 'cost' => $cost, 'effects' => $effects, 'sorcery' => $sorcery || $powerUp, 'once' => $once] + ($fixedX === null ? [] : ['xIs' => $fixedX]) + ($together ? ['together' => -2 - (crc32($match[1]) % 1000000000)] : []) + ($who !== null ? ['who' => $who] : []) + ($boast ? ['boast' => true] : []) + ($powerUp ? ['power-up' => true] : []) + ($less !== null ? ['less' => $less] : []) + ($ever ? ['ever' => true] : []) + ($exhaust ? ['exhaust' => true] : []) + (($cost['discardSelf'] ?? $cost['fromHand'] ?? in_array(GameObject::HAND, array_column($cost['items'] ?? [], 'self'), true)) ? ['hand' => true] : []) + (($cost['exileSelf'] ?? false) && ! isset($cost['fromHand']) || in_array(GameObject::GRAVEYARD, array_column($cost['items'] ?? [], 'self'), true) ? ['graveyard' => true] : []) + ($only !== null ? ['if' => $only] : []) + ($perTurn !== null ? ['perTurn' => $perTurn] : []);
 
         return true;
     }
@@ -4751,9 +4763,12 @@ final class TextParser
 
             return true;
         }
+        if ((isset($effects[$last]['target']) || isset($effects[$last]['sameTarget'])) && preg_match('/ (?:a copy|copies) of /', $sentence) && self::aimedCopies($sentence, $effects)) {
+            return true;
+        }
         // `Exile target creature card from a graveyard. CARDNAME becomes a copy of that card.`, `… Create a token that's a copy of it.`
         if (isset($effects[$last]['target']) && self::isObjectTarget($effects[$last]['target'])
-            && preg_match('/^(?:If you exiled a card this way, )?(.+ (?:a copy|copies) of )(?:it|that (?:card|creature|permanent|artifact|enchantment|land)|the exiled card)(?=,|$| until end of turn)(.*)$/', $sentence, $m)
+            && preg_match('/^(?:If you exiled a card this way, )?(.+ (?:a copy|copies) of )(?:it|that (?:card|creature|permanent|artifact|enchantment|land)|the exiled card)(?=,|$| until | for as long as )(.*)$/', $sentence, $m)
             && ($copy = self::copiedToken("{$m[1]}THATONE{$m[2]}") ?? self::becomesCopy("{$m[1]}THATONE{$m[2]}")) !== null) {
             $effects[] = ['sameTarget' => true] + array_diff_key($copy, ['entering' => true]);
 

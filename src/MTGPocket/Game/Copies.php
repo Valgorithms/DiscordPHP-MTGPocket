@@ -62,13 +62,41 @@ trait Copies
     private function copied(array $effect, Effects\EffectContext $fx): ?GameObject
     {
         return match (true) {
-            isset($effect['thatObject']) => $this->objects[$effect['thatObject']] ?? null,
+            // `that creature becomes a copy of CARDNAME`: another than what the effect is about.
+            ($effect['from'] ?? '') === 'self' => $fx->source,
+            ($effect['from'] ?? '') === 'with' => $this->targetObject((string) $effect['with']),
+            in_array($effect['from'] ?? '', ['target', 'among'], true) => $this->targetObject((string) $fx->target),
+            isset($effect['thatObject']) && ! isset($effect['from']) => $this->objects[$effect['thatObject']] ?? null,
             (bool) ($effect['self'] ?? false) => $fx->source,
             isset($effect['exiled']) => $this->exiledCards($effect['exiled'], $fx->source, $fx->controller, $fx->sourceIncarnation)[0] ?? null,
             // The card an earlier instruction moved is a new object by now.
             ($effect['sameTarget'] ?? false) && $fx->target !== null && str_starts_with($fx->target, 'o:') => $this->objects[(int) explode(':', $fx->target)[1]] ?? null,
             default => $fx->affected,
         };
+    }
+
+    /**
+     * The one an effect copies, once its player has chosen among the cards
+     * it may be: `a copy of a creature card exiled with CARDNAME`.
+     *
+     * @param array                 $effect
+     * @param Effects\EffectContext $fx
+     *
+     * @return GameObject[] None while that waits for its player.
+     */
+    private function oneCopied(array $effect, Effects\EffectContext $fx): array
+    {
+        $of = $effect['exiled'] ?? null;
+        if ($of !== null && ! str_starts_with($of, 'one ')) {
+            $cards = array_values($this->exiledCards($of, $fx->source, $fx->controller, $fx->sourceIncarnation));
+            if (count($cards) > 1) {
+                $this->askForOne($fx->controller, $fx->source, 'one', array_map(fn (GameObject $o) => $o->id, $cards), false, ['picked' => true] + array_diff_key($effect, ['exiled' => true]));
+            }
+
+            return count($cards) === 1 ? $cards : [];
+        }
+
+        return array_values(array_filter([isset($effect['picked']) ? $this->objects[(int) (explode(':', (string) $fx->target)[1] ?? -1)] ?? null : $this->copied($effect, $fx)]));
     }
 
     /**
@@ -90,6 +118,34 @@ trait Copies
 
         return array_values(array_filter($cards, fn (int $id) => $id !== $object->id && ($as['graveyard']
             ? $this->objectFits($this->objects[$id], $as['of'], null, $object) : $this->selects($this->objects[$id], Selector::described($as['of']), $controller, $object))));
+    }
+
+    /**
+     * What a permanent enters as a copy of because something else says so:
+     * `Creatures you control enter as a copy of CARDNAME.`
+     *
+     * @param CardDefinition $card       What would enter.
+     * @param int            $controller
+     *
+     * @return GameObject|null
+     */
+    private function mustEnterAs(CardDefinition $card, int $controller): ?GameObject
+    {
+        foreach ($this->permanents($controller) as $object) {
+            foreach ($object->definition()->keywords as $keyword) {
+                if (! str_starts_with($keyword, TextParser::ENTER_AS)) {
+                    continue;
+                }
+                [$whom, $kind] = explode(' ', substr($keyword, strlen(TextParser::ENTER_AS)), 2);
+                $of = $whom === 'self' ? $object : $this->objects[$object->attachedTo ?? -1] ?? null;
+                // As it would be on the battlefield (rule 614.12).
+                if ($of !== null && Selector::fits(Selector::described($kind), fn (string $term) => Selector::cardTerm($card, $term))) {
+                    return $of;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -184,6 +240,21 @@ trait Copies
             if (($counters = $as['except']['counters'] ?? 0) !== 0) {
                 $entry['entryState']['counters']['+1/+1'] = ($entry['entryState']['counters']['+1/+1'] ?? 0) + ($counters === 'X' ? $entry['x'] : $counters);
             }
+            $is = CardDefinition::of($entry['entryState']['copy']);
+            foreach ($as['except']['with'] ?? [] as [$n, $kind, $if]) {
+                if ($if === 'yours' ? $this->objects[$card]->controller === $entry['controller'] : in_array($if, $is->types, true)) {
+                    $entry['entryState']['counters'][$kind] = ($entry['entryState']['counters'][$kind] ?? 0) + $n;
+                }
+            }
+            if ($as['ends'] ?? false) {
+                $entry['entryState']['copyEnds'] = true;
+            }
+            if ($as['exiles'] ?? false) {
+                // `When you do, exile that card.`
+                $this->pendingTriggers[] = ['source' => $object->id, 'incarnation' => $object->incarnation, 'controller' => $entry['controller'],
+                    'effects' => [['type' => 'exile', 'thatObject' => $card, 'thatCard' => $this->objects[$card]->incarnation]], 'kinds' => [],
+                    'label' => "{$object->name()}'s ability", 'text' => "When you do, exile {$this->objects[$card]->name()}."];
+            }
             $this->log("{$this->players[$entry['controller']]->name} has {$object->name()} enter as a copy of {$this->objects[$card]->name()}.");
         }
     }
@@ -230,12 +301,16 @@ trait Copies
             return $card;
         }
         $is = CardDefinition::of($card);
-        $types = array_values(array_unique([...$except['types'] ?? [], ...$is->types]));
+        $types = array_values(array_unique([...$except['types'] ?? [], ...$except['onlyTypes'] ?? $is->types]));
         $supertypes = array_values(array_filter($is->supertypes, fn (string $type) => $type !== 'Legendary' || ($except['legendary'] ?? true)));
         if (($except['legendary'] ?? false) && ! in_array('Legendary', $supertypes, true)) {
             array_unshift($supertypes, 'Legendary');
         }
         $subtypes = array_values(array_unique([...$except['onlySubtypes'] ?? $is->subtypes, ...$except['subtypes'] ?? []]));
+        // `its power and toughness are equal to CARDNAME's power and toughness`
+        foreach (['power', 'toughness'] as $stat) {
+            $except[$stat] = ($except[$stat] ?? null) === 'CARDNAME' ? (string) ($source->card[$stat] ?? '0') : $except[$stat] ?? null;
+        }
         $power = array_filter(array_intersect_key($except, ['power' => 1, 'toughness' => 1]), fn (?string $stat) => $stat !== null);
         // What defines its power, toughness or color is not copied when that is given (rule 707.9d).
         $lines = array_filter(explode("\n", $is->text), fn (string $line) => $line !== '' && ! ($power !== [] && preg_match("/\\b(?:power|toughness)\\b.* (?:is|are each) equal to /", $line)));
@@ -246,6 +321,6 @@ trait Copies
             'supertypes' => $supertypes, 'types' => $types, 'subtypes' => $subtypes,
             'colors' => array_values(array_unique([...$except['colors'] ?? $is->colors, ...$except['addColors'] ?? []])),
             'text' => implode("\n", [...$lines, ...isset($except['text']) ? [$except['text']] : []]),
-        ], $power);
+        ], $power, isset($except['loyalty']) ? ['loyalty' => $except['loyalty']] : []);
     }
 }

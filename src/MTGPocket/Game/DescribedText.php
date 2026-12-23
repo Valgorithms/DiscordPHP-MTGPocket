@@ -465,6 +465,10 @@ trait DescribedText
             // `return a green creature you control to its owner's hand` picks a permanent; the other filters are for cards.
             return ($in['type'] ?? '') === 'return_own' ? self::inSelector($value, $name, $selector, $live) : (preg_match(self::MOVING, $selector) || str_contains($selector, 'did:') ? null : self::inSelector($value, $name, $selector, $live));
         }
+        // `For each Zza you control, create a token that's a copy of it.`; see CopyText.
+        if (in_array($key, ['of', 'who'], true) && in_array($in['type'] ?? '', ['copy_token', 'become_copy'], true)) {
+            return preg_match("/^\\{([^{}]*(?<![a-z:])){$name}((?:&[^{}]*)?)\\}$/", $value, $m) ? "{{$m[1]}{$selector}{$m[2]}}" : null;
+        }
         // `Each other Zza gets +1/+1 until end of turn.`
         if ($key === 'all' && preg_match("/^((?:other )?\\{)(sub:{$name}\\|changeling(?:&(?:you|opp))?)(\\})$/", $value, $m)) {
             return $m[1].self::inSelector($m[2], $name, $selector, $live).$m[3];

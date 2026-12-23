@@ -110,7 +110,9 @@ trait ChosenX
         $found = $aimed = [];
         // `Remove all counters`: as many as there are.
         $most = array_column($ability['cost']['items'] ?? [], 'every') === [] ? self::MOST_X : max(self::MOST_X, array_sum($object->counters));
-        for ($x = self::leastX($ability); $x <= $most && ($first === null || count($found) < $first); $x++) {
+        // `X is the mana value of that card.`
+        $only = $this->onlyX($seat, $id, $index);
+        for ($x = $only ?? self::leastX($ability); $x <= ($only ?? $most) && ($first === null || count($found) < $first); $x++) {
             $with = self::abilityWithX($ability, $x);
             if (! $this->canPayApartFromMana($seat, $object, $with['cost']) || $this->abilityPayment($seat, $object, $with) === null) {
                 if ($gaps) {
@@ -124,6 +126,14 @@ trait ChosenX
         }
 
         return $found;
+    }
+
+    /** The X an ability says that it has, if it does. */
+    private function onlyX(int $seat, int $id, int $index): ?int
+    {
+        $says = $this->objects[$id]->definition()->activated[$index]['xIs'] ?? null;
+
+        return $says === null ? null : max(0, $this->quantity($says, $this->objects[$id], $seat));
     }
 
     /**
