@@ -167,6 +167,9 @@ trait ThoseText
 
             return ($found['type'] ?? null) !== 'tuck' ? null : [['sameTarget' => true] + array_diff_key($found, ['target' => true])];
         }
+        $asked = $sentence;
+        // `You may have it gain reach until end of turn`: it gains it, or not.
+        $sentence = (string) preg_replace_callback('/^You may have (?:it|(that \w+)) (gain|get|become|fight|lose|deal|explore|connive)\b/', fn (array $m) => 'You may '.(($m[1] ?? '') === '' ? 'that creature' : $m[1])." {$m[2]}s", $sentence);
         if (! preg_match('/^You may (?<does>(?!have |pay |cast |play |search |choose |look ).*\b(?:it|that (?:card|creature|permanent|artifact|land))\b.*)$/', $sentence, $m)) {
             return null;
         }
@@ -174,7 +177,7 @@ trait ThoseText
         $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : [];
 
         return $then === [] || array_filter($then, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition']) || $effect['type'] === 'optional_cost') !== [] ? null
-            : [['type' => 'optional_cost', 'text' => "You may {$m['does']}", 'mana' => '', 'items' => [], 'then' => $then, 'sameTarget' => true]];
+            : [['type' => 'optional_cost', 'text' => $asked, 'mana' => '', 'items' => [], 'then' => $then, 'sameTarget' => true]];
     }
 
     /**
@@ -188,6 +191,9 @@ trait ThoseText
     private static function saidOfOne(string $sentence, bool $made): ?string
     {
         $one = $made ? '|it|that (?:creature|token|permanent)' : '';
+        if (preg_match('/^(Double the number of \S+ counters on) (?:'.self::EACH_OF_THEM.')$/', $sentence, $m)) {
+            return "{$m[1]} that creature";
+        }
         if (preg_match('/^(?<does>(?:Put|Remove) .+ counters? (?:on|from)|Tap|Untap|Destroy|Exile|Goad|Suspect|Regenerate) (?:'.self::EACH_OF_THEM.$one.')$/', $sentence, $m)) {
             return "{$m['does']} that creature";
         }

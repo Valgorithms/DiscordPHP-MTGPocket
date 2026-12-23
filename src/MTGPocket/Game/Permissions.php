@@ -233,7 +233,9 @@ trait Permissions
         }
         $land = $card->printed()->isLand();
         foreach ($card->mayPlay as $rule) {
-            if ($rule['by'] === $seat && ($how === null || self::permitted($rule) === $how) && ! (($rule['cast'] ?? false) && $land)
+            // Whoever controls the prepared creature now may cast its spell.
+            $by = $rule['lasts'] === self::WHILE_PREPARED ? $this->objects[$rule['source']]->controller : $rule['by'];
+            if ($by === $seat && ($how === null || self::permitted($rule) === $how) && ! (($rule['cast'] ?? false) && $land)
                 && $this->turn >= ($rule['from'] ?? 0) && $this->turn <= ($rule['until'] ?? PHP_INT_MAX) && $this->permissionHolds($card, $rule)) {
                 return $rule;
             }
@@ -326,6 +328,7 @@ trait Permissions
             'end step' => $this->turn < $rule['until'] || ! in_array($this->step, [Step::End, Step::Cleanup], true),
             'controls' => $there && $source->controller === $rule['by'],
             'stays' => $there,
+            self::WHILE_PREPARED => $there && $source->prepared,
             default => true,
         };
     }
@@ -413,6 +416,9 @@ trait Permissions
         $rule = $this->permission($seat, $id, $how);
         if ($rule['once'] ?? false) {
             $this->objects[$rule['holder']]->playedWith = $this->turn;
+        }
+        if (($rule['lasts'] ?? null) === self::WHILE_PREPARED) {
+            $this->objects[$rule['source']]->prepared = false;
         }
         if (isset($rule['follows'])) {
             // `When you play a card this way, …`

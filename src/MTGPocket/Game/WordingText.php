@@ -34,6 +34,21 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // The Aura of an unprepared creature.
+        '/\b(tap enchanted creature)\. It becomes unprepared\b/' => '$1. Enchanted creature becomes unprepared',
+        // Whoever controls it is that player.
+        '/\bchoose target creature that player controls\. The player sacrifices that creature(?=\.)/' => "target creature an opponent controls's controller sacrifices it",
+        '/\bThat creature also (?=gains |gets )/' => 'That creature ',
+        '/\b(land cards) that each have a basic land type\b/' => '$1 with a basic land type',
+        '/(?<= counters on CARDNAME\. Then you may have )it (?=become )/' => 'CARDNAME ',
+        '/\b([Yy]ou may put an? [^.\n"]*?card[^.\n"]*?) onto the battlefield (from your (?:hand(?: or graveyard)?|graveyard))\b/' => '$1 $2 onto the battlefield',
+        '/\'s base (power(?: and toughness)?) become (?=\d+ plus )/' => '\'s base $1 become equal to ',
+        '/, you may have (CARDNAME)\'s base power and toughness become (\d+\/\d+) or (\d+\/\d+) until end of turn\.$/m' => ", choose up to one —\n• $1 has base power and toughness $2 until end of turn.\n• $1 has base power and toughness $3 until end of turn.",
+        // Everyone discards before anyone draws.
+        '/\b([Ee]ach player discards their hand), then (?=draws cards equal to the greatest number of cards a player discarded this way\.)/' => '$1. Each player ',
+        // All that was dealt damage.
+        '/\b(deals \w+ damage to each )(creature [^.\n"]+)\. Tap those creatures(?=\.)/' => '$1$2. Tap each $2',
+        '/\b(CARDNAME|equipped creature|enchanted creature)\'s base (power(?: and toughness)?) becomes? (?=[X\d])/' => '$1 has base $2 ',
         // Each to the hand of its own owner.
         '/\b([Rr]eturn (?:[^.\n"]+ )?'.self::SEVERAL.' (?:other )?target [^.\n"]*? to) their owner\'s hand\b/' => "$1 their owners' hands",
         '/\b([Rr]eturn '.self::SEVERAL.' (?:other )?target [^.\n"]*? you own to) your hand\b/' => "$1 their owners' hands",

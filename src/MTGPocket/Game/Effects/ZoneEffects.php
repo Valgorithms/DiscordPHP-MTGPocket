@@ -396,7 +396,7 @@ trait ZoneEffects
             $library = array_values(array_diff($library, [$object->id]));
             array_splice($library, $bottom ? 0 : max(0, count($library) - $nth + 1), 0, [$object->id]);
             $this->players[$object->owner]->library = $library;
-            $this->log("{$object->name()} is put ".($bottom ? 'on the bottom of' : ['on the top of', 'second from the top of', 'third from the top of'][$nth - 1])." {$this->players[$object->owner]->name}'s library.");
+            $this->log("{$object->name()} is put ".($bottom ? 'on the bottom of' : ['on the top of', 'second from the top of', 'third from the top of'][$nth - 1] ?? "at number {$nth} from the top of")." {$this->players[$object->owner]->name}'s library.");
         }
     }
 
@@ -483,7 +483,7 @@ trait ZoneEffects
     private function effectShuffleSelf(EffectContext $fx): void
     {
         // `When CARDNAME is put into a graveyard from anywhere, shuffle it …`: the card while it is still there.
-        $self = $fx->self ?? (in_array($fx->effect['event'] ?? null, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true) && $fx->source->zone === GameObject::GRAVEYARD ? $fx->source : null);
+        $self = $fx->self ?? ((isset($fx->effect['from']) || in_array($fx->effect['event'] ?? null, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true)) && $fx->source->zone === GameObject::GRAVEYARD ? $fx->source : null);
         if ($self !== null && $self->zone !== GameObject::LIBRARY && $self->zone !== GameObject::STACK) {
             $this->log("{$self->name()} is shuffled into {$this->players[$self->owner]->name}'s library.");
             $this->moveTo($self, GameObject::LIBRARY);

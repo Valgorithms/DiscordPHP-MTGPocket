@@ -1707,7 +1707,7 @@ final class TextParser
             $verbs = "can't|attacks?|blocks?|gets?|gains?|has|have|deals?|enters?|becomes?|fights?|dies?|or another|and at least|leaves|transforms|untaps?|is|are|was|entered";
             foreach (array_unique([$words[0].' '.$words[1], $words[0].' '.end($words), $words[0], end($words)]) as $short) {
                 if ($short !== $face && strlen($short) > 2 && preg_match('/^[A-Z]|^[^\x00-\x7F]/', $short) && (! in_array($short, $card->subtypes, true) || $card->is('Planeswalker'))
-                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f |\bX is )'.preg_quote($short, '/')."(?: (?:{$verbs})\\b|'s (?:power|toughness|mana value)\\b)|\\b(?:[Tt]ransform|[Ss]acrifice|[Uu]ntap|counters? on) ".preg_quote($short, '/').'(?=[.,])/mu', $card->text)) {
+                    && preg_match('/(?:^|\. |, | — |: |\b[Ww]hen |\b[Ww]henever |\b[Ii]f |\bX is |\b[Yy]ou may have )'.preg_quote($short, '/')."(?: (?:{$verbs})\\b|'s (?:base )?(?:power|toughness|mana value)\\b)|\\b(?:[Tt]ransform|[Ss]acrifice|[Uu]ntap|counters? on) ".preg_quote($short, '/').'(?=[.,])/mu', $card->text)) {
                     $names[] = $short;
                     break;
                 }
@@ -5048,6 +5048,12 @@ final class TextParser
 
             return true;
         }
+        // `Put a -1/-1 counter on target creature. You may tap or untap that creature.`
+        if ((isset($effects[$last]['target']) && self::isObjectTarget($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && preg_match('/^(You may t|T)ap or untap (?:it|that \w+)$/', $sentence, $m)) {
+            $effects[] = ['type' => 'tap_or_untap', 'may' => $m[1] !== 'T', 'sameTarget' => true];
+
+            return true;
+        }
         // `… Create a Monster Role token attached to it.`: to the target before.
         if ((isset($effects[$last]['target']) && ! self::isAboutPlayer($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && preg_match('/^(Create .+) attached to (?:it|that creature)$/', $sentence, $m)
             && ($role = self::createdTokens("{$m[1]} attached to CARDNAME")) !== null) {
@@ -5441,6 +5447,10 @@ final class TextParser
         if (preg_match("/^(?:you may )?shuffle (?:CARDNAME|it) into its owner's library$/i", $s)) {
             return ['type' => 'shuffle_self', 'self' => true];
         }
+        // From where the cost has put it.
+        if (preg_match('/^shuffle CARDNAME into your library from your graveyard$/i', $s)) {
+            return ['type' => 'shuffle_self', 'self' => true, 'from' => GameObject::GRAVEYARD];
+        }
         // `When CARDNAME dies, return it to the battlefield tapped under its owner's control.`: see Game::trigger().
         if (($returned = self::returned($s) ?? self::chooses($s)) !== null) {
             return $returned;
@@ -5495,8 +5505,8 @@ final class TextParser
         if (preg_match("/^put ({$targets}) on (top|the bottom) of its owner's library$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'bottom' => strtolower($m[2]) !== 'top'];
         }
-        if (preg_match("/^put ({$targets}) into its owner's library (second|third) from the top$/i", $s, $m) && self::isPermanentTarget($m[1])) {
-            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'nth' => strtolower($m[2]) === 'second' ? 2 : 3];
+        if (preg_match("/^put ({$targets}) into its owner's library (second|third|fourth|fifth|sixth|seventh) from the top$/i", $s, $m) && self::isPermanentTarget($m[1])) {
+            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'nth' => ['second' => 2, 'third' => 3, 'fourth' => 4, 'fifth' => 5, 'sixth' => 6, 'seventh' => 7][strtolower($m[2])]];
         }
         // What is taken from the stack without being countered; see StackText.
         if (($gone = self::offTheStack($s)) !== null) {

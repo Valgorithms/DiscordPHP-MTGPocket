@@ -67,6 +67,8 @@ trait TriggerText
         '/^(Whenever a permanent) owned by another player is put into a graveyard from the battlefield, /' => "$1 is put into an opponent's graveyard from the battlefield, ",
         '/^(Whenever you [^,]+ for the first time) during each of your turns, /' => '$1 each turn during your turn, ',
         '/^(Whenever you cast [^,]+?) during your turn (other than your first spell) that turn, /' => '$1 $2 each turn during your turn, ',
+        // Other than the one that entered.
+        '/^(Whenever an? ([A-Z]\w+) you control enters, if you control) (?:at least (\w+)|(\w+) or more) other ([A-Z]\w+), /' => '$1 $3$4 or more $5 other than that one, ',
         // With two players, whoever attacks attacks you, or what you control.
         '/^Whenever an opponent attacks with creatures, if (\w+) or more of those creatures are attacking you(?: and\/or planeswalkers you control)?, /' => 'Whenever $1 or more creatures an opponent controls attack, ',
         '/^(Whenever CARDNAME attacks, if defending player [^,.]+, )exile the top card of their library\b/' => '$1defending player exiles the top card of their library',
@@ -173,7 +175,7 @@ trait TriggerText
         'a creature spell' => 'cast_creature', 'an artifact spell' => 'cast_artifact', 'an enchantment spell' => 'cast_enchantment',
         'a white spell' => 'cast_color_W', 'a blue spell' => 'cast_color_U', 'a black spell' => 'cast_color_B', 'a red spell' => 'cast_color_R', 'a green spell' => 'cast_color_G',
         'a multicolored spell' => 'cast_multicolored', 'a spell from your graveyard' => 'cast_from_graveyard',
-        'a spell from exile' => 'cast_from_exile', 'a spell from anywhere other than your hand' => 'cast_not_from_hand', 'a kicked spell' => 'cast_kicked',
+        'a spell from exile' => 'cast_from_exile', 'a spell from anywhere other than your hand' => 'cast_not_from_hand', 'a kicked spell' => 'cast_kicked', 'a prepared spell' => 'cast_prepared',
     ];
 
     private const array CASTER_KIND = ['you cast' => 'you_cast_kind', 'an opponent casts' => 'opponent_cast_kind'];

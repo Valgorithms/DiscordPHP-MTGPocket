@@ -6151,26 +6151,36 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame([], $blood[0]->definition()->unsupported);
     }
 
+    /** Casts the copy of a prepared creature's spell. */
+    private function castPrepared(int $creature, array $targets = []): void
+    {
+        foreach ($this->game->plays(0) as $play) {
+            if (($this->game->objects[$play['id']]->mayPlay[0]['source'] ?? null) === $creature) {
+                $this->game->cast(0, $play['id'], 0, $targets, Game::castOptions($play['how']));
+
+                return;
+            }
+        }
+        $this->fail('Nothing is prepared.');
+    }
+
     public function testPreparedCreatures(): void
     {
         $game = $this->newGame();
         $this->assertSame([], self::read('Prepared Angel Lite // Seed Lite')->unsupported);
-        $unprepared = self::read('Prepared Angel Lite // Seed Lite');
         $this->assertSame(['CARDNAME enters prepared.'], (new CardDefinition(array_diff_key(['uuid' => 'x', 'name' => 'Old Import'] + self::MORE['Prepared Angel Lite // Seed Lite'], ['prepare' => true])))->unsupported, 'Without its spell, the line stays unread.');
         $this->lands(0, 'Plains', 5);
         $angel = $this->put(0, 'Prepared Angel Lite // Seed Lite', GameObject::HAND);
         $game->cast(0, $angel);
         $this->resolve();
         $this->assertTrue($game->objects[$angel]->prepared);
-        $index = count($unprepared->activated) - 1;
         $life = $this->life(0);
-        $game->activate(0, $angel, $index, ["o:{$angel}"]);
+        $this->castPrepared($angel, ["o:{$angel}"]);
         $this->assertFalse($game->objects[$angel]->prepared, 'Casting the copy unprepares it.');
         $this->resolve();
         $this->assertSame(1, $game->objects[$angel]->counter('+1/+1'));
         $this->assertSame($life + 1, $this->life(0));
-        $this->expectException(GameException::class);
-        $game->activate(0, $angel, $index, ["o:{$angel}"]);
+        $this->assertSame([], array_filter($game->plays(0), fn (array $play) => $game->objects[$play['id']]->zone === GameObject::EXILE));
     }
 
     public function testBecomingPreparedLater(): void
@@ -6201,15 +6211,15 @@ final class ModernCardTextTest extends GameTestCase
         $this->passUntil(Step::PrecombatMain, 3);
         $this->lands(0, 'Plains', 6);
         $this->lands(0, 'Mountain', 1);
-        $game->activate(0, $upkeep, count(self::read('Upkeep Prep Lite // Mend Lite')->activated) - 1);
+        $this->castPrepared($upkeep);
         $this->assertFalse($game->objects[$upkeep]->prepared);
         $this->resolve();
         $this->resolve();
         $this->assertTrue($game->objects[$leech]->prepared);
         $this->assertSame(1, $game->players[0]->gained);
 
-        // Copying the prepare spell isn't casting it: the third spell cast is the third Double White.
-        for ($i = 1; $i <= 3; $i++) {
+        // The copy of the prepare spell was cast: the third spell of the turn is the second Double White.
+        for ($i = 2; $i <= 3; $i++) {
             $game->cast(0, $this->put(0, 'Double White Lite', GameObject::HAND));
             if ($i < 3) {
                 $this->resolve();
@@ -6219,9 +6229,9 @@ final class ModernCardTextTest extends GameTestCase
         $this->resolve();
         $this->assertTrue($game->objects[$third]->prepared);
         $this->resolve();
-        $this->assertSame(7, $game->players[0]->gained);
+        $this->assertSame(5, $game->players[0]->gained);
 
-        // Gained 7 life this turn: the second main phase prepares it.
+        // Gained 5 life this turn: the second main phase prepares it.
         $this->passUntil(Step::PostcombatMain, 3);
         $this->resolve();
         $this->assertTrue($game->objects[$silver]->prepared);

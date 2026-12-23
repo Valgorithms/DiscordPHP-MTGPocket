@@ -35,8 +35,12 @@ trait TokenText
         'Junk' => '{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.',
         'Gold' => 'Sacrifice this token: Add one mana of any color.',
         'Powerstone' => "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
+        'Heartwood' => '{T}: Add {R} or {G}.',
         'Mutagen' => '{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.',
     ];
+
+    /** Those of them that have a color. */
+    private const array ARTIFACT_TOKEN_COLORS = ['Heartwood' => ['R', 'G']];
 
     /** The rules text of Role tokens, Auras with `Enchant creature` (rule 111.10). */
     private const array ROLE_TOKEN_TEXT = [
@@ -60,7 +64,7 @@ trait TokenText
      */
     public static function artifactToken(string $name): array
     {
-        return ['name' => $name, 'type' => "Token Artifact — {$name}", 'types' => ['Artifact'], 'subtypes' => [$name], 'colors' => [], 'text' => self::ARTIFACT_TOKEN_TEXT[$name], 'manaCost' => null];
+        return ['name' => $name, 'type' => "Token Artifact — {$name}", 'types' => ['Artifact'], 'subtypes' => [$name], 'colors' => self::ARTIFACT_TOKEN_COLORS[$name] ?? [], 'text' => self::ARTIFACT_TOKEN_TEXT[$name], 'manaCost' => null];
     }
 
     /**

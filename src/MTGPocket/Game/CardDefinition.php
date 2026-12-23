@@ -545,22 +545,16 @@ final class CardDefinition
         $this->faces = array_map(self::of(...), $doors) + ((($card['layout'] ?? null) === 'modal_dfc' || $this->isBattle()) && $this->back !== null ? ['back' => $this->back] : [])
             + array_filter(['adventure' => $this->besides($card, 'adventure'), 'aftermath' => $this->besides($card, 'aftermath')]);
         $this->prepare = is_array($card['prepare'] ?? null) ? new CardDefinition(['uuid' => $this->key.'-prepare'] + $card['prepare']) : null;
-        $activated = $parsed['activated'];
         $prepareUnsupported = [];
         $entersPrepared = in_array('enters prepared', $parsed['keywords'], true);
-        $becomesPrepared = array_filter([...$parsed['triggered'], ...$activated], fn (array $ability) => in_array('prepare', array_column($ability['effects'], 'type'), true)) !== [];
+        $becomesPrepared = array_filter([...$parsed['triggered'], ...$parsed['activated']], fn (array $ability) => array_filter($ability['effects'], fn (array $effect) => $effect['type'] === 'prepare' && ($effect['self'] ?? false)) !== []) !== [];
         if ($entersPrepared || $becomesPrepared) {
-            // While prepared, its controller may cast a copy of the prepare spell, which unprepares it; see Game::activate().
-            if ($this->prepare === null || $this->prepare->modes !== [] || $this->prepare->effects === [] || $this->prepare->cost->xCount > 0) {
+            // While prepared, its controller may cast a copy of the prepare spell, which unprepares it; see Preparing.
+            if ($this->prepare === null) {
                 $prepareUnsupported[] = $entersPrepared ? 'CARDNAME enters prepared.' : 'CARDNAME becomes prepared.';
-            } else {
-                $activated[] = [
-                    'text' => "Prepared: cast a copy of {$this->prepare->name}", 'cost' => ['mana' => (string) $this->prepare->cost],
-                    'effects' => $this->prepare->effects, 'sorcery' => ! $this->prepare->is('Instant'), 'once' => false, 'prepare' => true,
-                ];
             }
         }
-        $this->activated = $activated;
+        $this->activated = $parsed['activated'];
         $this->unsupported = array_map(TextParser::withoutMark(...), [...$costUnsupported, ...$parsed['unsupported'], ...$prepareUnsupported, ...($this->back?->unsupported ?? []), ...($this->prepare?->unsupported ?? []),
             ...($this->faces['adventure'] ?? null)?->unsupported ?? [], ...($this->faces['aftermath'] ?? null)?->unsupported ?? []]);
     }

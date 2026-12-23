@@ -274,6 +274,7 @@ trait ConditionText
             (bool) preg_match('/^there are (\w+) or more cards in a single graveyard$/', $text, $m) && is_int($n = self::amount($m[1])) => "graveyard {$n} OR opp_graveyard {$n}",
             (bool) preg_match('/^(an? \w+ card) and (an? \w+ card) are in your graveyard$/', $text, $m) => self::condition("there's {$m[1]} in your graveyard and there's {$m[2]} in your graveyard"),
             (bool) preg_match('/^the top card of your library is an? (.+) card$/', $text, $m) && ($what = self::whatFits($m[1], false)) !== null => "top {{$what}}",
+            (bool) preg_match('/^the top card of your library is (white|blue|black|red|green|colorless)$/', $text, $m) => self::condition("the top card of your library is a {$m[1]} card"),
             // `a creature has a -1/-1 counter on it`
             (bool) preg_match('/^an? (creature|permanent) has an? (.+ counter) on it$/', $text, $m) => self::controlCondition("there is a {$m[1]} with a {$m[2]} on it on the battlefield"),
             // What CARDNAME itself is, as it is now.
@@ -514,6 +515,10 @@ trait ConditionText
         // `you control four or more Demons with different names`
         if (preg_match('/^you control (\w+) or more (.+) with different names$/', $text, $m)) {
             return is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null ? "names {$n} {{$what}}" : null;
+        }
+        // `you control five or more Mountains other than that one`; see TriggerText::REWORDINGS.
+        if (preg_match('/^(you control .+) other than that one$/', $text, $m)) {
+            return ($all = self::controlCondition($m[1])) === null ? null : str_replace('}', '&not:id:subject}', $all);
         }
         // `you control three or more creatures with different powers`
         if (preg_match('/^you control (\w+) or more (.+) with different (power|toughness|mana value)s$/', $text, $m)) {
@@ -816,7 +821,7 @@ trait ConditionText
             $line = (string) preg_replace(["/ as long as it's (?!your|not your|day|night)/", '/ as long as its /', '/ as long as it (?=has |is )/'], [" as long as {$worn} is ", " as long as {$worn}'s ", " as long as {$worn} "], $line);
         }
         // `CARDNAME and land creatures you control get +2/+2`, `you and other Heroes you control have hexproof`: each on its own.
-        if (preg_match('/^(?<if>As long as [^,]+, |)(?<one>CARDNAME|you) and (?<all>(?:other )?[\w -]+? you control) (?<do>get|have) (?<what>[^,"]+?)(?<last> as long as .+|)$/i', $line, $m)) {
+        if (preg_match('/^(?<if>As long as [^,]+, |)(?<one>CARDNAME|you) and (?<all>(?:other )?[\w -]+? you control) (?<do>get|have) (?<what>[^"]+?)(?<last> as long as .+|)$/i', $line, $m)) {
             $both = $result;
             $does = $m['do'] === 'get' ? 'gets' : 'has';
             $alone = strtolower($m['one']) === 'you' ? "{$m['one']} {$m['do']}" : "CARDNAME {$does}";
