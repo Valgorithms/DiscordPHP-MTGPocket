@@ -36,8 +36,11 @@ trait EndowText
     /** What a keyword starts with that is a rule about what cards are given, as JSON. */
     public const string ENDOWS = 'endows ';
 
+    /** Stands for the mana value of the card that is given a line. */
+    public const string ITS_VALUE = '{MV}';
+
     /** Unread lines worth a look. */
-    private const string ENDOWING = '/^Of [^:]+ cards you own that aren\'t on the battlefield: they |^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in your (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash) ?/im';
+    private const string ENDOWING = '/^Of [^:]+ cards you own that aren\'t on the battlefield: they |^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast(?:, where X is that spell\'s mana value)?\.$|^You may collect evidence \d+ rather than pay the mana cost for spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in your (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash) ?/im';
 
     /**
      * A line that says for good what cards are given, as a made-up keyword the card has.
@@ -49,8 +52,9 @@ trait EndowText
     private static function withoutEndowing(string $line): string
     {
         // `You may pay {0} rather than pay the mana cost for Zombie creature spells you cast.`
-        if (preg_match('/^You may pay ((?:\{\w+\})+) rather than pay the mana cost for ((?:[\w ]+ )?spells) you cast\.$/', $line, $m) && ($rule = self::endows(ucfirst($m[2]).' you cast have flash')) !== null) {
-            $rule['lines'] = ["You may pay {$m[1]} rather than pay CARDNAME's mana cost."];
+        $line = (string) preg_replace("/^You may pay \\{X\\} (rather than pay the mana cost for .+ you cast), where X is that spell's mana value\\.$/", 'You may pay '.self::ITS_VALUE.' $1.', $line);
+        if (preg_match('/^You may ((?:pay (?:\{\w+\})+|collect evidence \d+)) rather than pay the mana cost for ((?:[\w ]+ )?spells) you cast\.$/', $line, $m) && ($rule = self::endows(ucfirst($m[2]).' you cast have flash')) !== null) {
+            $rule['lines'] = ["You may {$m[1]} rather than pay CARDNAME's mana cost."];
 
             return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }

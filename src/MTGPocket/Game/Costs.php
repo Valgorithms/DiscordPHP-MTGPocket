@@ -500,15 +500,34 @@ trait Costs
      */
     private function wayPayment(int $seat, GameObject $object, string $way, string $mana): ?array
     {
+        if ($this->isRuled("way free {$way}", $seat)) {
+            return $this->payFor($seat, '');
+        }
         $items = $object->printed()->costItems[$way] ?? [];
 
         return $this->costPlan($seat, $object, $items) === null ? null : $this->payFor($seat, $mana, 0, $this->costReserved($seat, $object, $items));
     }
 
+    /**
+     * How the mana of plotting or foretelling a card is paid, with what standing rules take off it.
+     *
+     * @param int    $seat
+     * @param string $way  `plot`, `foretell`.
+     * @param string $mana
+     *
+     * @return array|null See {@see payFor()}.
+     */
+    private function payForSpecial(int $seat, string $way, string $mana): ?array
+    {
+        $less = array_sum(array_map(fn (array $rule) => $rule[0]->controller === $seat ? (int) $rule[1] : 0, $this->standing("way less {$way}")));
+
+        return $this->spendingOn(['do' => $way], fn (): ?array => $this->payFor($seat, $mana, tax: -$less));
+    }
+
     /** Pays what using a card some way asks for besides mana. */
     private function payWay(int $seat, GameObject $object, string $way): void
     {
-        if (isset($object->printed()->costItems[$way])) {
+        if (isset($object->printed()->costItems[$way]) && ! $this->isRuled("way free {$way}", $seat)) {
             $this->payItems($seat, $object, $object->printed()->costItems[$way], $object->printed()->name);
         }
     }
@@ -652,9 +671,15 @@ trait Costs
      */
     private function abilityTax(int $seat, GameObject $object, array $ability, string $mana, ?array $targets): array
     {
+        // `You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.`
+        if (self::isEquip($ability) && $this->isRuled('equips free', $seat) && $this->timesHappened('equip', 'you', '{any}', null, $seat) === 0) {
+            return [0, '', false];
+        }
         $changes = isset($ability['less']) ? [[$ability['less'], $object]] : [];
         $sort = fn (string $is): bool => match ($is) {
-            'equip' => str_starts_with($ability['text'] ?? '', 'Equip') && ($ability['effects'][0]['type'] ?? '') === 'attach',
+            'equip' => self::isEquip($ability),
+            // A door of a Room; see CardDefinition::roomCard().
+            'unlock' => str_contains($ability['text'] ?? '', ': Unlock the '),
             'loyalty' => isset($ability['cost']['loyalty']),
             default => $ability[$is] ?? false,
         };
@@ -678,6 +703,12 @@ trait Costs
         }
 
         return [$tax, $mana, $floor];
+    }
+
+    /** Whether an ability is one of equip. */
+    private static function isEquip(array $ability): bool
+    {
+        return str_starts_with($ability['text'] ?? '', 'Equip') && ($ability['effects'][0]['type'] ?? '') === 'attach';
     }
 
     /** What is left of a reduction that cannot bring a cost below one mana. */

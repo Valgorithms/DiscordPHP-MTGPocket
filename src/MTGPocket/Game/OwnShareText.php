@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
 trait OwnShareText
 {
     /** What may have such a phrase. */
-    private const string OWN_SHARE = '/\bhalf (?:their|your|the|that player\'s)\b|\blife totals? becomes?\b|\bexchange life totals\b|\b(?:Exchange|[Dd]ouble) [^.]+ life total\b|\b(?:their|they|that player\'s|that player controls)\b/i';
+    private const string OWN_SHARE = '/\b(?:half|a third of) (?:their|your|the|that player\'s)\b|\blife totals? becomes?\b|\bexchange life totals\b|\b(?:Exchange|[Dd]ouble) [^.]+ life total\b|\b(?:their|they|that player\'s|that player controls)\b/i';
 
     /** What is done, by its verb: the effect, and what it is done with. */
     private const array SHARED = ['lose' => ['lose_life', 'life'], 'gain' => ['gain_life', 'life'], 'mill' => ['mill', 'cards'], 'draw' => ['draw', 'cards'], 'discard' => ['discard', 'cards']];
@@ -54,8 +54,8 @@ trait OwnShareText
         }
         $whose = '(their|your|that player\'s)';
         $line = (string) preg_replace(
-            ["/\\b(loses?) half {$whose} life,? (rounded \\w+)/", "/\\b(mills?) half {$whose} library,? (rounded \\w+)/", "/\\b(discards?) half the cards in {$whose} hand,? (rounded \\w+)/", "/\\bexile(s?) the top half of {$whose} library,? (rounded \\w+)/"],
-            ['$1 life equal to half $2 life total, $3', '$1 cards equal to half the number of cards in $2 library, $3', '$1 cards equal to half the number of cards in $2 hand, $3', 'exile$1 cards from the top equal to half the number of cards in $2 library, $3'],
+            ["/\\b(loses?) (half|a third of) {$whose} life,? (rounded \\w+)/", "/\\b(mills?) half {$whose} library,? (rounded \\w+)/", "/\\b(discards?) half the cards in {$whose} hand,? (rounded \\w+)/", "/\\bexile(s?) the top half of {$whose} library,? (rounded \\w+)/"],
+            ['$1 life equal to $2 $3 life total, $4', '$1 cards equal to half the number of cards in $2 library, $3', '$1 cards equal to half the number of cards in $2 hand, $3', 'exile$1 cards from the top equal to half the number of cards in $2 library, $3'],
             $line
         );
         // `CARDNAME deals damage to each player equal to half that player's life total, rounded down.`

@@ -221,6 +221,9 @@ trait Combat
             $times = count(array_keys($now, $keyword, true)) + (in_array($keyword, $object->definition()->keywords, true) ? 1 : 0);
             $most += ($more === 'an' ? 1 : (int) $more) * max(1, $times);
         }
+        foreach (preg_grep('/^can block more: /', $kept) as $keyword) {
+            $most += $this->quantity(substr($keyword, strlen('can block more: ')), $object, $object->controller);
+        }
 
         return $most;
     }

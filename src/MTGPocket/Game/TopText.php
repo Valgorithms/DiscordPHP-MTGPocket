@@ -425,7 +425,7 @@ trait TopText
                 $act = ['to' => 'shuffle', 'all' => 'left', 'rest' => true];
             } elseif ($waits !== [] || $last !== null || $top['how'] !== 'look') {
                 // Anything else is an effect of its own, about the card or not.
-                [$act, $length, $about] = self::topDoes($then, $acts[$last ?? -1]['to'] ?? 'stay', $waits !== [], $top['how'] === 'hand') ?? [null, 0, false];
+                [$act, $length, $about] = self::topDoes($then, $acts[$last ?? -1]['to'] ?? 'stay', $waits !== [], $top['how'] === 'hand', $under !== null) ?? [null, 0, false];
                 if ($about && $last !== null) {
                     $waits += ['when' => 'took'];
                 }
@@ -580,10 +580,11 @@ trait TopText
      * @param string $where Where the card it can be about went.
      * @param bool   $waits Whether it waits for something; if not, it must be about the card.
      * @param bool   $hand  Whether the cards are of the hand of `that player`.
+     * @param bool   $under Whether what was said is under a condition already, so that another begins its own sentence.
      *
      * @return array{0: array, 1: int, 2: bool}|null The last says whether it is about the card.
      */
-    private static function topDoes(string $text, string $where, bool $waits, bool $hand = false): ?array
+    private static function topDoes(string $text, string $where, bool $waits, bool $hand = false, bool $under = false): ?array
     {
         $ends = [strlen($text)];
         for ($at = 0; ($at = strpos($text, '. ', $at)) !== false; $at++) {
@@ -602,6 +603,10 @@ trait TopText
             }
             // `If it's a creature card, draw a card. You lose 1 life.`, `…, repeat this process. CARDNAME deals 1 damage …`: that is done in any case.
             if ($waits && preg_match('/\b9401\d life\. /', $said) || $waits && preg_match('/\. (?![^.]*\b(?:it|its|that|those|them|they|their|this way|do|don\'t|done|instead|otherwise|token|tokens|when|another|additional|also)\b)[^.]+$/i', $said)) {
+                continue;
+            }
+            // `If CARDNAME isn't saddled, you lose life …. If CARDNAME is saddled, each opponent …`: a condition of its own.
+            if ($under && preg_match('/\. If (?!you do|you don\'t)/', $said)) {
                 continue;
             }
             // `… that player discards that card, then draws a card`

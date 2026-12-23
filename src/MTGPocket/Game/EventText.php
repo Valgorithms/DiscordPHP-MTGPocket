@@ -41,7 +41,7 @@ trait EventText
      * A name for an ability that means nothing: `Vivid — When CARDNAME enters, …`.
      * The words that say when an ability works are left alone.
      */
-    private const string FLAVOR = '/^(?!Max speed|Solved|To solve|Boast|Exhaust|Channel|Haunt|Companion)[A-Z][^\n.:—]{2,40} — (?=When |Whenever |At the beginning )/u';
+    private const string FLAVOR = '/^(?!Max speed|Solved|To solve|Boast|Exhaust|Channel|Haunt|Companion)(?:[A-Z]|\d)[^\n.:—]{2,40} — (?=When |Whenever |At the beginning )/u';
 
     /**
      * Reads a trigger by the parts of its event.

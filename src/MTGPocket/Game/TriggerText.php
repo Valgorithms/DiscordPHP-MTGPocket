@@ -1405,10 +1405,11 @@ trait TriggerText
             $effects = [['type' => 'pay', 'cost' => $pay, 'then' => $effects] + ($pay === 'exile self' ? ['self' => true] : [])];
             // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
             $aimed = array_unique(array_column($effects[0]['then'], 'target'));
-            if (count($aimed) > 1 && str_contains($line, ' When you do, ') && ($after = self::effects("afterwards: {$text}")) !== null) {
-                [$effects[0]['then'], $aimed] = [$after, []];
+            $divided = count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1;
+            if ((count($aimed) > 1 || $divided) && str_contains($line, ' When you do, ') && ($after = self::effects("afterwards: {$text}")) !== null) {
+                [$effects[0]['then'], $aimed, $divided] = [$after, [], false];
             }
-            if (count($aimed) > 1 || count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1) {
+            if (count($aimed) > 1 || $divided) {
                 return false;
             }
             if ($aimed !== []) {
@@ -1431,7 +1432,7 @@ trait TriggerText
             $effects = array_map(fn (array $effect) => ($effect['self'] ?? false) && in_array($effect['type'], ['return_self', 'bounce', 'exile'], true) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
         }
         // Returning itself, or the one that died, to the battlefield only makes sense from the graveyard (see Game::trigger()).
-        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard', 'to_graveyard_from_library'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! (in_array($event, ['one:died', 'one:buried', 'one:binned'], true) && (($effect['entering'] ?? false) || ($extra['is'] ?? null) === 'attached' && str_contains($line, 'CARDNAME')))) !== []) {
+        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard', 'to_graveyard_from_library'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! ((in_array($event, ['one:died', 'one:buried', 'one:binned'], true) || $event === 'one:left' && in_array($extra['how'] ?? null, [['to:graveyard|to:exile'], ['to:exile']], true)) && (($effect['entering'] ?? false) || ($extra['is'] ?? null) === 'attached' && str_contains($line, 'CARDNAME')))) !== []) {
             return false;
         }
         $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + ($kicked ? ['kicked' => true] : []) + ($if !== null ? ['if' => $if] : []) + array_diff_key($extra, ['anyController' => true]);

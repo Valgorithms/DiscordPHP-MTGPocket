@@ -345,7 +345,7 @@ trait CompoundText
     private static function sparing(string $sentence, array $before, array $found): array
     {
         $last = $before[array_key_last($before) ?? -1] ?? null;
-        if ($last === null || ! isset($last['target']) && ! in_array($last['type'], self::MADE, true) || preg_match('/\b(?:destroy|exile|airbend|tap|return) all other /i', $sentence) !== 1) {
+        if ($last === null || ! isset($last['target']) && ! in_array($last['type'], self::MADE, true) || preg_match('/\b(?:destroy|exile|airbend|tap|return) all other |\bCARDNAME deals \w+ damage to each other /i', $sentence) !== 1) {
             return $found;
         }
         $kept = Selector::counted('one_is', 'stays');

@@ -39,7 +39,8 @@ trait PhaseText
             [$words, $at] = $m[0];
             $from = $at + strlen($words);
             $before = substr($line, 0, $at);
-            if (substr_count($before, '"') % 2 === 1 || ! preg_match('/^(?<lead>(?:.*(?:[.:,—•](?: then)? | and (?=(?:it|they|that|those) ?[a-z]*$)|\bmay have (?=[^,.]+$)))?)(?<who>[^.:,—•]+)$/su', $before, $said)) {
+            // `up to two target artifacts, creatures, and/or enchantments`: all of it.
+            if (substr_count($before, '"') % 2 === 1 || ! preg_match('/^(?<lead>(?:.*?(?:[.:,—•](?: then)?) )?)(?<who>(?:any number of|up to \w+|two|three) (?:other )?target \w+(?:, \w+)+, and\/or \w+)$/su', $before, $said) && ! preg_match('/^(?<lead>(?:.*(?:[.:,—•](?: then)? | and (?=(?:it|they|that|those) ?[a-z]*$)|\bmay have (?=[^,.]+$)))?)(?<who>[^.:,—•]+)$/su', $before, $said)) {
                 continue;
             }
             $kind = 'limbo';

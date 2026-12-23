@@ -113,7 +113,15 @@ trait LaterText
             }
         }
 
-        return ($later = self::laterSentence($sentence)) === null ? null : [$later, $next];
+        $later = self::laterSentence($sentence);
+        // Grave Betrayal: `… return it to the battlefield … at the beginning of the next end step. That creature is a black Zombie in addition to its other colors and types.`
+        if ($later !== null && (end($later)['effects'][0]['type'] ?? null) === 'return_self' && preg_match('/^(?:That creature|It|CARDNAME) is an? .+ in addition to its other .+$/', $is = rtrim($sentences[$next] ?? '', '.'))
+            && count($then = self::alone('Return target creature card from your graveyard to the battlefield. That creature '.strstr($is, 'is a').'.', 'sorcery')->effects) === 2 && ($then[1]['sameTarget'] ?? false)) {
+            $later[array_key_last($later)]['effects'][] = ['those' => true] + array_diff_key($then[1], ['sameTarget' => true]);
+            $next++;
+        }
+
+        return $later === null ? null : [$later, $next];
     }
 
     /**
@@ -320,6 +328,7 @@ trait LaterText
             }
             // `When you next attack this turn, …`: with the first of them.
             $event = $once && $event === 'you attack' ? 'a creature you control attacks' : $event;
+            $event = $event === 'you attack' ? 'one or more creatures you control attack' : $event;
             // `When target creature dies this turn, …`: chosen now.
             $aimed = [];
             if (preg_match('/^(target .+?) (dies|is put into (?:a|your) graveyard|deals|attacks|blocks|becomes) ?(.*)$/', $event, $it)) {
@@ -339,7 +348,7 @@ trait LaterText
             $does = preg_match('/^one or more (.*creatures you control) attack$/', $event, $of) ? (string) preg_replace('/^(create) that many ([^.]+)$/', "$1 X $2, where X is the number of attacking {$of[1]}", $does) : $does;
             [$event, $does] = explode(', ', substr(self::whatAttacks("Whenever {$event}, {$does}"), 9), 2);
             $orTo = self::alsoTo("Whenever {$event}, ");
-            $event = (string) preg_replace('/^(.+ attacks you) or a planeswalker you control$/', '$1', $event);
+            $event = (string) preg_replace(['/^(.+ attacks you) or a planeswalker you control$/', '/^(.+ deals combat damage to a player) or planeswalker$/'], '$1', $event);
             $result = ['triggered' => [], 'keywords' => [], 'kicker' => null, 'altCosts' => [], 'unsupported' => []];
             $telling = self::$telling;
             self::$telling = true;

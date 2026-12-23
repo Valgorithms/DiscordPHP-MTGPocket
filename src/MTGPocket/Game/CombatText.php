@@ -398,6 +398,10 @@ trait CombatText
 
             return is_int($n) ? [$n === 1 ? 'can block an additional creature each combat' : "can block {$n} additional creatures each combat"] : null;
         }
+        // `can block an additional creature each combat for each Equipment attached to CARDNAME`
+        if (preg_match('/^can block an additional creature each combat for each (.+)$/', $text, $m)) {
+            return ($count = self::countOf($m[1])) === null ? null : ["can block more: {$count}"];
+        }
         // `can't have +1/+1 counters put on them`; see Standing.
         if (preg_match('/^can\'t have (?:(\S+) )?counters? put on (?:it|them|CARDNAME)$/', $text, $m)) {
             return ["can't have ".($m[1] ?? 'any').' counters'];

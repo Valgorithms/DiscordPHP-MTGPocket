@@ -204,6 +204,11 @@ trait ChosenText
         if (str_contains($said, 'chosen this way')) {
             return self::sentenceEffects($said) ?? self::effects("{$said}.");
         }
+        // `Draw cards equal to its power.`: of the chosen one, not of CARDNAME.
+        $counts = (string) preg_replace("/\\b(?:its|(?:that|the chosen) (?:creature|permanent|card)'s) (?:total )?(power|toughness|mana value|toxic value)\\b/", 'the total $1 of the chosen creature', $said);
+        if ($counts !== $said && ! preg_match('/\b(?:'.self::THE_CHOSEN.')\b/i', str_replace('the chosen creature', '', $counts))) {
+            return self::effects("{$counts}.");
+        }
         if (! preg_match('/\b(?:'.self::THE_CHOSEN.')\b/i', $said)) {
             return preg_match('/\b(?:the chosen|those|they|that)\b/i', $said) ? null : self::effects("{$said}.");
         }
