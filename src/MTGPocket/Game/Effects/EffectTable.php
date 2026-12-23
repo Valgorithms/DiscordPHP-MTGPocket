@@ -132,6 +132,7 @@ final class EffectTable
         'double_counters' => 'effectDoubleCounters',
         'endure' => 'effectEndure',
         'proliferate' => 'effectProliferate',
+        'more_of_each' => 'effectMoreOfEach',
         'scavenge' => 'effectScavenge',
         'backup' => 'effectBackup',
         'bolster' => 'effectBolster',

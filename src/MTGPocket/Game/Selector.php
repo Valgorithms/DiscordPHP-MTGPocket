@@ -48,6 +48,7 @@ final class Selector
         'any_other' => 'other&creature|planeswalker|battle',
         'player_or_planeswalker' => 'planeswalker',
         'player_or_battle' => 'battle',
+        'permanent_or_player' => 'permanent',
         'opponent_or_battle' => 'battle',
         'creature_other' => 'creature&other',
         'creature_opponent' => 'creature&opp',

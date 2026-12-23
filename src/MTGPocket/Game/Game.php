@@ -103,6 +103,7 @@ final class Game
     use PermanentEffects;
     use PlayerEffects;
     use Replacing;
+    use Standing;
     use SpellEffects;
     use TokenEffects;
     use ZoneEffects;
@@ -876,6 +877,7 @@ final class Game
                         }
                     }
                 }
+                $this->untapAlong();
                 $this->enterStep(Step::Upkeep);
 
                 return;
@@ -1160,11 +1162,9 @@ final class Game
             return $this->pendingChoice['count'];
         }
 
-        if (array_filter($this->rulers($this->active), fn (GameObject $o) => $this->hasKeyword($o, 'no maximum hand size')) !== []) {
-            return 0;
-        }
+        $most = $this->maximumHandSize($this->active);
 
-        return max(0, count($this->players[$this->active]->hand) - GamePlayer::HAND_SIZE);
+        return $most === null ? 0 : max(0, count($this->players[$this->active]->hand) - $most);
     }
 
     /**
@@ -2900,6 +2900,9 @@ final class Game
         if ($conspirators !== null) {
             $this->copySpell(end($this->stack), $seat, 'conspire');
         }
+        if ($options['modes'] !== []) {
+            $this->facesDilemma($seat, $object);
+        }
         $this->whileCaused($committed, function () use ($seat, $object, $castFrom, $targets): void {
             $this->castTriggers($seat, $object, $castFrom);
             $this->targetedTriggers($targets, $seat, true, $object);
@@ -4371,12 +4374,6 @@ final class Game
         if (! isset($effect['theirs'])) {
             return $effect;
         }
-        // `Tap all creatures target player controls.`; see GroupText.
-        if ($effect['theirs'] === 'group') {
-            array_walk_recursive($effect, fn (mixed &$value) => $value = is_string($value) ? str_replace('seat_is_AIMED', 'seat_is_'.(int) substr($target, 2), $value) : $value);
-
-            return array_diff_key($effect, ['sameTarget' => true, 'theirs' => true]);
-        }
         $object = $this->objects[(int) (explode(':', $this->objectOf($target))[1] ?? -1)] ?? null;
         $seat = match (true) {
             str_starts_with($target, 'p:') => (int) substr($target, 2),
@@ -4385,6 +4382,12 @@ final class Game
             str_starts_with($target, 's:') => array_column($this->stack, 'controller', 'id')[(int) substr($target, 2)] ?? $object?->controller,
             default => $object?->controller,
         };
+        // `Tap all creatures target player controls.`; see GroupText.
+        if ($effect['theirs'] === 'group') {
+            array_walk_recursive($effect, fn (mixed &$value) => $value = is_string($value) ? str_replace('seat_is_AIMED', 'seat_is_'.($seat ?? 'nobody'), $value) : $value);
+
+            return array_diff_key($effect, ['sameTarget' => true, 'theirs' => true]);
+        }
 
         return ['thatPlayer' => true, 'player' => $seat] + $effect;
     }
@@ -6386,6 +6389,7 @@ final class Game
         $trigger['text'] = implode(' and ', array_map(fn (int $mode) => rtrim(str_replace('CARDNAME', $this->objects[$trigger['source']]->name(), $trigger['modes'][$mode]['text']), '.'), $modes)).'.';
         unset($trigger['modes'], $trigger['choose']);
         $this->pendingTriggers[0] = $trigger;
+        $this->facesDilemma($trigger['controller'], $source);
     }
 
     /**
@@ -7382,6 +7386,9 @@ final class Game
         if (isset($ability['together'])) {
             $object->used[$ability['together']] = $this->turn;
         }
+        if ($ability['mode'] ?? false) {
+            $this->facesDilemma($seat, $object);
+        }
         // `If this ability has been activated four or more times this turn, …`; see TextParser::countingItself().
         if (preg_match('/\btimes (activated \d+)/', (string) json_encode($ability['effects']), $counts)) {
             $this->happens("{$counts[1]} {$object->incarnation}", $seat, $object);
@@ -7486,7 +7493,7 @@ final class Game
                 }
 
                 return match ($kind) {
-                    'any', 'any_other', 'player', 'player_or_planeswalker', 'player_or_battle' => true,
+                    'any', 'any_other', 'player', 'player_or_planeswalker', 'player_or_battle', 'permanent_or_player' => true,
                     'opponent', 'opponent_or_battle' => $seat !== $controller,
                     default => false,
                 };
@@ -9198,10 +9205,11 @@ final class Game
      */
     private function regenerate(GameObject $object): bool
     {
-        if ($object->shields <= 0) {
+        $always = $this->hasKeyword($object, 'always regenerates');
+        if (! $always && $object->shields <= 0 || $this->hasKeyword($object, "can't be regenerated")) {
             return false;
         }
-        $object->shields--;
+        $object->shields -= $always ? 0 : 1;
         $object->tapped = true;
         $object->damage = 0;
         $object->deathtouched = false;
@@ -9434,8 +9442,7 @@ final class Game
         $object->prepared = ! $faceDown && in_array('enters prepared', $card->keywords, true) && $card->prepare !== null;
         $untapped = $card->entersTappedUnless === null || $this->entersUntapped($object, $controller, $payLife ?? false);
         $object->tapped = $tapped || ($entryState['tapped'] ?? false) || $card->entersTapped || ! $untapped
-            // `Creatures your opponents control enter tapped.`, and Blind Obedience's artifacts and creatures.
-            || (! $faceDown && ($card->isCreature() || $card->is('Artifact')) && array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $controller && (($card->isCreature() && $this->hasKeyword($o, 'opponent creatures enter tapped')) || $this->hasKeyword($o, 'opponent artifacts and creatures enter tapped'))) !== []);
+            || $this->entersTappedByRule($object);
         // Entering tapped is not becoming tapped, nor is coming back untapped becoming untapped; see checkStateBasedActions().
         $this->seenTapped = array_values(array_diff($this->seenTapped, [$object->id]));
         if ($object->tapped) {

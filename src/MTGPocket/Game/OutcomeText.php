@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\brecruits?\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -52,6 +52,7 @@ trait OutcomeText
         94014 => ['repeat this process X times in all', ['type' => 'repeat', 'inAll' => 'X']],
         94015 => ['repeat this process', ['type' => 'repeat']],
         94016 => ['begin this process anew', ['type' => 'round']],
+        94020 => ['recruit', ['type' => 'done_by', 'says' => 'Draw a card, then discard a card. If you discarded a nonland card this way, create a 1/1 white Human Soldier creature token.']],
     ];
 
     /** That each opponent can venture into a dungeon only once each turn. */
@@ -74,9 +75,10 @@ trait OutcomeText
         $line = (string) preg_replace('/(?<!Whenever you |Whenever an opponent )\bbecome(s?) the monarch\b/', 'lose$1 '.self::CROWNING.' life', $line);
         $line = (string) preg_replace_callback('/^Each opponent can\'t venture into the dungeon more than once each turn\.$/', fn (array $m): string => 'CARDNAME has '.self::swapRule([self::VENTURE_ONCE], fn (string $name) => $name, $m[0]).'.', $line);
         foreach (self::DEEDS_OF_LIFE as $n => [$words]) {
-            [$verb, $rest] = explode(' ', $words, 2);
+            [$verb, $rest] = explode(' ', "{$words} ", 2);
+            $rest = $rest === '' ? '' : ' '.rtrim($rest);
             // Not the event, `Whenever you take the initiative`.
-            $line = (string) preg_replace(["/(?<!Whenever )\\byou {$verb} {$rest}\\b/", '/\b'.ucfirst($verb)." {$rest}\\b/", "/(?<!Whenever )\\bYou {$verb} {$rest}\\b/", "/\\b{$verb}s {$rest}\\b/", "/(?<!Whenever you )\\b{$verb} {$rest}\\b/"], ["you lose {$n} life", "You lose {$n} life", "You lose {$n} life", "loses {$n} life", "you lose {$n} life"], $line);
+            $line = (string) preg_replace(["/(?<!Whenever )\\byou {$verb}{$rest}\\b/", '/\b'.ucfirst($verb)."{$rest}\\b/", "/(?<!Whenever )\\bYou {$verb}{$rest}\\b/", "/\\b{$verb}s{$rest}\\b/", "/(?<!Whenever you )\\b{$verb}{$rest}\\b/"], ["you lose {$n} life", "You lose {$n} life", "You lose {$n} life", "loses {$n} life", "you lose {$n} life"], $line);
         }
         // Two players: the other one has it.
         $line = str_replace('Whenever you attack the player who has the initiative, ', 'Whenever you attack, if an opponent has the initiative, ', $line);
@@ -102,7 +104,7 @@ trait OutcomeText
             }
 
             $read = match (true) {
-                self::deedOfLife($n) !== null => self::deedOfLife($n)[1] + array_diff_key($read, ['amount' => true]),
+                self::deedOfLife($n) !== null => self::spelledOut(self::deedOfLife($n)[1]) + array_diff_key($read, ['amount' => true]),
                 $n >= self::LOSING => ['type' => 'lose_game'] + array_diff_key($read, ['amount' => true]),
                 $n === self::CROWNING => ['type' => 'monarch'] + array_diff_key($read, ['amount' => true]),
                 default => ['type' => 'poison', 'amount' => $n - self::POISON] + $read,
@@ -118,7 +120,7 @@ trait OutcomeText
                     '/(each opponent |you (?=lose 90))?\b(lose(s?)) ((?:8\d|9[0-8])\d{3}) life\b/i',
                     fn (array $m) => match (true) {
                         (int) $m[4] >= self::ADDING && (int) $m[4] < self::SKIPPING && ($deed = self::deedOfLife((int) $m[4])) !== null => ($m[1] === 'You ' ? ucfirst($deed[0]) : $deed[0]),
-                        ($deed = self::deedOfLife((int) $m[4])) !== null => $m[1].preg_replace('/ /', "{$m[3]} ", $deed[0], 1),
+                        ($deed = self::deedOfLife((int) $m[4])) !== null => $m[1].preg_replace('/^\w+/', "\$0{$m[3]}", $deed[0]),
                         (int) $m[4] === self::WINNING => ($m[1][0] === 'E' ? 'You' : 'you').' win the game',
                         (int) $m[4] === self::CROWNING => "{$m[1]}become{$m[3]} the monarch",
                         (int) $m[4] === self::LOSING => "{$m[1]}{$m[2]} the game",
@@ -132,6 +134,12 @@ trait OutcomeText
         }
 
         return $read;
+    }
+
+    /** A word for several things in a row, such as `recruit`, with what they are. */
+    private static function spelledOut(array $effect): array
+    {
+        return isset($effect['says']) ? ['does' => self::effects($effect['says']) ?? []] + array_diff_key($effect, ['says' => true]) : $effect;
     }
 
     /**

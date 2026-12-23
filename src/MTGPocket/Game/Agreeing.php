@@ -39,7 +39,18 @@ trait Agreeing
             $chosen = array_filter(array_slice($targets, $first, $many), fn (string $target) => str_starts_with($target, 'o:'));
             $objects = array_values(array_map(fn (string $target) => $this->objects[(int) explode(':', $target)[1]], $chosen));
             foreach ($rules as $rule) {
-                if (count($objects) > 0 && ($wrong = $this->disagree($rule, $objects)) !== null) {
+                if ($rule === 'theirs') {
+                    // A player, or the planeswalker whose controller it is.
+                    $of = $targets[$first] ?? '-';
+                    $seat = match ($of[0]) {
+                        'p' => (int) substr($of, 2),
+                        'o' => array_shift($objects)->controller,
+                        default => null,
+                    };
+                    if (array_filter($objects, fn (GameObject $o) => $o->controller !== $seat) !== []) {
+                        return 'targets which that player controls';
+                    }
+                } elseif (count($objects) > 0 && ($wrong = $this->disagree($rule, $objects)) !== null) {
                     return $wrong;
                 }
             }
@@ -166,7 +177,7 @@ trait Agreeing
             }
             // The first of them says how many there are.
             if (isset($effect['agree']) && is_int($many = $effect['agreeing'] ?? $effect['distinctTargets'] ?? null)) {
-                $clauses[] = [$slot, $many, $effect['agree']];
+                $clauses[] = [$slot - ($effect['behind'] ?? 0), $many, $effect['agree']];
             }
             $slot++;
         }

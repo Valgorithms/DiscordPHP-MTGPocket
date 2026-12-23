@@ -152,8 +152,10 @@ trait DamageEffects
     /** `regenerate` */
     private function effectRegenerate(EffectContext $fx): void
     {
-        if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $fx->affected->shields++;
+        // `Regenerate each creature you control.`
+        $objects = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
+        foreach ($objects as $object) {
+            $object->shields += $object->zone === GameObject::BATTLEFIELD ? 1 : 0;
         }
     }
 

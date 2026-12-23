@@ -119,6 +119,7 @@ trait ConditionText
         "you didn't lose life this turn" => 'NOT lost_life',
         "CARDNAME wasn't kicked" => 'NOT was_kicked',
         "you haven't cast a spell from your hand this turn" => 'NOT happened you cast_hand - 1 {any}',
+        'you faced a dilemma this turn' => 'happened you dilemma - 1 {any}',
         'you descended this turn' => 'happened you descended - 1 {any}',
         'you control the creature with the greatest power or tied for the greatest power' => 'greatest power',
         'you control a creature with the greatest power among creatures on the battlefield' => 'greatest power',
@@ -148,11 +149,11 @@ trait ConditionText
      */
     private static function aboutItsCounters(string $text): string
     {
-        if (! preg_match('/^((?:.+\. )?[^.]*\b(?:on|from) CARDNAME)\. Then if it has ([^,]* (\S+) counters) on it, (.+)$/s', $text, $m) || str_contains($m[4], 'target')) {
+        if (! preg_match('/^((?:.+\. )?[^.]*\b(?:on|from) CARDNAME)\. Then if (?:it has|there (?:is|are)) ([^,]* (\S+) counters?) on it, (.+)$/s', $text, $m) || str_contains($m[4], 'target')) {
             return $text;
         }
 
-        return "{$m[1]}. Then if CARDNAME has {$m[2]} on it, ".(string) preg_replace(['/\bremove (?:them all|all of them|them)\b/', '/\bit\b/'], ["remove all {$m[3]} counters from CARDNAME", 'CARDNAME'], $m[4]);
+        return "{$m[1]}. Then if CARDNAME has {$m[2]} on it, ".(string) preg_replace(['/\bremove (?:them all|all of them|them|those counters)\b/', '/\bit\b/'], ["remove all {$m[3]} counters from CARDNAME", 'CARDNAME'], $m[4]);
     }
 
     /**
@@ -688,13 +689,13 @@ trait ConditionText
      *
      * @param string $limits After `Activate only`.
      *
-     * @return array{sorcery: bool, once: bool, ever: bool, together: bool, only: string|null}|null
+     * @return array{sorcery: bool, once: bool, ever: bool, together: bool, mode: bool, only: string|null}|null
      */
     private static function activationLimits(string $limits): ?array
     {
-        $found = ['sorcery' => false, 'once' => false, 'ever' => false, 'together' => false, 'only' => null];
+        $found = ['sorcery' => false, 'once' => false, 'ever' => false, 'together' => false, 'mode' => false, 'only' => null];
         foreach (explode(' and only ', $limits) as $limit) {
-            $flag = ['as a sorcery' => 'sorcery', 'once each turn' => 'once', 'once' => 'ever', 'one of them' => 'together'][$limit] ?? null;
+            $flag = ['as a sorcery' => 'sorcery', 'once each turn' => 'once', 'once' => 'ever', 'one of them' => 'together', 'as a mode' => 'mode'][$limit] ?? null;
             if ($flag !== null) {
                 $found[$flag] = true;
 

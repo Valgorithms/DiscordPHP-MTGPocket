@@ -108,6 +108,8 @@ trait QuotedText
                 (bool) preg_match('/\b[Tt]his land\b/', $quote) => 'land',
                 (bool) preg_match('/\b[Tt]his (?:artifact|enchantment)\b/', $quote, $kind) => substr(strtolower($kind[0]), 5),
                 (bool) preg_match('/\b[Tt]his permanent\b/', $quote) => 'permanent',
+                // `Planeswalkers you control have "[−4]: …"`
+                (bool) preg_match('/^\[?[+−-]?(?:\d+|X)\]?: /u', $quote) => 'planeswalker',
                 default => 'creature',
             };
             foreach ($emblem ? [] : $names as $name) {

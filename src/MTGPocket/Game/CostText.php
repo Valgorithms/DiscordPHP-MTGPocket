@@ -528,6 +528,16 @@ trait CostText
      */
     private static function castingCost(string $line, array &$result, bool $spell): bool
     {
+        // `Beam me up {2}{U}`: from the graveyard for that, and returning a creature that can be beamed up.
+        if (preg_match('/^Beam me up ((?:\{[^}]+\})+)$/', $line, $m)) {
+            if (! $spell || ! self::castingCost("Flashback—{$m[1]}, Return a creature you control to its owner's hand.", $result, $spell)) {
+                return false;
+            }
+            $result['costItems']['flashback'][0]['what'] = "{creature&not:kw:can't be beamed up}";
+            $result['keywords'][] = 'beam me up';
+
+            return true;
+        }
         [$whole, $atOnce] = [$line, false];
         if (preg_match('/^(Flashback|Buyback|Kicker|Replicate|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2], strtolower($m[1]) === 'flashback')) !== null) {
             $way = ['cumulative upkeep' => 'cumulative', 'megamorph' => 'morph', 'disguise' => 'morph'][strtolower($m[1])] ?? strtolower($m[1]);

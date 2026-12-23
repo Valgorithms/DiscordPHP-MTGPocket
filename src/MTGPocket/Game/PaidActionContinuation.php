@@ -250,7 +250,7 @@ trait PaidActionContinuation
                     throw new GameException('Invalid saved frozen object identity.');
                 }
                 $identity = 'o:'.$match[1];
-            } elseif (preg_match('/^p:[01]$/D', $target) && in_array($kind, ['any', 'any_other', 'player', 'player_or_planeswalker', 'opponent', 'player_or_battle', 'opponent_or_battle'], true)) {
+            } elseif (preg_match('/^p:[01]$/D', $target) && in_array($kind, ['any', 'any_other', 'player', 'player_or_planeswalker', 'permanent_or_player', 'opponent', 'player_or_battle', 'opponent_or_battle'], true)) {
                 $identity = $target;
             } elseif (preg_match('/^s:([1-9][0-9]{0,9})$/D', $target, $match) && (int) $match[1] <= 2147483647
                 && (int) $match[1] < $this->nextStackId && str_contains($kind, 'spell')) {

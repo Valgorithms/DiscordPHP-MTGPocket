@@ -307,6 +307,21 @@ trait CounterEffects
         $this->tell('did:proliferated', $seat);
     }
 
+    /** `more_of_each`: another counter of each kind that a permanent or player has. */
+    private function effectMoreOfEach(EffectContext $fx): void
+    {
+        if (str_starts_with((string) $fx->target, 'p:')) {
+            $player = $this->players[(int) substr((string) $fx->target, 2)];
+            foreach (['poison', 'energy'] as $kind) {
+                $player->{$kind} += $player->{$kind} > 0 ? $this->playerCountersBecome(1, $kind, $fx->controller) : 0;
+            }
+        } elseif ($fx->affected?->zone === GameObject::BATTLEFIELD) {
+            foreach (array_keys(array_filter($fx->affected->counters)) as $kind) {
+                $this->putCounters($fx->affected, (string) $kind, 1, $fx->controller);
+            }
+        }
+    }
+
     /** `scavenge` */
     private function effectScavenge(EffectContext $fx): void
     {

@@ -73,6 +73,7 @@ final class ObjectText
         'buried' => 'did:buried',
         'binned' => 'did:binned',
         'dealt damage by CARDNAME' => 'victim:self',
+        'that (?:crewed|saddled) (?:it|CARDNAME)' => 'crewer:self',
         'dealt damage by (?:enchanted|equipped) creature' => 'victim:host',
     ];
 
@@ -425,6 +426,10 @@ final class ObjectText
             $any = 'kw:'.$m[2].(isset($m[3]) ? "|kw:{$m[3]}" : '');
 
             return [[$m[1] === 'with' ? $any : "not:{$any}"], strlen($m[0]), true];
+        }
+        // `creatures that are green and/or white`
+        if (preg_match('/^ that(?:\'s| is|\'re| are) (white|blue|black|red|green) and\/or (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
+            return [[self::ADJECTIVES[$m[1]].'|'.self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
         }
         if (preg_match('/^ that(?:\'s| is|\'re| are) one or more colors(?![\w\'-])/', $text, $m)) {
             return [['not:colorless'], strlen($m[0]), false];

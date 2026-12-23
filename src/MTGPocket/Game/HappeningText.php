@@ -135,6 +135,7 @@ trait HappeningText
         ['lose life', 'did:lost'],
         ['lose exactly (?<exactly>\w+) life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['face a dilemma', 'did:dilemma'],
         ['discard one or more cards', 'did:discarded'],
         ['discard CARDNAME', 'one:discarded', ['is' => 'self']],
         ['clash', 'did:clashed'],
