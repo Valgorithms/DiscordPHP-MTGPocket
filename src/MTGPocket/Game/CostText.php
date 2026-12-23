@@ -339,8 +339,14 @@ trait CostText
 
             return $then === null || array_column($then, 'target') !== [] ? null : [['type' => 'optional_cost', 'text' => rtrim(ucfirst($text), '.'), 'mana' => '', 'items' => [], 'then' => $then]];
         }
+        // `you may pay X life, where X is its power. If you do, …`: how much is known by then.
+        if (preg_match('/^(?<before>(?:.+\. )?)(?<may>(?:Then )?you may pay (?:X (?:\{E\}|life)|\{X\})), where X is (?<is>[^.,]+)(?<then>\. (?:If|When) you do, .+)$/si', $text, $m) && ($count = self::quantity($m['is'])) !== null) {
+            $effects = self::withStandIn($m['before'].$m['may'].$m['then'], $count);
+
+            return $effects === null ? null : self::pointed($effects);
+        }
         // `you may collect evidence 4.`: for what waits for it.
-        if (preg_match('/^[Yy]ou may (collect evidence \d+|forage|blight \d+)\.?$/', $text, $m) && ($cost = self::costOf($m[1])) !== null) {
+        if (preg_match('/^[Yy]ou may (collect evidence \d+|forage|blight \d+|pay X \{E\}|exert CARDNAME)\.?$/', $text, $m) && ($cost = self::costOf($m[1], true)) !== null) {
             return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + $cost + ['then' => []]];
         }
         // `you may exile one or more creature cards from your graveyard. If you do, …`: an X.
@@ -371,12 +377,16 @@ trait CostText
             }
             $then = $m[3];
             // `… If you don't, …`, or `Otherwise, …`; see OtherwiseText.
-            $else = null;
+            [$else, $elseSays] = [null, ''];
             if (preg_match("/^(.+)\\. If you don't, ([^.]+\\.?)$/s", $then, $both)) {
-                [, $then, $else] = $both;
-                $else = self::effects(ucfirst($else));
+                [, $then, $says] = $both;
+                $else = self::effects(ucfirst($says));
                 if ($else === null || array_filter($else, fn (array $effect) => isset($effect['target']) || ($effect['sameTarget'] ?? false)) !== []) {
-                    return null;
+                    // It can still be about what the sentences before have targeted.
+                    if ($m[1] === '') {
+                        return null;
+                    }
+                    [$else, $elseSays] = [null, $says];
                 }
                 $then .= '.';
             }
@@ -385,21 +395,30 @@ trait CostText
             }
             $before = $m[1] === '' ? [] : self::effects($m[1]);
             // `you may exile CARDNAME. If you do, return it … at the beginning of the next end step.`
-            if ($else === null && $before !== null && preg_match('/\b(?:on|to|tap|untap|destroy|exile|that) (?:it|that (?:creature|permanent|artifact|land))\b|^(?:it|that (?:creature|permanent)) /i', $then)
-                && count($aimed = array_column($before, 'target')) === 1 && self::isObjectTarget($aimed[0]) && ! str_contains($aimed[0], 'card')) {
+            if ($before !== null && ($else === null || $elseSays !== '') && preg_match('/\b(?:on|of|to|tap|untap|destroy|exile|return|that) (?:it|that (?:creature|permanent|artifact|land))\b|^(?:it|that (?:creature|permanent)) /i', $then)
+                && count($aimed = array_column($before, 'target')) === 1 && self::isObjectTarget($aimed[0]) && (! str_contains($aimed[0], 'card') || str_contains($then, 'from your graveyard'))) {
                 // `Tap target creature. You may sacrifice an artifact. If you do, put a stun counter on that creature.`
-                $all = self::effects($m[1].' Then '.(str_starts_with($then, 'CARDNAME') ? $then : lcfirst($then))) ?? self::effects($m[1].' '.ucfirst($then)) ?? [];
-                $done = array_slice($all, 0, count($before)) == $before ? array_slice($all, count($before)) : [];
-                if ($done !== [] && array_filter($done, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition'])) === []) {
-                    return [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. If you do, {$m[3]}", '.')] + $cost + ['then' => $done, 'sameTarget' => true]];
+                $about = function (string $does) use ($m, $before): array {
+                    $all = self::effects($m[1].' Then '.(str_starts_with($does, 'CARDNAME') ? $does : lcfirst($does))) ?? self::effects($m[1].' '.ucfirst($does)) ?? [];
+                    $done = array_slice($all, 0, count($before)) == $before ? array_slice($all, count($before)) : [];
+
+                    return array_filter($done, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition'])) === [] ? $done : [];
+                };
+                $done = $about($then);
+                $otherwise = $elseSays === '' ? [] : $about($elseSays);
+                if ($done !== [] && ($otherwise !== [] || $elseSays === '')) {
+                    return [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. If you do, {$m[3]}", '.')] + $cost + ['then' => $done] + ($otherwise === [] ? [] : ['else' => $otherwise]) + ['sameTarget' => true]];
                 }
+            }
+            if ($elseSays !== '') {
+                return null;
             }
             $itself = str_contains($m[2], 'CARDNAME') && ! str_contains($then, 'target') ? (string) preg_replace('/\bit\b/', 'CARDNAME', $then) : $then;
             if ($before === null || ($then = self::effects($then) ?? self::effects($itself)) === null || self::asksFor($then, 'sacrificed') && ! self::sacrificesOne($cost['items'])
                 || array_filter($then, fn (array $effect) => $effect['sameTarget'] ?? false) !== [] && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
                 return null;
             }
-            if ($x && ! self::saysX($then)) {
+            if ($x && ! self::saysX($then) && ! str_contains((string) json_encode($then), 'way energy you')) {
                 return null;
             }
             // Its one target is chosen as the ability goes on the stack; two different ones are not read yet.

@@ -102,6 +102,8 @@ trait QuotedText
             if (preg_match('/\b[Cc]reates? ([A-Z][^".]*?), a legendary [^".]*$/', substr($text, 0, (int) strpos($text, $m[0])), $named)) {
                 $quote = str_replace($named[1], 'this creature', (string) preg_replace('/(^|[.:] )'.preg_quote($named[1], '/').'/', '$1This creature', $quote));
             }
+            // `gains "{2}, {T}: Create a … token with 'This token gets …'"`
+            $quote = (string) preg_replace("/(?<= with )'([A-Z][^'\"]+\\.)'(?=\\.?$)/", '"$1"', $quote);
             // Koth's `You get an emblem with "Mountains you control have '{T}: …'"`.
             $emblem = (bool) preg_match('/ emblem with (?:"[^"]*" and )?$/', substr($text, 0, (int) strpos($text, $m[0])));
             $quote = $emblem ? (string) preg_replace("/(?<= have |^You have )'([^']+)'/", '"$1"', $quote) : $quote;

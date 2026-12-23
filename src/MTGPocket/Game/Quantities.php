@@ -249,6 +249,10 @@ trait Quantities
         if (str_starts_with($count, 'met ') && ! str_contains($count, ' + ')) {
             return (int) $this->conditionMet(substr($count, 4), $source, $controller);
         }
+        // `for each opponent who controls fewer creatures than you`; see EachWhoText.
+        if (preg_match('/^seats (player|opponent) ([^+]+)$/', $count, $m)) {
+            return count(array_filter(array_keys($this->players), fn (int $seat) => ! $this->players[$seat]->lost && ($m[1] === 'player' || $seat !== $controller) && $this->conditionMet($m[2], $source, $seat)));
+        }
         if (preg_match('/^(\d+) - (.+)$/', $count, $m)) {
             return (int) $m[1] - $of($m[2]);
         }

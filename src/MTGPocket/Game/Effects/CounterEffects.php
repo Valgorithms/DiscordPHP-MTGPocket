@@ -491,9 +491,13 @@ trait CounterEffects
         if ($fx->self === null || $this->classLevel($fx->self) > 1) {
             return;
         }
+        $harness = (bool) ($fx->effect['harness'] ?? false);
         $fx->self->counters['class'] = 2;
         $this->bonusSources = $this->bonuses = null;
-        $this->log("{$fx->self->name()} is solved.");
+        $this->log("{$fx->self->name()} is ".($harness ? 'harnessed.' : 'solved.'));
+        if ($harness) {
+            return;
+        }
         foreach ($this->watchers($fx->self->controller) as $object) {
             $this->trigger($object, 'you_solve', $object->controller);
         }

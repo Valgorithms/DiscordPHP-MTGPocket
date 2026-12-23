@@ -36,8 +36,12 @@ trait TokenText
         'Gold' => 'Sacrifice this token: Add one mana of any color.',
         'Powerstone' => "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
         'Heartwood' => '{T}: Add {R} or {G}.',
+        'Shard' => '{2}, Sacrifice this token: Scry 1, then draw a card.',
         'Mutagen' => '{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.',
     ];
+
+    /** Those of them that are enchantments and no artifacts. */
+    private const array ENCHANTMENT_TOKENS = ['Shard'];
 
     /** Those of them that have a color. */
     private const array ARTIFACT_TOKEN_COLORS = ['Heartwood' => ['R', 'G']];
@@ -64,7 +68,9 @@ trait TokenText
      */
     public static function artifactToken(string $name): array
     {
-        return ['name' => $name, 'type' => "Token Artifact — {$name}", 'types' => ['Artifact'], 'subtypes' => [$name], 'colors' => self::ARTIFACT_TOKEN_COLORS[$name] ?? [], 'text' => self::ARTIFACT_TOKEN_TEXT[$name], 'manaCost' => null];
+        $type = in_array($name, self::ENCHANTMENT_TOKENS, true) ? 'Enchantment' : 'Artifact';
+
+        return ['name' => $name, 'type' => "Token {$type} — {$name}", 'types' => [$type], 'subtypes' => [$name], 'colors' => self::ARTIFACT_TOKEN_COLORS[$name] ?? [], 'text' => self::ARTIFACT_TOKEN_TEXT[$name], 'manaCost' => null];
     }
 
     /**

@@ -8135,6 +8135,7 @@ final class ModernCardTextTest extends GameTestCase
         $giant = $game->addCard(1, self::card('Hill Giant'), GameObject::BATTLEFIELD);
         $game->cast(0, $this->put(0, 'Harness Lite', GameObject::HAND), 0, ["o:{$giant->id}"]);
         $this->resolve();
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], '3');
         $this->assertSame([GameObject::GRAVEYARD, 0], [$giant->zone, $game->players[0]->energy]);
 
         $this->lands(0, 'Forest', 2);
@@ -8143,6 +8144,7 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $charger->id);
         $this->resolve();
         $this->resolve();
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], '2');
         $this->assertSame([2, 0], [$charger->counter('+1/+1'), $game->players[0]->energy]);
     }
 
@@ -11078,6 +11080,8 @@ final class ModernCardTextTest extends GameTestCase
         $this->passUntil(Step::DeclareAttackers, 3);
         $game->declareAttackers(0, [$pump]);
         $this->resolve();
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
+        $this->resolve();
         $this->assertSame([3, 5], [$game->power($game->objects[$pump]), $game->toughness($game->objects[$pump])]);
         $this->assertTrue($game->hasKeyword($game->objects[$pump], 'lifelink'));
         $this->passUntil(Step::PostcombatMain);
@@ -11089,6 +11093,8 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertTrue($game->objects[$pump]->tapped, 'Exerted: it skips this untap step.');
         $this->passUntil(Step::DeclareAttackers, 5);
         $game->declareAttackers(0, [$dragon]);
+        $this->resolve();
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->resolve();
         $this->assertSame(GameObject::GRAVEYARD, $bears->zone);
         $this->passUntil(Step::Upkeep, 7);
@@ -11113,6 +11119,8 @@ final class ModernCardTextTest extends GameTestCase
         $champion = $this->put(0, 'Untap Champion Lite', GameObject::BATTLEFIELD);
         $this->passUntil(Step::DeclareAttackers, 3);
         $game->declareAttackers(0, [$champion, $bears]);
+        $this->resolve();
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->resolve();
         $this->assertSame([true, false], [$game->objects[$champion]->tapped, $game->objects[$bears]->tapped], 'The others untap; the exerted one stays tapped.');
         $this->assertArrayHasKey($bears, $game->attackers, 'Still attacking.');

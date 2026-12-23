@@ -228,7 +228,11 @@ trait Combat
     /** How much combat damage a creature assigns: `… equal to its toughness rather than its power`. */
     private function combatPower(GameObject $creature): int
     {
-        return $this->hasKeyword($creature, 'assigns toughness') ? $this->toughness($creature) : $this->power($creature);
+        return match (true) {
+            $this->hasKeyword($creature, 'assigns nothing') => 0,
+            $this->hasKeyword($creature, 'assigns toughness') => $this->toughness($creature),
+            default => $this->power($creature),
+        };
     }
 
     /** Whether a creature deals its combat damage in this step (rules 510.4 and 702.7). */

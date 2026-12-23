@@ -449,6 +449,7 @@ final class Selector
             // Rule 700.6.
             'historic' => $card->is('Artifact') || $card->isLegendary() || in_array('Saga', $card->subtypes, true),
             'x_cost' => $card->cost->xCount > 0,
+            'costs' => (string) $card->cost === "{{$value}}",
             'even' => $card->cost->manaValue() % 2 === 0,
             'color' => in_array($value, $card->colors, true),
             'named' => $card->name === $value,

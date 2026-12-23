@@ -113,7 +113,7 @@ final class CommandTextTest extends GameTestCase
             'a keyword of a creature' => ['Sorcery', 'You get an emblem with "Flying."'],
             'what the engine does not know' => ['Sorcery', 'You get an emblem with "Your opponents can\'t untap more permanents than you control during their untap steps."'],
             'half an emblem' => ['Sorcery', 'You get an emblem with "Creatures you control get +1/+1" and "Coins you flip land on their edge."'],
-            'a rule no one asks for' => ['Instant', "Until end of turn, players can't draw cards."],
+            'a rule no one asks for' => ['Instant', "Until end of turn, players can't look at their hands."],
             'what depends on a target' => ['Instant', 'You may cast this spell as though it had flash if it targets a commander.'],
             'a rule about a later condition' => ['Instant', 'If X is 5 or more, this spell can\'t be countered and the damage can\'t be prevented.'],
         ];

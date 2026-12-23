@@ -315,7 +315,7 @@ trait AmountText
         if (preg_match('/^opponents? who (.+)$/', $text, $m) && ($if = self::condition('an opponent '.(string) preg_replace(['/^(control|have)\b/', '/^haves\b/'], ['$1s', 'has'], $m[1]))) !== null && ! str_contains($if, '{') === ! str_contains($if, '}')) {
             return "met {$if}";
         }
-        $count = self::countOfDone($text) ?? self::amountByChance($text) ?? self::countOf($text) ?? self::countOfHappened($text);
+        $count = self::countOfThoseWho($text) ?? self::countOfDone($text) ?? self::amountByChance($text) ?? self::countOf($text) ?? self::countOfHappened($text);
         // `for each legendary creature and planeswalker you control`: what is both is counted once.
         if ($count === null && preg_match('/^([\w ]*?(\w+)) and (\w+) you control$/', $text, $m) && ($one = self::countOf("{$m[1]} you control")) !== null && ($other = self::countOf("non{$m[2]} {$m[3]} you control")) !== null) {
             return "{$one} + {$other}";

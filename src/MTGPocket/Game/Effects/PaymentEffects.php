@@ -127,28 +127,6 @@ trait PaymentEffects
     /** `pay` */
     private function effectPay(EffectContext $fx): void
     {
-        // `you may pay any amount of {E}. …`: all of it, and X is what was paid.
-        if ($fx->effect['cost'] === 'any {E}') {
-            if (($paid = $this->players[$fx->controller]->energy) > 0) {
-                $this->players[$fx->controller]->energy = 0;
-                $this->log("{$this->players[$fx->controller]->name} pays {$paid} energy for {$fx->source->name()}.");
-                foreach ($fx->effect['then'] as $then) {
-                    $this->applyEffect($then, $fx->source, $fx->self, $fx->controller, $paid, $fx->target, $fx->sourceIncarnation);
-                }
-            }
-
-            return;
-        }
-        // `you may exert CARDNAME. When you do, …` (rule 701.43): always, while it is still on the battlefield; it skips its controller's next untap step.
-        if ($fx->effect['cost'] === 'exert') {
-            if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD) {
-                $fx->self->frozen = true;
-                $this->log("{$this->players[$fx->controller]->name} exerts {$fx->self->name()}.");
-                $this->afterPaying($fx->effect['then'], $fx->target);
-            }
-
-            return;
-        }
         // `you may behold a Dragon. If you do, …`: a Dragon card in your hand or a Dragon you control, whenever there is one.
         if (preg_match('/^behold (\w+)$/', $fx->effect['cost'], $m)) {
             $beheld = array_filter(

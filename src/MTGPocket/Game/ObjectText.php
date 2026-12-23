@@ -209,6 +209,7 @@ final class ObjectText
                         $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness', 'size' => 'total power and toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $term === 'even' => ['with', $not ? 'an odd mana value' : 'an even mana value'],
+                        $name === 'costs' => ['with', "mana cost {{$value}}"],
                         $term === 'x_cost' => ['with', '{X} in its mana cost'],
                         $name === 'did' => ['who', ['hurt' => 'that was dealt damage', 'hitter' => 'that dealt damage', 'was_blocked' => 'that was blocked', 'buried' => 'that died', 'binned' => 'put there', 'entered:you' => 'that entered'][$value] ?? "that {$value}"],
                         $name === 'kw' => ['with', $value],
@@ -536,6 +537,10 @@ final class ObjectText
         }
         if (preg_match('/^ with (?:an )?(odd|even) mana values?(?![\w\'-])/', $text, $m)) {
             return [[$m[1] === 'even' ? 'even' : 'not:even'], strlen($m[0]), false];
+        }
+        // `artifact card with mana cost {0} or {1}`: exactly that, not its mana value.
+        if (preg_match('/^ with mana cost \{(\w)\}(?: or \{(\w)\})?(?![\w{])/', $text, $m)) {
+            return [[implode('|', array_map(fn (string $one) => "costs:{$one}", array_slice($m, 1)))], strlen($m[0]), false];
         }
         if (preg_match('/^ with \{X\} in (?:its|their) mana costs?(?![\w\'-])/', $text, $m)) {
             return [['x_cost'], strlen($m[0]), false];

@@ -20,7 +20,7 @@ namespace MTGPocket\Game;
  * - `enter tapped {selector}`: `Nonbasic lands your opponents control enter tapped.`;
  * - `has riot {selector}`: `Nontoken creatures you control have riot.`;
  * - `untaps along {selector}`: `Untap all artifacts you control during each other player's untap step.`;
- * - `no legend rule {selector}`, `skips any upkeep step`, `lives on you`, `draws one opp`, `more lands any 1`;
+ * - `no legend rule {selector}`, `skips any upkeep step`, `lives on you`, `draws one opp`, `draws none any`, `counters none any`, `most attackers you 2`, `more lands any 1`;
  * - `hasty {selector}`: `You may activate abilities of creatures you control as though those creatures had haste.`;
  * - `unguarded you {selector}`, `unguarded opp players`: whose hexproof the spells and abilities of a player pass by;
  * - `ward sleeps {selector}`, `withers any`, `infected you`: ward that doesn't trigger, damage dealt as though with wither or infect;
@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |draws one |draws none |counters none |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared ';
 
     /**
      * A line that is such a rule.
@@ -72,6 +72,16 @@ trait StandingText
         }
         if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) (?:(?<lives>don\'t lose the game for having 0 or less life)|can\'t draw more than one card each turn)$/i', $line, $m)) {
             return (($m['lives'] ?? '') !== '' ? 'lives on ' : 'draws one ').$whose[strtolower($m['who'])];
+        }
+        if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t draw cards$/i', $line, $m)) {
+            return 'draws none '.$whose[strtolower($m['who'])];
+        }
+        if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t get counters$/i', $line, $m)) {
+            return 'counters none '.$whose[strtolower($m['who'])];
+        }
+        // `No more than two creatures can attack you each combat.`
+        if (preg_match('/^No more than (?<n>\w+) creatures? can (?<what>attack|block)(?<you> you)? each combat$/', $line, $m) && is_int($n = self::amount($m['n'])) && ($m['what'] === 'attack' || ! isset($m['you']))) {
+            return "most {$m['what']}ers ".(isset($m['you']) ? 'you' : 'any')." {$n}";
         }
         if (preg_match('/^(?<who>you|each player) may play (?<n>an|two|three) additional lands? on each of (?:your|their) turns$/i', $line, $m)) {
             return 'more lands '.$whose[strtolower($m['who'])].' '.self::amount($m['n']);

@@ -1013,6 +1013,9 @@ final class Game
                 foreach ($this->watchers($this->active) as $object) {
                     $this->trigger($object, 'draw_step', $object->controller);
                 }
+                foreach ($this->watchers() as $object) {
+                    $this->trigger($object, 'each_draw_step', $object->controller, null, $this->active);
+                }
                 $this->begins('draw step');
                 $this->hostStep('attached_draw');
                 break;
@@ -5498,6 +5501,10 @@ final class Game
                 return ! $enough;
             }
         }
+        // `if it has an odd number of counters on it`
+        if (preg_match('/^parity (odd|even) (.+)$/', $condition, $m)) {
+            return $this->quantity($m[2], $source, $controller) % 2 === ($m[1] === 'odd' ? 1 : 0);
+        }
         // `if the chosen word is Khans`; see ChoiceText.
         if (str_starts_with($condition, 'chosen ')) {
             return $source->chosen === substr($condition, 7);
@@ -7890,6 +7897,9 @@ final class Game
             if (preg_match("/^can't be blocked except by (\d+) or more creatures$/", $keyword, $m)) {
                 $min = max($min, (int) $m[1]);
             }
+            if ($keyword === "can't be blocked unless all creatures defending player controls block it") {
+                $min = max($min, count(array_filter($this->permanents($this->opponent($attacker->controller)), $this->isCreature(...))));
+            }
         }
 
         return $min;
@@ -7942,6 +7952,12 @@ final class Game
         return true;
     }
 
+    /** Whether one of some creatures has greater power than this one. */
+    private function hasStronger(int $id, array $ids): bool
+    {
+        return array_filter($ids, fn (int $other) => $this->power($this->objects[$other]) > $this->power($this->objects[$id])) !== [];
+    }
+
     /**
      * Declares attackers; they attack the defending player, or the planeswalker
      * or battle named for them. Attacking taps a creature unless it has vigilance.
@@ -7962,10 +7978,13 @@ final class Game
                 throw new GameException(($this->objects[$id] ?? null)?->name().' cannot attack.');
             }
         }
+        if (count($ids) > ($most = $this->mostInCombat('attackers'))) {
+            throw new GameException("No more than {$most} ".($most === 1 ? 'creature' : 'creatures').' can attack.');
+        }
         $attacks = $this->attacksAt($ids, $at);
         // Creatures that attack each combat if able always join (rule 508.1d), unless that costs something.
         foreach ($candidates as $id) {
-            if (! in_array($id, $ids, true) && $this->hasKeyword($this->objects[$id], 'attacks each combat if able') && $this->combatCost([$id], 'attack') === '') {
+            if (count($ids) < $most && ! in_array($id, $ids, true) && $this->hasKeyword($this->objects[$id], 'attacks each combat if able') && $this->combatCost([$id], 'attack') === '') {
                 $ids[] = $id;
             }
         }
@@ -7975,6 +7994,18 @@ final class Game
             $this->note("{$this->objects[$ids[0]]->name()} can't attack alone.", $seat);
             $ids = [];
         }
+        $ids = array_values(array_filter($ids, function (int $id) use ($ids, $seat): bool {
+            $stays = match (true) {
+                $this->hasKeyword($this->objects[$id], 'can only attack alone') && count($ids) > 1 => 'can only attack alone',
+                $this->hasKeyword($this->objects[$id], "can't attack unless a creature with greater power also attacks") && ! $this->hasStronger($id, $ids) => "can't attack without a creature with greater power",
+                default => null,
+            };
+            if ($stays !== null) {
+                $this->note("{$this->objects[$id]->name()} {$stays}.", $seat);
+            }
+
+            return $stays === null;
+        }));
         $this->payCombat($seat, $ids, 'attack');
         $this->declared['attack'] = true;
         if ($ids !== []) {
@@ -8188,7 +8219,7 @@ final class Game
                 if (match (true) {
                     $keyword === 'you have hexproof' => $seat !== $controller && ! $this->passesHexproof($controller),
                     $keyword === 'you have shroud' => true,
-                    preg_match('/^you protected (spell )?(\{.+\})$/', $keyword, $m) === 1 => $source !== null && ($m[1] === '' || $this->isSpell($source)) && $this->objectFits($source, $m[2], null, $ruler),
+                    preg_match('/^you protected (spell |opp )?(\{.+\})$/', $keyword, $m) === 1 => $source !== null && ($m[1] !== 'spell ' || $this->isSpell($source)) && ($m[1] !== 'opp ' || $seat !== $controller && ! $this->passesHexproof($controller)) && $this->objectFits($source, $m[2], null, $ruler),
                     default => false,
                 }) {
                     return true;
@@ -8441,6 +8472,9 @@ final class Game
                 }
             }
         }
+        if (count($blocks) > ($most = $this->mostInCombat('blockers'))) {
+            throw new GameException("No more than {$most} ".($most === 1 ? 'creature' : 'creatures').' can block.');
+        }
         // An attacker that must be blocked if able gets a free creature that can block it (rule 509.1c).
         foreach (array_keys($this->attackers) as $attacker) {
             if (in_array($attacker, array_map('intval', $blocks), true) || ! $this->hasKeyword($this->objects[$attacker], 'must be blocked if able') || $this->minBlockers($this->objects[$attacker]) > 1) {
@@ -8490,10 +8524,18 @@ final class Game
                 }
             }
         }
+        // Of those that have to block, no more than may.
+        $blocks = array_slice($blocks, 0, $most, true);
+        $extra = array_intersect_key($extra, $blocks);
         // `CARDNAME can't attack or block alone.`: a lone blocker with it stays back.
         if (count($blocks) === 1 && ($alone = $this->objects[(int) array_key_first($blocks)] ?? null) !== null && ($this->hasKeyword($alone, "can't attack or block alone") || $this->hasKeyword($alone, "can't block alone"))) {
             $this->note("{$alone->name()} can't block alone.", $seat);
             [$blocks, $extra] = [[], []];
+        }
+        foreach (array_keys($blocks) as $blocker) {
+            if (isset($this->objects[$blocker]) && $this->hasKeyword($this->objects[$blocker], "can't block unless a creature with greater power also blocks") && ! $this->hasStronger($blocker, array_keys($blocks))) {
+                throw new GameException("{$this->objects[$blocker]->name()} can't block without a creature with greater power.");
+            }
         }
         $count = [];
         foreach ($blocks as $blocker => $attacker) {
@@ -8518,7 +8560,7 @@ final class Game
             }
         }
         foreach ($count as $attacker => $n) {
-            if ($n < ($min = $this->minBlockers($this->objects[$attacker])) && $min > 2) {
+            if ($n < ($min = $this->minBlockers($this->objects[$attacker])) && ($min > 2 || ! $this->hasKeyword($this->objects[$attacker], 'menace'))) {
                 throw new GameException($this->objects[$attacker]->name()." can be blocked only by {$min} or more creatures.");
             }
             if ($n < 2 && $this->hasKeyword($this->objects[$attacker], 'menace')) {

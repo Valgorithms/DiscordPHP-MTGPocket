@@ -106,6 +106,10 @@ trait Counters
      */
     private function playerCountersBecome(int $n, string $kind, int $by, int $who): int
     {
+        // Solemnity: `Players can't get counters.`
+        if ($n > 0 && $this->isRuled('counters none', $who)) {
+            return 0;
+        }
         foreach ($n > 0 ? $this->rulers() : [] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
                 if (preg_match('/^counters \{.+\} (\w+) (times|half|plus) (\d) (you|opp|got)(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true) && ($m[4] === 'got' ? $permanent->controller === $who : ($permanent->controller === $by) === ($m[4] === 'you'))) {

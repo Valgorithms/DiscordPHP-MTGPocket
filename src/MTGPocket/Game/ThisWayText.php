@@ -37,6 +37,7 @@ trait ThisWayText
     private static function amountDone(string $text): ?string
     {
         return match (true) {
+            $text === 'the amount of {E} paid this way' => 'way energy you',
             (bool) preg_match('/^the (?:total )?(?:amount of )?life lost this way$/', $text) => 'way lost_life any',
             (bool) preg_match('/^the (?:total )?(?:amount of )?damage dealt(?: to [^,]+)? this way$/', $text) => 'way dealt any',
             (bool) preg_match('/^the (?:total )?(?:amount of )?excess damage(?: dealt(?: to [^,]+)? this way)?$/', $text), (bool) preg_match('/^that (?:amount of )?excess damage$/', $text) => 'way excess any',
@@ -56,6 +57,9 @@ trait ThisWayText
     {
         if (! str_ends_with($text, ' this way')) {
             return null;
+        }
+        if ($text === '{E} paid this way') {
+            return 'way energy you';
         }
         // `each one they gained control of this way`
         $text = (string) preg_replace('/^(?:(permanents?|creatures?|artifacts?|lands?)|ones?) (?:you|they|that player) gained control of(?= this way$)/', '$1 taken', $text);
@@ -103,6 +107,7 @@ trait ThisWayText
             (bool) preg_match('/^(?:excess damage (?:is|was) dealt(?: to [^,]+)?|(?:it|CARDNAME) deals excess damage) this way$/', $text) => 'counts 1 way excess any',
             (bool) preg_match('/^a player (?:is|was) dealt damage this way$/', $text) => 'counts 1 way hurt_player any',
             $text === 'you lost life this way' => 'counts 1 way lost_life you',
+            (bool) preg_match('/^(?:you paid (\w+) or more \{E\}|(\w+) or more \{E\} was paid) this way$/', $text, $m) && is_int($n = self::amount($m[2] ?? $m[1])) => "counts {$n} way energy you",
             // `Each player may put a land card from their hand onto the battlefield. If a player put a card onto the battlefield this way, …`
             $text === 'a player put a card onto the battlefield this way' => 'counts 1 did entered {any}',
             default => null,

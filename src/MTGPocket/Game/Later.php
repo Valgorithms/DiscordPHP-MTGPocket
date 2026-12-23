@@ -158,9 +158,10 @@ trait Later
         }
         $effects = [];
         foreach ($fx->effect['effects'] as $effect) {
-            // `You may return it …`: asked then, about each of them.
+            // `You may return it …`, `sacrifice it unless you pay …`: asked then, about each of them.
             $asks = $effect['type'] === 'optional_cost' ? $effect : null;
-            $effect = $asks['then'][0] ?? $effect;
+            $way = ($asks['then'] ?? []) === [] ? 'else' : 'then';
+            $effect = $asks[$way][0] ?? $effect;
             if (! ($effect['self'] ?? false)) {
                 $effects[] = $asks ?? $effect;
 
@@ -171,7 +172,7 @@ trait Later
                 $then = ($effect['type'] === 'sacrifice' ? ['ifYours' => true] : [])
                     // A card can be moved from wherever it still is; anything else is done to a permanent.
                     + ['thatObject' => $object->id, in_array($effect['type'], ['return_self', 'bounce', 'exile'], true) ? 'thatCard' : 'thatIncarnation' => $object->incarnation] + array_diff_key($effect, ['self' => true]);
-                $effects[] = $asks === null ? $then : ['then' => [$then]] + $asks;
+                $effects[] = $asks === null ? $then : [$way => [$then]] + ['text' => str_replace('CARDNAME', $object->name(), $asks['text'])] + $this->telling([$asks], 'self', "o:{$object->id}:{$object->incarnation}")[0];
             }
         }
         if ($effects !== []) {

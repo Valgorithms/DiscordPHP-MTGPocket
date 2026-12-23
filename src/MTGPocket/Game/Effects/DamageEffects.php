@@ -28,11 +28,6 @@ trait DamageEffects
     /** `damage` */
     private function effectDamage(EffectContext $fx): void
     {
-        // Harnessed Lightning: `then you may pay any amount of {E}. CARDNAME deals that much damage …`: all of it.
-        if ($fx->effect['payEnergy'] ?? false) {
-            [$fx->amount, $this->players[$fx->controller]->energy] = [$this->players[$fx->controller]->energy, 0];
-            $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
-        }
         // `Target creature you control deals damage equal to its power to …`: that creature, with `amount` times its power.
         $host = $fx->source->attachedTo === null ? null : $this->objects[$fx->source->attachedTo] ?? null;
         $dealer = $this->objects[$fx->effect['dealer'] ?? -1] ?? (($fx->effect['dealtBy'] ?? null) === 'worn' && $host !== null ? $host : $fx->source);
@@ -70,6 +65,9 @@ trait DamageEffects
             // `… deals 3 damage to that creature's controller.`, `Target creature deals damage equal to its power to itself.`
             default => isset($fx->effect['toSource']) ? ($fx->source->zone === GameObject::BATTLEFIELD ? ["o:{$fx->source->id}"] : []) : (isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : (isset($fx->effect['thatObject']) || isset($fx->effect['self']) ? (isset($fx->effect['with']) ? ["o:{$dealer->id}"] : ($fx->affected === null ? [] : ["o:{$fx->affected->id}"])) : [$fx->target]))),
         };
+        if (isset($fx->effect['who'])) {
+            $hits = array_filter($hits, fn (string $hit) => $this->conditionMet($fx->effect['who'], $fx->source, (int) substr($hit, 2)));
+        }
         $this->makeCertain($fx->effect['certain'] ?? false, $fx);
         $damage = [];
         foreach ($hits as $hit) {
