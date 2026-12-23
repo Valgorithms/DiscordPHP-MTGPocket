@@ -102,6 +102,8 @@ final class TextParser
     use CastText;
     use CommandText;
     use StackText;
+    use PilesText;
+    use TopActsText;
     use TopText;
     use OwnChoiceText;
     use OwnShareText;
@@ -1347,7 +1349,7 @@ final class TextParser
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
         // `If that spell has mana value 5 or greater, …`
         $text = (string) preg_replace('/\b(if that (?:spell|card|creature|permanent)) has mana value (\d+) or (greater|less)\b/i', "$1's mana value is $2 or $3", (string) $text);
-        $text = self::copiedInWords(self::handedOver($text));
+        $text = self::inPiles(self::topInWords(self::copiedInWords(self::handedOver($text))));
         $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
         $text = str_replace(' you do not control', " you don't control", $text);
@@ -4073,7 +4075,7 @@ final class TextParser
             $who = ucfirst($have[1]);
             $then = self::plainSentence("{$who} {$have[2]}s".str_replace(' and gain ', ' and gains ', $have[3])) ?? self::plainSentence("{$who} {$have[2]}{$have[3]}");
         } elseif (! preg_match('/^(?:have|pay|cast|play|search|choose|look) /', $m[1])) {
-            $then = self::attaches(ucfirst($m[1])) ?? self::plainSentence(ucfirst($m[1])) ?? self::plainSentence('You '.$m[1]);
+            $then = self::attaches(ucfirst($m[1])) ?? self::plainSentence(ucfirst($m[1])) ?? ($m[1] === 'shuffle your library' ? self::sentenceEffects('Shuffle your library') : null) ?? self::plainSentence('You '.$m[1]);
         }
         // `You may attach target Equipment you control to target creature you control.`, `You may exchange control of …`: both are chosen first.
         if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && in_array($then[1]['type'], ['attach', 'exchange', 'swap_life', 'control'], true)) {
@@ -4143,8 +4145,11 @@ final class TextParser
         if (preg_match('/\bsearch(?:es)? /i', $sentence) && self::effect($sentence) === null && ($searching = self::searchEffects($sentence)) !== null) {
             return $searching;
         }
+        if (($pile = self::pileFaceDown($sentence)) !== null) {
+            return $pile;
+        }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
@@ -5845,6 +5850,12 @@ final class TextParser
         // Graveyard hate: `Exile target player's graveyard.`, `Exile each opponent's graveyard.`, `Exile all graveyards.`
         if (preg_match("/^exile (?:all cards from )?(target player|target opponent)'s graveyard$/i", $s, $m)) {
             return ['type' => 'exile_graveyard', 'target' => self::TARGETS[strtolower($m[1])]];
+        }
+        // `Exile all creature cards from target player's graveyard.`, `Exile all noncreature, nonland cards from that player's hand and graveyard.`
+        if (preg_match("/^Exile all ([\\w', -]*?)cards from (target player|target opponent|that player)'s (graveyard|hand|library)(?: and (graveyard|hand|library))?$/i", $s, $m)
+            && ($kind = $m[1] === '' ? '' : self::cardKind(trim($m[1]))) !== null) {
+            return ['type' => 'exile_graveyard'] + (strtolower($m[2]) === 'that player' ? ['sameTarget' => true] : ['target' => self::TARGETS[strtolower($m[2])]])
+                + ['zones' => array_map('strtolower', array_slice($m, 3))] + ($kind === '' ? [] : ['kind' => $kind]);
         }
         if (preg_match("/^exile (each opponent's graveyard|all graveyards)$/i", $s, $m)) {
             return ['type' => 'exile_graveyard', 'each' => str_starts_with(strtolower($m[1]), 'each') ? 'opponent' : 'player'];

@@ -343,6 +343,8 @@ trait Quantities
             'dungeons' => count(array_unique($player->dungeons)),
             // Creatures that dealt damage to them this turn, and how many more of something the opponent controls.
             'hitters' => count(array_unique(array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "hitter of {$controller}" && str_contains((string) $fact[3], 'c')), 2))),
+            // How many more you have than an opponent does.
+            'leading' => count($this->among('board', 'you', $rest, $controller, $source, $which)) - count($this->among('board', 'opp', $rest, $controller, $source, $which)),
             'ahead' => count($this->among('board', 'opp', $rest, $controller, $source, $which)) - count($this->among('board', 'you', $rest, $controller, $source, $which)),
             'gained' => $player->gainedTurn === $this->turn ? $player->gained : 0,
             'kicked' => $source->kicks,

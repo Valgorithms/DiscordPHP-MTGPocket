@@ -28,7 +28,7 @@ trait Searches
     public const array FOUND_GOES = [
         'hand' => 'into your hand', 'top' => 'on top of your library', 'battlefield' => 'onto the battlefield', 'tapped' => 'onto the battlefield tapped',
         'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'one of each' => 'onto the battlefield tapped and into your hand', 'either' => 'into your hand or graveyard',
-        'bottom' => 'on the bottom of your library', 'stay' => 'aside',
+        'bottom' => 'on the bottom of your library', 'stay' => 'aside', 'aside' => 'aside', 'pile' => 'into the first pile', 'face up' => 'into the face-up pile',
     ];
 
     /**
@@ -292,6 +292,9 @@ trait Searches
             };
             if ($to === 'battlefield') {
                 $this->putOntoBattlefield($card, $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + $this->arrival(['attached' => false] + $effect, $fx));
+            } elseif ($to === 'aside') {
+                // `… and reveal them. An opponent chooses two of those cards.`: it stays where it is until then.
+                $this->happens('found', $card->owner, $card);
             } elseif ($to !== 'top') {
                 $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]);
                 $card->exiledBy = $to === 'exile' && ($effect['down'] ?? false) ? 'face down' : $card->exiledBy;
@@ -304,7 +307,7 @@ trait Searches
             $this->log("{$searches} and takes nothing.");
         }
         foreach ($goes as $to => $names) {
-            $where = ['hand' => 'into their hand', 'top' => 'on top of it', 'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'battlefield' => 'onto the battlefield', 'battlefield tapped' => 'onto the battlefield tapped'][$to];
+            $where = ['aside' => 'aside', 'hand' => 'into their hand', 'top' => 'on top of it', 'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'battlefield' => 'onto the battlefield', 'battlefield tapped' => 'onto the battlefield tapped'][$to];
             // What nobody else gets to see is told to that player alone.
             $seen = ($effect['reveal'] ?? false) || ! in_array($to, ['hand', 'top'], true) && ! ($effect['down'] ?? false);
             $this->log($searches.' and puts '.($seen ? implode(', ', $names) : (count($names) === 1 ? 'a card' : count($names).' cards'))." {$where}.", $seat);

@@ -454,6 +454,10 @@ trait AmountText
         }
         if (preg_match('/^(.+?) for each (.+)$/', $sentence, $m) && ($found = self::amountUpTo($m[2], self::numberOf(...))) !== null && ($found[1] === '' || str_starts_with($found[1], ', then '))) {
             $effects = self::sentenceEffects($m[1]);
+            if (($effects[0]['type'] ?? null) === 'token' && ($effects[0]['counters'] ?? null) === 1 && $found[1] === '') {
+                // `Create a … token, then put a +1/+1 counter on it for each …`: one token, with as many counters.
+                return self::withStandIn((string) preg_replace('/ an? (\S+) counter on it$/', ' X $1 counters on it', $m[1]), $subject($found[0]));
+            }
             $then = $found[1] === '' ? [] : self::sentenceEffects(substr($found[1], 7));
             // `Draw a card and gain 1 life for each …` would not say how much is counted.
             if ($effects === null || $then === null || count($effects) !== 1 || array_intersect_key($effects[0], ['xIs' => true, 'times' => true, 'per' => true]) !== []

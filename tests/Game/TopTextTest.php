@@ -30,16 +30,13 @@ use MTGPocket\Tutorial\PracticeBot;
  */
 final class TopTextTest extends GameTestCase
 {
+    use TopOfLibrary;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->newGame();
-        foreach ($this->game->players as $player) {
-            foreach ($player->library as $id) {
-                $this->game->objects[$id]->moveTo(GameObject::GONE);
-            }
-            $player->library = [];
-        }
+        $this->emptyLibraries();
     }
 
     /** Has a player cast a spell that costs nothing, up to the first choice it asks for. */
@@ -51,44 +48,6 @@ final class TopTextTest extends GameTestCase
         $this->settle();
 
         return $spell;
-    }
-
-    /**
-     * Makes these the top cards of a library, the first one on top.
-     *
-     * @param string $kinds Letters: L a land, C a creature that costs 2, B a creature that costs 5, A an artifact, S a sorcery.
-     *
-     * @return int[]
-     */
-    private function top(string $kinds, int $seat = 0): array
-    {
-        $types = ['L' => ['Basic Land — Forest', []], 'C' => ['Creature — Elf', ['manaCost' => '{1}{G}', 'manaValue' => 2.0]], 'B' => ['Creature — Ox', ['manaCost' => '{5}', 'manaValue' => 5.0]], 'A' => ['Artifact', ['manaCost' => '{3}', 'manaValue' => 3.0]], 'S' => ['Sorcery', ['manaCost' => '{4}', 'manaValue' => 4.0]]];
-        $ids = [];
-        foreach (array_reverse(str_split($kinds)) as $kind) {
-            [$type, $more] = $types[$kind];
-            $ids[] = $this->made($seat, $type, '', $more, GameObject::LIBRARY);
-        }
-
-        return array_reverse($ids);
-    }
-
-    private function take(int ...$ids): void
-    {
-        $this->restore();
-        $this->game->take($this->game->choiceAwaiting()['seat'], $ids);
-        $this->settle();
-    }
-
-    /** @return string[] */
-    private function zones(array $ids): array
-    {
-        return array_map($this->zone(...), $ids);
-    }
-
-    /** @return int[] A library, its top card first. */
-    private function library(int $seat = 0): array
-    {
-        return array_reverse($this->game->players[$seat]->library);
     }
 
     public function testOneToHandAndTheRestToTheGraveyard(): void
@@ -534,7 +493,7 @@ final class TopTextTest extends GameTestCase
             'lesser than what' => ['Reveal cards from the top of your library until you reveal a creature card with lesser mana value. Put that card into your hand and the rest into your graveyard.'],
             'a condition nobody knows' => ["Reveal the top card of your library. If it's a lucky card, put it into your hand."],
             'two things wait' => ["Reveal the top card of your library. If it's a land card, put it into your hand and repeat this process."],
-            'piles' => ['Reveal the top five cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard.'],
+            'piles' => ['Reveal the top five cards of your library. An opponent separates those cards into three piles. Put one pile into your hand and the other into your graveyard.'],
             'at random' => ['Look at the top eight cards of your library. Exile four of them at random, then put the rest on top of your library in any order.'],
         ];
     }

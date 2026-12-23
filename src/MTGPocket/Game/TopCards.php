@@ -24,6 +24,9 @@ use MTGPocket\Game\Effects\EffectContext;
  */
 trait TopCards
 {
+    /** How the cards were found: from the top of a library, in a graveyard, or, for {@see Piles}, on the battlefield or among what was just exiled. */
+    private const array TOP_HOWS = ['look', 'reveal', 'exile', 'grave', 'field', 'exiled', 'found'];
+
     /** Types of lands, artifacts and enchantments, which a creature can have too. */
     private const array OTHER_TYPES = ['Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Cave', 'Desert', 'Gate', 'Lair', 'Locus', 'Town', 'Equipment', 'Vehicle', 'Food', 'Treasure', 'Clue', 'Blood', 'Aura', 'Saga', 'Shrine', 'Curse', 'Room', 'Class', 'Case', 'Background'];
 
@@ -38,6 +41,20 @@ trait TopCards
             isset($effect['whose']) => array_map(fn (?int $owner) => [$fx->controller, $owner], $effect['whose'] === 'target' ? [$target] : $players($effect['whose'])),
             default => [[$fx->controller, $fx->controller]],
         };
+        // `If CARDNAME was kicked, put two of those cards into your hand instead.`: asked once, before anything is done.
+        $entered = false;
+        $effect['acts'] = array_values(array_filter(array_map(function (array $act) use ($fx, &$entered): ?array {
+            // `Then if you control nine or more Gates, …`: what entered counts, so it is asked later.
+            if (! is_string($act['if'] ?? null) || $entered) {
+                $entered = $entered || ($act['to'] ?? null) === 'battlefield';
+
+                return $act;
+            }
+            $holds = $this->conditionMet($act['if'], $fx->source, $fx->controller);
+
+            // `… if it's your turn. If you don't put it onto the battlefield, …`: not doing it is an answer.
+            return $holds ? array_diff_key($act, ['if' => true]) : (isset($act['of']) ? ['if' => false] + $act : null);
+        }, $effect['acts'])));
         [$seat, $owner] = array_shift($pairs) ?? [null, null];
         if ($seat === null || $owner === null) {
             return;
@@ -54,6 +71,14 @@ trait TopCards
         // `If you sacrificed a permanent this way, return another permanent card …`
         $others = ($effect['other'] ?? false) ? [$fx->source->id, ...array_map(fn (GameObject $one) => $one->id, $this->done('sacrificed', '{any}', $fx->controller))] : [];
         $grave = $effect['how'] === 'grave' ? array_values(array_filter(($effect['milled'] ?? false) || ($effect['any'] ?? false) ? array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players))) : $this->players[$owner]->graveyard, fn (int $id) => ! in_array($id, $others, true) && (! ($effect['milled'] ?? false) || in_array($id, $this->lastMilled, true)))) : null;
+        // What is separated into piles is on the battlefield, or was exiled just now.
+        $grave = match ($effect['how']) {
+            'field' => array_map(fn (GameObject $one) => $one->id, array_values(array_filter($this->selected(Selector::group($effect['only']), $fx->controller, $fx->source), fn (GameObject $one) => $one->controller === $owner))),
+            // What a search has set aside is where it was.
+            'found' => array_map(fn (GameObject $one) => $one->id, $this->done('found', '{any}', $fx->controller)),
+            'exiled' => array_map(fn (GameObject $one) => $one->id, array_values($this->exiledCards('now {any}', $fx->source, $fx->controller, $fx->sourceIncarnation))),
+            default => $grave === null || ! isset($effect['only']) ? $grave : array_values(array_filter($grave, fn (int $id) => $this->fitsSearch($this->objects[$id], ['filter' => $effect['only']]))),
+        };
         $hits = [];
         if (isset($effect['until'])) {
             $cards = [];
@@ -93,8 +118,8 @@ trait TopCards
         if ($pairs !== []) {
             array_unshift($this->nextSteps, [['pairs' => $pairs] + $effect, $fx->target]);
         }
-        array_unshift($this->nextSteps, [['type' => 'top_cards', 'how' => $effect['how'], 'by' => $seat, 'of' => $owner, 'cards' => $cards, 'seen' => $cards, 'hits' => $about, 'took' => [], 'x' => $x,
-            'acts' => $effect['acts'], 'shown' => $effect['how'] !== 'look'], $fx->target]);
+        array_unshift($this->nextSteps, [['type' => 'top_cards', 'how' => $effect['how'], 'by' => $seat, 'of' => $owner, 'cards' => $cards, 'seen' => $cards, 'hits' => $about, 'held' => isset($effect['until']) ? $about : [], 'took' => [], 'x' => $x,
+            'acts' => $effect['acts'], 'shown' => $effect['how'] !== 'look' || isset($effect['acts'][0]['piles'])], $fx->target]);
     }
 
     /** `top_cards`: the next thing that is done with the cards. */
@@ -102,15 +127,23 @@ trait TopCards
     {
         $state = $fx->effect;
         $act = $state['acts'][0] ?? null;
+        if (is_string($act['if'] ?? null)) {
+            $act['if'] = $state['acts'][0]['if'] = $this->conditionMet($act['if'], $fx->source, $fx->controller);
+        }
         $left = $state['cards'];
         $picked = $act['picked'] ?? null;
+        if (isset($act['piles'])) {
+            $this->intoPiles($state, ['acts' => array_slice($state['acts'], 1)] + $state, $fx);
+
+            return;
+        }
         if ($act === null || $picked === null && ! $this->actApplies($act, $state, $fx)) {
             if (! $state['shown'] && $left !== []) {
                 // Nothing to choose, but they are looked at.
                 $this->askAboutTop($state, [], 0, true, 'hand', $fx->target);
             } elseif ($act !== null) {
                 array_shift($state['acts']);
-                array_unshift($this->nextSteps, [(isset($act['do']) || ($act['rest'] ?? false) || isset($act['misfit']) || isset($act['when']) ? [] : ['took' => []]) + $state, $fx->target]);
+                array_unshift($this->nextSteps, [(($act['when'] ?? null) !== 'held' && ($act['if'] ?? null) !== false && (isset($act['do']) || ($act['rest'] ?? false) || isset($act['misfit']) || isset($act['when'])) ? [] : ['took' => []]) + $state, $fx->target]);
             }
 
             return;
@@ -140,7 +173,7 @@ trait TopCards
             $may = $act['may'] ?? false;
             if (isset($act['slots'])) {
                 $state['acts'][0]['slots'] = $act['slots'] = array_map(fn (array $slot) => $this->countedSlot($slot, $fx, $state['x']), $act['slots']);
-                $picked = array_values(array_filter($left, fn (int $id) => $this->mayGo($id, $act['to'], $act) && array_filter($act['slots'], fn (array $slot) => $this->fitsSearch($this->objects[$id], $slot)) !== []));
+                $picked = array_values(array_filter(isset($act['of']) ? array_intersect($left, $state[$act['of']] ?? []) : $left, fn (int $id) => $this->mayGo($id, $act['to'], $act) && array_filter($act['slots'], fn (array $slot) => $this->fitsSearch($this->objects[$id], $slot)) !== []));
                 $most = min(count($picked), array_sum(array_map(fn (array $slot) => $slot['count'] === 'any' ? 999 : max(0, (int) $slot['count']), $act['slots'])));
                 $most = count($act['slots']) > 1 ? min($most, $this->slotsFilled($picked, $act['slots'])) : $most;
                 if ($act['random'] ?? false) {
@@ -157,7 +190,7 @@ trait TopCards
                     return;
                 }
             } else {
-                $picked = array_values(array_filter($act['all'] === 'left' ? $left : array_intersect($state[$act['all']], $left), fn (int $id) => $this->mayGo($id, $act['to'], $act)));
+                $picked = array_values(array_filter($act['all'] === 'left' ? $left : array_intersect($state[$act['all']] ?? [], $left), fn (int $id) => $this->mayGo($id, $act['to'], $act)));
                 if ($orders && count($picked) > 1) {
                     // `… back in any order`: those chosen first go on top, in that order.
                     $this->askAboutTop($state, $picked, count($picked), true, 'top', $fx->target);
@@ -171,7 +204,10 @@ trait TopCards
         if (! ($act['rest'] ?? false)) {
             $next['took'] = $picked;
         }
-        if ($act['to'] !== 'stay') {
+        if ($act['to'] === 'stay') {
+            // What `the revealed card` is, also when nothing is done with it at first.
+            $next['held'] = $picked;
+        } else {
             $next['cards'] = array_values(array_diff($left, $picked));
         }
         // What comes after happens once these are where they go, whatever their entering asks for.
@@ -182,10 +218,11 @@ trait TopCards
     /** Whether the cards are what an act waits for. */
     private function actApplies(array $act, array $state, EffectContext $fx): bool
     {
-        if (isset($act['when']) && ($act['when'] === 'took') !== ($state['took'] !== [])) {
+        $when = $act['when'] ?? null;
+        if (($act['if'] ?? null) === false || ($when === 'held' ? ($state['held'] ?? []) === [] : $when !== null && ($when === 'took') !== ($state['took'] !== []))) {
             return false;
         }
-        $cards = array_map(fn (int $id) => $this->objects[$id], ($act['when'] ?? null) === 'took' ? $state['took'] : $state['seen']);
+        $cards = array_map(fn (int $id) => $this->objects[$id], in_array($when, ['took', 'held'], true) ? $state[$when] : $state['seen']);
         $any = fn (string $filter) => array_filter($cards, fn (GameObject $card) => $this->fitsSearch($card, $this->countedSlot(['filter' => $filter], $fx, $state['x']))) !== [];
         if (isset($act['fits']) && ! $any($act['fits']) || isset($act['misfit']) && ($cards === [] || $any($act['misfit']))) {
             return false;
@@ -229,7 +266,12 @@ trait TopCards
     /** Asks a player which of the cards an act is about; {@see takeTop()} takes the answer. */
     private function askAboutTop(array $state, array $eligible, int $take, bool $may, string $to, ?string $aim): void
     {
-        $this->pendingChoice = ['type' => 'look', 'seat' => $state['by'], 'cards' => $state['cards'], 'eligible' => $eligible, 'take' => $take, 'may' => $may, 'rest' => 'library', 'to' => $to,
+        $chooser = match ($state['acts'][0]['by'] ?? null) {
+            'opponent' => array_values(array_diff($this->turnOrderSeats(), [$state['by']]))[0] ?? $state['by'],
+            'target' => $this->targetOwner($aim) ?? $state['by'],
+            default => $state['by'],
+        };
+        $this->pendingChoice = ['type' => 'look', 'seat' => $chooser, 'cards' => $state['cards'], 'eligible' => $eligible, 'take' => $take, 'may' => $may, 'rest' => 'library', 'to' => $to,
             'top' => ['shown' => true] + $state, 'aim' => $aim];
     }
 
@@ -279,6 +321,14 @@ trait TopCards
         if ($ids === []) {
             return;
         }
+        if (in_array($to, ['sacrifice', 'destroy', 'bury'], true)) {
+            // A pile of permanents, all at once.
+            foreach ($ids as $id) {
+                $to === 'sacrifice' ? $this->sacrifice($this->objects[$id]) : $this->destroy($this->objects[$id], $to === 'destroy');
+            }
+
+            return;
+        }
         $names = implode(', ', array_map(fn (int $id) => $this->objects[$id]->printed()->name, $ids));
         // What nobody else gets to see is not named.
         $seen = $state['how'] !== 'look' || ($act['reveal'] ?? false) || in_array($to, ['battlefield', 'graveyard', 'exile'], true);
@@ -302,9 +352,14 @@ trait TopCards
             match ($to) {
                 'stay' => null,
                 'top', 'bottom' => $this->backToLibrary($id, $to === 'top'),
-                'battlefield' => $this->putOntoBattlefield($card, $state['by'], tapped: $act['tapped'] ?? false, entryState: $this->arrival($act, $fx)),
+                'battlefield' => $this->putOntoBattlefield($card, isset($act['under']) ? $fx->controller : $state['by'], tapped: $act['tapped'] ?? false, entryState: $this->arrival(isset($act['more']) && $this->fitsSearch($card, ['filter' => $act['more']['fits']]) ? ['counters' => $act['more']['counters']] + $act : $act, $fx)),
                 default => $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]),
             };
+            if ($to === 'exile' && isset($act['counters'])) {
+                foreach ($act['counters'] as $kind => $count) {
+                    $card->addCounters($kind, $count);
+                }
+            }
             if ($to === 'exile' && ($act['down'] ?? false)) {
                 $card->exiledBy = 'face down';
             }
@@ -357,8 +412,8 @@ trait TopCards
         $message = 'Invalid saved choice of top cards.';
         $state = $choice['top'];
         $ids = fn (mixed $list) => is_array($list) && array_is_list($list) && array_filter($list, fn (mixed $id) => ! is_int($id) || ! isset($this->objects[$id])) === [];
-        if ($this->stage !== self::PLAYING || ! is_array($state) || ($state['type'] ?? null) !== 'top_cards' || ! in_array($state['how'] ?? null, ['look', 'reveal', 'exile', 'grave'], true)
-            || ! isset($this->players[$state['by'] ?? -1], $this->players[$state['of'] ?? -1]) || ($choice['seat'] ?? null) !== $state['by']
+        if ($this->stage !== self::PLAYING || ! is_array($state) || ($state['type'] ?? null) !== 'top_cards' || ! in_array($state['how'] ?? null, self::TOP_HOWS, true)
+            || ! isset($this->players[$state['by'] ?? -1], $this->players[$state['of'] ?? -1]) || ! isset($this->players[$choice['seat'] ?? -1]) || $choice['seat'] !== $state['by'] && array_intersect_key($state['acts'][0] ?? [], ['piles' => true, 'by' => true]) === []
             || ! $ids($state['cards'] ?? null) || ! $ids($state['seen'] ?? null) || ! $ids($state['hits'] ?? null) || ! $ids($state['took'] ?? null) || ! is_array($state['acts'] ?? null) || ! array_is_list($state['acts'])
             || ($choice['cards'] ?? null) !== $state['cards'] || $state['cards'] === [] || array_diff($state['cards'], $state['seen']) !== []
             || ! $ids($choice['eligible'] ?? null) || array_diff($choice['eligible'], $state['cards']) !== []
@@ -367,8 +422,10 @@ trait TopCards
             throw new GameException($message);
         }
         foreach ($state['cards'] as $id) {
-            if ($this->objects[$id]->owner !== $state['of'] && $state['how'] !== 'grave' || $this->objects[$id]->zone !== match ($state['how']) {
-                'exile' => GameObject::EXILE,
+            $zone = $state['how'] === 'found' && $this->objects[$id]->zone === GameObject::GRAVEYARD ? GameObject::LIBRARY : $this->objects[$id]->zone;
+            if ($this->objects[$id]->owner !== $state['of'] && ! in_array($state['how'], ['grave', 'field', 'exiled'], true) || $zone !== match ($state['how']) {
+                'exile', 'exiled' => GameObject::EXILE,
+                'field' => GameObject::BATTLEFIELD,
                 'grave' => GameObject::GRAVEYARD,
                 default => GameObject::LIBRARY,
             }) {
