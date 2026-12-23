@@ -226,6 +226,7 @@ trait Later
     {
         $this->later = array_values(array_filter($this->later, fn (array $entry) => ! isset($entry['ability']) || ! match ($entry['lasts'] ?? 'turn') {
             'next turn' => $ends === 'next turn' && $this->active === $entry['controller'],
+            'always' => false,
             // The turn that is over is the one before this one.
             'end of next turn' => $ends === 'turn' && $this->active === $entry['controller'] && $this->turn - 1 > $entry['turn'],
             default => $ends === 'turn',
@@ -266,7 +267,7 @@ trait Later
         }
         foreach ($saved as $entry) {
             if (! is_array($entry) || ! isset($this->objects[$entry['source'] ?? -1]) || ! is_int($entry['incarnation'] ?? null) || ! isset($this->players[$entry['controller'] ?? -1])
-                || ! is_int($entry['x'] ?? 0) || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
+                || ! is_int($entry['x'] ?? 0) || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn', 'always'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
                 throw new GameException('Invalid saved delayed ability.');
             }
         }

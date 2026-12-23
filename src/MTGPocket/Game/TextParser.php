@@ -106,6 +106,7 @@ final class TextParser
     use PilesText;
     use TopActsText;
     use TopText;
+    use HandText;
     use OwnChoiceText;
     use OwnShareText;
     use ReplaceText;
@@ -698,6 +699,9 @@ final class TextParser
                 'You may look at face-down creatures your opponents control any time.' => 'look at face-down any time',
                 // Shown on the board; see MatchMessageBuilder::side().
                 'Play with the top card of your library revealed.' => 'top revealed',
+                'Play with your hand revealed.' => 'hand revealed',
+                'Your opponents play with their hands revealed.' => 'opponents hands revealed',
+                'Players play with their hands revealed.' => 'all hands revealed',
                 // Read by Game::playableFromTop().
                 'You may play lands from the top of your library.' => 'lands from top',
                 'You may play lands and cast spells from the top of your library.' => 'play from top',
@@ -1098,9 +1102,6 @@ final class TextParser
 
                 continue;
             }
-            if (($reveal = self::revealDiscard($line)) !== null) {
-                [$result['effects'][], $line] = $reveal;
-            }
             $sentences = self::sentences($line);
             $soFar = $result;
             $skipTo = 0;
@@ -1379,7 +1380,7 @@ final class TextParser
         // `If that spell has mana value 5 or greater, …`
         $text = (string) preg_replace('/\b(if that (?:spell|card|creature|permanent)) has mana value (\d+) or (greater|less)\b/i', "$1's mana value is $2 or $3", (string) $text);
         $text = self::cameBackInWords(self::repeatsInWords($text));
-        $text = self::inPiles(self::topInWords(self::copiedInWords(self::handedOver($text))));
+        $text = self::inPiles(self::topInWords(self::handsInWords(self::copiedInWords(self::handedOver($text)))));
         $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
         $text = str_replace(' you do not control', " you don't control", $text);
@@ -2302,6 +2303,12 @@ final class TextParser
 
             return true;
         }
+        // Chancellor of the Tangle; see HandText.
+        if (($opening = self::openingHand($line)) !== null) {
+            $result['triggered'][] = $opening;
+
+            return true;
+        }
         // Clone: what it enters as is chosen as it enters; see CopyText.
         if (($as = self::othersEnterAs($line)) !== null) {
             $result['keywords'][] = $as;
@@ -2314,6 +2321,18 @@ final class TextParser
             return true;
         }
         // `As CARDNAME enters, choose a nonland card name.`: its controller is asked before it does; see WordChoices.
+        // `As CARDNAME enters, each opponent reveals their hand. You choose the name of a nonland card revealed this way.`
+        if (preg_match('/^As CARDNAME enters, each opponent reveals their hand\. You choose the name of an? (.+? )?card revealed this way\.$/', $line, $match)
+            && ($kind = self::searchedKind(($match[1] ?? '').'card')) !== null) {
+            $result['chooses'] = "name shown {$kind}";
+
+            return true;
+        }
+        if (preg_match('/^As CARDNAME enters, look at an opponent\'s hand, then choose ([^.]+)\.$/', $line, $match) && ($chosen = self::chosenAsItEnters($match[1])) !== null) {
+            $result['chooses'] = "seen {$chosen}";
+
+            return true;
+        }
         if (preg_match('/^As CARDNAME enters(?: the battlefield)?, (look at an opponent\'s hand, then )?(choose .+)\.$/', $line, $match) && ($name = NameText::chosen($match[2])) !== null) {
             $result['chooses'] = 'name '.($match[1] !== '' ? 'seen ' : '').$name['filter'];
 
@@ -3788,12 +3807,6 @@ final class TextParser
             return [['type' => 'surveil', 'amount' => 1, 'quiet' => true]];
         }
         $effects = [];
-        if (($reveal = self::revealDiscard($text)) !== null) {
-            [$effects[], $text] = $reveal;
-            if ($text === '') {
-                return $effects;
-            }
-        }
         $sentences = self::sentences($text);
         $said = [];
         foreach ($sentences as $index => $sentence) {
@@ -3918,65 +3931,6 @@ final class TextParser
         }
 
         return implode('|', $pieces);
-    }
-
-    /**
-     * `Target opponent reveals their hand. You choose a nonland card from
-     * it. That player discards that card.`: the caster picks the discard.
-     *
-     * @param string $text
-     *
-     * @return array{0: array, 1: string}|null The effect, and the text after it.
-     */
-    private static function revealDiscard(string $text): ?array
-    {
-        // `Look at target opponent's hand. You may exile a nonland card from it.`
-        $may = false;
-        $text = (string) preg_replace("/^look at (target (?:opponent|player))'s hand\\. You may exile (an? [^.]+? from it)\\./i", 'Target $1 reveals their hand. You choose $2. Exile that card.', trim($text), 1, $may);
-        $text = $may ? (string) preg_replace('/^Target target/', 'Target', $text) : $text;
-        $filters = ['card' => 'any', 'nonland card' => 'nonland', 'creature card' => 'creature', 'noncreature card' => 'noncreature', 'noncreature, nonland card' => 'noncreature_nonland', 'instant or sorcery card' => 'instant_sorcery', 'nonland permanent card' => 'nonland_permanent', 'creature or planeswalker card' => 'creature|planeswalker', 'artifact or creature card' => 'artifact|creature'];
-        // `… That player discards that card.`, or `… and exile that card.` / `… Exile that card.`
-        // `You may choose …. If you do, that player discards that card.`: choosing is always worth it.
-        // Inquisition of Kozilek: `You choose a nonland card from it with mana value 3 or less.`
-        if (! preg_match("/^(Target opponent|Target player) reveals (?:their|his or her) hand\. You (?:may )?choose an? ([^.]+?) from it( with mana value \d+ or (?:less|greater))?(\. (?:If you do, that|That) player discards that card| and exile that card|\. Exile that card)(?:\.|(?=, then ))?\s*(.*)$/s", ucfirst(trim($text)), $m)
-            || ($filter = ($m[3] === '' ? $filters[$m[2]] ?? null : null) ?? self::revealFilter($m[2].$m[3])) === null) {
-            return null;
-        }
-
-        return [['type' => 'discard', 'amount' => 1, 'target' => self::TARGETS[strtolower($m[1])], 'chooser' => 'you', 'filter' => $filter] + (str_contains($m[4], 'xile') ? ['exile' => true] : []) + ($may ? ['may' => true] : []), (string) preg_replace('/^, then /', 'That player ', trim($m[5]))];
-    }
-
-    /**
-     * The card a hand-reveal discard picks, beyond the common ones:
-     * `nonland card with mana value 3 or less`, `nonartifact, nonland card`
-     * or `artifact or enchantment card`, as a filter for Game::matchesFilter()
-     * (`&` joins filters that must all hold).
-     *
-     * @param string $words
-     *
-     * @return string|null
-     */
-    private static function revealFilter(string $words): ?string
-    {
-        $all = [];
-        if (preg_match('/^(.+?) with mana value (\d+) or (less|greater)$/', $words, $m)) {
-            [$words, $all[]] = [$m[1], 'mv_'.($m[3] === 'less' ? 'le' : 'ge').'_'.$m[2]];
-        }
-        if (! preg_match('/^(.+?) cards?$/', $words, $m)) {
-            return null;
-        }
-        // `noncreature, nonland`: every one of them; `noncreature, nonland permanent`: and a permanent.
-        if (preg_match('/^non[a-z]+(?:, non[a-z]+)+(?: permanent)?$/', $m[1])) {
-            foreach (explode(', ', $m[1]) as $piece) {
-                $all[] = str_contains($piece, ' ') ? self::cardFilter($piece) : 'not:'.substr($piece, 3);
-            }
-        } elseif (($filter = self::cardFilter($m[1])) !== null) {
-            $all[] = $filter;
-        } else {
-            return null;
-        }
-
-        return implode('&', $all);
     }
 
     /**
@@ -4182,7 +4136,7 @@ final class TextParser
             return $pile;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.

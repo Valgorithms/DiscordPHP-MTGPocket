@@ -191,7 +191,7 @@ trait PlayText
 
     /**
      * Says for each `you may play that card` which cards those are: what was
-     * exiled before it, or else milled, or shown in a hand.
+     * exiled before it, or else milled.
      *
      * @param array $read What {@see TextParser::parse()} read.
      *
@@ -219,7 +219,6 @@ trait PlayText
             $from = match (true) {
                 in_array('exile', [$part['type'] ?? null, $part['to'] ?? null, $part['how'] ?? null, $deed['do'] ?? null], true) || ($part['exile'] ?? false) === true || ($part['counteredTo'] ?? null) === GameObject::EXILE => 'exiled',
                 ($part['type'] ?? null) === 'mill' => 'milled',
-                ($part['type'] ?? null) === 'reveal_hand' => 'shown',
                 ($part['type'] ?? null) === 'draw' && array_diff_key($part, ['type' => true, 'amount' => true, 'shows' => true]) === [] => 'drawn',
                 default => $from,
             };

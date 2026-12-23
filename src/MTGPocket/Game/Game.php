@@ -884,6 +884,17 @@ final class Game
             case Step::End:
                 $this->upkeeps += (int) ($step === Step::Upkeep);
                 $this->updateControl();
+                // What is revealed from an opening hand, which the hands still are.
+                foreach ($step === Step::Upkeep && $this->upkeeps === 1 && $this->turn === 1 ? $this->turnOrderSeats() : [] as $seat) {
+                    foreach ($this->players[$seat]->hand as $id) {
+                        $before = count($this->pendingTriggers);
+                        $this->trigger($this->objects[$id], 'opening', $seat);
+                        for ($i = $before; $i < count($this->pendingTriggers); $i++) {
+                            // Which card it is stays unknown until it is revealed.
+                            $this->pendingTriggers[$i] = ['label' => 'A card in an opening hand', 'text' => 'That card may be revealed.'] + $this->pendingTriggers[$i];
+                        }
+                    }
+                }
                 // Suspend: a time counter off each of the active player's suspended cards; with the last, it can be cast free this upkeep.
                 foreach ($step === Step::Upkeep ? $this->exile : [] as $id) {
                     $object = $this->objects[$id];

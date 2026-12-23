@@ -51,11 +51,12 @@ trait TopText
     private const string TOP_REST = '(?:the (?:rest|others?|remaining cards|other cards?|rest of (?:the|those) (?:revealed |exiled )?cards|rest of the cards revealed this way)|all other cards revealed this way)';
 
     /** Where a card can go. */
-    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with \w+ [^.,]+? counters? on it)?"
-        ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
+    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile(?! until)|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with \w+ [^.,]+? counters? on it)?"
+        ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|other cards in your graveyard|the milled cards)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))";
+    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|other cards in your graveyard|the milled cards)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))"
+        .'|'.self::HAND_STARTS.')';
 
     /**
      * Several sentences about the same cards as the one they are.
@@ -207,6 +208,8 @@ trait TopText
             // See graveyardWords().
             $m = ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $m[2], 'grave' => explode(' ', strtolower($m[1]))[0]];
             $top = ['type' => 'top', 'how' => 'grave', 'count' => 0] + ['your' => [], 'a' => ['any' => true], 'the' => ['milled' => true], 'other' => ['other' => true]][$m['grave']];
+        } elseif (($hand = self::handSeen($text)) !== null) {
+            [$top, $m] = $hand;
         } elseif (($piles = self::separated($text)) !== null) {
             [$top, $m] = [$piles[0], ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $piles[1]]];
         } else {
@@ -217,7 +220,7 @@ trait TopText
             $who === '' && $whose === 'your' => [],
             $who === '' && ($whose === "target opponent's" || $whose === "target player's") => ['whose' => 'target', 'target' => self::TARGETS[substr($whose, 0, -2)]],
             $who === '' && $whose === "each player's" => ['whose' => 'player'],
-            $who === '' && $whose === "an opponent's" => ['whose' => 'opponent'],
+            $who === '' && $whose === "an opponent's", $whose === "each opponent's" => ['whose' => 'opponent'],
             $who === '' && $whose !== 'their' => ['whose' => 'target', 'sameTarget' => true],
             // `Whenever CARDNAME deals combat damage to a player, exile the top X cards of their library`
             $who === '' => ['whose' => 'target', 'sameTarget' => true],
@@ -237,6 +240,7 @@ trait TopText
         if (($acts = self::topActs($then, $top)) === null) {
             return null;
         }
+        $acts = [...$m['acts'] ?? [], ...$acts];
         // Nobody would do it for nothing, and an effect with a target of its own says so before.
         $aimed = array_merge(...array_map(fn (array $act) => isset($act['target']) ? [$act['target']] : array_column($act['do'] ?? [], 'target'), $acts), ...[[]]);
         if (count($aimed) > 1 || $aimed !== [] && (isset($top['target']) || isset($top['sameTarget']))) {
@@ -298,11 +302,11 @@ trait TopText
                     $waits = $fits = ($kind = self::topKind($m[1])) === null || isset($kind['kin']) ? null : ['misfit' => $kind['fits']];
                 } elseif (preg_match("/^if (?:(?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) (.+?)|(it|that card) shares a creature type with CARDNAME), (?=\\w)/i", $then, $m) && $one && self::endsKind($m[0], $then, $m)) {
                     $waits = $fits = $m[1] === '' ? ['kin' => true] : self::topKind($m[1]);
-                } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card(?: with [^,.]+?)?)s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
-                    $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && $acts[$last]['to'] === 'stay' ? ['when' => 'took'] : []);
+                } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card(?: with [^,.]+?)?|a card with [^,.]+?)s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
+                    $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && ($top['how'] === 'hand' || $acts[$last]['to'] === 'stay') ? ['when' => 'took'] : []);
                 } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not|can\'t)(?: (?:put|reveal|exile|play) .+?)?, |^if you put no cards into your hand this way, /i', $then, $m)) {
                     $waits = ['when' => 'none'];
-                } elseif ($chosen && ($acts[$last]['may'] ?? false) && preg_match('/^if (?:you|they) do, /i', $then, $m)) {
+                } elseif (($chosen || $top['how'] === 'hand') && in_array(true, array_column($acts, 'may'), true) && preg_match('/^if (?:you|they) do, /i', $then, $m)) {
                     $waits = ['when' => 'took'];
                 } elseif ($chosen && preg_match("/^if you put (a card|an? .+?card|it|that card|the card) {$place}(?: this way)?, /i", $then, $m)) {
                     $waits = str_starts_with($m[1], 'a ') || str_starts_with($m[1], 'an ') ? ($m[1] === 'a card' ? [] : self::topKind($m[1])) : [];
@@ -324,7 +328,7 @@ trait TopText
             $then = $mine ? 'put that card '.substr($then, strlen($m[0])) : $then;
             // `You may reveal it and put a quest counter on CARDNAME.`
             $then = (string) preg_replace("/^(you may reveal {$card}) and (?!puts? {$card} )/i", '$1. If you do, ', $then);
-            $then = (string) preg_replace('/^(?:that player|the player|they|you) (?!may |lose |gain |draw |discard |sacrifice |get )/i', '', $then);
+            $then = $top['how'] === 'hand' && preg_match('/^that player (?:draw|lose|gain|create)s /i', $then) ? $then : (string) preg_replace('/^(?:that player|the player|they|you) (?!may |lose |gain |draw |discard |sacrifice |get )/i', '', $then);
             // Which cards "that card" is.
             $those = match (true) {
                 $held && (($waits['when'] ?? null) === 'held' || ($waits['when'] ?? null) === 'none' && ! $one) => 'held',
@@ -349,6 +353,7 @@ trait TopText
                 continue;
             }
             $act = $after = null;
+            $then = (string) preg_replace("/^discards? ({$card})/i", 'put $1 as discarded', $then);
             // `Exile one of them face down`
             $then = (string) preg_replace('/^((?:you may )?exiles? [^.,]+?) face down(?=$|[.,] | and )/i', '$1', $then, 1, $down);
             // `You may play one of those cards this turn.`, once they are exiled; see PlayText.
@@ -415,7 +420,7 @@ trait TopText
                 $act = ['to' => 'shuffle', 'all' => 'left', 'rest' => true];
             } elseif ($waits !== [] || $last !== null || $top['how'] !== 'look') {
                 // Anything else is an effect of its own, about the card or not.
-                [$act, $length, $about] = self::topDoes($then, $acts[$last ?? -1]['to'] ?? 'stay', $waits !== []) ?? [null, 0, false];
+                [$act, $length, $about] = self::topDoes($then, $acts[$last ?? -1]['to'] ?? 'stay', $waits !== [], $top['how'] === 'hand') ?? [null, 0, false];
                 if ($about && $last !== null) {
                     $waits += ['when' => 'took'];
                 }
@@ -554,6 +559,8 @@ trait TopText
             $words === '' => ['to' => 'stay'],
             str_ends_with($words, 'hand') => ['to' => 'hand'],
             str_ends_with($words, 'graveyard') => ['to' => 'graveyard'],
+            $words === 'as discarded' => ['to' => 'discard'],
+            $words === 'into exile until cardname leaves the battlefield' => ['to' => 'exile', 'until' => true],
             $words === 'into exile' => ['to' => 'exile'],
             (bool) preg_match('/^into exile with an? (\w+) counter on it$/', $words, $m) => ['to' => 'exile', 'counters' => [$m[1] => 1]],
             str_contains($words, 'bottom') => ['to' => 'bottom'],
@@ -567,10 +574,11 @@ trait TopText
      * @param string $text
      * @param string $where Where the card it can be about went.
      * @param bool   $waits Whether it waits for something; if not, it must be about the card.
+     * @param bool   $hand  Whether the cards are of the hand of `that player`.
      *
      * @return array{0: array, 1: int, 2: bool}|null The last says whether it is about the card.
      */
-    private static function topDoes(string $text, string $where, bool $waits): ?array
+    private static function topDoes(string $text, string $where, bool $waits, bool $hand = false): ?array
     {
         $ends = [strlen($text)];
         for ($at = 0; ($at = strpos($text, '. ', $at)) !== false; $at++) {
@@ -590,6 +598,10 @@ trait TopText
             // `If it's a creature card, draw a card. You lose 1 life.`, `…, repeat this process. CARDNAME deals 1 damage …`: that is done in any case.
             if ($waits && preg_match('/\b9401\d life\. /', $said) || $waits && preg_match('/\. (?![^.]*\b(?:it|its|that|those|them|they|their|this way|do|don\'t|done|instead|otherwise|token|tokens|when|another|additional|also)\b)[^.]+$/i', $said)) {
                 continue;
+            }
+            // `… that player discards that card, then draws a card`
+            if ($hand && preg_match('/\bthat player\b/i', $said) && ($does = self::effects("Target player loses 1 life. {$said}.")) !== null && count($does) > 1 && ($does[0]['type'] ?? null) === 'lose_life' && ($does[1]['theirs'] ?? null) === 'player') {
+                return [['do' => array_slice($does, 1)], $end, false];
             }
             $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);
             if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', str_replace("CARDNAME to its owner's", '', $said))) {

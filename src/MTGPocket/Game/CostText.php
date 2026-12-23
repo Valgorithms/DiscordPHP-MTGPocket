@@ -326,6 +326,13 @@ trait CostText
      */
     private static function costedEffects(string $text): ?array
     {
+        // `If you control a Swamp, you may pay 2 life. If you do, …`: offered only then.
+        if (preg_match('/^(?<before>(?:[^."]+\. )?)If (?<if>[^,."]+), (?<paid>you may [^."]+\. (?:If|When) you do, .+)$/s', $text, $m) && ($if = self::condition($m['if'])) !== null) {
+            $before = $m['before'] === '' ? [] : self::effects($m['before']);
+            $paid = self::effects(ucfirst($m['paid']));
+
+            return $before === null || $paid === null || array_column($before, 'target') !== [] || count($paid) !== 1 || $paid[0]['type'] !== 'optional_cost' || isset($paid[0]['ifCondition']) ? null : [...$before, $paid[0] + ['ifCondition' => $if]];
+        }
         if (preg_match('/^[Yy]ou may (choose an? (?:'.self::CHOSEN.'))\. If you do, (.+)$/s', $text, $m)) {
             // `you may choose a color. If you do, Allies you control gain protection from the chosen color`
             $then = self::effects(ucfirst("{$m[1]}. ").ucfirst($m[3]));

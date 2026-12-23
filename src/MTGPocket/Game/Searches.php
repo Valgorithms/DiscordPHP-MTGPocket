@@ -29,6 +29,7 @@ trait Searches
         'hand' => 'into your hand', 'top' => 'on top of your library', 'battlefield' => 'onto the battlefield', 'tapped' => 'onto the battlefield tapped',
         'graveyard' => 'into the graveyard', 'exile' => 'into exile', 'one of each' => 'onto the battlefield tapped and into your hand', 'either' => 'into your hand or graveyard',
         'bottom' => 'on the bottom of your library', 'stay' => 'aside', 'aside' => 'aside', 'pile' => 'into the first pile', 'face up' => 'into the face-up pile',
+        'discard' => 'into the graveyard, discarded',
     ];
 
     /**

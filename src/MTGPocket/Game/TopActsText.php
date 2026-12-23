@@ -58,6 +58,7 @@ trait TopActsText
             '/(, where X is (your devotion to \w+)\..*?)\bIf X is greater than or equal to the number of cards in your library, /',
             '/(?<=back in any order\.) You may shuffle\./',
             '/\bYou may (put it onto the battlefield) if it\'s your turn\./',
+            '/(?<=back on top of your library\. )Exile the rest\./',
         ], [
             '$1, reveal them, set them aside, then shuffle. Take the found cards. ',
             '$1, exile them, then shuffle. Take the exiled cards. ',
@@ -75,6 +76,7 @@ trait TopActsText
             '$1If the number of cards in your library is less than or equal to $2, ',
             ' You may shuffle your library.',
             'If it\'s your turn, you may $1.',
+            'Put the rest into exile.',
         ], $text);
     }
 

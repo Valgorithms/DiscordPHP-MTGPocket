@@ -497,6 +497,22 @@ final class MatchesTest extends PocketTestCase
         $this->assertStringContainsString('Top of library (revealed): Hill Giant', json_encode(MatchMessageBuilder::board($match), JSON_UNESCAPED_UNICODE));
     }
 
+    public function testARevealedHandShowsOnTheBoard(): void
+    {
+        $match = $this->startMatch();
+        $card = fn (string $name, string $text) => ['uuid' => strtolower($name), 'name' => $name, 'type' => 'Enchantment', 'manaCost' => '{U}', 'text' => $text];
+        $board = fn ($match) => json_encode(MatchMessageBuilder::board($match), JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('Hand (revealed)', $board($match));
+        $match = $this->modifyGame($match, function (Game $game) use ($card): void {
+            $game->addCard(0, $card('Mindreader', 'Your opponents play with their hands revealed.'), GameObject::BATTLEFIELD);
+            $game->addCard(0, $card('Secret', ''), GameObject::HAND);
+            $game->addCard(1, $card('Known', ''), GameObject::HAND);
+        });
+        $this->assertSame(1, substr_count($board($match), 'Hand (revealed)'));
+        $this->assertStringContainsString('Known', $board($match));
+        $this->assertStringNotContainsString('Secret', $board($match));
+    }
+
     public function testFinishedGamesKeepTheirRecordForReview(): void
     {
         $matches = $this->pocket->matches;
