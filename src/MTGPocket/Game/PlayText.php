@@ -170,6 +170,17 @@ trait PlayText
 
             return $found === null ? null : [$found[0] + ['ifCondition' => $if]];
         }
+        // `You may play a card you own from outside the game this turn.`, `Cast any number of Eldrazi spells from among cards you own outside the game …`
+        if (preg_match('/^you may (?<verb>play|cast) an? (?<what>[^.]*?card) you own from outside the game this turn\.?$/i', $sentence, $m)) {
+            $filter = $m['what'] === 'card' ? 'any' : self::cardsToPlay($m['what']);
+
+            return $filter === null ? null : [['type' => 'may_play', 'outside' => true, 'lasts' => 'turn', 'most' => 1] + ($filter === 'any' ? [] : ['filter' => $filter]) + ($m['verb'] === 'cast' ? ['cast' => true] : [])];
+        }
+        if (preg_match('/^(?:you may )?cast any number of (?<what>[^.]*?)spells from among cards you own (?:from )?outside the game without paying their mana costs\.?$/i', $sentence, $m)) {
+            $filter = $m['what'] === '' ? 'any' : self::cardsToPlay("{$m['what']}card");
+
+            return $filter === null ? null : [['type' => 'may_play', 'outside' => true, 'lasts' => 'now', 'cast' => true, 'free' => true] + ($filter === 'any' ? [] : ['filter' => $filter])];
+        }
         if (preg_match(self::PLAY_TARGET, $sentence, $m)) {
             // The one just dealt damage, or attacked: there is only one opponent.
             $target = self::effects('Exile '.str_replace("that player's", "an opponent's", $m[2]).'.');
@@ -474,11 +485,13 @@ trait PlayText
         }
         $text = (string) preg_replace(['/^(you may (?:play|cast)) (?:the exiled cards?|cards exiled with CARDNAME)$/i', '/^(you may) play cards from /i'], ['$1 SPELLS from among the cards exiled with CARDNAME', '$1 play lands and cast spells from '], $text);
         $text = str_replace(['cast SPELLS', 'play SPELLS'], ['cast spells', 'play lands and cast spells'], $text);
-        if (! preg_match('/^you may (?<what>.+?) from (?<from>your hand or the top of your library|your hand|any graveyard|the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME)(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
+        // `play a permanent card you own from outside the game`
+        $text = (string) preg_replace('/^(you may) play an? permanent card you own from /i', '$1 play lands and cast permanent spells from ', $text);
+        if (! preg_match('/^you may (?<what>.+?) from (?<from>outside the game or from your graveyard|your hand or the top of your library|your hand|any graveyard|the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME)(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
             .'(?: by (?:(?<more>.+?) in addition to (?:paying )?(?:its|their) other costs|(?<else>.+?) rather than paying (?:its|their) mana costs?))?$/i', $text, $m)) {
             return null;
         }
-        $rule += ['from' => ['your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? 'linked'];
+        $rule += ['from' => ['outside the game or from your graveyard' => 'outside graveyard', 'your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? 'linked'];
         $m += ['new' => '', 'free' => '', 'more' => '', 'else' => ''];
         // Playing it from there needs no leave.
         if ($m['new'] !== '' && $rule['from'] !== 'linked' || str_starts_with($rule['from'], 'hand') && $m['free'].$m['else'] === '') {

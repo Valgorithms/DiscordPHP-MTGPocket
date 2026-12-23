@@ -1026,7 +1026,7 @@ final class DraftService
         $seats = [];
         foreach ([$pairing['a'], $pairing['b']] as $id) {
             $seat = $draft->seat($id);
-            $seats[] = ['id' => $seat->id, 'name' => $seat->name, 'deckName' => "{$draft->setName} draft deck", 'cards' => $this->gameCards($seat)];
+            $seats[] = ['id' => $seat->id, 'name' => $seat->name, 'deckName' => "{$draft->setName} draft deck"] + $this->gameCards($seat);
         }
         try {
             $match = $this->matches->startEventGame($draft->id, $seats, $this->matches->modes->get($this->rules->mode));
@@ -1041,12 +1041,13 @@ final class DraftService
     }
 
     /**
-     * A seat's deck as card data, one entry per copy. A deck that is too
-     * small plays as the bot would build it.
+     * A seat's deck as card data, one entry per copy, and the picks that are
+     * not in it as the side deck. A deck that is too small plays as the bot
+     * would build it.
      *
      * @param DraftSeat $seat
      *
-     * @return array[]
+     * @return array{cards: array[], side: array[]}
      */
     private function gameCards(DraftSeat $seat): array
     {
@@ -1062,8 +1063,13 @@ final class DraftService
             $count = BasicLands::isBasic($key) ? $count : min($count, $seat->picks->get($key));
             array_push($cards, ...array_fill(0, max(0, $count), $this->decks->cardData($key)));
         }
+        $side = [];
+        foreach ($seat->picks as $key => $count) {
+            $key = (string) $key;
+            array_push($side, ...array_fill(0, max(0, $count - $deck->get($key)), $this->decks->cardData($key)));
+        }
 
-        return $cards;
+        return ['cards' => $cards, 'side' => $side];
     }
 
     /**

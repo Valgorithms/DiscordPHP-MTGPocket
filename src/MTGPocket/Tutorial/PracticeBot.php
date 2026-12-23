@@ -106,6 +106,11 @@ final class PracticeBot
         }
         switch ($game->decision($seat)) {
             case 'mulligan':
+                if (($companions = $game->companions($seat)) !== []) {
+                    $game->revealCompanion($seat, $companions[0]);
+
+                    return true;
+                }
                 $lands = count(array_filter($game->players[$seat]->hand, fn (int $id) => $game->objects[$id]->definition()->isLand()));
                 $game->players[$seat]->mulligans === 0 && ($lands < 2 || $lands > 5) ? $game->mulligan($seat) : $game->keep($seat);
 
@@ -337,6 +342,12 @@ final class PracticeBot
                         continue;
                     }
                 }
+
+                return true;
+            }
+            // With nothing better to cast, its companion.
+            if (($companion = $game->players[$seat]->companion) !== null && in_array(['id' => $companion, 'how' => 'companion'], $game->plays($seat), true)) {
+                $game->takeCompanion($seat, $companion);
 
                 return true;
             }

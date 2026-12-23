@@ -288,7 +288,12 @@ final class DraftsTest extends PocketTestCase
             $this->assertSame(MatchRecord::PLAYING, $match->status);
             $this->assertSame($draft->id, $match->event);
             $this->assertFalse($match->ranked);
-            $this->assertCount(40, [...$match->game->players[0]->hand, ...$match->game->players[0]->library]);
+            $deck = [...$match->game->players[0]->hand, ...$match->game->players[0]->library];
+            $this->assertCount(40, $deck);
+            // The other picks are the side deck.
+            $picked = array_filter($deck, fn (int $id) => ! $match->game->objects[$id]->printed()->isLand());
+            $seat = current(array_filter($draft->seats, fn ($seat) => $seat->id === $match->players[0]['id']));
+            $this->assertCount($seat->picks->total() - count($picked), $match->game->players[0]->outside);
         }
         $this->assertNotNull($this->pocket->matches->current('100'), 'Draft games are live matches like any other.');
 

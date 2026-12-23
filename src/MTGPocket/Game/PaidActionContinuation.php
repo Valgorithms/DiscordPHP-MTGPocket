@@ -16,7 +16,7 @@ namespace MTGPocket\Game;
 /** Explicit existing action tails, resumed once after painful mana ordering. */
 trait PaidActionContinuation
 {
-    private const array PAID_UTILITY_ACTIONS = ['cycle', 'unearth', 'plot', 'foretell', 'transmute', 'bloodrush', 'ninjutsu', 'suspend', 'regrow', 'embalm'];
+    private const array PAID_UTILITY_ACTIONS = ['cycle', 'unearth', 'plot', 'foretell', 'transmute', 'bloodrush', 'ninjutsu', 'suspend', 'regrow', 'embalm', 'companion'];
 
     private function finishPaidUtility(array $after, ?array $observation = null): void
     {
@@ -80,6 +80,14 @@ trait PaidActionContinuation
                 $object->exiledBy = 'foretell';
                 $object->exiledOn = $this->turn;
                 $this->log("{$this->players[$seat]->name} foretells a card.", $seat, 'foretell');
+                $this->settle();
+
+                return;
+            case 'companion':
+                // Once: a card that comes back outside the game is no companion any more.
+                $this->players[$seat]->companion = null;
+                $this->moveTo($object, GameObject::HAND);
+                $this->log("{$this->players[$seat]->name} puts their companion {$object->name()} into their hand.", $seat, "companion {$object->name()}");
                 $this->settle();
 
                 return;
@@ -180,7 +188,7 @@ trait PaidActionContinuation
             $keys[] = 'x';
         }
         $object = $this->objects[$after['object']];
-        $zone = in_array($kind, ['unearth', 'regrow', 'embalm'], true) ? GameObject::GRAVEYARD : GameObject::HAND;
+        $zone = in_array($kind, ['unearth', 'regrow', 'embalm'], true) ? GameObject::GRAVEYARD : ($kind === 'companion' ? GameObject::OUTSIDE : GameObject::HAND);
         if (array_keys($after) !== $keys || ! is_int($after['x'] ?? 0) || ($after['x'] ?? 0) < 0 || $object->zone !== $zone || $object->owner !== $after['seat']) {
             throw new GameException('Invalid saved paid utility action.');
         }
@@ -189,6 +197,7 @@ trait PaidActionContinuation
             'cycle' => $card->cycling === null,
             'unearth' => $card->unearth === null,
             'foretell' => ! isset($card->altCosts['foretell']),
+            'companion' => $this->players[$after['seat']]->companion !== $object->id,
             'embalm' => ! in_array($after['way'], ['embalm', 'eternalize', 'scavenge'], true) || ! isset($card->altCosts[$after['way']]),
             default => ! isset($card->altCosts[$kind]),
         }) {

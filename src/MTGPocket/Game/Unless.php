@@ -111,7 +111,7 @@ trait Unless
                 $then = [[
                     'type' => 'optional_cost', 'payer' => $seat, 'sameTarget' => true, 'text' => "You may {$way['text']}. {$effect['text']}",
                     'mana' => str_replace('{X}', "{{$x}}", $way['mana']), 'items' => array_map(fn (array $item) => $item['n'] === 'X' ? ['n' => $x, 'text' => str_replace('X', (string) $x, $item['text'])] + $item : $item, $way['items']),
-                    'then' => [...array_map(fn (array $done) => ['player' => $seat] + $done, $way['then'] ?? []), ...$about([...$way['done'] ?? [], ...$effect['paid'] ?? []], $seat)], 'else' => $then,
+                    'then' => [...array_map(fn (array $done) => isset($done['yourself']) ? $done : ['player' => $seat] + $done, $way['then'] ?? []), ...$about([...$way['done'] ?? [], ...$effect['paid'] ?? []], $seat)], 'else' => $then,
                 ]];
             }
         }

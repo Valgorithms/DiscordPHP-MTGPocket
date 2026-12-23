@@ -54,6 +54,8 @@ trait Permissions
             $cards = $this->players[$this->opponent($fx->controller)]->hand;
         } elseif ($fx->effect['linked'] ?? false) {
             $cards = array_values(array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $fx->source, $fx->sourceIncarnation)));
+        } elseif ($fx->effect['outside'] ?? false) {
+            $cards = $this->players[$fx->controller]->outside;
         } elseif (isset($fx->effect['graves'])) {
             $cards = array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players));
         } elseif (isset($fx->effect['grave']) || isset($fx->effect['hand']) || isset($fx->effect['theirs'])) {
@@ -92,7 +94,7 @@ trait Permissions
         }
         $ids = ($rule['copy'] ?? false) ? $this->copiedCards($ids, $fx->controller) : $ids;
         $slot = $this->countedSlot(['filter' => $rule['filter'] ?? 'any'], $fx, $x ?? $fx->x);
-        $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) || $rule['lasts'] === 'now')
+        $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD, GameObject::OUTSIDE], true) || $rule['lasts'] === 'now')
             && $this->fitsSearch($card, $slot) && ! (($rule['cast'] ?? false) && $card->printed()->isLand())));
         $lasts = $rule['lasts'];
         $source = $fx->source->id;
@@ -126,7 +128,7 @@ trait Permissions
     /** What everyone may call a card: not by its name when it is face down, or perhaps only looked at. */
     private static function openName(GameObject $card): string
     {
-        return $card->exiledBy === 'face down' ? 'a face-down card' : (in_array($card->zone, [GameObject::LIBRARY, GameObject::HAND], true) ? 'a card' : $card->name());
+        return $card->exiledBy === 'face down' ? 'a face-down card' : (in_array($card->zone, [GameObject::LIBRARY, GameObject::HAND, GameObject::OUTSIDE], true) ? 'a card' : $card->name());
     }
 
     /** The turns in which a rule holds, as far as they are known now. */
@@ -291,6 +293,7 @@ trait Permissions
             'graveyard' => $card->zone === GameObject::GRAVEYARD && $card->owner === $seat,
             'graveyards' => $card->zone === GameObject::GRAVEYARD,
             'exile' => $card->zone === GameObject::EXILE,
+            'outside' => $card->zone === GameObject::OUTSIDE && $card->owner === $seat,
             'linked' => $this->isLinked($card, $holder) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
             default => false,
         }) !== [];
@@ -384,7 +387,7 @@ trait Permissions
         $hand = preg_grep('/^hand/', array_column(array_column($rules, 0), 'from')) !== [] ? $this->players[$seat]->hand : [];
         // What may be cast while something resolves can be in a library or a hand, too.
         $offered = array_merge(...array_map(fn (array $item) => ($item['effects'][0]['type'] ?? null) === 'offered' ? array_column($item['effects'][0]['cards'], 0) : [], $this->stack));
-        foreach ([$offered, $hand, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
+        foreach ([$offered, $hand, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $this->players[$seat]->outside, $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
             foreach ($ids as $id) {
                 $card = $this->objects[$id];
                 if (($standing || $card->mayPlay !== [] || self::playRules($card->printed()->keywords) !== []) && ($rule = $this->permission($seat, $id)) !== null) {

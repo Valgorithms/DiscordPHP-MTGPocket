@@ -330,6 +330,7 @@ trait ThisWayText
         $which = match (true) {
             preg_match('/^(?:other )?permanents you control$/', $what) === 1 => 'permanent&you',
             $found !== null && $found['plural'] && $found['noun'] === '' && $found['rest'] === ' you control' => $found['selector'].'&you',
+            $found !== null && $found['plural'] && $found['noun'] === '' && $found['rest'] === '' && str_ends_with($what, ' you own and control') => $found['selector'],
             // `Untap up to four lands.`: whoever controls them.
             $found !== null && $found['plural'] && $found['noun'] === '' && $found['rest'] === '' && preg_match('/^(?:un)?tap$/i', $m['does']) === 1 => $found['selector'],
             default => null,
