@@ -270,7 +270,10 @@ trait ConditionText
             (bool) preg_match('/^a player (has|controls) more (.+) than (?:another|each other) player$/', $text, $m) => ($most = self::mostOf(($m[1] === 'has' ? 'who has the most ' : 'who controls the most ').$m[2])) === null ? null : "counts 1 {$most[0]} versus {$most[1]}",
             // `an opponent has at least as much life as you`: you don't have more.
             (bool) preg_match('/^(you|an opponent) ha(?:s|ve) (more|less|at least as much) life (?:than|as) (?:you|an opponent|each opponent)$/', $text, $m) => ($m[2] === 'at least as much' ? 'NOT ' : '')
-                .(($m[1] === 'you') === ($m[2] === 'more') ? 'counts 1 lives most you versus lives most opp' : 'counts 1 lives most opp versus lives most you'),
+                .(($m[1] === 'you') === ($m[2] === 'more') ? 'counts 1 lives most you less lives most opp' : 'counts 1 lives most opp less lives most you'),
+            (bool) preg_match('/^(?:CARDNAME|it) has an (even|odd) number of (?:(\S+) )?counters on it$/', $text, $m) => "parity {$m[1]} counters self ".(($m[2] ?? '') === '' ? 'any' : $m[2]),
+            $text === 'you have the most life or are tied for most life' => 'NOT counts 1 lives most opp less lives most you',
+            $text === "CARDNAME isn't attacking or blocking" => 'NOT self {attacking|blocking}',
             $text === 'two or more players are tied for lowest life total' => 'NOT counts 1 lives most you versus lives most opp',
             // From exile, lands and spells alike.
             (bool) preg_match("/^you (played|didn't play) a card from exile this turn$/", $text, $m) => $m[1] === 'played' ? 'happened you played_exile - 1 {any} OR happened you cast_exile - 1 {any}'
@@ -410,6 +413,7 @@ trait ConditionText
             (bool) preg_match('/^((?:the number|your devotion) .+?) is (greater|less) than (or equal to )?((?:the number|your devotion) .+)$/', $text, $m) => ($more = self::quantity($m[2] === 'greater' ? "{$m[1]} minus {$m[4]}" : "{$m[4]} minus {$m[1]}")) === null || ($less = self::quantity($m[2] === 'greater' ? "{$m[4]} minus {$m[1]}" : "{$m[1]} minus {$m[4]}")) === null
                 ? null : ($m[3] === '' ? "counts 1 {$more}" : "NOT counts 1 {$less}"),
             (bool) preg_match('/^you control more (.+) than (?:each (?:other player|opponent)|an opponent|defending player)$/', $text, $m) && ($read = ObjectText::read($m[1])) !== null && $read['rest'] === '' && $read['noun'] === '' => "counts 1 leading {{$read['selector']}}",
+            (bool) preg_match('/^an opponent controls more (.+) than you$/', $text, $m) && ($what = self::describedKind($m[1])) !== null => "counts 1 board opp {$what} less board you {$what}",
             (bool) preg_match('/^an opponent controls at least (\w+) more creatures than you$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} ahead {creature}",
             (bool) preg_match('/^a graveyard has (\w+) or more cards in it$/', $text, $m) && is_int($n = self::amount($m[1])) => "graveyard {$n} OR opp_graveyard {$n}",
             // `{R} was spent to cast CARDNAME`, `at least three red mana was spent to cast CARDNAME` (adamant).

@@ -534,6 +534,11 @@ final class PracticeBot
             usort($taxed, fn (int $a, int $b) => $game->power($game->objects[$a]) <=> $game->power($game->objects[$b]));
             $chosen = array_values(array_diff($chosen, [$taxed[0]]));
         }
+        // `No more than one creature can attack each combat.`: the strongest.
+        if (count($chosen) > ($most = $game->mostInCombat('attackers'))) {
+            usort($chosen, fn (int $a, int $b) => $game->power($game->objects[$b]) <=> $game->power($game->objects[$a]));
+            $chosen = array_slice($chosen, 0, $most);
+        }
 
         return $chosen;
     }
@@ -555,9 +560,11 @@ final class PracticeBot
         $candidates = $game->blockCandidates();
         $attackers = array_map(fn (int $id) => $game->objects[$id], array_keys($game->attackers));
         usort($attackers, fn (GameObject $a, GameObject $b) => $game->power($b) <=> $game->power($a));
+        $most = $game->mostInCombat('blockers');
+        $candidates = array_filter($candidates, fn (int $id) => ! $game->hasKeyword($game->objects[$id], "can't block unless a creature with greater power also blocks"));
         foreach ($attackers as $attacker) {
             // Menace needs two blockers (or more); keep it simple and let it through.
-            if ($game->minBlockers($attacker) > 1) {
+            if ($game->minBlockers($attacker) > 1 || count($blocks) >= $most) {
                 continue;
             }
             $choice = null;

@@ -34,6 +34,41 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // What is done later says nothing about the energy: in either order it is the same.
+        '/(?<=\.) (You get (?:\{E\})+\.) (At the beginning of the next end step, [^.\n]*\bthat token\b[^.\n]*\.)/' => ' $2 $1',
+        '/(?<=\}: )(CARDNAME)(?:\'s base power and toughness become| has base power and toughness) (?=\d+\/\d+\.)/' => '$1 becomes with base power and toughness ',
+        '/\b(hexproof from \w+) and from (?=\w)/' => '$1 and hexproof from ',
+        '/(?<![^. ] )\bYou and (permanents you control) gain (hexproof from [^.\n]+?) until end of turn\./' => 'Until end of turn, you have $2. $1 gain $2 until end of turn.',
+        '/^Players can\'t draw cards or gain life\.$/m' => "Players can't draw cards.\nPlayers can't gain life.",
+        '/^Counters can\'t be put on (artifacts, creatures, enchantments,) or lands\.$/m' => 'Artifacts, creatures, enchantments, and lands can\'t have counters put on them.',
+        '/^(Draw a card) if an opponent has cast (an? [^.\n]+? spell) this turn\./m' => 'If an opponent cast $2 this turn, $1.',
+        '/\b(you control \w+ or more) differently named ([a-z]+)\b/' => '$1 $2 with different names',
+        '/(?<=, where X is )CARDNAME\'s loyalty\b/' => 'the number of loyalty counters on CARDNAME',
+        '/\bUntil end of turn, (creatures you control) get (\+\d+\/\+\d+) (for each [^.\n"]+?) and gain ([a-z ]+)\./' => '$1 gain $4 and get $2 until end of turn $3.',
+        '/\byou (discard (?:a card|\w+ cards)), lose (\w+ life), and (sacrifice (?:an? \w+|\w+ \w+))\./' => '$1, then you lose $2, then $3.',
+        '/(?<=\d),(?=\d{3} (?:or more|life)\b)/' => '',
+        '/^(At the beginning of [^,\n]+, that player )(loses \w+ life), (searches their library [^\n]+, then shuffles\.)$/m' => '$1$2 and $3',
+        // As much energy as a player likes is an X they pay; what follows says how much it was.
+        '/\b([Pp]ay (?:any amount of|one or more) \{E\}\. (?:If you do, |If you paid one or more \{E\} this way, )?)([^.\n"]*?)\bthat (?:much|many)\b([^.\n"]*)(?=\.)/' => '$1$2X$3, where X is the amount of {E} paid this way',
+        '/(?<!may )\bpay (?:any amount of|one or more) (?=\{E\}\.)/i' => 'You may pay X ',
+        '/\b(you may pay) (?:any amount of|one or more) (?=\{E\}\.)/i' => '$1 X ',
+        '/\byou may pay an amount of \{E\} equal to (target [^.,\n"\']+)\'s mana value\. When you do, (?=[^.\n"]*\bthat permanent\b)/' => 'choose $1. You may pay X {E}, where X is that permanent\'s mana value. If you do, ',
+        '/\bpay an amount of \{E\} equal to ([^.,\n"]+)(?=\.)/' => 'pay X {E}, where X is $1',
+        '/^(Whenever CARDNAME attacks) the player with the most life or tied for most life, /m' => '$1, if an opponent has at least as much life as you, ',
+        '/\b(target creature) you control with the greatest power(?= (?!among)|\.)/i' => '$1 you control with power equal to the greatest power among creatures you control',
+        '/^Target creature you control (gets [^.\n"]+? until end of turn) if (its power is [^.\n"]+)\./m' => 'Choose target creature you control. If $2, it $1.',
+        '/^(Whenever one or more ([A-Z][a-z]+) you control attack, )(?:they|those creatures) (?=(?:gain|get) )/m' => '$1attacking $2 ',
+        '/^CARDNAME has (\w+) unless it\'s attacking or blocking\.$/m' => 'As long as CARDNAME isn\'t attacking or blocking, it has $1.',
+        '/^(Creatures with flying can\'t )attack you or (block creatures you control\.)$/m' => "$1attack you.\n$1$2",
+        '/\blegendary creature or planeswalker\b/' => 'legendary creature or legendary planeswalker',
+        // Two players: the one opponent does, or nobody.
+        '/^Each opponent who (controls more [^.\n"]+? than you) (can\'t [^.\n"]+\.)/m' => 'As long as an opponent $1, your opponents $2',
+        '/^(As long as an opponent controls more )creatures( than you, your opponents can\'t cast )creature( spells\.) The same is true for artifacts and enchantments\.$/m' => "$1creatures$2creature$3\n$1artifacts$2artifact$3\n$1enchantments$2enchantment$3",
+        '/^(Each player may [^.\n"]+), then (?=each player who [^.\n"]+ this way )/m' => '$1. Then ',
+        // One target, whether it is paid or not.
+        '/^(You may [^.\n"]+\. If you do, )target creature (gets [^.\n"]+\. (?:Otherwise|If you don\'t), )(?:that creature|it) (?=gets )/m' => 'Choose target creature. $1that creature $2that creature ',
+        '/(?<=paid this way|\{E\}\. )The creature (?=gets )/' => 'That creature ',
+        '/\bpay life equal to ([^.,\n"]+)(?=\. If you do\b)/' => 'pay X life, where X is $1',
         // How long it lasts, said first.
         '/(?<=^|\. )Until end of turn, t(arget [^.,\n"]+? gets \+\d+\/\+\d+ for each [^.,\n"]+? and gains [^.,\n"]+)\.$/m' => 'T$1 until end of turn.',
         '/(?<=, )until end of turn, (target [^.,\n"]+? gets \+\d+\/\+\d+ for each [^.,\n"]+? and gains [^.,\n"]+)\.$/m' => '$1 until end of turn.',

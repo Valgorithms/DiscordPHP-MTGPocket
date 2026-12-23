@@ -43,7 +43,7 @@ trait OfferText
             return null;
         }
         // `Each player may …, then each opponent who didn't draws a card.`: not of all who were asked.
-        if (preg_match('/\b(each (?:player|opponent)) may\b.*\beach (?!\1)(?:player|opponent) who\b/is', strtolower($text))) {
+        if (preg_match('/\beach (player|opponent) may\b.*\beach (?!\1)(?:player|opponent) who\b/is', strtolower($text))) {
             return null;
         }
         $text = self::sayingWhoDid($text);

@@ -84,6 +84,7 @@ final class TextParser
     use OtherwiseText;
     use InsteadText;
     use UnlessText;
+    use EachWhoText;
     use ElsewhereText;
     use EndowText;
     use ThisWayText;
@@ -632,7 +633,8 @@ final class TextParser
 
                 continue;
             }
-            if (! $spell && preg_match('/^Solved — (.+)$/u', $line, $match) && in_array('Case', $card->subtypes, true)) {
+            // `Harness CARDNAME.` is the same for an Infinity Stone, and `∞ — …` what it has from then on (rule 702.186).
+            if (! $spell && (preg_match('/^Solved — (.+)$/u', $line, $match) && in_array('Case', $card->subtypes, true) || preg_match('/^∞ — (.+)$/u', $line, $match))) {
                 [$classLevel, $line] = [2, $match[1]];
             }
             // Spree (rule 702.172): `+ {1} — …` modes, each an additional cost; one or more of them.
@@ -1100,12 +1102,6 @@ final class TextParser
             }
             // Punishing Fire: `Whenever an opponent gains life, you may pay {R}. If you do, return CARDNAME from your graveyard to your hand.`
             if (self::worksThere($line, $result, 'triggered') || self::worksThere($line, $result, 'activated')) {
-                continue;
-            }
-            // Harnessed Lightning: `Choose target creature. You get {E}{E}{E}, then you may pay any amount of {E}. CARDNAME deals that much damage to that creature.`
-            if (preg_match('/^Choose target creature\. You get ((?:\{E\})+), then you may pay any amount of \{E\}\. CARDNAME deals that much damage to that creature\.$/u', $line, $energy)) {
-                array_push($result['effects'], ['type' => 'energy', 'amount' => substr_count($energy[1], '{E}')], ['type' => 'damage', 'amount' => 0, 'target' => 'creature', 'payEnergy' => true]);
-
                 continue;
             }
             // Snuff Out: `If you control a Swamp, you may pay 4 life rather than pay CARDNAME's mana cost.`, and casting free if you control a Dragon.
@@ -3954,6 +3950,26 @@ final class TextParser
         return $found === null || count($found) !== 1 || $found[0]['type'] !== 'pump' || ($found[0]['target'] ?? null) !== 'creature' ? null : [['sameTarget' => true] + array_diff_key($found[0], ['target' => true])];
     }
 
+    /**
+     * `Counter that spell unless its controller pays {1} for each {E} paid this
+     * way.`, after `Choose target spell.`: read as it would be of a target of its own.
+     *
+     * @param string  $sentence
+     * @param array[] $effects  What came before.
+     *
+     * @return array[]|null
+     */
+    private static function countersThat(string $sentence, array $effects): ?array
+    {
+        $aimed = array_column($effects, 'target');
+        if (count($aimed) !== 1 || ! preg_match('/^(?:spell|onstack)\b/', $aimed[0]) || ! preg_match('/^(?<if>If [^,]+, )?counter (?:that spell|it)\b(?<more>.*)$/i', $sentence, $m)) {
+            return null;
+        }
+        $found = self::sentenceEffects($m['if'].($m['if'] === '' ? 'Counter' : 'counter')." target spell{$m['more']}");
+
+        return $found === null || count($found) !== 1 || $found[0]['type'] !== 'counter' ? null : [['sameTarget' => true] + array_diff_key($found[0], ['target' => true])];
+    }
+
     /** Reads a text for {@see effects()}. */
     private static function readEffects(string $text): ?array
     {
@@ -4023,7 +4039,7 @@ final class TextParser
             }
             $found ??= self::targetOfTheirs($sentence, $effects) ?? self::underPrior($sentence, array_slice($sentences, 0, $index), $effects) ?? self::aboutTheFirst($sentence, $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`
-            $found ??= self::withThatCard($sentence, $effects) ?? self::attachesThat($sentence, $effects) ?? self::aboutThose($sentence, $effects) ?? self::doneToThat($sentence, array_slice($sentences, 0, $index), $effects) ?? self::getsToo($sentence, $effects);
+            $found ??= self::withThatCard($sentence, $effects) ?? self::attachesThat($sentence, $effects) ?? self::aboutThose($sentence, $effects) ?? self::doneToThat($sentence, array_slice($sentences, 0, $index), $effects) ?? self::getsToo($sentence, $effects) ?? self::countersThat($sentence, $effects);
             if ($found === null) {
                 // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
                 foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
@@ -4157,7 +4173,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::byGiver($sentence) ?? self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::attaches($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence);
+        return self::byGiver($sentence) ?? self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::attaches($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence) ?? self::eachWho($sentence);
     }
 
     /** `Double target creature's power and toughness until end of turn.`: read as what gives +1/+1, of which each gets as much as it has. */
@@ -5542,6 +5558,10 @@ final class TextParser
         }
         if (($turned = self::turnsOver($s)) !== null) {
             return $turned;
+        }
+        // An Infinity Stone; see effectSolve().
+        if (preg_match('/^harness CARDNAME$/i', $s)) {
+            return ['type' => 'solve', 'self' => true, 'harness' => true];
         }
         // A preparation card's later way to become prepared again; see CardDefinition::$prepare.
         if (preg_match('/^(?:CARDNAME|it) becomes prepared$/i', $s)) {

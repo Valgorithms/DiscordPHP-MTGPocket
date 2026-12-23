@@ -150,7 +150,7 @@ trait TriggerText
         '/^(Whenever one or more \\+1\\/\\+1 counters are put on CARDNAME, )it /' => '$1CARDNAME ',
         '/^(Whenever [^,]+ attack) a player, /' => '$1, ',
         // Exert (rule 701.43): `You may exert CARDNAME as it attacks. When you do, …` is an attack trigger.
-        '/^You may exert CARDNAME as it attacks\. When you do, /' => 'Whenever CARDNAME attacks, you may exert CARDNAME. When you do, ',
+        '/^You may exert CARDNAME as it attacks\.(?=$| When you do, )/' => 'Whenever CARDNAME attacks, you may exert CARDNAME.',
     ];
 
     /** What says something of the spell itself, in an ability that triggers as it is cast: not `tap target creature and put a counter on it`. */
@@ -216,6 +216,7 @@ trait TriggerText
         ["/^At the beginning of each opponent's upkeep, (.+)$/", 'opponent_upkeep', ['player' => true]],
         ["/^At the beginning of each (?:player's )?upkeep, (?!if (?:no spells were|a player) cast )(.+)$/", 'each_upkeep', ['player' => true]],
         ["/^At the beginning of each player's end step, (.+)$/", 'each_end_step', ['player' => true]],
+        ["/^At the beginning of each player's draw step, (that player loses \\w+ life and searches .+)$/", 'each_draw_step', ['player' => true]],
         ["/^At the beginning of each opponent's end step, (.+)$/", 'opponent_end_step', ['player' => true]],
         ['/^Whenever a player draws a card, (.+)$/', 'any_draw', ['player' => true]],
         ['/^Whenever an opponent draws a card, (.+)$/', 'opponent_draw', ['player' => true]],
@@ -1497,10 +1498,6 @@ trait TriggerText
         if (preg_match('/^you may sacrifice (an?|another) (creature|artifact|enchantment|land|permanent)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ["sacrifice {$match[2]}".($match[1] === 'another' ? ' other' : ''), $match[3]];
         }
-        // `you may exert CARDNAME. When you do, …`: see Game's `pay` effect; a target is chosen with the trigger.
-        if (preg_match('/^you may exert (?:it|CARDNAME)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
-            [$pay, $text] = ['exert', $match[1]];
-        }
         // Sarkhan, Dragon Ascendant: `you may behold a Dragon. If you do, …`; see Game's `pay` effect.
         if (preg_match('/^you may behold an? ([A-Z][a-z]+)\. (?:If|When) you do, (.+)$/u', $text, $match)) {
             [$pay, $text] = ["behold {$match[1]}", $match[2]];
@@ -1541,10 +1538,6 @@ trait TriggerText
         // `you may collect evidence 6. If you do, …` (rule 701.59): see Game's `pay` effect.
         if (preg_match('/^(?:you may )?collect evidence (\d+)\. If you do, (.+)$/u', $text, $match) && ! str_contains($match[2], 'target')) {
             [$pay, $text] = ["evidence {$match[1]}", $match[2]];
-        }
-        // `you may pay any amount of {E}. Put that many +1/+1 counters on it.`: X is the energy paid.
-        if (preg_match('/^you may pay any amount of \{E\}\. (?:If you do, )?(.+?)(?:, where X is the amount of \{E\} paid)?\.?$/u', $text, $match)) {
-            [$pay, $text] = ['any {E}', preg_replace('/\bthat many\b/', 'X', $match[1])];
         }
 
         return [$pay, $text];

@@ -146,7 +146,7 @@ trait Searches
     {
         $this->shuffle($owner);
         if ($seat === $owner) {
-            $this->happened[] = ['searched', $seat, 0, ''];
+            $this->happened[] = ['searched', $seat, 1, ''];
             $this->tell('did:searched', $seat);
         }
     }

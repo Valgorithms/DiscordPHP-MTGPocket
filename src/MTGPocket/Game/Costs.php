@@ -375,6 +375,7 @@ trait Costs
                     break;
                 case 'energy':
                     $player->energy -= $item['n'];
+                    $this->happened[] = ['energy', $seat, $item['n'], ''];
                     $say("pays {$item['n']} energy");
                     break;
                 case 'evidence':
@@ -390,6 +391,7 @@ trait Costs
                 case 'exert':
                     $source->frozen = true;
                     $say("exerts {$source->name()}");
+                    $this->tell('one:exerted', $seat, $source);
                     break;
                 case 'behold':
                     $say(($item['exile'] ?? false ? 'beholds and exiles' : 'beholds')." {$names}");

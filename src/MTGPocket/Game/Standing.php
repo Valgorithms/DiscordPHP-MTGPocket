@@ -91,10 +91,26 @@ trait Standing
         return $this->isRuled('lives on', $seat);
     }
 
-    /** `Each opponent can't draw more than one card each turn.` */
+    /** `Each opponent can't draw more than one card each turn.`, `Players can't draw cards.` */
     private function drawsNoMore(int $seat): bool
     {
-        return $this->players[$seat]->drawnTurn === $this->turn && $this->players[$seat]->drawn > 0 && $this->isRuled('draws one', $seat);
+        return $this->isRuled('draws none', $seat) || $this->players[$seat]->drawnTurn === $this->turn && $this->players[$seat]->drawn > 0 && $this->isRuled('draws one', $seat);
+    }
+
+    /**
+     * `No more than one creature can attack each combat.`
+     *
+     * @param string $who `attackers` or `blockers`.
+     */
+    public function mostInCombat(string $who): int
+    {
+        $most = PHP_INT_MAX;
+        foreach ($this->standing("most {$who}") as [$ruler, $rule]) {
+            [$whom, $n] = explode(' ', $rule);
+            $most = $whom === 'any' || $ruler->controller === $this->defender() ? min($most, (int) $n) : $most;
+        }
+
+        return $most;
     }
 
     /** How many lands a player may play this turn. */

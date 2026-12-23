@@ -44,6 +44,8 @@ trait DoneBy
             str_starts_with((string) $target, 'p:') => [(int) substr((string) $target, 2)],
             default => [],
         };
+        // `Each player who controls a creature draws a card.`: who that is, before anyone does it.
+        $seats = array_filter($seats, fn (int $seat) => ! isset($effect['who']) || $this->conditionMet($effect['who'], $source, $seat));
         $steps = [];
         foreach ($seats as $seat) {
             if (! $this->players[$seat]->lost) {

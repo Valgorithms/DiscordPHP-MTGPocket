@@ -223,10 +223,12 @@ trait LaterText
         // `You may draw a card at the beginning of the next upkeep.`: asked then.
         $effects = preg_match('/^you may /i', $does) ? self::askedLater($does) : self::effects("{$does}.") ?? ($does === 'Destroy CARDNAME' ? [['type' => 'destroy', 'self' => true]] : null);
         // Which one a target, a player or a payment is about is known only now, and "its" power only then.
-        if ($effects === null || preg_match('/"(?:target|thatPlayer|entering|enchanted|sameTarget|toController)"|"type":"(?:later|reflexive)"|\bself (?:power|toughness|mv)|that_much|sacrificed/', (string) json_encode($effects))) {
+        // `… sacrifice that token unless you pay an amount of {E} equal to its mana value`: that one does not change.
+        $known = $about && ($effects[0]['type'] ?? null) === 'optional_cost' && ($effects[0]['xIs'] ?? null) === 'self mv' ? [array_diff_key($effects[0], ['xIs' => true])] : $effects;
+        if ($effects === null || preg_match('/"(?:target|thatPlayer|entering|enchanted|sameTarget|toController)"|"type":"(?:later|reflexive)"|\bself (?:power|toughness|mv)|that_much|sacrificed/', (string) json_encode($known))) {
             return null;
         }
-        $self = array_filter($effects, fn (array $effect) => $effect['self'] ?? $effect['then'][0]['self'] ?? false) !== [];
+        $self = array_filter($effects, fn (array $effect) => $effect['self'] ?? $effect['then'][0]['self'] ?? $effect['else'][0]['self'] ?? false) !== [];
 
         return $about && ! $self ? null : ['effects' => $effects] + ($about ? ['those' => true] : ($self ? ['self' => true] : []));
     }

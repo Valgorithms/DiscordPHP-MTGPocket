@@ -219,6 +219,16 @@ trait ChoiceText
      */
     private static function protectsYou(string $line, array &$result): bool
     {
+        // Rule 702.11e: only for spells and abilities of an opponent, and nothing about damage.
+        if (preg_match('/^You have hexproof from (\w+)(?: and hexproof from (\w+))?\.$/', $line, $m)) {
+            $from = array_map(self::fromWhat(...), array_slice($m, 1));
+            if (in_array(null, $from, true)) {
+                return false;
+            }
+            $result['keywords'] = [...$result['keywords'], ...array_map(fn (string $what) => "you protected opp {{$what}}", $from)];
+
+            return true;
+        }
         if (! preg_match('/^You have (protection from [^.]+)\.$/', $line, $m)) {
             return false;
         }
