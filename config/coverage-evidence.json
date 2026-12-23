@@ -439,6 +439,7 @@
     }
   },
   "sourcePins": {
+    "tests/Game/SingleCardWordingsTest.php": "e460f7de49308aebd22657b7ca499ce75dd05653ac1b96b6abc475b90b50cc6f",
     "tests/Game/PaidOverTest.php": "9f68d354fadb104b5a3f16854d7ad119e6f6b8d0018c1fbe279f16056404b46d",
     "tests/Game/MoreWordingsTest.php": "275f9326f6bfd9d4c4b969944a9f54c5de44a26f37716850ccc48ba5b9876038",
     "tests/Game/KeptInExileTest.php": "81a1dcff712908e5accfc630098d5a54cdbfe02b60df53be044b605978fc4577",
@@ -458,7 +459,7 @@
     "tests/Game/WornTest.php": "c77ad6dfb11c4de376527aab2488853dad1b000f1b75e98babfe03ba253baa5c",
     "tests/Game/AsThoughTest.php": "865dda10482e553aa5ad9b0b5e7d3fee3acb759f15ea21475c5d26cbe2f60881",
     "tests/Game/SaidAnotherWayTest.php": "b67fe4658d0c1565aa196e9602941dc802838d1cba691a08a235c36fcfe472aa",
-    "tests/Game/SmallWordingsTest.php": "c0f7f4489d4aca18631b786ca71b9a61d42c358ec689c476a61ad1acb2692bc4",
+    "tests/Game/SmallWordingsTest.php": "9d9443ed86b493d406376a4f6395925b11239841d78020d9175b28cb6f31844f",
     "tests/Game/PreparingTest.php": "61c3a7e3bf994e437ad4263e094ccdb1bbe83292fb559b96ae59a4f21883e3f6",
     "src/MTGPocket/Game/Preparing.php": "97d373cd22fc5119e73c67d52b9f0f102120648ef8e0879cd464ffe8e6771690",
     "tests/Game/OutsideTest.php": "34c23a14dc7a72176f0791689f90ecfaf3073720b44c83ba6c47f90b83038f41",
