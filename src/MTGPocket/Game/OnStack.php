@@ -491,6 +491,25 @@ trait OnStack
         return null;
     }
 
+    /**
+     * `epic` (rule 702.50): for the rest of the game its controller can't cast
+     * spells, and copies this one at the beginning of each of their upkeeps.
+     */
+    private function effectEpic(EffectContext $fx): void
+    {
+        $spell = $this->resolving;
+        // A copy does not have it.
+        if ($spell === null || ($spell['copy'] ?? false)) {
+            return;
+        }
+        $this->putInCommand($fx->controller, $fx->source->name(), 'Emblem', "You can't cast spells.", ['lasts' => 'game', 'since' => $this->turn]);
+        $this->later[] = [
+            'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller, 'when' => 'your upkeep', 'turn' => $this->turn, 'again' => true,
+            'text' => "At the beginning of each of your upkeeps, copy {$fx->source->name()} except for its epic ability.",
+            'effects' => [['type' => 'copy_spell', 'stack' => $spell['id'], 'was' => $spell, 'new' => true]],
+        ];
+    }
+
     /** `copy_spell` */
     private function effectCopySpell(EffectContext $fx): void
     {

@@ -284,6 +284,10 @@ trait AmountText
         if (preg_match('/^CHOSENX( plus one)?$/', $text, $m)) {
             return isset($m[1]) ? '1 + x' : 'x';
         }
+        // `for each creature blocking it beyond the first`
+        if (preg_match('/^(.+) beyond the first$/', $text, $m)) {
+            return ($of = self::countOf($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - 1";
+        }
         // `for each five counters removed this way`
         if (preg_match('/^(two|three|four|five|ten) (.+)$/', $text, $m)) {
             return ($of = self::countOf($m[2])) === null || str_contains($of, ' + ') ? null : 'each_'.self::amount($m[1])." {$of}";
@@ -362,7 +366,7 @@ trait AmountText
             (bool) preg_match('/^(?<what>.+) that entered(?: the battlefield)? under your control$/', $text, $m) => ['you', 'entered'],
             (bool) preg_match('/^(?<what>.+) that died under your control$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^(?<what>.+) that left the battlefield under your control$/', $text, $m) => ['you', 'left'],
-            (bool) preg_match('/^(?<what>.+) (?:that died|that were put into graveyards from the battlefield)$/', $text, $m) => ['any', 'buried'],
+            (bool) preg_match('/^(?<what>.+?) (?:that died|(?:that were )?put into (?:a graveyard|graveyards) from the battlefield)$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) you attacked with$/', $text, $m) => ['you', 'attacked'],

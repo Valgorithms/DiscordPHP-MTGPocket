@@ -1414,7 +1414,7 @@ final class Game
             $disturb = isset($card->altCosts['disturb']) && $card->back !== null && ! $card->back->isAura();
             foreach (['mh' => isset($card->altCosts['mayhem']), 'hz' => isset($card->altCosts['harmonize']), 'es' => isset($card->altCosts['escape']), 'js' => in_array('jump-start', $card->keywords, true), 'rt' => in_array('retrace', $card->keywords, true), 'db' => $disturb] as $code => $has) {
                 foreach ($has ? self::castWays($card, false) : [] as $how) {
-                    if (! preg_match('/kick|dash|evoke|warp|morph|bestow|bargain|evidence|team|blitz|buyback|awaken|freerunning|surge|spectacle|cleave|mastery|webslinging|mutate/', $how) && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
+                    if (! preg_match('/kick|dash|evoke|warp|morph|bestow|bargain|evidence|team|blitz|buyback|awaken|freerunning|prowl|surge|spectacle|cleave|mastery|webslinging|mutate/', $how) && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
                         $plays[] = ['id' => $id, 'how' => $how];
                     }
                 }
@@ -1437,7 +1437,7 @@ final class Game
                 // See Permissions.
             } elseif (in_array($exiled->exiledBy, ['plot', 'warp', 'madness', 'suspended', 'foretell', 'cascade', 'airbend'], true) && $exiled->owner === $seat) {
                 foreach (self::castWays($exiled->printed(), false) as $how) {
-                    if (preg_match('/kick|dash|evoke|warp|morph|bestow|blitz|buyback|awaken|freerunning|surge|spectacle|cleave|mastery|webslinging|mutate/', $how)) {
+                    if (preg_match('/kick|dash|evoke|warp|morph|bestow|blitz|buyback|awaken|freerunning|prowl|surge|spectacle|cleave|mastery|webslinging|mutate/', $how)) {
                         continue;
                     }
                     $how = implode(',', array_filter([['plot' => 'pl', 'warp' => 'wx', 'madness' => 'md', 'suspended' => 'sp', 'foretell' => 'ft', 'cascade' => 'cc', 'airbend' => 'ab'][$exiled->exiledBy] ?? null, $how]));
@@ -1464,7 +1464,7 @@ final class Game
                 }
             }
             foreach (self::castWays($card, false) as $how) {
-                if (! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how)
+                if (! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|prowl|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how)
                     && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
                     $plays[] = ['id' => $id, 'how' => $how];
                 }
@@ -1551,7 +1551,7 @@ final class Game
         if (! $flashback && $card->bestow !== null) {
             $ways[] = 'bestow';
         }
-        foreach (['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'] as $alt) {
+        foreach (['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'prowl', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'] as $alt) {
             if (! $flashback && isset($card->altCosts[$alt])) {
                 $ways[] = $alt;
             }
@@ -1616,7 +1616,7 @@ final class Game
                 $options['grave'] = ['es' => 'escape', 'js' => 'jumpstart', 'rt' => 'retrace', 'db' => 'disturb', 'hz' => 'harmonize', 'mh' => 'mayhem'][$part];
             } elseif ($part === 'morph') {
                 $options['faceDown'] = true;
-            } elseif (in_array($part, ['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'], true)) {
+            } elseif (in_array($part, ['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'prowl', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'], true)) {
                 $options['alt'] = $part;
             } elseif (preg_match('/^mc((?:\{[^{},]+\})+)$/', $part, $other)) {
                 $options['exiled'] = "for {$other[1]}";
@@ -1951,6 +1951,10 @@ final class Game
         if ($options['alt'] === 'freerunning' && ($this->freerun[$seat] ?? 0) !== $this->turn) {
             return 'Freerunning needs an Assassin or your commander to have dealt combat damage to a player this turn.';
         }
+        // Prowl (rule 702.76): a creature of one of its creature types hit a player this turn.
+        if ($options['alt'] === 'prowl' && ! $this->timesHappened('hit_player', 'you', '{'.implode('|', array_map(fn (string $type) => "sub:{$type}", array_diff($card->subtypes, ObjectText::NONCREATURE_SUBTYPES))).'|changeling}', null, $seat)) {
+            return "Prowl needs one of your creatures that shares a type with {$card->name} to have dealt combat damage to a player this turn.";
+        }
         if ($options['faceDown'] && $card->morph === null) {
             return "{$card->name} cannot be cast face down.";
         }
@@ -2058,16 +2062,13 @@ final class Game
      */
     private function whyNotSplice(int $seat, int $id, CardDefinition $card, array $options): ?string
     {
-        if (! in_array('Arcane', $card->subtypes, true) || $options['faceDown']) {
-            return "Only Arcane spells can be spliced onto, and {$card->name} isn't one.";
-        }
         if (count(array_unique($options['splice'])) !== count($options['splice'])) {
             return 'Each card can be spliced onto a spell only once.';
         }
         foreach ($options['splice'] as $splicer) {
             $object = $this->objects[$splicer] ?? null;
-            if ($splicer === $id || $object === null || ! in_array($splicer, $this->players[$seat]->hand, true) || ! isset($object->printed()->altCosts['splice']) || $object->printed()->spellEffects() === []) {
-                return 'Only other cards with splice onto Arcane in your hand can be spliced onto it.';
+            if ($splicer === $id || $object === null || ! in_array($splicer, $this->players[$seat]->hand, true) || $options['faceDown'] || ! self::canSplice($object->printed(), $card)) {
+                return "Only other cards in your hand that splice onto what {$card->name} is can be spliced onto it.";
             }
         }
 
@@ -2084,11 +2085,14 @@ final class Game
      */
     private function splicers(int $seat, int $id): array
     {
-        if (! in_array('Arcane', $this->objects[$id]->printed()->subtypes, true)) {
-            return [];
-        }
+        return array_values(array_filter($this->players[$seat]->hand, fn (int $card) => $card !== $id && self::canSplice($this->objects[$card]->printed(), $this->objects[$id]->printed())));
+    }
 
-        return array_values(array_filter($this->players[$seat]->hand, fn (int $card) => $card !== $id && isset($this->objects[$card]->printed()->altCosts['splice']) && $this->objects[$card]->printed()->spellEffects() !== []));
+    /** Whether a card has splice, onto what a spell is: an Arcane spell, or any instant or sorcery. */
+    private static function canSplice(CardDefinition $splicer, CardDefinition $spell): bool
+    {
+        return isset($splicer->altCosts['splice']) && $splicer->spellEffects() !== []
+            && (in_array('Arcane', $spell->subtypes, true) || in_array('splice onto instant or sorcery', $splicer->keywords, true) && ($spell->is('Instant') || $spell->is('Sorcery')));
     }
 
     /**
@@ -8225,6 +8229,8 @@ final class Game
             $this->hasKeyword($attacker, "can't be blocked") => true,
             // Shadow (rule 702.28): blocks and is blocked only by creatures with shadow.
             $this->hasKeyword($attacker, 'shadow') !== $this->hasKeyword($blocker, 'shadow') => true,
+            // Horsemanship (rule 702.31): blocked only by creatures with it.
+            $this->hasKeyword($attacker, 'horsemanship') && ! $this->hasKeyword($blocker, 'horsemanship') => true,
             // Fear (702.36): only artifact and black creatures; intimidate (702.13): only artifact creatures and those sharing a color.
             $this->hasKeyword($attacker, 'fear') && ! $artifact && ! in_array('B', $colors, true) => true,
             $this->hasKeyword($attacker, 'intimidate') && ! $artifact && array_intersect($colors, $attacker->definition()->colors) === [] => true,
@@ -8722,6 +8728,7 @@ final class Game
                     $this->players[(int) substr($target, 2)]->poison += $this->playerCountersBecome($toxic, 'poison', $source->controller);
                 }
                 $hitPlayer[$source->id] = $source;
+                $this->happens('hit_player', $source->controller, $source);
                 $this->combatDealt[$source->id] = ($this->combatDealt[$source->id] ?? 0) + $amount;
                 // `Whenever a creature deals combat damage to you, …`
                 foreach ($this->watchers((int) substr($target, 2)) as $permanent) {

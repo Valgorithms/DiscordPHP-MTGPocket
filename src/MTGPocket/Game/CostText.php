@@ -539,9 +539,9 @@ trait CostText
             return true;
         }
         [$whole, $atOnce] = [$line, false];
-        if (preg_match('/^(Flashback|Buyback|Kicker|Replicate|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2], strtolower($m[1]) === 'flashback')) !== null) {
+        if (preg_match('/^(Flashback|Buyback|Kicker|Replicate|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize|Dash|Warp|Blitz|Surge|Spectacle|Freerunning|Prowl|Bestow|Escalate|Splice onto Arcane|Splice onto instant or sorcery)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2], strtolower($m[1]) === 'flashback')) !== null) {
             $way = ['cumulative upkeep' => 'cumulative', 'megamorph' => 'morph', 'disguise' => 'morph'][strtolower($m[1])] ?? strtolower($m[1]);
-            $way = $way === 'replicate' ? 'kicker' : $way;
+            $way = str_starts_with($way, 'splice') ? 'splice' : ($way === 'replicate' ? 'kicker' : $way);
             if ($cost['items'] === [] || $way === 'kicker' && isset($result['kicker']) || ! self::keywords("{$m[1]} {0}", $result, $spell)) {
                 return false;
             }
@@ -551,7 +551,9 @@ trait CostText
 
                 return true;
             }
-            if (in_array($way, ['flashback', 'entwine', 'cycling', 'kicker'], true)) {
+            if ($way === 'bestow') {
+                $result['bestow']['cost'] = $cost['mana'];
+            } elseif (in_array($way, ['flashback', 'entwine', 'cycling', 'kicker'], true)) {
                 $result[$way] = $cost['mana'];
             } else {
                 $result['altCosts'][$way] = $cost['mana'];

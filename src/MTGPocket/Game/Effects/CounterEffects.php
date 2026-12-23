@@ -340,8 +340,8 @@ trait CounterEffects
         if ($fx->affected !== null) {
             $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             if ($fx->affected->id !== $fx->source->id) {
-                $keywords = array_values(array_diff($fx->source->definition()->keywords, ['backup']));
-                $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => $keywords];
+                $fx->affected->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => $fx->effect['keywords'] ?? []];
+                $this->giveAbilities();
             }
         }
     }

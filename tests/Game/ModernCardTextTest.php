@@ -1301,7 +1301,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame(1, $game->objects[$ninja]->counter('+1/+1'));
         $this->assertContains('lifelink', $game->keywords($game->objects[$ninja]));
         $this->assertNotContains('backup', $game->keywords($game->objects[$ninja]));
-        $this->assertNotSame([], self::read('Bola Slinger')->unsupported, 'Only keywords are granted.');
+        $this->assertSame([], self::read('Bola Slinger')->unsupported, 'Any ability is granted; see KeywordTextTest.');
 
         // Offspring: kicked, a 1/1 token copy.
         $this->passUntil(Step::PrecombatMain, 5);

@@ -73,6 +73,7 @@ final class TextParser
     use HappeningText;
     use MomentText;
     use PreventText;
+    use KeywordText;
     use LaterText;
     use ManaText;
     use OfferText;
@@ -1170,9 +1171,8 @@ final class TextParser
             $result['bestow']['enchant'] = 'creature';
             $result['aura'] = null;
         }
-        // Backup grants only keywords; other abilities it would grant are not read yet.
-        if (in_array('backup', $result['keywords'], true) && (count($result['triggered']) > 1 || $result['activated'] !== [] || $result['anthem'] !== [] || in_array('prowess', $result['keywords'], true))) {
-            $result['unsupported'][] = 'Backup N';
+        if (in_array('backup', $result['keywords'], true)) {
+            $result = self::backedUp($card, $result);
         }
         if (in_array('prowess', $result['keywords'], true)) {
             $result['triggered'][] = ['text' => 'Prowess', 'event' => 'cast_noncreature', 'effects' => [['type' => 'pump', 'power' => 1, 'toughness' => 1, 'keywords' => [], 'self' => true]]];
@@ -1380,6 +1380,7 @@ final class TextParser
         // A named ability such as `Gae Bolg — Equip {4}` works like the plain one.
         $text = preg_replace('/^[^\n—]+ — (Equip\b)/m', '$1', $text);
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
+        $text = self::keywordsInFull((string) $text);
         // `Radiance — Choose a color. Target creature …`: a choice that begins the whole of it.
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
         // `If that spell has mana value 5 or greater, …`
@@ -1786,8 +1787,11 @@ final class TextParser
             return true;
         }
         // Splice onto Arcane (rule 702.47): revealed from hand as an Arcane spell is cast, adding its effects for this cost; see Game::splicers().
-        if ($spell && preg_match('/^Splice onto Arcane '.self::COST.'\.?$/u', $line, $m) && ! str_contains($m[1], 'X')) {
-            $result['altCosts']['splice'] = $m[1];
+        if ($spell && preg_match('/^Splice onto (Arcane|instant or sorcery) '.self::COST.'\.?$/iu', $line, $m) && ! str_contains($m[2], 'X')) {
+            $result['altCosts']['splice'] = $m[2];
+            if ($m[1] !== 'Arcane') {
+                $result['keywords'][] = 'splice onto instant or sorcery';
+            }
 
             return true;
         }
@@ -1859,10 +1863,10 @@ final class TextParser
                 $found['altCosts']['scavenge'] = $m[1];
             } elseif (preg_match('/^cycling '.self::COST.'$/i', $part, $m)) {
                 $found['cycling'] = $m[1];
-            } elseif (preg_match('/^(basic land|plains|island|swamp|mountain|forest)cycling '.self::COST.'$/i', $part, $m)) {
-                // Landcycling (rule 702.29e): search for that land instead of drawing.
+            } elseif (preg_match('/^((?:[a-z]+ )?land|[a-z]+)cycling '.self::COST.'$/i', $part, $m) && ($finds = ObjectText::read(str_ends_with($m[1], ' land') ? strtolower($m[1]) : ucfirst(strtolower($m[1])))) !== null && $finds['rest'] === '') {
+                // Typecycling (rule 702.29e): search for that card instead of drawing.
                 $found['cycling'] = $m[2];
-                $found['cyclingFinds'] = strtolower($m[1]) === 'basic land' ? 'basic land' : ucfirst(strtolower($m[1]));
+                $found['cyclingFinds'] = $finds['selector'];
             } elseif (strtolower($part) === 'job select' && ! $spell) {
                 $found['triggered'][] = ['text' => 'Job select', 'event' => 'enters', 'effects' => [['type' => 'job_select', 'self' => true]]];
             } elseif (preg_match('/^(morph|megamorph|disguise) '.self::COST.'$/i', $part, $m) && ! $spell) {
@@ -1961,13 +1965,15 @@ final class TextParser
             } elseif (preg_match('/^transmute '.self::COST.'$/i', $part, $m)) {
                 // Transmute (rule 702.53): discard it as a sorcery to search for a card with the same mana value; see Game::transmute().
                 $found['altCosts']['transmute'] = $m[1];
-            } elseif (preg_match('/^(dash|evoke|warp|plot|blitz|freerunning|surge|spectacle|cleave|web-slinging|mutate) '.self::COST.'$/i', $part, $m)) {
+            } elseif (preg_match('/^(dash|evoke|warp|plot|blitz|freerunning|prowl|surge|spectacle|cleave|web-slinging|mutate) '.self::COST.'$/i', $part, $m)) {
                 // Other ways to cast it: see Game::castOptions().
                 $found['altCosts'][str_replace('-', '', strtolower($m[1]))] = $m[2];
             } elseif (preg_match('/^echo '.self::COST.'$/i', $part, $m) && ! $spell) {
                 // Echo (rule 702.30): see Game::applyEffect().
                 $found['altCosts']['echo'] = $m[1];
                 $found['triggered'][] = ['text' => $part, 'event' => 'upkeep', 'effects' => [['type' => 'echo', 'self' => true]]];
+            } elseif ($word === 'epic' && $spell) {
+                $found['effects'][] = ['type' => 'epic'];
             } elseif ($word === 'haunt') {
                 // Haunt (rule 702.55): exiled haunting a creature as it dies (or as the spell resolves); see Game::haunt().
                 $found['keywords'][] = 'haunt';
@@ -2069,7 +2075,7 @@ final class TextParser
         }
         foreach ($found['altCosts'] as $way => $cost) {
             // An X is chosen for these; see ChosenX.
-            if (str_contains($cost, 'X') && ! in_array($way, ['dash', 'evoke', 'warp', 'overload', 'freerunning', 'surge', 'spectacle', 'cleave', 'madness', 'foretell', 'suspend'], true)) {
+            if (str_contains($cost, 'X') && ! in_array($way, ['dash', 'evoke', 'warp', 'overload', 'freerunning', 'prowl', 'surge', 'spectacle', 'cleave', 'madness', 'foretell', 'suspend'], true)) {
                 return false;
             }
         }

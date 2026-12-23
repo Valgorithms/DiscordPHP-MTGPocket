@@ -190,7 +190,10 @@ trait Later
             if ($entry['when'] !== $when && ($entry['when'] !== "your {$when}" || $entry['controller'] !== $this->active)) {
                 continue;
             }
-            unset($this->later[$index]);
+            // Epic: at every one of them.
+            if (! ($entry['again'] ?? false)) {
+                unset($this->later[$index]);
+            }
             $this->pendingTriggers[] = array_intersect_key($entry, ['source' => 1, 'incarnation' => 1, 'controller' => 1, 'effects' => 1, 'text' => 1, 'x' => 1]) + [
                 'kinds' => self::targetKindsOf($entry['effects']), 'label' => "{$this->objects[$entry['source']]->name()}'s ability",
             ];
