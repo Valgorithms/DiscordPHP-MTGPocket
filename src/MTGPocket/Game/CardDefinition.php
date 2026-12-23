@@ -137,7 +137,7 @@ final class CardDefinition
     /** @var array{power: int, toughness: int, keywords: string[]}|null What it gets and has while its controller is at max speed. */
     public readonly ?array $maxSpeed;
 
-    /** @var array{of: string, power: bool, toughness: bool}|null Power and/or toughness equal to how many lands (creatures …) its controller controls. */
+    /** @var array{of: string, power: bool, toughness: bool, more?: int, toughnessOf?: string}|null Power and/or toughness equal to how many lands (creatures …) its controller controls; see TextParser::countsFor(). */
     public readonly ?array $countsAs;
 
     /** @var array<string, string> Other ways to cast it: `dash`, `evoke`, `warp` or `plot` => cost. */
@@ -423,7 +423,7 @@ final class CardDefinition
     /** Whether something on the battlefield may have an ability, or be something else, because of it. */
     public function givesAbilities(): bool
     {
-        return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.'|'.TextParser::EXILED_ABILITIES.'|'.TextParser::LENT_ABILITIES.'|(?:protection|hexproof) from (?:spell )?\{[^"]*_is_chosen)/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
+        return $this->gives ??= preg_match('/"(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.'|'.TextParser::EXILED_ABILITIES.'|'.TextParser::LENT_ABILITIES.'|'.TextParser::SHARES.'|(?:protection|hexproof) from (?:spell )?\{[^"]*_is_chosen)/', (string) json_encode([$this->keywords, $this->yourTurnKeywords, $this->aura, $this->equipment, $this->bestow, $this->anthem, $this->levels, $this->stationBands, $this->maxSpeed])) === 1;
     }
 
     /** Whether it gives something to spells or cards that are no permanents; see {@see EndowText}. */
@@ -921,6 +921,8 @@ final class CardDefinition
             'flashback' => $this->flashback,
             'entwine' => $this->entwine,
             'kicker' => $this->kicker,
+            // What is offered pays for a part of it.
+            'offering' => $this->cost,
             default => $this->altCosts[$way] ?? '',
         };
 

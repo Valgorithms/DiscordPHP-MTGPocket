@@ -47,6 +47,7 @@ trait SpentText
             in_array($words, ['colors of mana', 'color of mana'], true) => 'spent_colors',
             $words === 'mana of the same color' => 'spent_same',
             $words === '{S}' => 'spent_from_snow',
+            $words === 'mana from CARDNAME' => 'spent_from_this',
             (bool) preg_match('/^(?:\{[WUBRGC]\})+$/', $words) => 'spent_per_'.str_replace(['{', '}'], '', $words),
             (bool) preg_match('/^(white|blue|black|red|green|colorless) mana$/', $words, $m) => 'spent_per_'.self::SPENT_LETTERS[$m[1]],
             (bool) preg_match('/^mana from (?:an? )?(Treasure|Cave|creature|snow source)s?$/', $words, $m) => 'spent_from_'.['Treasure' => 'treasure', 'Cave' => 'cave', 'creature' => 'creature', 'snow source' => 'snow'][$m[1]],

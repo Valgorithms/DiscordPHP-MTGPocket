@@ -63,7 +63,7 @@ trait DamageEffects
             // `… deals 1 damage to that creature.`: the creature it blocked or was blocked by.
             'that' => ($that = $this->objects[(int) ($fx->effect['that'] ?? -1)] ?? null) !== null && $that->zone === GameObject::BATTLEFIELD ? ["o:{$that->id}"] : [],
             // `… deals 3 damage to that creature's controller.`, `Target creature deals damage equal to its power to itself.`
-            default => isset($fx->effect['toSource']) ? ($fx->source->zone === GameObject::BATTLEFIELD ? ["o:{$fx->source->id}"] : []) : (isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : (isset($fx->effect['thatObject']) || isset($fx->effect['self']) ? (isset($fx->effect['with']) ? ["o:{$dealer->id}"] : ($fx->affected === null ? [] : ["o:{$fx->affected->id}"])) : [$fx->target]))),
+            default => isset($fx->effect['toSource']) ? ($fx->source->zone === GameObject::BATTLEFIELD ? ["o:{$fx->source->id}"] : []) : (isset($fx->effect['you']) ? ["p:{$fx->controller}"] : (isset($fx->effect['toController']) ? ($fx->affected === null ? [] : ["p:{$fx->affected->controller}"]) : (isset($fx->effect['thatObject']) || isset($fx->effect['self']) || isset($fx->effect['enchanted']) ? (isset($fx->effect['with']) ? ["o:{$dealer->id}"] : ($fx->affected === null ? [] : ["o:{$fx->affected->id}"])) : [$fx->target]))),
         };
         if (isset($fx->effect['who'])) {
             $hits = array_filter($hits, fn (string $hit) => $this->conditionMet($fx->effect['who'], $fx->source, (int) substr($hit, 2)));

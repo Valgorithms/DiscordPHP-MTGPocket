@@ -223,6 +223,9 @@ final class Game
     /** Ways in {@see plays()} that are not casting a spell. */
     public const array SPECIAL_PLAYS = ['companion', 'cycle', 'unearth', 'plot', 'suspend', 'ninjutsu', 'regrow', 'foretell', 'eternalize', 'embalm', 'scavenge', 'transmute', 'bloodrush'];
 
+    /** Other ways to cast a spell than for its mana cost, as in {@see CardDefinition::$altCosts}; see {@see castOptions()}. */
+    private const array ALT_WAYS = ['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'prowl', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional', 'offering'];
+
     /** @var array<int, string|true> Attacking creatures, and what each attacks: true for the player; see {@see Battles}. */
     public array $attackers = [];
 
@@ -1489,7 +1492,7 @@ final class Game
             }
             $only = $this->permission($seat, $id)['alt'] ?? null;
             foreach (self::castWays($card, false) as $how) {
-                if (($only !== null ? self::isCastFor($only, self::castOptions($how)) : ! preg_match('/dash|evoke|warp|overload|prototype|morph|bestow|blitz|awaken|freerunning|prowl|surge|spectacle|cleave|mastery|miracle|sneak|emerge|webslinging|mutate|impending|conditional/', $how))
+                if (($only !== null ? self::isCastFor($only, self::castOptions($how)) : ! preg_match('/morph|bestow|'.implode('|', self::ALT_WAYS).'/', $how))
                     && $this->canCast($seat, $id, $how = implode(',', array_filter([$code, $how])))) {
                     $plays[] = ['id' => $id, 'how' => $how];
                 }
@@ -1576,7 +1579,7 @@ final class Game
         if (! $flashback && $card->bestow !== null) {
             $ways[] = 'bestow';
         }
-        foreach (['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'prowl', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'] as $alt) {
+        foreach (self::ALT_WAYS as $alt) {
             if (! $flashback && isset($card->altCosts[$alt])) {
                 $ways[] = $alt;
             }
@@ -1641,7 +1644,7 @@ final class Game
                 $options['grave'] = ['es' => 'escape', 'js' => 'jumpstart', 'rt' => 'retrace', 'db' => 'disturb', 'hz' => 'harmonize', 'mh' => 'mayhem'][$part];
             } elseif ($part === 'morph') {
                 $options['faceDown'] = true;
-            } elseif (in_array($part, ['dash', 'evoke', 'warp', 'overload', 'prototype', 'blitz', 'awaken', 'freerunning', 'prowl', 'surge', 'spectacle', 'cleave', 'mastery', 'miracle', 'sneak', 'emerge', 'webslinging', 'mutate', 'impending', 'conditional'], true)) {
+            } elseif (in_array($part, self::ALT_WAYS, true)) {
                 $options['alt'] = $part;
             } elseif (preg_match('/^mc((?:\{[^{},]+\})+)$/', $part, $other)) {
                 $options['exiled'] = "for {$other[1]}";
@@ -1923,6 +1926,9 @@ final class Game
         if ($options['alt'] === 'emerge' && $this->emergeFodder($seat, $id) === null) {
             return "{$card->name} needs a creature to sacrifice to emerge.";
         }
+        if ($options['alt'] === 'offering' && $this->offered($seat, $object) === null) {
+            return "{$card->name} has nothing to be offered.";
+        }
         // Sneak: during the declare blockers step, returning an unblocked attacker, at any speed.
         if ($options['alt'] === 'sneak' && ($this->step !== Step::DeclareBlockers || $this->active !== $seat || $this->unblockedAttackers($seat) === [])) {
             return "{$card->name} can be cast for its sneak cost only during the declare blockers step, returning an unblocked attacker.";
@@ -2056,7 +2062,7 @@ final class Game
         // A plotted card is cast as a sorcery (rule 702.170d).
         // Madness casts it whenever its trigger waits (rule 702.35c).
         // Cascade casts it while its trigger waits (rule 702.85a).
-        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ! ($allowed['flash'] ?? false) && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashFor($seat, $object) !== null) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
+        if (! $options['rebound'] && ! in_array($options['alt'], ['miracle', 'sneak', 'offering'], true) && ! in_array($options['exiled'], ['madness', 'suspended', 'cascade'], true) && ($allowed['lasts'] ?? null) !== 'now' && ! ($allowed['flash'] ?? false) && ($options['faceDown'] || ! ($card->hasInstantSpeed() || $this->flashFor($seat, $object) !== null) || $options['exiled'] === 'plot') && ! $this->sorcerySpeed($seat)) {
             return "{$card->name} can be cast only in your own main phase, when the stack is empty.";
         }
 
@@ -2251,7 +2257,8 @@ final class Game
             return $more;
         }
         if ($options['alt'] !== '') {
-            return $card->altCosts[$options['alt']].$more;
+            // An offering pays for a part of the mana cost; see spellPayment().
+            return ($options['alt'] === 'offering' ? $card->cost : $card->altCosts[$options['alt']]).$more;
         }
         if (in_array($options['exiled'], ['madness', 'foretell'], true)) {
             return $card->altCosts[$options['exiled']].$more;
@@ -2433,7 +2440,11 @@ final class Game
                 }
             }
         }
-        $cost = self::lessColored(self::castCost($card, $options), $less, $tax).$more.$this->spliceCost($options['splice']).$wardMana.($options['faceDown'] ? '' : $this->orPay($seat, $id, $card));
+        $mana = self::castCost($card, $options);
+        if ($options['alt'] === 'offering' && ($offered = $this->offered($seat, $this->objects[$id])) !== null) {
+            $mana = self::withOffering($mana, $offered, $tax);
+        }
+        $cost = self::lessColored($mana, $less, $tax).$more.$this->spliceCost($options['splice']).$wardMana.($options['faceDown'] ? '' : $this->orPay($seat, $id, $card));
         // Strive (an ability word): more for each target beyond the first.
         if (isset($card->altCosts['strive']) && $targets !== null) {
             $cost .= str_repeat($card->altCosts['strive'], max(0, count(array_filter($targets, fn ($target) => $target !== '-')) - 1));
@@ -2819,6 +2830,10 @@ final class Game
             $this->log("{$this->players[$seat]->name} sacrifices {$fodder->name()} to emerge.");
             $this->sacrifice($fodder);
         }
+        if ($options['alt'] === 'offering' && ($fodder = $this->offered($seat, $this->objects[$id])) !== null) {
+            $this->log("{$this->players[$seat]->name} offers {$fodder->name()}.");
+            $this->sacrifice($fodder);
+        }
         $casualty = $options['casualty'] ? $this->casualtyFodder($seat, self::casualty($card)) : null;
         if ($casualty !== null) {
             $this->log("{$this->players[$seat]->name} sacrifices {$casualty->name()} (casualty).");
@@ -3146,6 +3161,54 @@ final class Game
         usort($creatures, fn (GameObject $a, GameObject $b) => [$b->battlefieldManaValue(), $this->power($a)] <=> [$a->battlefieldManaValue(), $this->power($b)]);
 
         return $creatures[0] ?? null;
+    }
+
+    /**
+     * What is sacrificed for an offering (rule 702.48): what leaves the least to pay, the weakest of those.
+     *
+     * @param int        $seat
+     * @param GameObject $spell
+     *
+     * @return GameObject|null
+     */
+    private function offered(int $seat, GameObject $spell): ?GameObject
+    {
+        $left = [];
+        $fits = array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $spell->id && $this->objectFits($o, $spell->printed()->altCosts['offering'], null, $spell));
+        foreach ($fits as $object) {
+            $tax = 0;
+            $payments = ManaCost::parse(self::withOffering((string) $spell->printed()->cost, $object, $tax))->payments()[0]['mana'];
+            $generic = $payments['generic'] ?? 0;
+            $left[$object->id] = array_sum($payments) - $generic + max(0, $generic + $tax);
+        }
+        usort($fits, fn (GameObject $a, GameObject $b) => [$left[$a->id], $this->power($a)] <=> [$left[$b->id], $this->power($b)]);
+
+        return $fits[0] ?? null;
+    }
+
+    /**
+     * What is left of a mana cost once the mana cost of what is offered is
+     * taken off it: each color pays for itself, and for generic mana when
+     * there is none of it left (rule 118.7c).
+     *
+     * @param string     $mana
+     * @param GameObject $offered
+     * @param int        $tax     What else is added to or taken off the generic mana.
+     *
+     * @return string
+     */
+    private static function withOffering(string $mana, GameObject $offered, int &$tax): string
+    {
+        preg_match_all('/\{([^}]+)\}/', (string) $offered->definition()->cost, $symbols);
+        foreach ($symbols[1] as $symbol) {
+            if (ctype_digit($symbol)) {
+                $tax -= (int) $symbol;
+            } elseif ($symbol !== 'X') {
+                $mana = self::lessColored($mana, '{'.(preg_match('/[WUBRG]/', $symbol, $color) ? $color[0] : 'C').'}', $tax);
+            }
+        }
+
+        return $mana;
     }
 
     /**
@@ -5934,7 +5997,7 @@ final class Game
                 $value = is_string($value) ? str_replace('that_excess', (string) ($this->told['excess'] ?? 0), $value) : $value;
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|kicked|spent|spent_colors|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|kicked|spent\w*|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -5943,6 +6006,8 @@ final class Game
             };
             if (($object = $this->objects[$id] ?? null) !== null) {
                 $departed = in_array($object->zone, [GameObject::BATTLEFIELD, GameObject::STACK], true) ? null : array_key_last($object->lastKnownStatistics);
+                // `using mana produced by CARDNAME`: by this one, not by what the event is about.
+                $effects = str_contains((string) json_encode($effects), 'spent_from_this') ? array_map(fn (array $effect) => array_map(fn ($value) => is_string($value) ? str_replace('spent_from_this', "spent_from_#{$source->id}.", $value) : $value, $effect), $effects) : $effects;
                 $effects = $this->telling($effects, 'that', "o:{$id}:".(($event === 'dies' ? $incarnation : null) ?? $departed ?? $object->incarnation));
             }
         }
@@ -6876,6 +6941,11 @@ final class Game
             if ($x !== null && ($only = $this->onlyX($seat, $id, $index)) !== null && $x !== $only) {
                 return "X is {$only} for {$card->name}'s ability.";
             }
+            // `Craft with four or more …`, `X can't be 0.`
+            $least = max([(int) str_contains($ability['text'], "X can't be 0"), ...array_column($cost['items'] ?? [], 'least')]);
+            if ($x !== null && $x < $least) {
+                return "X can't be less than {$least} for {$card->name}'s ability.";
+            }
             $cost = $x === null ? ['items' => []] + (($cost['loyalty'] ?? null) === '-X' ? ['loyalty' => 0] : []) + $cost : self::costWithX($cost, $x);
         }
         if (isset($cost['loyalty'])) {
@@ -6943,9 +7013,6 @@ final class Game
         if (($cost['forage'] ?? false) && $this->graveFodder($seat, 3) === null && $this->fodder($seat, $object, 'any Food') === null) {
             return 'To forage, you need three cards in your graveyard or a Food.';
         }
-        if (isset($cost['craft']) && $this->craftMaterial($seat, $object, $cost['craft']) === null) {
-            return "You have no {$cost['craft']} to craft {$object->name()} with.";
-        }
 
         return null;
     }
@@ -7007,27 +7074,6 @@ final class Game
     private function webslinger(int $seat, int $id): ?GameObject
     {
         return $this->weakest($seat, fn (GameObject $o) => $o->id !== $id && $o->tapped && $this->isCreature($o));
-    }
-
-    /**
-     * What Craft (rule 702.167) exiles: a card of that kind from your graveyard, else the weakest other such permanent you control.
-     *
-     * @param int        $seat
-     * @param GameObject $source
-     * @param string     $kind   `artifact`, `creature`, `land`, or a subtype.
-     *
-     * @return GameObject|null
-     */
-    private function craftMaterial(int $seat, GameObject $source, string $kind): ?GameObject
-    {
-        $fits = fn (GameObject $o) => $o->id !== $source->id && (in_array($kind, ['artifact', 'creature', 'land'], true) ? $o->definition()->is(ucfirst($kind)) : in_array($kind, $o->definition()->subtypes, true));
-        foreach ($this->players[$seat]->graveyard as $id) {
-            if ($fits($this->objects[$id])) {
-                return $this->objects[$id];
-            }
-        }
-
-        return $this->weakest($seat, $fits);
     }
 
     /**
@@ -7235,6 +7281,15 @@ final class Game
             $chosen[] = $creature->id;
             $total += $counts($creature);
         }
+        // Whoever the last of them made needless stays untapped, those that can attack first.
+        $spare = array_map(fn (int $id) => $this->objects[$id], $chosen);
+        usort($spare, fn (GameObject $a, GameObject $b) => [$a->sick, $counts($b)] <=> [$b->sick, $counts($a)]);
+        foreach ($spare as $creature) {
+            if ($total - $counts($creature) >= $power) {
+                $total -= $counts($creature);
+                $chosen = array_values(array_diff($chosen, [$creature->id]));
+            }
+        }
 
         return $total >= $power ? $chosen : null;
     }
@@ -7400,14 +7455,14 @@ final class Game
         if ($cost['forage'] ?? false) {
             $this->foraged($seat);
         }
-        if (isset($cost['craft']) && ($material = $this->craftMaterial($seat, $object, $cost['craft'])) !== null) {
-            $this->log("{$player->name} exiles {$material->name()} to craft {$object->name()}.");
-            $this->moveTo($material, GameObject::EXILE);
-        }
         $effects = isset($sacrificed) ? $this->telling($ability['effects'], 'sacrificed', $sacrificed) : $ability['effects'];
         $effects = ($ability['suspended'] ?? false) ? self::doneInExile($effects, $object->incarnation) : $effects;
         if (($ability['graveyard'] ?? false) && ! ($cost['exileSelf'] ?? false)) {
             $effects = array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['graveyardSelf' => $object->incarnation] + $effect : $effect, $effects);
+        }
+        if ($cost['exileBattlefield'] ?? false) {
+            // `Exile CARDNAME: Return CARDNAME to the battlefield transformed.`: what it is once that is paid.
+            $effects = array_map(fn (array $effect) => $effect['type'] === 'return_self' && ($effect['self'] ?? false) ? ['graveyardSelf' => $object->incarnation + 1] + $effect : $effect, $effects);
         }
         $paidExile = $this->donePaying($object);
         if ($cost['station'] ?? false) {
@@ -7897,6 +7952,7 @@ final class Game
             $this->permanents($this->active),
             fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && (! $o->sick || $this->hasKeyword($o, 'haste')) && (! $this->hasKeyword($o, 'defender') || $this->hasKeyword($o, 'attacks with defender')) && ! $this->hasKeyword($o, "can't attack")
                 && $this->attackAllowedByLands($o)
+                && ($this->phases['now'] !== 'land combat' || $o->definition()->isLand())
         )));
     }
 
@@ -11352,6 +11408,7 @@ final class Game
         if ($counts === null || ! $counts[$stat] || $object->zone !== GameObject::BATTLEFIELD) {
             return null;
         }
+        $counts['of'] = $stat === 'toughness' ? $counts['toughnessOf'] ?? $counts['of'] : $counts['of'];
         if (preg_match('/:\{| |^(?:domain|party|life|gained|speed)$/', $counts['of']) && $counts['of'] !== 'creature cards in graveyard') {
             return $this->quantity($counts['of'], $object, $object->controller) + ($stat === 'toughness' ? $counts['more'] ?? 0 : 0);
         }

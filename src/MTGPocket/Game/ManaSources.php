@@ -231,6 +231,8 @@ trait ManaSources
             GameObject::MANA_FROM['cave'] => in_array('Cave', $is->subtypes, true),
             GameObject::MANA_FROM['creature'] => $is->isCreature(),
             GameObject::MANA_FROM['snow'] => self::isSnow($object),
+            // `Whenever you cast a permanent spell using mana produced by CARDNAME, …`
+            "#{$object->id}." => str_contains($is->text, ' using mana produced by '),
         ])));
     }
 

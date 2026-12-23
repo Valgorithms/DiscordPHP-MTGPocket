@@ -45,6 +45,7 @@ trait TurnText
         5 => ['there is an additional upkeep step after this step', ['upkeep']],
         6 => ['there is an additional combat phase after the second main phase this turn followed by an additional main phase', ['combat', 'main'], true],
         7 => ['there is an additional main phase after this phase', ['main']],
+        8 => ['there is an additional land combat phase after this phase', ['land combat']],
     ];
 
     /** A line with its turns, phases and steps swapped for losing life. */
@@ -55,6 +56,8 @@ trait TurnText
         }
         // `For each five counters removed this way, take an extra turn after this one.`
         $line = (string) preg_replace('/\bFor each ([^,.]+), take (an extra turn after this one)(?=\.)/', 'Take $2 for each $1', $line);
+        // `Only land creatures can attack during that combat phase.`
+        $line = (string) preg_replace('/(\bthere is an additional )(combat phase\b[^.]*)\. Only land creatures can attack during that combat phase\./', '$1land $2.', $line);
         // Who does it: `you skip`, `Take`, `target player takes`, `, then take`.
         $says = fn (string $you, string $verb, string $s, int $n): string => $s !== '' ? "loses {$n} life" : (ctype_upper($verb[0]) || $you === 'You ' ? "You lose {$n} life" : "you lose {$n} life");
         $line = (string) preg_replace_callback('/\b([Yy]ou )?([Tt]ake)(s?) (?:an extra turn|(\w+) extra turns) after this one\b(?! for each )/', function (array $m) use ($says): string {
@@ -69,7 +72,7 @@ trait TurnText
         }, $line);
         $after = 'after this(?: main| combat)? (?:phase|step)';
         $line = (string) preg_replace_callback(
-            "/\\b(?:(?<first>{$after}|after the second main phase this turn), )?(?<there>there(?: is|'s| are)|you get|that player gets) (?<n>an|two) additional (?<what>combat phase|main phase|beginning phase|upkeep step)s?(?<followed>,? followed by an additional main phase)?(?: (?<last>{$after}))?(?<then>,? followed by an additional main phase)?\\b/i",
+            "/\\b(?:(?<first>{$after}|after the second main phase this turn), )?(?<there>there(?: is|'s| are)|you get|that player gets) (?<n>an|two) additional (?<what>(?:land )?combat phase|main phase|beginning phase|upkeep step)s?(?<followed>,? followed by an additional main phase)?(?: (?<last>{$after}))?(?<then>,? followed by an additional main phase)?\\b/i",
             function (array $m): string {
                 $m += ['followed' => '', 'last' => '', 'then' => ''];
                 $when = $m['first'] !== '' ? $m['first'] : $m['last'];

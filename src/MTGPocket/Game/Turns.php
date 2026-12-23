@@ -26,6 +26,8 @@ trait Turns
     /** Where each additional phase or step begins, and where it ends. */
     private const array PHASES = [
         'combat' => [Step::BeginCombat, Step::EndCombat],
+        // One in which only land creatures can attack.
+        'land combat' => [Step::BeginCombat, Step::EndCombat],
         // Every main phase but the first is a postcombat main phase (rule 505.1a).
         'main' => [Step::PostcombatMain, Step::PostcombatMain],
         'beginning' => [Step::Untap, Step::Draw],

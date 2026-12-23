@@ -26,7 +26,7 @@ trait Costs
     /** Everything an item of a cost can have a player do. */
     private const array COST_DOES = [
         'sacrifice', 'exile', 'tap', 'untap', 'return', 'discard', 'discard_hand', 'exile_hand', 'put_back', 'reveal', 'exile_graveyard', 'bury',
-        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach',
+        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach', 'craft',
     ];
 
     /** Whether something saved is a list of cost items. */
@@ -212,6 +212,9 @@ trait Costs
             case 'exile_graveyard':
             case 'bury':
                 return $cheapest($cards($player->graveyard), true);
+            case 'craft':
+                // A card in the graveyard is worth less than what is on the battlefield.
+                return [...$cheapest($cards($player->graveyard), true), ...$this->costCandidates($seat, $source, ['do' => 'exile'] + $item)];
             case 'process':
                 if ($item['with'] ?? false) {
                     return array_values($this->exiledCards('with {any}', $source, $seat, $source->incarnation));
@@ -309,6 +312,7 @@ trait Costs
                 case 'exile':
                 case 'exile_hand':
                 case 'exile_graveyard':
+                case 'craft':
                     $say("exiles {$names}");
                     $each(GameObject::EXILE);
                     break;
@@ -391,6 +395,7 @@ trait Costs
                 case 'exert':
                     $source->frozen = true;
                     $say("exerts {$source->name()}");
+                    $this->happens('exerted', $seat, $source);
                     $this->tell('one:exerted', $seat, $source);
                     break;
                 case 'behold':

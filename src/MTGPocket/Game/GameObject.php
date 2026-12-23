@@ -534,7 +534,7 @@ final class GameObject
         return $this->definition()->name;
     }
 
-    /** What makes mana that something asks about, by the letter it has in {@see $spent}: `WUR:tt` is three mana, two of them from Treasures. */
+    /** What makes mana that something asks about, by the letter it has in {@see $spent}: `WUR:tt` is three mana, two of them from Treasures. `#12.` is mana from the object with that number, if it asks. */
     public const array MANA_FROM = ['treasure' => 't', 'cave' => 'v', 'creature' => 'c', 'snow' => 's'];
 
     /**
@@ -559,6 +559,7 @@ final class GameObject
                 array_keys($each = count_chars(substr($what, 10), 1)),
                 $each
             )),
+            str_starts_with($what, 'spent_from_#') => substr_count($from, substr($what, 11)),
             str_starts_with($what, 'spent_from_') => substr_count($from, self::MANA_FROM[substr($what, 11)]),
             default => 0,
         };
