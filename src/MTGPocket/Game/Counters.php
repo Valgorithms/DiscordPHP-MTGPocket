@@ -42,7 +42,7 @@ trait Counters
      */
     private function putCounters(GameObject $object, string $kind, int $n, ?int $by = null, bool $paid = false): int
     {
-        if ($n <= 0) {
+        if ($n <= 0 || $this->hasKeyword($object, "can't have any counters") || $this->hasKeyword($object, "can't have {$kind} counters")) {
             return 0;
         }
         if ($object->zone !== GameObject::BATTLEFIELD) {

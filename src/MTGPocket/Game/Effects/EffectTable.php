@@ -96,6 +96,7 @@ final class EffectTable
         // {@see SpellEffects}
         'copy_spell' => 'effectCopySpell', 'epic' => 'effectEpic',
         'retarget' => 'effectRetarget',
+        'uncounterable' => 'effectUncounterable',
         'counter' => 'effectCounter',
         'enters_with' => 'effectEntersWith',
         'cascade' => 'effectCascade',

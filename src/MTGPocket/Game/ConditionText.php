@@ -438,6 +438,9 @@ trait ConditionText
         if (preg_match("/^{$it} was under (your|an opponent's) control$/", $text, $m)) {
             return $m[1] === 'your' ? '{you}' : '{opp}';
         }
+        // `it was a legendary spell`, `that spell was an artifact`: what it is, wherever it is by then.
+        $text = (string) preg_replace_callback('/^(it|that spell) (is|was|isn\'t|wasn\'t)( not)? an? (?:([^,]+) spell|(artifact|creature|enchantment|instant|sorcery|planeswalker))$/', fn (array $m) => "it {$m[2]}{$m[3]} ".(isset($m[5]) ? "a {$m[5]}" : 'a '.$m[4].(ObjectText::read($m[4], true) === null ? ' permanent' : '')), $text);
+        // `a Bird, Frog, Otter, or Rat`, as REWORDED has it.
         // `a Human or an Angel`
         $text = (string) preg_replace('/^([^,]*\ban? [A-Z]\w+) or an? (?=[A-Z]\w+$)/', '$1 or ', $text);
         // Said as a description of a permanent that it must fit; `not` for the opposite.
@@ -447,8 +450,8 @@ trait ConditionText
             // `red or green`
             (bool) preg_match("/^(?:it's|{$it} (?:is|was)) ((?:white|blue|black|red|green) (?:and\\/)?or (?:white|blue|black|red|green))$/", $text, $m) => [str_replace('and/or', 'or', $m[1]).' permanent', false],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) an? ([^,]+)$/", $text, $m) => [$m[1], true],
-            (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
-            (bool) preg_match("/^{$it} (?:isn't|wasn't) (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|enchanted|equipped|multicolored|colorless|white|blue|black|red|green)$/", $text, $m) => ["{$m[1]} permanent", true],
+            (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|renowned|enchanted|equipped|basic|nonbasic|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
+            (bool) preg_match("/^{$it} (?:isn't|wasn't) (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|renowned|enchanted|equipped|basic|nonbasic|multicolored|colorless|white|blue|black|red|green)$/", $text, $m) => ["{$m[1]} permanent", true],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],

@@ -232,6 +232,8 @@ trait TriggerText
         // The Nth total mana spent this turn; see Game::pay().
         ['/^Whenever you expend (\d+), (.+)$/', 'expend_$1'],
         ['/^Whenever a creature you control explores, (.+)$/', 'creature_explores'],
+        ['/^Whenever a creature you control explores a land card, (.+)$/', 'creature_explores_land'],
+        ['/^Whenever a creature you control explores a nonland card, (.+)$/', 'creature_explores_nonland'],
         ['/^Whenever another creature you control explores, (.+)$/', 'creature_explores', ['extra' => ['objectKind' => 'creature', 'other' => true]]],
         ['/^Whenever (a|another) (permanent|creature) you control is turned face up, (.+)$/', 'permanent_turned_face_up', ['extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
         // "It" is that creature; see Game::checkStateBasedActions().

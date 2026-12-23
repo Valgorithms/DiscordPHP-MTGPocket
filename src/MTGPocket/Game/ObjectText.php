@@ -32,8 +32,8 @@ final class ObjectText
     private const array ADJECTIVES = [
         'white' => 'color:W', 'blue' => 'color:U', 'black' => 'color:B', 'red' => 'color:R', 'green' => 'color:G',
         'colorless' => 'colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
-        'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified',
-        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
+        'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified', 'renowned' => 'renowned',
+        'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'blocked' => 'blocked', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
         'face-down' => 'facedown', 'face-up' => 'not:facedown',
     ];
 
@@ -52,7 +52,7 @@ final class ObjectText
     /** Capitalized words that are not subtypes. */
     private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
 
-    private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic';
+    private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic|(?:island|swamp|forest|mountain|plains)walk';
 
     /** Keyword abilities that are looked for in the text of a card. */
     private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend';
@@ -139,7 +139,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:was |were )?blocked .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:was |were )?blocked .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -427,9 +427,12 @@ final class ObjectText
 
             return [[$m[1] === 'with' ? $any : "not:{$any}"], strlen($m[0]), true];
         }
-        // `creatures that are green and/or white`
-        if (preg_match('/^ that(?:\'s| is|\'re| are) (white|blue|black|red|green) and\/or (white|blue|black|red|green)(?![\w\'-])/', $text, $m)) {
-            return [[self::ADJECTIVES[$m[1]].'|'.self::ADJECTIVES[$m[2]]], strlen($m[0]), false];
+        // `creatures that are green and/or white`, `creature or planeswalker that's black or red`, `permanents that aren't legendary`
+        if (preg_match('/^ that(?:(?:\'s| is|\'re| are)(?<not> not)?|(?<isnt> isn\'t| aren\'t)) (?<what>(?:an? )?[\w-]+(?:(?:,? (?:and\/)?or |, )(?:an? )?[\w-]+)*)(?![\w\'-]| (?!and |has |have |gets? |gains?? |to |you |an opponent |your |until |unless |if |can|does|is |are |attacks?|blocks?|under |from |in |on |with |without ))/', $text, $m)) {
+            $terms = array_map(fn (string $word) => self::word((string) preg_replace('/^an? /', '', $word))['term'] ?? null, preg_split('/,? (?:and\/)?or |, /', $m['what']));
+            if (! in_array(null, $terms, true) && preg_grep('/&|^not:/', $terms) === []) {
+                return [[(($m['not'] ?? '').($m['isnt'] ?? '') === '' ? '' : 'not:').implode('|', $terms)], strlen($m[0]), false];
+            }
         }
         if (preg_match('/^ that(?:\'s| is|\'re| are) one or more colors(?![\w\'-])/', $text, $m)) {
             return [['not:colorless'], strlen($m[0]), false];

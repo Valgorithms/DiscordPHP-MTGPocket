@@ -42,16 +42,57 @@ trait Standing
         return $rules;
     }
 
-    /** Whether something else says that a permanent enters tapped; a rule is not there yet for the one that has it. */
-    private function entersTappedByRule(GameObject $object): bool
+    /** Whether a standing rule about some permanents is about this one, `$entering` when it is only just there and its own rule is not yet. */
+    private function isAmong(string $sort, GameObject $object, bool $entering = false): bool
     {
-        foreach ($this->standing('enter tapped') as [$ruler, $which]) {
-            if ($ruler !== $object && $this->selects($object, Selector::group($which), $ruler->controller, $ruler)) {
+        foreach ($this->standing($sort) as [$ruler, $which]) {
+            if (! ($entering && $ruler === $object) && $this->selects($object, Selector::group($which), $ruler->controller, $ruler)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** Whether a standing rule about players, `any`, `opp` or `you`, is about this one. */
+    private function isRuled(string $sort, int $seat): bool
+    {
+        return array_filter($this->standing($sort), fn (array $rule) => $rule[1] === 'any' || $rule[1] === ($rule[0]->controller === $seat ? 'you' : 'opp')) !== [];
+    }
+
+    /** `You don't lose the game for having 0 or less life.` */
+    private function livesOn(int $seat): bool
+    {
+        return $this->isRuled('lives on', $seat);
+    }
+
+    /** `Each opponent can't draw more than one card each turn.` */
+    private function drawsNoMore(int $seat): bool
+    {
+        return $this->players[$seat]->drawnTurn === $this->turn && $this->players[$seat]->drawn > 0 && $this->isRuled('draws one', $seat);
+    }
+
+    /** How many lands a player may play this turn. */
+    private function landsEachTurn(int $seat): int
+    {
+        $lands = 1 + count(array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'additional land')));
+        foreach ($this->standing('more lands') as [$ruler, $rule]) {
+            [$whose, $n] = explode(' ', $rule);
+            $lands += $whose === 'any' || $ruler->controller === $seat ? (int) $n : 0;
+        }
+
+        return $lands;
+    }
+
+    /** `Enchanted land can't be enchanted by other Auras.`, `CARDNAME can't be equipped.` */
+    private function mayNotWear(GameObject $host, GameObject $attached): bool
+    {
+        if ($attached->definition()->isAura()) {
+            return $this->hasKeyword($host, "can't be enchanted")
+                || $this->hasKeyword($host, "can't be enchanted by other Auras") && ! str_contains($attached->definition()->text, "can't be enchanted by other Auras");
+        }
+
+        return $attached->definition()->isEquipment() && $this->hasKeyword($host, "can't be equipped");
     }
 
     /** `Untap all permanents you control during each other player's untap step.` */

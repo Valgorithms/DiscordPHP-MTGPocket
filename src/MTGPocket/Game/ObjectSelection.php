@@ -65,6 +65,8 @@ trait ObjectSelection
                 'blocking' => isset($this->blockers[$object->id]),
                 // Once blockers are declared (rule 509.1h).
                 'unblocked' => isset($this->attackers[$object->id]) && ! isset($this->blocked[$object->id]) && in_array($this->step, [Step::DeclareBlockers, Step::FirstStrikeDamage, Step::CombatDamage], true),
+                'blocked' => isset($this->attackers[$object->id], $this->blocked[$object->id]),
+                'renowned' => $object->renowned,
                 'goaded' => $object->goadedBy !== null,
                 'transformed' => $object->transformed,
                 'suspected' => $object->suspected,
@@ -204,7 +206,7 @@ trait ObjectSelection
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
                 // How it is on the battlefield, or was as it left.
-                'tapped', 'attacking', 'blocking', 'unblocked', 'enchanted', 'equipped', 'modified', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
+                'tapped', 'attacking', 'blocking', 'unblocked', 'blocked', 'enchanted', 'equipped', 'modified', 'renowned', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
                 'attacks' => $source !== null && $onField && $this->selects($object, $term, $source->controller, $source),
                 'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],

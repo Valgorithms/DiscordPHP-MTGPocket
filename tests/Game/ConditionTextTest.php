@@ -78,7 +78,7 @@ final class ConditionTextTest extends GameTestCase
     {
         return [
             ['Creature — Bear', "This creature can't attack unless you control a wingding creature."],
-            ['Creature — Bear', "This creature can't attack unless you control two or more Elves that are green."],
+            ['Creature — Bear', "This creature can't attack unless you control two or more Elves that are older."],
             // The power of the others would wait for itself.
             ['Enchantment', 'Creatures you control get +1/+1 as long as creatures you control have total power 8 or greater.'],
             // Other than the Forest that entered, which the engine does not leave out.
