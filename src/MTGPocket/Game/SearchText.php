@@ -398,7 +398,7 @@ trait SearchText
             if ($filter === null) {
                 // `card with an odd mana value`, `legendary and/or enchantment cards`
                 $any = preg_match('/^cards? with /', $words) === 1;
-                $read = ObjectText::read($any ? "creature {$words}" : $words, str_contains($words, ' the chosen '));
+                $read = ObjectText::read($any ? "creature {$words}" : $words, preg_match('/ the chosen | spent to cast CARDNAME$/', $words) === 1);
                 if ($any && $read !== null) {
                     $read['selector'] = (string) preg_replace('/^creature&/', '', $read['selector']);
                 } elseif ($read === null && preg_match('/^([a-z]+) (?:and\/or|or) ([a-z]+) (cards?)$/', $words, $m)) {

@@ -301,7 +301,7 @@ trait Quantities
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
-                fn (string $type) => array_filter($first === 'exile' ? $this->among('exile', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : $this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
+                fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : $this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
             )),
             'doors' => (function () use ($first, $second, $controller, $source, $which): int {
                 $names = array_merge([], ...array_map(
@@ -474,6 +474,26 @@ trait Quantities
         }
 
         return array_values($done);
+    }
+
+    /**
+     * Whether any two cards have something in common.
+     *
+     * @param string       $what  `names`, or as {@see Selector::likeness()} has it.
+     * @param GameObject[] $cards
+     */
+    private function hasPair(string $what, array $cards): bool
+    {
+        $are = array_map(fn (GameObject $card) => $what === 'names' ? $card->name() : Selector::likeness($card->printed(), $what), array_values($cards));
+        foreach ($are as $i => $one) {
+            foreach (array_slice($are, $i + 1) as $other) {
+                if ($what === 'names' ? $one === $other : Selector::share($one, $other)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** @return array[] What has happened since the spell or ability began to resolve, or to pay for it. */

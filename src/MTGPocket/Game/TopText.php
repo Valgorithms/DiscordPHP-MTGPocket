@@ -583,6 +583,14 @@ trait TopText
             if (preg_match('/\. (?:'.self::playWhile().', )?you may (?:play|cast) |\. Then shuffle$/i', $said)) {
                 continue;
             }
+            // The next card, and what is said about that one.
+            if (! $waits && preg_match('/^(?:Exile|Reveal) the top card of your library\. /', $said)) {
+                continue;
+            }
+            // `If it's a creature card, draw a card. You lose 1 life.`, `…, repeat this process. CARDNAME deals 1 damage …`: that is done in any case.
+            if ($waits && preg_match('/\b9401\d life\. /', $said) || $waits && preg_match('/\. (?![^.]*\b(?:it|its|that|those|them|they|their|this way|do|don\'t|done|instead|otherwise|token|tokens|when|another|additional|also)\b)[^.]+$/i', $said)) {
+                continue;
+            }
             $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);
             if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', str_replace("CARDNAME to its owner's", '', $said))) {
                 if ($waits && ($does = self::effects("{$said}.")) !== null) {

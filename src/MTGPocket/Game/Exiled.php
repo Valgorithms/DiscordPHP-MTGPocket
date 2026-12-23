@@ -81,6 +81,19 @@ trait Exiled
         }
     }
 
+    /** @var string[] What the spell that is being cast was exiled with, before it was. */
+    private array $castLinked = [];
+
+    /**
+     * What a card in exile was exiled with, as an event about playing it says: see {@see Happenings::waitsForThis()}.
+     *
+     * @return string[]
+     */
+    private static function linkedAs(GameObject $card): array
+    {
+        return $card->zone !== GameObject::EXILE || $card->exiledWith === null ? [] : ["linked:{$card->exiledWith['id']}:{$card->exiledWith['incarnation']}"];
+    }
+
     /**
      * @param string     $of          `WHO {selector}`; see {@see ExileText}.
      * @param GameObject $source
@@ -103,7 +116,7 @@ trait Exiled
         };
         $selector = Selector::described($kind) ?? 'none';
 
-        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term))));
+        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => str_starts_with($term, 'counter:') ? Selector::hasCounters($o->counters, substr($term, 8)) : Selector::cardTerm($o->definition(), $term))));
     }
 
     /**

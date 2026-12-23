@@ -76,6 +76,10 @@ trait OwnChoices
         }
         $cards = $ids($eligible);
         $n = count($cards);
+        if ($effect['random'] ?? false) {
+            $picked = array_slice($this->random()->shuffleArray($cards), 0, $fx->amount);
+            [$cards, $eligible, $n] = [$picked, array_map(fn (int $id) => $this->objects[$id], $picked), count($picked)];
+        }
         $count = match (true) {
             $kinds !== null => count(self::oneOfEach($kinds)),
             isset($effect['half']) => intdiv($n + ($effect['half'] === 'up' ? 1 : 0), 2),

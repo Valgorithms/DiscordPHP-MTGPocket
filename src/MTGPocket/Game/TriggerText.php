@@ -69,7 +69,12 @@ trait TriggerText
         '/^(Whenever you cast [^,]+?) during your turn (other than your first spell) that turn, /' => '$1 $2 each turn during your turn, ',
         // With two players, whoever attacks attacks you, or what you control.
         '/^Whenever an opponent attacks with creatures, if (\w+) or more of those creatures are attacking you(?: and\/or planeswalkers you control)?, /' => 'Whenever $1 or more creatures an opponent controls attack, ',
+        '/^(Whenever CARDNAME attacks, if defending player [^,.]+, )exile the top card of their library\b/' => '$1defending player exiles the top card of their library',
+        // With two players, that is an opponent's.
+        '/^(Whenever (?:(?!\bopponent\b)[^,])*? deals? combat damage to (?:a player|an opponent), (?!you may (?:cast|play) )[^."]*\btarget [^."]*? from )that player\'s graveyard\b/' => '$1an opponent\'s graveyard',
         // With two players, one is all of them.
+        '/^(Whenever) one or more opponents each lose /' => '$1 an opponent loses ',
+        '/^(When(?:ever)?) you play a card (from exile|exiled with CARDNAME), /' => '$1 you play a land $2 or cast a spell $2, ',
         '/^(Whenever) one or more of your opponents are attacked, /' => '$1 you attack, ',
         '/^(Whenever) one or more players discard one or more cards, /' => '$1 a player discards one or more cards, ',
         '/^(When(?:ever)?) one or more of your opponents are dealt /' => '$1 an opponent is dealt ',

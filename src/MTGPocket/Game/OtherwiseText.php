@@ -180,6 +180,8 @@ trait OtherwiseText
             return null;
         }
         $deed = ['control' => 'taken', 'exchange' => 'taken', 'sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
+        // `Discard a card. If you do, CARDNAME deals damage equal to that card's mana value to …`
+        $m['does'] = $deed === 'discarded' ? (string) preg_replace("/\bthat card's (?=mana value\b|power\b)/", "the discarded card's ", $m['does']) : $m['does'];
         if ($m['not'] === 'do') {
             return $deed === null || isset($last['ifCondition']) ? null : "If done: {$deed}, {$m['does']}";
         }

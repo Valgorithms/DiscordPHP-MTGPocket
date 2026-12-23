@@ -64,6 +64,7 @@ trait ThisWayText
             return 'way uncounted'.(($m[1] ?? '') === '' ? '' : ":{$m[1]}").' any';
         }
         $text = (string) preg_replace("/\\breturned\\K to (?:your hand|(?:its|their) owners?'s? hands?)(?= this way$)/", '', $text);
+        $text = (string) preg_replace('/\bput into your hand(?= this way$)/', 'returned', $text);
         // `creature cards put into your graveyard this way`: from anywhere, but no tokens.
         $text = (string) preg_replace('/(?:^| )cards? \Kput into (?:your|their|a|that player\'s) graveyards?(?= this way$)/', 'binned', $text);
         $text = str_replace(' that phased out this way', ' phased out this way', $text);
@@ -94,8 +95,32 @@ trait ThisWayText
             (bool) preg_match('/^(?:excess damage (?:is|was) dealt(?: to [^,]+)?|(?:it|CARDNAME) deals excess damage) this way$/', $text) => 'counts 1 way excess any',
             (bool) preg_match('/^a player (?:is|was) dealt damage this way$/', $text) => 'counts 1 way hurt_player any',
             $text === 'you lost life this way' => 'counts 1 way lost_life you',
+            // `Each player may put a land card from their hand onto the battlefield. If a player put a card onto the battlefield this way, …`
+            $text === 'a player put a card onto the battlefield this way' => 'counts 1 did entered {any}',
             default => null,
         };
+    }
+
+    /**
+     * Whether two of them go together: `two nonland cards that share a color
+     * were milled this way`, `two or more of those cards have the same name`,
+     * as `pair hues did milled {not:land}`.
+     *
+     * @param string $text
+     *
+     * @return string|null
+     */
+    private static function pairDone(string $text): ?string
+    {
+        if (preg_match('/^two or more of (?:those|the exiled) cards have the same name$/', $text)) {
+            return 'pair names exile now {any}';
+        }
+        if (! preg_match('/^two (?<what>(?:\w+ )?)cards that share an? (?<shared>'.AlikeText::WHAT.') were (?<deed>milled|discarded|revealed) this way$/', $text, $m)) {
+            return null;
+        }
+        $kind = trim($m['what']) === '' ? 'any' : self::searchedKind(trim($m['what']).' card');
+
+        return $kind === null ? null : 'pair '.AlikeText::SHARED[$m['shared']].' did '.self::DEEDS_DONE[$m['deed']]." {{$kind}}";
     }
 
     /**

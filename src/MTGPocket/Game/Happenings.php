@@ -218,6 +218,8 @@ trait Happenings
         foreach ($ability['how'] ?? [] as $how) {
             if (! match (true) {
                 $how === 'yours', $how === 'theirs' => isset($told['whose']) && ($told['whose'] === $controller) === ($how === 'yours'),
+                // `Whenever you cast a spell exiled with CARDNAME`
+                $how === 'linked' => in_array("linked:{$source->id}:{$source->incarnation}", $told['how'] ?? [], true),
                 // `from your graveyard`: the graveyard of whoever asks.
                 str_contains($how, ':your ') => in_array(str_replace(':your ', ':', $how), $told['how'] ?? [], true) && ($this->objects[$context]->owner ?? null) === $controller,
                 str_contains($how, ':their ') => in_array(str_replace(':their ', ':', $how), $told['how'] ?? [], true) && ($this->objects[$context]->owner ?? $controller) !== $controller,
@@ -241,6 +243,9 @@ trait Happenings
             return false;
         }
         if (isset($ability['least']) && ($told['amount'] ?? 0) < $ability['least']) {
+            return false;
+        }
+        if (isset($ability['exactly']) && ($told['amount'] ?? 0) !== $ability['exactly']) {
             return false;
         }
         // `your first instant or sorcery spell each turn`: the first of those, whatever came before.

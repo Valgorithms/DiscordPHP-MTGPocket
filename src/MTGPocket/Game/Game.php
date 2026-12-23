@@ -83,6 +83,7 @@ final class Game
     use Endowing;
     use Unless;
     use DoneBy;
+    use Repeating;
     use OnStack;
     use OtherAbilities;
     use Searches;
@@ -1753,15 +1754,16 @@ final class Game
         // Until it enters, which may wait for a choice.
         $object->face = $face === '' ? null : $face;
         $from = $object->zone;
-        $this->usePermission($seat, $id);
-        $this->putOntoBattlefield($object, $seat);
+        $linked = self::linkedAs($object);
+        $rule = $this->usePermission($seat, $id);
+        $this->putOntoBattlefield($object, $seat, tapped: $rule['tapped'] ?? false);
         $this->players[$seat]->landsPlayed++;
         $this->happens('played', $seat, $this->objects[$id]);
         if ($from !== GameObject::HAND) {
             $this->happens("played_{$from}", $seat, $this->objects[$id]);
         }
         // `Whenever you play a land, …`: played, not put onto the battlefield.
-        $this->tell('one:played', $seat, $this->objects[$id], ['how' => ["from:{$from}"]]);
+        $this->tell('one:played', $seat, $this->objects[$id], ['how' => ["from:{$from}", ...$linked]]);
         foreach ($this->watchers($seat) as $permanent) {
             $this->trigger($permanent, 'you_play_land', $seat);
         }
@@ -2801,6 +2803,7 @@ final class Game
         $items = $this->castItems($seat, $object, $options, $x);
         $rule = self::isPermitted($options['exiled']) ? $this->usePermission($seat, $id, $options['exiled']) : null;
         $this->removeFromZone($object);
+        $this->castLinked = self::linkedAs($object);
         $before = $object->incarnation;
         $endowed = $object->endowed();
         $object->moveTo(GameObject::STACK);
@@ -2844,7 +2847,7 @@ final class Game
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
             'spliced' => $this->splicedEffects($options['splice']),
             // `If that mana is spent on a creature spell, it gains haste.`; `…, and that spell can't be countered.`
-            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? [])]))]);
+            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? []), ...(($rule['after'] ?? null) === 'bottom' ? ['then bottom'] : [])]))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
         $this->copiedByMana($committed);
@@ -3516,7 +3519,7 @@ final class Game
             }
         }
         $this->tell('one:cast', $seat, $spell, [
-            'how' => ['from:'.$from, ...($from !== GameObject::HAND ? ['away'] : [])],
+            'how' => ['from:'.$from, ...($from !== GameObject::HAND ? ['away', ...$this->castLinked] : [])],
             'to' => array_values(array_filter(array_map(fn (string $target) => str_starts_with($target, 'p:') ? (int) substr($target, 2) : (str_starts_with($target, 'o:') ? $this->targetObject($target) : null), $item !== false && $item['object'] === $spell->id ? array_map(strval(...), $item['targets']) : []), fn (GameObject|int|null $to) => is_int($to) || $to?->zone === GameObject::BATTLEFIELD)),
         ]);
         // Heroic: `Whenever you cast a spell that targets CARDNAME, …`, once however often it is targeted.
@@ -4294,6 +4297,7 @@ final class Game
             }
             $steps[] = [$effect, $target];
         }
+        [$item, $steps] = $this->withProcess($item, $steps);
         $this->runSteps($item, $steps, $self);
     }
 
@@ -4500,7 +4504,8 @@ final class Game
                     continue;
                 }
             } elseif ($asked !== null) {
-                if ($asked !== ($item['asked'][0] ?? null) || ($item['asked'][2] ?? false)) {
+                // `Then if …, repeat this process once.`: as it is now.
+                if ($asked !== ($item['asked'][0] ?? null) || ($item['asked'][2] ?? false) || isset($effect['again'])) {
                     $item['asked'] = [$asked, $this->conditionMet($asked, $source, $item['controller'])];
                 }
                 if (! $item['asked'][1]) {
@@ -4509,6 +4514,16 @@ final class Game
             } elseif (isset($item['asked'])) {
                 // Something else was done: the same condition is asked again.
                 $item['asked'][2] = true;
+            }
+            if ($effect['type'] === 'repeat') {
+                array_unshift($steps, ...$this->repeatedSteps($item, $effect));
+
+                continue;
+            }
+            if ($effect['type'] === 'round') {
+                $item = $this->nextRound($item, $effect['over'] ?? false);
+
+                continue;
             }
             // `Each player exiles the top card of their library.`: as if it were said to them; see DoneBy.
             if ($effect['type'] === 'done_by') {
@@ -4766,6 +4781,13 @@ final class Game
             $this->moveTo($object, GameObject::LIBRARY);
             $this->shuffle($object->owner);
             $this->log("{$object->name()} is shuffled into {$this->players[$object->owner]->name}'s library.");
+
+            return;
+        }
+        // `If that spell would be put into a graveyard, put it on the bottom of its owner's library instead.`
+        if (! ($item['flashback'] ?? false) && in_array('then bottom', $item['riders'] ?? [], true)) {
+            $this->backToLibrary($object->id, false);
+            $this->log("{$object->name()} goes on the bottom of {$this->players[$object->owner]->name}'s library.");
 
             return;
         }
@@ -5487,6 +5509,10 @@ final class Game
                 && $this->selects($o, Selector::described($m[3]) ?? 'any', $controller, $source)));
 
             return $m[1] === 'no_' ? $n === 0 : $n >= (int) ($m[4] ?? 1);
+        }
+        // `pair hues did milled {not:land}`: whether two of them go together.
+        if (preg_match('/^pair (\w+) (?:did (\S+)|exile now) (\{.+\})$/', $condition, $m)) {
+            return $this->hasPair($m[1], $m[2] !== '' ? $this->done($m[2], $m[3], $controller) : $this->exiledCards("now {$m[3]}", $source, $controller));
         }
         // `happened you sacrificed other 1 {artifact}`, `gy 2 {instant|sorcery}`, `self {creature}`.
         if (preg_match('/^happened (you|opp|any) ([\w:+\/-]+) (other|-) (\d+) (\{.+\})$/', $condition, $m)) {

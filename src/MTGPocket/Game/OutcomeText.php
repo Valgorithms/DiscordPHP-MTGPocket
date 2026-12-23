@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -45,6 +45,13 @@ trait OutcomeText
         94000 => ['venture into the dungeon', ['type' => 'venture']],
         94001 => ['venture into Undercity', ['type' => 'venture', 'into' => 'Undercity']],
         93000 => ['take the initiative', ['type' => 'initiative']],
+        94010 => ['repeat this process once', ['type' => 'repeat', 'again' => 1]],
+        94011 => ['repeat this process two more times', ['type' => 'repeat', 'again' => 2]],
+        94012 => ['repeat this process six more times', ['type' => 'repeat', 'again' => 6]],
+        94013 => ['repeat this process X more times', ['type' => 'repeat', 'again' => 'X']],
+        94014 => ['repeat this process X times in all', ['type' => 'repeat', 'inAll' => 'X']],
+        94015 => ['repeat this process', ['type' => 'repeat']],
+        94016 => ['begin this process anew', ['type' => 'round']],
     ];
 
     /** That each opponent can venture into a dungeon only once each turn. */
