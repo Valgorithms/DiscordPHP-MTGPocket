@@ -190,6 +190,7 @@ final class EffectTable
         'reanimate' => 'effectReanimate',
         'from_hand' => 'effectFromHand',
         'from_exile' => 'effectFromExile',
+        'suspend' => 'effectSuspend',
         'land_from_hand' => 'effectFromHand',
         'chosen' => 'effectChosen',
         'return_own' => 'effectReturnOwn',

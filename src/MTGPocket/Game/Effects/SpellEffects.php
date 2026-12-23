@@ -59,6 +59,9 @@ trait SpellEffects
                     $this->touch($of);
                 }
                 if ($this->counterStackItem($stackId, $this->counteredTo($fx->effect, $item, $fx->source), $fx->controller) !== null) {
+                    if (isset($fx->effect['suspend']) && ! self::isAbility($item)) {
+                        $this->suspendInExile($this->objects[$item['object']], $fx->effect['suspend']);
+                    }
                     // `Its controller loses 2 life.` after it: that player.
                     $this->followed[(string) $fx->target] = "p:{$item['controller']}";
                 }

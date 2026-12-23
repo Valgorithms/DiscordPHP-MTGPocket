@@ -286,7 +286,7 @@ trait DescribedText
         $line = (string) preg_replace([
             '/\b([Rr]eturn|[Pp]ut) (to the battlefield|onto the battlefield|to your hand) target ([^.]+? cards?) in your graveyard( with [^.]+)?(?=\.|$)/',
             '/\b([Rr]eturn) to their owners\' hands (all [^.]+)(?=\.|$)/',
-            '/\btarget (creature|artifact|enchantment|land|permanent) other than CARDNAME\b/',
+            '/\btarget ((?:non\w+ )?(?:creature|artifact|enchantment|land|permanent)) other than CARDNAME\b/',
             '/\bTarget (creature|artifact|enchantment|land|permanent) other than CARDNAME\b/',
             '/^Creatures (with [^.]+?) can\'t block (?:CARDNAME|it)\.$/',
             '/^Each creature (with [^.]+?) can\'t /',

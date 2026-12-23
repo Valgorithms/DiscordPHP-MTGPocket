@@ -396,6 +396,9 @@ trait Quantities
     private function among(string $where, string $who, string $kind, int $controller, GameObject $source, \Closure $which): array
     {
         if ($where === 'exile') {
+            // `cards that player owns in exile`
+            $who = str_starts_with($who, 'its:') || $who === 'target' ? (string) ($this->seatsOf($who, $controller, $which)[0] ?? PHP_INT_MAX) : $who;
+
             return $this->exiledCards("{$who} {$kind}", $source, $controller, (int) explode(':', (string) $which('self'))[2]);
         }
         $selector = Selector::described($this->countedOut($kind, $source, $controller, target: $which('target'))) ?? 'none';

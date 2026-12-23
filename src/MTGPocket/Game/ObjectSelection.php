@@ -28,8 +28,11 @@ trait ObjectSelection
      */
     private function selected(array|string $selector, int $controller, ?GameObject $source = null): array
     {
-        $among = Selector::mentions($selector, 'graveyard')
-            ? array_map(fn (int $id) => $this->objects[$id], array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players)))) : $this->permanents();
+        $among = match (self::zoneOf($selector)) {
+            GameObject::GRAVEYARD => array_map(fn (int $id) => $this->objects[$id], array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players)))),
+            GameObject::EXILE => array_map(fn (int $id) => $this->objects[$id], $this->exile),
+            default => $this->permanents(),
+        };
 
         return array_filter($among, fn (GameObject $object) => $this->selects($object, $selector, $controller, $source));
     }
@@ -76,6 +79,11 @@ trait ObjectSelection
                 'commander' => $this->isCommander($object),
                 'locked' => self::doorsToTurn($object, false) !== [],
                 'graveyard' => $object->zone === GameObject::GRAVEYARD,
+                'inexile' => $object->zone === GameObject::EXILE,
+                'suspended' => $this->isSuspended($object),
+                'faceup' => self::isFaceUp($object),
+                // `card exiled with CARDNAME`
+                'linked' => $source !== null && $this->isLinked($object, $source),
                 'did' => $this->didThisTurn($object, $value, $controller),
                 'victim' => $source !== null && $this->isVictim($object->damagedBy, $value, $source),
                 // `creature that crewed it this turn`
@@ -138,15 +146,19 @@ trait ObjectSelection
     }
 
     /**
-     * Whether a kind of target is a card in a graveyard.
+     * The zone whose objects a selector is about.
      *
-     * @param string $kind
+     * @param array|string $selector
      *
-     * @return bool
+     * @return string
      */
-    private static function isGraveyardKind(string $kind): bool
+    private static function zoneOf(array|string $selector): string
     {
-        return Selector::mentions(Selector::kind($kind), 'graveyard');
+        return match (true) {
+            Selector::mentions($selector, 'graveyard') => GameObject::GRAVEYARD,
+            Selector::mentions($selector, 'inexile'), Selector::mentions($selector, 'suspended') => GameObject::EXILE,
+            default => GameObject::BATTLEFIELD,
+        };
     }
 
     /**

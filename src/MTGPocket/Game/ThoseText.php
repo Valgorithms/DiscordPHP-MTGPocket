@@ -31,7 +31,7 @@ trait ThoseText
     private const array GROUPED = ['pump', 'counters', 'tap', 'untap', 'control', 'exchange'];
 
     /** What puts something onto the battlefield without aiming at a permanent. */
-    private const array MADE = ['token', 'copy_token', 'reanimate', 'from_hand', 'populate'];
+    private const array MADE = ['token', 'copy_token', 'reanimate', 'from_hand', 'from_exile', 'populate'];
 
     /** Several things, as a sentence says them. */
     private const string EACH_OF_THEM = '(?:each of )?(?:them|those (?:other )?(?:creatures|tokens|permanents|artifacts|lands|[A-Z][a-z]+s))';

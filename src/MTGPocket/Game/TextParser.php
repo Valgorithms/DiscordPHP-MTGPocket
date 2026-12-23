@@ -105,6 +105,7 @@ final class TextParser
     use CastText;
     use CommandText;
     use StackText;
+    use SuspendText;
     use PilesText;
     use TopActsText;
     use TopText;
@@ -1727,6 +1728,7 @@ final class TextParser
         $line = (string) preg_replace('/\b(destroy|exile) each other (creature|permanent|artifact|enchantment|land|planeswalker)(?= (?:with|of|you|your|an|that)\b|\.)/i', '$1 all other $2s', $line);
         // `CARDNAME and up to one other target creature you control both gain haste until end of turn.`
         $line = (string) preg_replace('/(^|: |\. |, )CARDNAME and (up to one other target creature you control|another target creature you control) (?:both |each )?(gain|get) ([^.]+)\.$/i', '$1CARDNAME $3s $4. $2 $3s $4.', $line);
+        $line = self::saidSuspended($line);
         // `Exile target card from a graveyard and copy it.`
         $line = (string) preg_replace('/\b(exile [^.]+?) and copy it\. /i', '$1. Copy it. ', $line);
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
@@ -4571,7 +4573,7 @@ final class TextParser
         $said = self::bonusFirst($sentence);
 
         return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
-            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence) ?? self::doneToAll($sentence);
+            ?? self::suspends($sentence) ?? self::orSuspended($sentence) ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence) ?? self::doneToAll($sentence);
     }
 
     /**
@@ -5782,7 +5784,7 @@ final class TextParser
             return ['type' => 'damage', 'amount' => $n, ['itself' => 'self', 'THATONE' => 'entering'][$m[2]] ?? 'sameTarget' => true];
         }
         // `Return target creature card with mana value 3 or less from your graveyard to the battlefield.`; see GraveyardText.
-        if (($moved = self::fromGraveyard($s) ?? self::allFromGraveyard($s) ?? self::fromExile($s) ?? self::castCopies($s)) !== null) {
+        if (($moved = self::fromGraveyard($s) ?? self::allFromGraveyard($s) ?? self::fromExile($s) ?? self::targetInExile($s) ?? self::castCopies($s)) !== null) {
             return $moved;
         }
         if (preg_match('/^empower jace (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {

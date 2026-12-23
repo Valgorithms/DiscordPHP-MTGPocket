@@ -69,6 +69,7 @@ final class Game
     use ChosenX;
     use Permissions;
     use Exiled;
+    use Suspending;
     use Faces;
     use FaceDown;
     use CastLimits;
@@ -2855,7 +2856,7 @@ final class Game
             'controller' => $seat,
             'x' => $x,
             'targets' => $targets,
-        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile' || ($rule['after'] ?? null) === 'exile spells' && ! $card->isPermanentCard(), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
+        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile' || ($rule['after'] ?? null) === 'exile spells' && ! $card->isPermanentCard(), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' || ($rule['hasty'] ?? false) ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
             'spent' => $object->spent,
             'castAs' => $castAs,
@@ -5949,12 +5950,13 @@ final class Game
         $told = str_starts_with($event, 'one:') || str_starts_with($event, 'did:');
         $subject = $context;
         // A card that was in a graveyard already, and not one that has just been put there.
-        $there = $source->zone === GameObject::GRAVEYARD && in_array($incarnation, [null, $source->incarnation], true) && ! in_array($event, self::OF_THE_CARD, true);
+        $there = in_array($incarnation, [null, $source->incarnation], true) && ! in_array($event, self::OF_THE_CARD, true)
+            ? ($this->isSuspended($source) ? GameObject::EXILE : ($source->zone === GameObject::GRAVEYARD ? GameObject::GRAVEYARD : null)) : null;
         foreach ($abilities ?? $definition->triggersOn($event) as $ability) {
             if ($this->notAPlayer !== null && ! in_array($this->notAPlayer, $ability['orTo'] ?? [], true)) {
                 continue;
             }
-            if ($abilities === null && (($ability['from'] ?? 'battlefield') === 'graveyard' && ! $there || ! isset($ability['from']) && $there)) {
+            if ($abilities === null && ! in_array($ability['from'] ?? null, $there === GameObject::EXILE ? [GameObject::EXILE] : [$there, 'either'], true)) {
                 continue;
             }
             if ($told) {
@@ -6008,7 +6010,7 @@ final class Game
                     (bool) preg_match('/^\??(nonland_)?permanent_other$/', $effect['target'] ?? '') => ['target' => str_replace('_other', "_not_{$source->id}", $effect['target'])] + $effect,
                     // `When CARDNAME dies, return it to its owner's hand.`: the card it became in the graveyard (rule 400.7).
                     ($there || in_array($event, ['dies', 'to_graveyard', 'one:discarded'], true) && $context === ($event === 'one:discarded' ? $source->id : $context) && $source->zone === GameObject::GRAVEYARD) && ($effect['self'] ?? false)
-                        && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'later'], true) => ['graveyardSelf' => $source->incarnation]
+                        && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'suspend', 'later'], true) => ['graveyardSelf' => $source->incarnation]
                             + (($effect['attachTo'] ?? null) === 'that' ? ['attachTo' => $context] : []) + $effect,
                     // The God-Eternals, exiled: `you may put it into its owner's library third from the top`.
                     $event === 'one:left' && ($effect['self'] ?? false) && $effect['type'] === 'top_self' && $context === $source->id => ['graveyardSelf' => $source->incarnation] + $effect,
@@ -6023,7 +6025,7 @@ final class Game
                 // `When CARDNAME dies, return target creature card with mana value less than or equal to CARDNAME's power …`: as it was.
                 return $incarnation !== null && $incarnation !== $source->incarnation ? $this->telling($effects, 'self', "o:{$source->id}:{$incarnation}") : $effects;
             };
-            $ability['effects'] = $knowing($ability['effects']);
+            $ability['effects'] = $knowing($there === GameObject::EXILE ? self::doneInExile($ability['effects'], $source->incarnation) : $ability['effects']);
             foreach (array_keys($ability['modes'] ?? []) as $mode) {
                 $ability['modes'][$mode]['effects'] = $knowing($ability['modes'][$mode]['effects']);
             }
@@ -6625,6 +6627,14 @@ final class Game
                 }
             }
         }
+        // `Activate only if CARDNAME is suspended.`
+        foreach ($this->exile as $id) {
+            foreach ($this->isSuspended($this->objects[$id]) ? $this->objects[$id]->definition()->activated : [] as $index => $ability) {
+                if (($ability['suspended'] ?? false) && $this->canActivate($seat, $id, $index)) {
+                    $abilities[] = [$id, $index];
+                }
+            }
+        }
 
         return $abilities;
     }
@@ -6744,7 +6754,11 @@ final class Game
         if ($fromGraveyard && ($object->zone !== GameObject::GRAVEYARD || $object->owner !== $seat)) {
             return 'That card is not in your graveyard.';
         }
-        if (! $fromHand && ! $fromGraveyard && ($object === null || $object->zone !== GameObject::BATTLEFIELD || ! self::mayActivate($seat, $object, $index))) {
+        $fromExile = (bool) ($object?->definition()->activated[$index]['suspended'] ?? false);
+        if ($fromExile && (! $this->isSuspended($object) || $object->owner !== $seat)) {
+            return 'That card is not suspended.';
+        }
+        if (! $fromHand && ! $fromGraveyard && ! $fromExile && ($object === null || $object->zone !== GameObject::BATTLEFIELD || ! self::mayActivate($seat, $object, $index))) {
             return 'You do not control that permanent.';
         }
         $card = $object->definition();
@@ -7343,6 +7357,7 @@ final class Game
             $this->moveTo($material, GameObject::EXILE);
         }
         $effects = isset($sacrificed) ? $this->telling($ability['effects'], 'sacrificed', $sacrificed) : $ability['effects'];
+        $effects = ($ability['suspended'] ?? false) ? self::doneInExile($effects, $object->incarnation) : $effects;
         if (($ability['graveyard'] ?? false) && ! ($cost['exileSelf'] ?? false)) {
             $effects = array_map(fn (array $effect) => ($effect['self'] ?? false) ? ['graveyardSelf' => $object->incarnation] + $effect : $effect, $effects);
         }
@@ -7373,6 +7388,9 @@ final class Game
         if (isset($cost['remove'])) {
             $object->addCounters($cost['remove'][0], -$cost['remove'][1]);
             $this->tookOff($cost['remove'][0], $cost['remove'][1], $seat);
+            if ($cost['remove'][0] === 'time') {
+                $this->timeRunsOut($object);
+            }
         }
 
         $mana = self::isManaAbility($ability);
@@ -7492,6 +7510,10 @@ final class Game
         if (preg_match('/^either\{(.+) \/\/ (.+)\}$/', $kind, $m)) {
             $kind = str_starts_with($target, 's:') ? "spell{{$m[1]}}" : $m[2];
         }
+        // `target permanent or suspended card`; see SuspendText.
+        if (preg_match('/^oneof\{(.+) \/\/ (.+)\}$/', $kind, $m)) {
+            return $this->isLegalTarget($m[1], $target, $controller, $self, $source) || $this->isLegalTarget($m[2], $target, $controller, $self, $source);
+        }
         $parts = explode(':', $target);
         switch ($parts[0]) {
             case 'p':
@@ -7512,12 +7534,15 @@ final class Game
 
             case 'o':
                 $object = $this->targetObject($target);
-                // Cards in a graveyard are targeted only as cards (`target creature card from your graveyard`).
-                $inGraveyard = self::isGraveyardKind($kind);
-                if ($object === null || $object->zone !== ($inGraveyard ? GameObject::GRAVEYARD : GameObject::BATTLEFIELD)) {
+                // Cards in a graveyard or in exile are targeted only as cards (`target creature card from your graveyard`).
+                $zone = self::zoneOf(Selector::kind($kind));
+                if ($object === null || $object->zone !== $zone) {
                     return false;
                 }
-                if ($inGraveyard) {
+                if ($zone === GameObject::EXILE) {
+                    return $this->matchesKind($object, $kind, $controller, $source);
+                }
+                if ($zone === GameObject::GRAVEYARD) {
                     // `Cards in graveyards can't be the targets of spells or abilities.`
                     return array_filter($this->rulers(), fn (GameObject $o) => $this->hasKeyword($o, "cards in graveyards can't be targets")) === [] && $this->matchesKind($object, $kind, $controller, $source);
                 }
@@ -7580,12 +7605,14 @@ final class Game
         foreach ($this->battlefield as $id) {
             $options[] = "o:{$id}";
         }
-        if (self::isGraveyardKind(ltrim($kind, '?'))) {
-            foreach ($this->players as $player) {
-                foreach ($player->graveyard as $id) {
-                    $options[] = "o:{$id}";
-                }
+        $zones = array_map(fn (string $one) => self::zoneOf(Selector::kind($one)), preg_match('/^oneof\{(.+) \/\/ (.+)\}$/', $kind, $m) ? [$m[1], $m[2]] : [ltrim($kind, '?')]);
+        foreach (in_array(GameObject::GRAVEYARD, $zones, true) ? $this->players : [] as $player) {
+            foreach ($player->graveyard as $id) {
+                $options[] = "o:{$id}";
             }
+        }
+        foreach (in_array(GameObject::EXILE, $zones, true) ? $this->exile : [] as $id) {
+            $options[] = "o:{$id}";
         }
         foreach ($this->stack as $item) {
             $options[] = "s:{$item['id']}";
@@ -10167,6 +10194,10 @@ final class Game
                 });
             }
         }
+        if ($zone === GameObject::EXILE) {
+            $this->happens('exiled', $object->owner, $object);
+            $this->tell('one:exiled', $object->owner, $object, ['how' => ["from:{$from}"]]);
+        }
         if ($dies) {
             [$this->died, $this->diedTurn] = [$this->diedTurn === $this->turn ? $this->died + 1 : 1, $this->turn];
             $this->diedPower = $diedPower;
@@ -10704,6 +10735,12 @@ final class Game
                 if ($id !== $except && $this->objects[$id]->printed()->watchesThere()) {
                     $watchers[] = $this->objects[$id];
                 }
+            }
+        }
+
+        foreach ($this->exile as $id) {
+            if (in_array($controller, [null, $this->objects[$id]->owner], true) && $this->isSuspended($this->objects[$id]) && $this->objects[$id]->printed()->watchesThere()) {
+                $watchers[] = $this->objects[$id];
             }
         }
 

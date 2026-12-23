@@ -568,6 +568,7 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) died under your control this turn$/', $text, $m) => ['you', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:died|was put into a graveyard from the battlefield|were put into graveyards from the battlefield) this turn$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
+            (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? (?:was|were) put into exile this turn$/', $text, $m) => ['any', 'exiled'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) attacked this turn$/', $text, $m) => ['any', 'attacked'],
             (bool) preg_match('/^'.self::MANY.'sources? you controlled dealt damage this turn$/', $text, $m) => ['you', 'hitter'],
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? (?:was|were) put into (?:a graveyard|graveyards) from anywhere this turn$/', $text, $m) => ['any', 'binned'],
