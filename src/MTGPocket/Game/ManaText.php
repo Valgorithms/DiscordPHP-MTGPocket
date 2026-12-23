@@ -452,6 +452,9 @@ trait ManaText
         if (! $grave && ! str_ends_with($what, ' you control')) {
             return null;
         }
+        if ($what === 'cards in your graveyard') {
+            return 'grave {any}';
+        }
         $what = (string) preg_replace('/ cards? in your graveyard$| you control$/', '', $what);
         // `legendary creatures and planeswalkers`: the adjective is said once for both.
         $what = (string) preg_replace('/^(legendary) (\w+) and (\w+)$/', '$1 $2 and $1 $3', $what);
@@ -569,6 +572,9 @@ trait ManaText
     {
         if (preg_match('/^spells? with (devoid|convoke|delve)$/', $text, $m)) {
             return "{kw:{$m[1]}}";
+        }
+        if (preg_match('/^spells? that ha(?:s|ve) freerunning$/', $text)) {
+            return '{says:freerunning}';
         }
         $chosen = str_ends_with($text, ' of the chosen type');
         $text = $chosen ? substr($text, 0, -19) : $text;

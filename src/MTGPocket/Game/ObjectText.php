@@ -93,6 +93,10 @@ final class ObjectText
      */
     public static function read(string $text, bool $counts = false): ?array
     {
+        // `red instant or sorcery spell`: either of them, and red.
+        if (preg_match('/^(white|blue|black|red|green|colorless|multicolored) (?=instant or sorcery (?:spell|card))/', $text, $m) && ($read = self::read(substr($text, strlen($m[0])), $counts)) !== null) {
+            return ['selector' => self::ADJECTIVES[$m[1]].'&'.$read['selector'], 'length' => strlen($m[0]) + $read['length'], 'plain' => false] + $read;
+        }
         $items = [[]];
         $joins = [];
         $noun = '';
@@ -206,7 +210,7 @@ final class ObjectText
                         str_starts_with($term, 'kind_is_') => ['noun', $term === 'kind_is_chosen' ? 'card of the chosen type' : substr($term, 8)],
                         str_starts_with($term, 'parity_is_') => ['with', strtolower(substr($term, 10)).' mana value'],
                         $name === 'named' => ['with', "the name {$value}"],
-                        in_array($number[0] ?? strstr($term, '_', true), ['id', 'seat'], true) => ['adjective', 'other'],
+                        in_array($number[0] ?? strstr($term, '_', true), ['id', 'seat', 'owner'], true) => ['adjective', 'other'],
                         $number !== null => ['with', ['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness', 'size' => 'total power and toughness'][$number[0]]." {$number[2]}".['ge' => ' or greater', 'le' => ' or less', 'lt' => ' or less', 'is' => ''][$number[1]]],
                         str_contains($term, '_#') => ['with', 'a '.['mv' => 'mana value', 'pow' => 'power', 'tou' => 'toughness'][strstr($term, '_', true)].' that is counted'],
                         $term === 'even' => ['with', $not ? 'an odd mana value' : 'an even mana value'],

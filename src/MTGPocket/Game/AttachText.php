@@ -155,6 +155,10 @@ trait AttachText
         if ($what === 'CARDNAME') {
             return [['type' => 'unattach', 'self' => true]];
         }
+        // Carry Away: an Aura on an Equipment.
+        if ($what === 'enchanted Equipment') {
+            return [['type' => 'unattach', 'enchanted' => true]];
+        }
         $gear = self::oneThing($what);
 
         return isset($gear['target']) || isset($gear['entering']) ? [['type' => 'unattach'] + $gear] : null;

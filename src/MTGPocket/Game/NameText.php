@@ -153,6 +153,10 @@ final class NameText
         if (preg_match('/^(?:the exiled card|(?:a|one of the) cards? exiled with (?:CARDNAME|it))(?![\w\'-])/', $text, $m)) {
             return [[$called('names exile with {any}')], strlen($m[0])];
         }
+        // Crown of Convergence.
+        if (preg_match('/^the top card of your library(?![\w\'-])/', $text, $m)) {
+            return [[$called('names top you {any}')], strlen($m[0])];
+        }
         // `a card in your graveyard`: any at all.
         $any = fn (string $words): ?array => preg_match('/^card(?= in )/', $words) ? ['selector' => 'any', 'noun' => 'card', 'rest' => substr($words, 4)] : null;
         if (! preg_match('/^(an?|another) (.+)/', $text, $m) || ($read = $any($m[2]) ?? ObjectText::read($m[2])) === null || str_contains($read['selector'], '_#')) {

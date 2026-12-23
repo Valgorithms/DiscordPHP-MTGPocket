@@ -132,7 +132,8 @@ trait ManaSources
             $off = min($generic, max(0, -$tax));
             [$mana, $tax] = [(string) preg_replace(['/\{\d+\}/', '/\{(?!\d+\}|[XCS]\})[^}]+\}/'], ['{'.($generic - $off).'}', '{1}'], $mana), $tax < 0 && ! str_contains($mana, '{X}') ? 0 : $tax + $off];
         }
-        if ($life > 0 && $this->lifeIsFixed($seat)) {
+        $unpaid = $this->isUnpaid('life');
+        if ($life > 0 && ($unpaid || $this->lifeIsFixed($seat))) {
             return null;
         }
         // `Spend only black mana on X.`, `Spend only mana produced by creatures to cast CARDNAME.`; see ManaText::ownMana().
@@ -188,7 +189,7 @@ trait ManaSources
                 }
                 $chosen = array_intersect_key($used, array_flip($plan['tap']));
                 $total = $payment['life'] + $life + array_sum(array_column($chosen, 'life'));
-                if ($total > 0 && $total > $player->life || array_sum(array_column($chosen, 'energy')) > $player->energy) {
+                if ($total > 0 && $total > $player->life || $unpaid && $payment['life'] > 0 || array_sum(array_column($chosen, 'energy')) > $player->energy) {
                     continue;
                 }
                 [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits, $plan['snow'], $snow);
@@ -446,7 +447,8 @@ trait ManaSources
     {
         if (isset($ability['counter']) && $object->counter($ability['counter']) <= 0
             || isset($ability['if']) && ! $this->conditionMet($ability['if'], $object, $seat) || isset($ability['unless']) && $this->conditionMet($ability['unless'], $object, $seat)
-            || ($ability['energy'] ?? 0) > $this->players[$seat]->energy || ($ability['life'] ?? 0) >= $this->players[$seat]->life) {
+            || ($ability['energy'] ?? 0) > $this->players[$seat]->energy || ($ability['life'] ?? 0) >= $this->players[$seat]->life
+            || isset($ability['life']) && $this->isUnpaid('life', null, true) || ($ability['sacrifice'] ?? false) && $this->isUnpaid('sacrifice', $object, true)) {
             return [];
         }
         if (isset($ability['filterAs'])) {

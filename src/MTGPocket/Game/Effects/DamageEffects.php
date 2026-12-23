@@ -40,10 +40,11 @@ trait DamageEffects
         }
         if (array_key_exists('with', $fx->effect)) {
             $dealer = $fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']);
-            if ($dealer?->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($dealer)) {
+            $loyal = ($fx->effect['stat'] ?? null) === 'loyalty';
+            if ($dealer?->zone !== GameObject::BATTLEFIELD || ! ($loyal ? $dealer->definition()->isPlaneswalker() : $this->isCreature($dealer))) {
                 return;
             }
-            $fx->amount = $fx->effect['amount'] * max(0, $this->power($dealer));
+            $fx->amount = $fx->effect['amount'] * ($loyal ? $dealer->counter('loyalty') : max(0, $this->power($dealer)));
         }
         $each = $fx->effect['each'] ?? null;
         $hits = isset($fx->effect['all']) ? array_map(fn (GameObject $o) => "o:{$o->id}", $this->selected(Selector::group($fx->effect['all']), $fx->controller, $dealer)) : match ($each) {

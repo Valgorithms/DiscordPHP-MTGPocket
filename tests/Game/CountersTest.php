@@ -292,6 +292,7 @@ final class CountersTest extends GameTestCase
         $this->does('Double the number of each kind of counter on target permanent.', [$two]);
         $this->assertSame([['+1/+1' => 4, 'oil' => 3], ['+1/+1' => 4, 'oil' => 6]], [$this->on($one), $this->on($two)]);
         $this->does('Remove up to five oil counters from target creature.', [$one]);
+        $this->game->chooseWord(0, $this->game->choiceAwaiting()['id'], '3');
         $this->does('Remove all counters from target permanent.', [$two]);
         $this->assertSame([['+1/+1' => 4], []], [$this->on($one), $this->on($two)]);
     }

@@ -1249,6 +1249,13 @@ final class TextParser
                 $result = self::describedAgain($card, $result, true, $kept);
             }
 
+            // `… that shares a color with THE OTHER THAT` is only said that way in here; see NameText.
+            if (str_contains(implode("\n", array_column($result['triggered'], 'text')), 'THE OTHER THAT')) {
+                array_walk_recursive($result['triggered'], function (mixed &$value, int|string $key): void {
+                    $value = $key === 'text' && is_string($value) ? str_replace('THE OTHER THAT', 'it', $value) : $value;
+                });
+            }
+
             return self::castCounted($result, $card);
         }
         if (self::$swapped === null) {
@@ -3248,7 +3255,7 @@ final class TextParser
             return true;
         }
         // "You control enchanted creature.": see Game::updateControl().
-        if (preg_match('/^You control enchanted (?:creature|permanent|artifact|land|planeswalker)\.?$/', $line)) {
+        if (preg_match('/^You control enchanted (?:creature|permanent|artifact|land|planeswalker|Equipment)\.?$/', $line)) {
             $result['aura'] ??= ['enchant' => 'creature', 'power' => 0, 'toughness' => 0, 'keywords' => []];
             $result['aura']['control'] = true;
 
@@ -3919,12 +3926,16 @@ final class TextParser
         if (preg_match('/^you may /i', $m[2])) {
             return null;
         }
-        $first = self::effects("{$m[1]}{$m[2]}.");
+        $first = self::effects("{$m[1]}{$m[2]}.") ?? self::effects("doing {$m[1]}{$m[2]}.");
         $last = $first === null ? [] : $first[array_key_last($first)];
         $alone = count($aimed = array_column($first ?? [], 'target')) === 1 && $aimed[0][0] !== '?';
         // `Return target creature card … to the battlefield. When you do, it fights …`: what the first part was done to.
         $fighter = $alone && isset($last['target']) && preg_match('/^(?:it|that creature) (?=fights )/', $m[3]) ? self::effects((string) preg_replace('/^(?:it|that creature)/', 'THATONE', $m[3])) : null;
         $then = $fighter === null ? self::effects("afterwards: {$m[3]}") : [['type' => 'reflexive', 'sameTarget' => true, 'text' => ucfirst($m[3]), 'effects' => array_map(fn (array $effect) => array_diff_key($effect, ['entering' => true]), $fighter)]];
+        // `Exile another card from a graveyard. When you do, …`: only if there was one.
+        if ($then !== null && ($last['type'] ?? null) === 'top' && $last['how'] === 'grave' && count($last['acts']) === 1 && ($did = ['exile' => 'exiled', 'hand' => 'back', 'battlefield' => 'back'][$last['acts'][0]['to'] ?? ''] ?? null) !== null) {
+            return [...$first, ['ifCondition' => "counts 1 did {$did} {any}"] + $then[0]];
+        }
         // With one target, nothing at all happens when that is gone.
         $does = ['mill', 'token', 'surveil', 'scry', 'amass', 'counters', 'draw', 'sacrifice', 'add_mana', 'earthbend', ...$alone ? ['exile', 'attach', 'attach_to', 'reanimate'] : []];
         if ($then === null || ! in_array($last['type'] ?? null, $does, true) || isset($last['target']) && in_array($last['type'], ['counters', 'sacrifice'], true)) {
@@ -4477,8 +4488,9 @@ final class TextParser
         if (preg_match('/\btarget ([A-Z][a-z]+) spell(?! or| and|,)/', $sentence, $typed) && substr_count($sentence, 'arget ') === 1 && self::subtypeOf($typed[1]) === $typed[1]) {
             $effects = self::sentenceEffects(str_replace($typed[0], 'target spell', $sentence));
 
-            return $effects === null || ! in_array('spell', array_column($effects, 'target'), true) ? null
-                : array_map(fn (array $effect) => ($effect['target'] ?? null) === 'spell' ? ['target' => "spell{sub:{$typed[1]}}"] + $effect : $effect, $effects);
+            if ($effects !== null && in_array('spell', array_column($effects, 'target'), true)) {
+                return array_map(fn (array $effect) => ($effect['target'] ?? null) === 'spell' ? ['target' => "spell{sub:{$typed[1]}}"] + $effect : $effect, $effects);
+            }
         }
         // `Target Elf you control gets +2/+2 until end of turn.` and `Destroy target Dragon.`: read as a creature (you control), then narrowed to that type.
         if (preg_match('/\b[Tt]arget ([A-Z][a-z]+)( you control)?\b(?! card| spell| or| and(?! that.s tapped)|,(?! except ))/', $sentence, $typed) && substr_count($sentence, 'arget ') === 1 && ($subtype = self::subtypeOf($typed[1])) === $typed[1]
@@ -5491,6 +5503,10 @@ final class TextParser
         }
         if (preg_match('/^exile CARDNAME$/i', $s)) {
             return ['type' => 'exile', 'self' => true];
+        }
+        // `Draw a card and reveal it. If it isn't a land card, discard it.`
+        if (preg_match('/^discard the drawn card$/i', $s)) {
+            return ['type' => 'discard', 'amount' => 1, 'drawn' => true];
         }
         // The God-Eternals: `put it into its owner's library third from the top`.
         if (preg_match("/^put CARDNAME into (?:its owner's|your) library (second|third|fourth|fifth|sixth|seventh) from the top$/i", $s, $m)) {

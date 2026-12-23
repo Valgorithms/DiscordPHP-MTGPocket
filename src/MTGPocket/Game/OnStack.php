@@ -661,7 +661,7 @@ trait OnStack
         if ($item === null || $this->targetsOf($item) === []) {
             return;
         }
-        if (($fx->effect['to'] ?? '') !== 'self') {
+        if (! isset($fx->effect['to'])) {
             $this->askToAim($item, $fx->controller, $fx->effect['must'] ?? false);
 
             return;
@@ -671,9 +671,11 @@ trait OnStack
             return;
         }
         $targets = array_map(self::unpinned(...), $item['targets']);
+        // Captured by the Consulate: what the Aura is on instead.
+        $onto = 'o:'.($fx->effect['to'] === 'host' ? $fx->source->attachedTo : $fx->source->id);
         foreach ($this->newTargets(['item' => $item['id'], 'seat' => $fx->controller, 'must' => true, 'copy' => false]) as $slot => $options) {
-            if (in_array("o:{$fx->source->id}", $options, true) && ! in_array("o:{$fx->source->id}", $targets, true)) {
-                $this->aimAnew($item['id'], array_replace($targets, [$slot => "o:{$fx->source->id}"]));
+            if (in_array($onto, $options, true) && ! in_array($onto, $targets, true)) {
+                $this->aimAnew($item['id'], array_replace($targets, [$slot => $onto]));
 
                 return;
             }

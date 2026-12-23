@@ -172,13 +172,59 @@ trait CounterEffects
         }
     }
 
-    /** `remove_counters`: so many (or all) of a kind, or of any. */
+    /** `remove_counters`: so many (or all) of a kind, or of any; `upto` as many as their player likes. */
     private function effectRemoveCounters(EffectContext $fx): void
     {
+        if (isset($fx->effect['upto'])) {
+            $this->removeUpTo($fx->effect, $fx);
+
+            return;
+        }
         foreach ($this->withCounters($fx->effect, $fx) as $object) {
             $taken = $this->takeCounters($object, $fx->effect['kind'] ?? '+1/+1', ($fx->effect['amount'] ?? 1) === 'all' ? null : $fx->amount, $fx->controller);
             if ($taken !== []) {
                 $this->log("{$object->name()} loses ".self::countersListed($taken).'.');
+            }
+        }
+    }
+
+    /** Takes off as many counters as their player likes, asked for each kind on each object or on the player targeted; then all at once. */
+    private function removeUpTo(array $effect, EffectContext $fx): void
+    {
+        if (! isset($effect['asks'])) {
+            [$effect['asks'], $effect['moves'], $effect['amount']] = [[], [], $fx->amount];
+            $has = str_starts_with((string) $fx->target, 'p:') && ! isset($effect['all'])
+                ? [$fx->target => array_filter(['poison' => $this->players[(int) substr($fx->target, 2)]->poison, 'energy' => $this->players[(int) substr($fx->target, 2)]->energy])]
+                : array_map(fn (GameObject $object) => array_filter($object->counters), array_column(array_map(fn (GameObject $object) => [$object->id, $object], $this->withCounters($effect, $fx)), 1, 0));
+            foreach ($has as $id => $counters) {
+                foreach ($counters as $kind => $n) {
+                    if (in_array($effect['kind'], ['any', (string) $kind], true)) {
+                        $effect['asks'][] = [$id, (string) $kind, $n];
+                    }
+                }
+            }
+        } elseif (isset($effect['said'])) {
+            [$id, $kind] = array_shift($effect['asks']);
+            $effect['moves'][] = [$id, $kind, (int) $effect['said']];
+            unset($effect['said']);
+        }
+        $left = $effect['amount'] - array_sum(array_column($effect['moves'], 2));
+        if ($effect['asks'] !== [] && $left > 0) {
+            $this->askForWord($fx->controller, $fx->source, 'moved', array_map(strval(...), range(0, min($left, $effect['asks'][0][2]))), $effect);
+            $this->pendingChoice['aim'] = $fx->target;
+
+            return;
+        }
+        foreach ($effect['moves'] as [$id, $kind, $n]) {
+            if ($n < 1) {
+                continue;
+            }
+            if (is_string($id)) {
+                $player = $this->players[(int) substr($id, 2)];
+                $player->{$kind} = max(0, $player->{$kind} - $n);
+                $this->log("{$player->name} loses {$n} {$kind} counter".($n === 1 ? '' : 's').'.');
+            } elseif (($taken = $this->takeCounters($this->objects[$id], $kind, $n, $fx->controller)) !== []) {
+                $this->log("{$this->objects[$id]->name()} loses ".self::countersListed($taken).'.');
             }
         }
     }

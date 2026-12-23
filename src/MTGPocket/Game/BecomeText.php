@@ -267,6 +267,8 @@ trait BecomeText
                 $found['where'] = str_contains($m[1], 'X') ? $where : null;
             } elseif (preg_match('/^loses? all (?:other )?abilities$/', $clause)) {
                 $found['change']['loses'] = true;
+            } elseif (preg_match('/^loses? all abilities except mana abilities$/', $clause)) {
+                $found['change']['loses'] = 'but mana';
             } elseif (preg_match('/^loses? all other (?:card types|creature types|colors)(?:,? and (?:card types|creature types|colors))*( and abilities)?$/', $clause, $m) && isset($found['change']['types'])) {
                 // What it becomes says so already; see becomesA().
                 if (isset($m[1])) {

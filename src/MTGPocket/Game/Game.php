@@ -3165,7 +3165,7 @@ final class Game
      */
     private function emergeFodder(int $seat, int $id): ?GameObject
     {
-        $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $id && $this->isCreature($o)));
+        $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $id && $this->isCreature($o) && ! $this->isUnpaid('sacrifice', $o)));
         usort($creatures, fn (GameObject $a, GameObject $b) => [$b->battlefieldManaValue(), $this->power($a)] <=> [$a->battlefieldManaValue(), $this->power($b)]);
 
         return $creatures[0] ?? null;
@@ -3228,7 +3228,7 @@ final class Game
      */
     private function casualtyFodder(int $seat, int $power): ?GameObject
     {
-        return $this->weakest($seat, fn (GameObject $o) => $this->isCreature($o) && $this->power($o) >= $power);
+        return $this->weakest($seat, fn (GameObject $o) => $this->isCreature($o) && $this->power($o) >= $power && ! $this->isUnpaid('sacrifice', $o));
     }
 
     /**
@@ -3325,7 +3325,7 @@ final class Game
 
     private function bargainFodder(int $seat): ?GameObject
     {
-        return $this->weakest($seat, fn (GameObject $o) => $o->definition()->isToken() || $o->definition()->is('Artifact') || $o->definition()->is('Enchantment'));
+        return $this->weakest($seat, fn (GameObject $o) => ($o->definition()->isToken() || $o->definition()->is('Artifact') || $o->definition()->is('Enchantment')) && ! $this->isUnpaid('sacrifice', $o));
     }
 
     /**
@@ -3455,7 +3455,7 @@ final class Game
      */
     private function sacrificedToCast(int $seat, CardDefinition $card): ?\Closure
     {
-        return match (true) {
+        $fits = match (true) {
             $card->additionalCost === null, (bool) preg_match('/^(?:exile_|discard|items)/', $card->additionalCost) => null,
             $card->additionalCost === 'sacrifice_creature' => fn (GameObject $o) => $this->isCreature($o),
             $card->additionalCost === 'sacrifice_land' => fn (GameObject $o) => $o->definition()->isLand(),
@@ -3463,6 +3463,8 @@ final class Game
             $card->additionalCost === 'sacrifice_artifact_or_creature' => fn (GameObject $o) => $this->isCreature($o) || $o->definition()->is('Artifact'),
             default => fn (GameObject $o) => $this->selects($o, Selector::group($card->additionalCost), $seat),
         };
+
+        return $fits === null ? null : fn (GameObject $o) => $fits($o) && ! $this->isUnpaid('sacrifice', $o);
     }
 
     private function payAdditionalCost(int $seat, CardDefinition $card): void
@@ -4448,7 +4450,7 @@ final class Game
         };
         // `Tap all creatures target player controls.`; see GroupText.
         if ($effect['theirs'] === 'group') {
-            array_walk_recursive($effect, fn (mixed &$value) => $value = is_string($value) ? str_replace('seat_is_AIMED', 'seat_is_'.($seat ?? 'nobody'), $value) : $value);
+            array_walk_recursive($effect, fn (mixed &$value) => $value = is_string($value) ? (string) preg_replace('/(?<=seat_is_|owner_is_)AIMED\b/', (string) ($seat ?? 'nobody'), $value) : $value);
 
             return array_diff_key($effect, ['sameTarget' => true, 'theirs' => true]);
         }
@@ -5867,7 +5869,9 @@ final class Game
     {
         $ask = $then['asks'][0] ?? null;
 
-        return is_array($ask) ? " The {$ask[1]} counters of **{$this->objects[$ask[0]]->name()}**." : (is_string($ask) ? " It has a {$ask} counter." : '');
+        $whose = is_array($ask) ? (is_string($ask[0]) ? $this->players[(int) substr($ask[0], 2)]->name : $this->objects[$ask[0]]->name()) : '';
+
+        return is_array($ask) ? " The {$ask[1]} counters of **{$whose}**." : (is_string($ask) ? " It has a {$ask} counter." : '');
     }
 
     /** How many modes of a triggered ability are chosen, as it triggers: `Choose one. If you have no cards in hand, choose one or more instead.` */
@@ -7044,6 +7048,9 @@ final class Game
         if (($cost['life'] ?? 0) > $this->players[$seat]->life) {
             return 'You do not have enough life.';
         }
+        if (($cost['life'] ?? 0) > 0 && $this->isUnpaid('life') || ($cost['sacrifice'] ?? false) && $this->isUnpaid('sacrifice', $object)) {
+            return "The cost of {$object->name()} can't be paid.";
+        }
         if (($cost['energy'] ?? 0) > $this->players[$seat]->energy) {
             return 'You do not have enough energy.';
         }
@@ -7071,7 +7078,7 @@ final class Game
         if (isset($cost['exileGrave']) && $this->graveFodder($seat, $cost['exileGrave'], $cost['exileGraveKind'] ?? 'card') === null) {
             return "You need {$cost['exileGrave']} cards in your graveyard.";
         }
-        if (($cost['forage'] ?? false) && $this->graveFodder($seat, 3) === null && $this->fodder($seat, $object, 'any Food') === null) {
+        if (($cost['forage'] ?? false) && $this->graveFodder($seat, 3) === null && $this->fodderMany($seat, $object, 'any Food', 1) === null) {
             return 'To forage, you need three cards in your graveyard or a Food.';
         }
 
@@ -7229,7 +7236,7 @@ final class Game
     {
         $chosen = [];
         for ($i = 0; $i < $count; $i++) {
-            $except = array_map(fn (GameObject $o) => $o->id, $chosen);
+            $except = array_map(fn (GameObject $o) => $o->id, $untapped ? $chosen : [...$chosen, ...array_filter($this->permanents($seat), fn (GameObject $o) => $this->isUnpaid('sacrifice', $o))]);
             if ($untapped) {
                 $except = [...$except, $source->id, ...array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), fn (GameObject $o) => $o->tapped))];
             }
@@ -7503,7 +7510,7 @@ final class Game
         }
         // Forage: exile three cards from your graveyard or sacrifice a Food; the graveyard when it can.
         $exiled = isset($cost['exileGrave']) ? $this->graveFodder($seat, $cost['exileGrave'], $cost['exileGraveKind'] ?? 'card') : (($cost['forage'] ?? false) ? $this->graveFodder($seat, 3) : null);
-        if (($cost['forage'] ?? false) && $exiled === null && ($food = $this->fodder($seat, $object, 'any Food')) !== null) {
+        if (($cost['forage'] ?? false) && $exiled === null && ($food = $this->fodderMany($seat, $object, 'any Food', 1)[0] ?? null) !== null) {
             $this->log("{$player->name} forages, sacrificing {$food->name()}.");
             $this->sacrifice($food);
         }
@@ -9744,8 +9751,9 @@ final class Game
             $object->addCounters('-1/-1', $card->entersWithMinusCounters);
         }
         // `Each other creature you control enters with an additional +1/+1 counter on it.`, `Creatures you control enter …`: itself too.
-        foreach ([...array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $object->id), $object] as $permanent) {
-            foreach ($this->keywords($permanent) as $word) {
+        $there = array_filter(array_map(fn (int $id) => $this->objects[$id], array_merge(...array_column($this->players, 'graveyard'))), fn (GameObject $card) => str_contains(implode("\n", $card->printed()->keywords), 'there entering {'));
+        foreach ([...array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $object->id), $object, ...$there] as $permanent) {
+            foreach ($permanent->zone === GameObject::GRAVEYARD ? array_map(fn (string $word) => str_starts_with($word, 'there ') ? substr($word, 6) : '', $permanent->printed()->keywords) : $this->keywords($permanent) as $word) {
                 if (preg_match('/^entering \{(.+?)\} gets (\d+) (\S+(?: \S+)?)(?: for each (.+?))?(?: if (.+))?$/', $word, $m) && $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent)
                     && (! isset($m[5]) || $this->conditionMet($m[5], $permanent, $permanent->controller))) {
                     $object->addCounters($m[3], (int) $m[2] * (($m[4] ?? '') === '' ? 1 : max(0, str_starts_with($m[4], 'new ') ? GameObject::manaSpent($object->spent, substr($m[4], 4)) : $this->quantity($m[4], $permanent, $permanent->controller))));
@@ -11098,6 +11106,8 @@ final class Game
     {
         $count = 0;
         foreach ($this->permanents($seat) as $permanent) {
+            // Altar of the Pantheon. Its card is asked, since what a permanent has can depend on a devotion.
+            $count += (int) in_array('devoted', $permanent->definition()->keywords, true);
             if ($permanent->faceDown) {
                 continue;
             }

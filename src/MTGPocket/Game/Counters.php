@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait Counters
 {
     /** Counters that are worse for whoever has them. */
-    private const array HARMFUL_COUNTERS = ['-1/-1', 'stun', 'finality', 'age', 'doom'];
+    public const array HARMFUL_COUNTERS = ['-1/-1', 'stun', 'finality', 'age', 'doom'];
 
     /**
      * Puts counters on an object, as many as it becomes.

@@ -730,6 +730,14 @@ final class PracticeBot
         return array_slice($cards, 0, max($choice['min'], min($choice['max'], $liked)));
     }
 
+    /** Whether a player is better off when counters are removed from an object or a player: `[id, kind, how many]`. */
+    private static function betterOff(Game $game, int $seat, array $ask): bool
+    {
+        $own = is_string($ask[0]) ? $ask[0] === "p:{$seat}" : $game->objects[$ask[0]]->controller === $seat;
+
+        return $own === in_array($ask[1], ['poison', ...Game::HARMFUL_COUNTERS], true);
+    }
+
     /**
      * The word it answers with: the mana its hand needs most, or the first one offered, which serves it best.
      *
@@ -745,8 +753,11 @@ final class PracticeBot
             'mana' => self::neededColor($game, $seat, $choice['options']),
             'share' => (string) self::share($game, $seat, $choice),
             'pile' => self::pile($game, $seat, $choice['then']),
+            // What hurts comes off its own, what helps off anyone else's.
+            'moved' => ($choice['then']['type'] ?? '') === 'remove_counters' && ! self::betterOff($game, $seat, $choice['then']['asks'][0])
+                ? $choice['options'][0] : $choice['options'][count($choice['options']) - 1],
             // As much as it can.
-            'x', 'moved' => $choice['options'][count($choice['options']) - 1],
+            'x' => $choice['options'][count($choice['options']) - 1],
             default => $choice['options'][0] ?? 'Lightning Bolt',
         };
     }
