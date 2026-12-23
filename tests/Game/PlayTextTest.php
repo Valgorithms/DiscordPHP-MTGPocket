@@ -288,9 +288,9 @@ final class PlayTextTest extends GameTestCase
         $text = "Look at target opponent's hand. You may exile a nonland card from it. For as long as that card remains exiled, its owner may play it. A spell cast this way costs {2} more to cast.";
         $this->does($text, ['p:1']);
         $choice = $this->game->choiceAwaiting();
-        $this->assertSame([0, [$bolt], true], [$choice['seat'], $choice['cards'], $choice['may']]);
+        $this->assertSame([0, [$bolt], true], [$choice['seat'], $choice['eligible'], $choice['may']]);
         $this->assertStringNotContainsString($this->game->objects[$bolt]->name(), implode(' ', $this->game->log));
-        $this->game->discard(0, [$bolt]);
+        $this->game->take(0, [$bolt]);
         $this->settle();
         $this->assertSame([GameObject::EXILE, GameObject::HAND], [$this->zone($bolt), $this->zone($land)]);
         $this->lands(1, 'Mountain', 2);
@@ -304,7 +304,7 @@ final class PlayTextTest extends GameTestCase
         // Nothing has to be exiled.
         $this->cards('R', GameObject::HAND, 1);
         $this->does($text, ['p:1']);
-        $this->game->discard(0, []);
+        $this->game->take(0, []);
         $this->settle();
         $this->assertCount(2, $this->game->players[1]->hand);
     }

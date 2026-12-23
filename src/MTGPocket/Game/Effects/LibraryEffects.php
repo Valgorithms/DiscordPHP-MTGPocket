@@ -107,20 +107,9 @@ trait LibraryEffects
     private function effectDiscard(EffectContext $fx): void
     {
         if (($fx->effect['chooser'] ?? null) === 'you') {
-            // "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card."
-            $victim = (int) substr((string) $fx->target, 2);
-            $hand = $this->players[$victim]->hand;
-            $may = $fx->effect['may'] ?? false;
-            $this->log($may ? "{$this->players[$fx->controller]->name} looks at {$this->players[$victim]->name}'s hand."
-                : "{$this->players[$victim]->name} reveals ".($hand === [] ? 'an empty hand' : implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $hand))).'.');
-            $cards = array_values(array_filter($hand, fn (int $id) => $this->matchesFilter($this->objects[$id]->definition(), $fx->effect['filter'] ?? 'any')));
-            if (count($cards) === 1 && ! $may) {
-                ($fx->effect['exile'] ?? false) ? $this->exileFromHand($victim, $cards) : $this->discardCards($victim, $cards);
-            } elseif ($cards !== []) {
-                $this->pendingChoice = ['type' => 'discard', 'seat' => $fx->controller, 'from' => $victim, 'count' => 1, 'cards' => $cards, 'next' => []] + (($fx->effect['exile'] ?? false) ? ['exile' => true] : []) + ($may ? ['may' => true] : []);
-
-                return;
-            }
+            // On the stack of a game that was saved before HandText read these.
+            $act = ['slots' => [['filter' => $fx->effect['filter'] ?? 'any', 'count' => 1]], 'to' => ($fx->effect['exile'] ?? false) ? 'exile' : 'discard'] + (($fx->effect['may'] ?? false) ? ['may' => true] : []);
+            array_unshift($this->nextSteps, [['type' => 'top', 'how' => 'hand', 'count' => 1, 'whose' => 'target', 'acts' => [$act]], $fx->target]);
 
             return;
         }

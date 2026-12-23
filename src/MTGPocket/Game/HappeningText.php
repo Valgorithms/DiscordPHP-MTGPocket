@@ -287,7 +287,8 @@ trait HappeningText
                 [$does, $told] = [str_replace("its owner's library", "that player's library", $does), 'owner'];
             }
         }
-        if (! preg_match('/\bthat player\b/', $does)) {
+        // Nobody but the target can be meant, when the event names no player.
+        if (! preg_match('/\bthat player\b/', $does) || $told === null && preg_match('/^target (?:opponent|player) /', $does)) {
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
         // Two players: when only an opponent can be meant, any wording about one serves.

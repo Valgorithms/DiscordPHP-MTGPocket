@@ -50,6 +50,7 @@ trait Permissions
         } elseif ($fx->effect['drawn'] ?? false) {
             $cards = $this->lastDrawn;
         } elseif ($fx->effect['shown'] ?? false) {
+            // On the stack of a game that was saved before HandText read these.
             $cards = $this->players[$this->opponent($fx->controller)]->hand;
         } elseif ($fx->effect['linked'] ?? false) {
             $cards = array_values(array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $fx->source, $fx->sourceIncarnation)));

@@ -209,7 +209,7 @@ trait OtherwiseText
         $done = self::whetherDone($sentence, $effects);
         // `If you control a Forest, those creatures …`: nothing it asks is about what came before.
         $asks = $done === null && ($effects === [] || preg_match('/^(?:Then )?if (?:it|its|that|the|those|they|them)\b/i', $sentence)) && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before)));
-        if ($asks || in_array('top', array_column($effects, 'type'), true) || preg_match('/\binstead\b/', $sentence)) {
+        if ($asks || in_array('top', array_column($effects, 'type'), true) && ! str_starts_with($sentence, 'If untrue: ') || preg_match('/\binstead\b/', $sentence)) {
             return null;
         }
         [$does, $if] = self::underCondition(self::askingAbout(ucfirst((string) preg_replace(['/^Then (?=if )/', '/^Also (?=.* if )/'], '', $done ?? $sentence)), 'prior'), self::condition(...), 'if') ?? ['', ''];

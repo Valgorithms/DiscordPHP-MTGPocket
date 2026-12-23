@@ -428,7 +428,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 'bottom' => 'put cards on the bottom',
                 'trigger' => 'choose targets for '.$game->triggerAwaitingTargets()['label'],
                 'scry', 'surveil' => $game->decision($seat),
-                'look' => ($game->choiceAwaiting()['top']['how'] ?? null) === 'grave' ? 'choose from their graveyard' : 'choose from the top of their library',
+                'look' => match ($game->choiceAwaiting()['top']['how'] ?? null) {
+                    'grave' => 'choose from their graveyard',
+                    'hand' => 'choose from a hand',
+                    default => 'choose from the top of their library',
+                },
                 'ward_payment' => 'choose whether to pay '.$game->choiceAwaiting()['label'],
                 'trigger_order' => 'choose the order for their simultaneous triggered abilities',
                 'ward_unsupported' => 'wait for review of an unsupported Ward interaction',
@@ -512,6 +516,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         foreach ($player->commanderDamage as $id => $damage) {
             $line .= "\n⚔️ {$damage}/".Game::COMMANDER_DAMAGE." commander damage from {$game->objects[$id]->name()}";
+        }
+        // `Your opponents play with their hands revealed.`
+        $shows = fn (int $by, string $keyword) => array_filter([...$game->permanents($by), ...$game->emblems($by)], fn (GameObject $o) => in_array($keyword, $o->definition()->keywords, true)) !== [];
+        $shown = $shows($seat, 'hand revealed') || array_filter(array_keys($game->players), fn (int $by) => $shows($by, 'all hands revealed') || $by !== $seat && $shows($by, 'opponents hands revealed')) !== [];
+        if ($shown && $player->hand !== []) {
+            $line .= "\n✋ Hand (revealed): ".Text::clip(implode(', ', array_map(fn (int $id) => $game->objects[$id]->name(), $player->hand)), 300);
         }
         // `Play with the top card of your library revealed.`
         $top = end($player->library);
@@ -786,7 +796,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     $placeholder = match ($look['to'] ?? 'hand') {
                         'split' => 'Find up to two basic lands…',
                         'hand' => 'Put into your hand…',
-                        'stay' => 'Reveal…',
+                        'stay' => ($look['top']['how'] ?? null) === 'hand' ? 'Choose…' : 'Reveal…',
                         default => 'Put '.(Game::FOUND_GOES[$look['to']] ?? 'onto the battlefield').'…',
                     };
                     // One of more cards than a menu holds: a few menus, by name.
@@ -1163,7 +1173,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $top = $choice['top'];
         $act = $top['acts'][0] ?? [];
         $whose = $top['by'] === $top['of'] ? 'your library' : $game->players[$top['of']]->name."'s library";
-        $lines = [($top['how'] === 'grave' ? 'From your graveyard, ' : "From the top of {$whose}, ").(count($choice['cards']) === 1 ? 'this is' : 'these are')];
+        $hand = $game->players[$top['of']]->name."'s hand".(isset($top['also']) ? ' and graveyard' : '');
+        $lines = [match ($top['how']) {
+            'grave' => 'From your graveyard, ',
+            'hand' => $choice['seat'] === $top['of'] ? 'From your hand, ' : "From {$hand}, ",
+            default => "From the top of {$whose}, ",
+        }.(count($choice['cards']) === 1 ? 'this is' : 'these are')];
         array_push($lines, ...array_map(fn (int $id) => '- '.self::cardLabel($game->objects[$id]), array_slice($choice['cards'], 0, 30)), ...(count($choice['cards']) > 30 ? ['- and '.(count($choice['cards']) - 30).' more'] : []));
         if ($choice['take'] === 0) {
             return implode("\n", [...$lines, 'There is nothing to choose.']);
@@ -1177,6 +1192,13 @@ class MatchMessageBuilder extends PocketMessageBuilder
             return implode("\n", [...$lines, 'Choose any of them to put '.Game::FOUND_GOES[$choice['to']].'. The others are the '.($choice['to'] === 'pile' ? 'second' : 'face-down').' pile, and another player chooses one of the two.']);
         }
         $rest = array_values(array_filter($top['acts'], fn (array $act) => $act['rest'] ?? false))[0]['to'] ?? null;
+        if ($top['how'] === 'hand') {
+            $goes = $act['narrows'] ?? false ? 'to reveal' : (['stay' => 'for what follows', 'exile' => 'to exile', 'discard' => 'to be discarded'][$choice['to']] ?? 'to put '.str_replace('your', 'their', Game::FOUND_GOES[$choice['to']]));
+            $may = count($choice['eligible']) < count($choice['cards']) ? ' Not every card can be chosen.' : '';
+            $lines[] = ($choice['may'] ? 'You may choose '.($choice['take'] === 1 ? 'one' : "up to {$choice['take']}") : "Choose {$choice['take']}")." {$goes}.{$may}";
+
+            return implode("\n", $lines);
+        }
         $goes = $choice['to'] === 'stay' ? 'reveal' : 'put '.($top['by'] === $top['of'] ? Game::FOUND_GOES[$choice['to']] : str_replace('your library', 'that library', Game::FOUND_GOES[$choice['to']]));
         $others = match ($rest) {
             null => '',

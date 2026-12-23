@@ -236,7 +236,9 @@ final class PracticeBot
 
                     return true;
                 }
-                $order = ($choice['to'] ?? null) === 'battlefield' ? $order : array_reverse($order);
+                // What others may then take from its own hand is what it needs the least.
+                $own = ($choice['top']['how'] ?? null) === 'hand' && $choice['top']['of'] === $seat;
+                $order = ($choice['to'] ?? null) === 'battlefield' || $own ? $order : array_reverse($order);
                 $game->take($seat, array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []));
 
                 return true;

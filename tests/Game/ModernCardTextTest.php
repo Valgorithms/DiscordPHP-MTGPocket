@@ -3347,11 +3347,11 @@ final class ModernCardTextTest extends GameTestCase
         $seize = $this->put(0, 'Thoughtseize', GameObject::HAND);
         $game->cast(0, $seize, 0, ['p:1']);
         $this->resolve();
-        $this->assertSame('discard', $game->decision(0));
+        $this->assertSame('look', $game->decision(0));
         $this->assertNull($game->decision(1));
-        $this->assertEqualsCanonicalizing([$bolt, $bears], $game->choiceAwaiting()['cards']);
+        $this->assertEqualsCanonicalizing([$bolt, $bears], $game->choiceAwaiting()['eligible']);
         $game = $this->game = Game::fromArray(json_decode(json_encode($game->toArray()), true));
-        $game->discard(0, [$bears]);
+        $game->take(0, [$bears]);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($bears));
         $this->assertSame(GameObject::HAND, $this->zone($bolt));
         $this->assertSame(18, $this->life(0));
@@ -7499,7 +7499,7 @@ final class ModernCardTextTest extends GameTestCase
         foreach (['Kozilek Lite', 'Shortsword Lite'] as $name) {
             $this->assertSame([], self::read($name)->unsupported, $name);
         }
-        $this->assertSame('mv_le_3&nonland', self::read('Kozilek Lite')->spellEffects()[0]['filter']);
+        $this->assertSame('not:land&mv_le_3', self::read('Kozilek Lite')->spellEffects()[0]['acts'][0]['slots'][0]['filter']);
         $sword = $game->objects[$this->put(0, 'Shortsword Lite', GameObject::HAND)];
         $this->lands(0, 'Plains', 1);
         $game->cast(0, $sword->id);

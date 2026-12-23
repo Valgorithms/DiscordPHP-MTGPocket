@@ -99,6 +99,13 @@ trait WordChoices
      */
     private function askToChoose(int $seat, GameObject $source, string $what, ?array $then, bool $fear = false): void
     {
+        if (str_starts_with($what, 'seen ')) {
+            // `look at an opponent's hand, then choose …`
+            $this->askToChoose($seat, $source, substr($what, 5), $then, $fear);
+            $this->handSeenBy($seat);
+
+            return;
+        }
         if (str_starts_with($what, 'name ')) {
             $this->askForName($seat, $source, substr($what, 5), $then);
 
@@ -293,12 +300,14 @@ trait WordChoices
     private function askForName(int $seat, GameObject $source, string $filter, ?array $then): void
     {
         $seen = str_starts_with($filter, 'seen ');
-        $filter = $seen ? substr($filter, 5) : $filter;
+        // Only the name of a card that an opponent revealed.
+        $shown = str_starts_with($filter, 'shown ');
+        $filter = $seen || $shown ? explode(' ', $filter, 2)[1] : $filter;
         $theirs = $mine = [];
         foreach ($this->objects as $object) {
             $public = in_array($object->zone, [GameObject::BATTLEFIELD, GameObject::GRAVEYARD, GameObject::STACK, GameObject::COMMAND], true) && ! $object->faceDown || $object->zone === GameObject::EXILE && $object->exiledBy === null;
             $card = $object->printed();
-            if ($object->zone === GameObject::GONE || $card->isToken() || $object->owner !== $seat && ! $public && ! ($seen && $object->zone === GameObject::HAND) || ! $this->matchesFilter($card, $filter)) {
+            if ($object->zone === GameObject::GONE || $card->isToken() || $shown && ($object->owner === $seat || $object->zone !== GameObject::HAND) || $object->owner !== $seat && ! $public && ! (($seen || $shown) && $object->zone === GameObject::HAND) || ! $this->matchesFilter($card, $filter)) {
                 continue;
             }
             $object->owner === $seat ? $mine[] = $card->name : $theirs[] = $card->name;
@@ -312,11 +321,23 @@ trait WordChoices
         }
         $this->askForWord($seat, $source, 'name', array_slice(array_values(array_unique($names)), 0, self::NAMES), $then);
         $this->pendingChoice['filter'] = $filter;
-        if ($seen) {
-            $hand = array_map(fn (int $id) => $this->objects[$id]->printed()->name, $this->players[$this->opponent($seat)]->hand);
-            $this->log("{$this->players[$seat]->name} looks at {$this->players[$this->opponent($seat)]->name}'s hand.");
-            $this->pendingChoice['seen'] = $hand;
+        if ($shown) {
+            // Without one there is none to choose.
+            $this->pendingChoice['only'] = true;
+            $this->pendingChoice['options'] = $this->pendingChoice['options'] ?: ['no name'];
         }
+        if ($seen || $shown) {
+            $this->handSeenBy($seat, $shown);
+        }
+    }
+
+    /** Someone who chooses a word sees the hand of their opponent as they do. */
+    private function handSeenBy(int $seat, bool $all = false): void
+    {
+        $other = $this->players[$this->opponent($seat)];
+        $hand = array_map(fn (int $id) => $this->objects[$id]->printed()->name, $other->hand);
+        $this->log($all ? "{$other->name} reveals ".($hand === [] ? 'an empty hand' : implode(', ', $hand)).'.' : "{$this->players[$seat]->name} looks at {$other->name}'s hand.");
+        $this->pendingChoice['seen'] = $hand;
     }
 
     /**
@@ -392,7 +413,11 @@ trait WordChoices
         if ($this->stage !== self::PLAYING || $choice === null || $choice['type'] !== 'word' || $choice['seat'] !== $seat || $choice['id'] !== $choiceId) {
             throw new GameException('That choice is no longer available to you.');
         }
-        if ($choice['why'] === 'name') {
+        $only = $choice['only'] ?? false;
+        if ($only && ! in_array($word, $choice['options'], true)) {
+            throw new GameException('Choose one of what is offered.');
+        }
+        if ($choice['why'] === 'name' && ! $only) {
             $word = $this->nameSaid($word, $choice['filter']);
             $this->log("{$this->players[$seat]->name} chooses the name {$word} for {$choice['label']}.");
         } elseif (! in_array($word, $choice['options'], true)) {
@@ -447,7 +472,7 @@ trait WordChoices
             || ! is_int($choice['seat'] ?? null) || ! isset($this->players[$choice['seat']]) || ! is_int($choice['object'] ?? null) || ! isset($this->objects[$choice['object']])
             || ! is_string($choice['label'] ?? null) || ! isset(self::WORDS[$choice['why'] ?? ''])
             || ! is_array($options) || ! array_is_list($options) || $options === [] && ! $names || array_filter($options, fn (mixed $word) => ! is_string($word) || $known !== [] && ! isset($known[$word])) !== []
-            || $names && ! is_string($choice['filter'] ?? null) || ! is_bool($choice['any'] ?? false) || ! is_string($choice['aim'] ?? '')
+            || $names && ! is_string($choice['filter'] ?? null) || ! is_bool($choice['any'] ?? false) || ! is_bool($choice['only'] ?? false) || ! is_string($choice['aim'] ?? '')
             || ($choice['why'] === 'ability') !== is_string($choice['oneOf'] ?? null)
             || ($entering ? $choice['why'] === 'mana' || ! in_array($choice['why'], ['share', 'strike'], true) && ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
             throw new GameException('Invalid saved choice of a word.');
