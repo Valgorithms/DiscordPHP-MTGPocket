@@ -385,6 +385,15 @@ trait CostText
             }
             $before = $m[1] === '' ? [] : self::effects($m[1]);
             // `you may exile CARDNAME. If you do, return it … at the beginning of the next end step.`
+            if ($else === null && $before !== null && preg_match('/\b(?:on|to|tap|untap|destroy|exile|that) (?:it|that (?:creature|permanent|artifact|land))\b|^(?:it|that (?:creature|permanent)) /i', $then)
+                && count($aimed = array_column($before, 'target')) === 1 && self::isObjectTarget($aimed[0]) && ! str_contains($aimed[0], 'card')) {
+                // `Tap target creature. You may sacrifice an artifact. If you do, put a stun counter on that creature.`
+                $all = self::effects($m[1].' Then '.(str_starts_with($then, 'CARDNAME') ? $then : lcfirst($then))) ?? self::effects($m[1].' '.ucfirst($then)) ?? [];
+                $done = array_slice($all, 0, count($before)) == $before ? array_slice($all, count($before)) : [];
+                if ($done !== [] && array_filter($done, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition'])) === []) {
+                    return [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. If you do, {$m[3]}", '.')] + $cost + ['then' => $done, 'sameTarget' => true]];
+                }
+            }
             $itself = str_contains($m[2], 'CARDNAME') && ! str_contains($then, 'target') ? (string) preg_replace('/\bit\b/', 'CARDNAME', $then) : $then;
             if ($before === null || ($then = self::effects($then) ?? self::effects($itself)) === null || self::asksFor($then, 'sacrificed') && ! self::sacrificesOne($cost['items'])
                 || array_filter($then, fn (array $effect) => $effect['sameTarget'] ?? false) !== [] && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {

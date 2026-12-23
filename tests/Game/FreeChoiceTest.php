@@ -222,8 +222,6 @@ final class FreeChoiceTest extends GameTestCase
             'When Zorp enters, you may have target creature do a dance.',
             // Two targets would each need their own.
             'When Zorp enters, you may tap target land and untap target creature.',
-            // The Beast deals it, not Zorp.
-            'Whenever a Beast you control enters, you may have it deal 4 damage to target opponent or planeswalker.',
             // Would happen to a target that was spared.
             'When Zorp enters, you may have target creature get +1/+1 until end of turn. It gains flying until end of turn.',
         ]);

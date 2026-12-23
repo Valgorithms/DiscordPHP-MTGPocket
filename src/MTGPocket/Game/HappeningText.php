@@ -332,6 +332,10 @@ trait HappeningText
         if (preg_match('/^if ((?:(?!that player)[^,])+), ((?:doing )?that player .+)$/', $does, $m) && ($if = self::condition($m[1])) !== null) {
             [$extra['if'], $does] = [$if, $m[2]];
         }
+        // `Whenever a creature dies, its controller loses life equal to its toughness.`: that creature's, not the player's.
+        if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about'])) {
+            $does = (string) preg_replace("/(?<=equal to |where X is )(?:its|that (?:creature|permanent|spell)'s) (?=(?:power|toughness|mana value)\\b)/", "THAT's ", $does);
+        }
         if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
             || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whom) ? 'whom' : (isset($whose) ? 'whose' : true)))) === null) {
             return false;

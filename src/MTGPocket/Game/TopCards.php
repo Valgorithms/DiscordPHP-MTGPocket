@@ -70,7 +70,8 @@ trait TopCards
         $library = array_reverse($this->players[$owner]->library);
         // `If you sacrificed a permanent this way, return another permanent card …`
         $others = ($effect['other'] ?? false) ? [$fx->source->id, ...array_map(fn (GameObject $one) => $one->id, $this->done('sacrificed', '{any}', $fx->controller))] : [];
-        $grave = $effect['how'] === 'grave' ? array_values(array_filter(($effect['milled'] ?? false) || ($effect['any'] ?? false) ? array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players))) : $this->players[$owner]->graveyard, fn (int $id) => ! in_array($id, $others, true) && (! ($effect['milled'] ?? false) || in_array($id, $this->lastMilled, true)))) : null;
+        $done = isset($effect['done']) ? array_map(fn (GameObject $one) => $one->id, $this->done($effect['done'], '{any}', $fx->controller)) : [];
+        $grave = $effect['how'] === 'grave' ? array_values(array_filter(($effect['milled'] ?? false) || ($effect['any'] ?? false) ? array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players))) : $this->players[$owner]->graveyard, fn (int $id) => ! in_array($id, $others, true) && (! ($effect['milled'] ?? false) || in_array($id, $this->lastMilled, true)) && (! isset($effect['done']) || in_array($id, $done, true)))) : null;
         // What is separated into piles is on the battlefield, or was exiled just now.
         $grave = match ($effect['how']) {
             'field' => array_map(fn (GameObject $one) => $one->id, array_values(array_filter($this->selected(Selector::group($effect['only']), $fx->controller, $fx->source), fn (GameObject $one) => $one->controller === $owner))),

@@ -616,6 +616,7 @@ trait Quantities
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
+            'kicked' => $object->kicks,
             // `4 or more damage was dealt to it this turn`
             'dealt_out' => array_sum(array_map(fn (array $fact) => $fact[0] === "dealt by {$object->id}" ? $fact[2] : 0, $this->happened)),
             'harmed' => array_sum(array_map(fn (array $fact) => $fact[0] === "harm {$object->id}" ? $fact[2] : 0, $this->happened)),
@@ -697,7 +698,7 @@ trait Quantities
             foreach (['xIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.
-                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
+                    $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|kicked|spent\\w*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);
                     $effect['one'] = $one;
                 }
             }

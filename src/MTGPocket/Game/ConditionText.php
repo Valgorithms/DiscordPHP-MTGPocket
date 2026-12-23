@@ -406,7 +406,7 @@ trait ConditionText
             // `the number of cards in your library is less than or equal to your devotion to blue`
             (bool) preg_match('/^((?:the number|your devotion) .+?) is (greater|less) than (or equal to )?((?:the number|your devotion) .+)$/', $text, $m) => ($more = self::quantity($m[2] === 'greater' ? "{$m[1]} minus {$m[4]}" : "{$m[4]} minus {$m[1]}")) === null || ($less = self::quantity($m[2] === 'greater' ? "{$m[4]} minus {$m[1]}" : "{$m[1]} minus {$m[4]}")) === null
                 ? null : ($m[3] === '' ? "counts 1 {$more}" : "NOT counts 1 {$less}"),
-            (bool) preg_match('/^you control more (.+) than each (?:other player|opponent)$/', $text, $m) && ($read = ObjectText::read($m[1])) !== null && $read['rest'] === '' && $read['noun'] === '' => "counts 1 leading {{$read['selector']}}",
+            (bool) preg_match('/^you control more (.+) than (?:each (?:other player|opponent)|an opponent|defending player)$/', $text, $m) && ($read = ObjectText::read($m[1])) !== null && $read['rest'] === '' && $read['noun'] === '' => "counts 1 leading {{$read['selector']}}",
             (bool) preg_match('/^an opponent controls at least (\w+) more creatures than you$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} ahead {creature}",
             (bool) preg_match('/^a graveyard has (\w+) or more cards in it$/', $text, $m) && is_int($n = self::amount($m[1])) => "graveyard {$n} OR opp_graveyard {$n}",
             // `{R} was spent to cast CARDNAME`, `at least three red mana was spent to cast CARDNAME` (adamant).

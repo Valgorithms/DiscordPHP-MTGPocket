@@ -45,6 +45,12 @@ trait SpellEffects
                     $this->log("{$name} can't be countered.");
                     break;
                 }
+                // `… on your choice of the top or bottom of its owner's library`
+                if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said']) && ! self::isAbility($item)) {
+                    $this->askForWord($fx->controller, $fx->source, 'end', ['top', 'bottom'], $fx->effect);
+                    $this->pendingChoice['aim'] = $fx->target;
+                    break;
+                }
                 // "… unless its controller pays {N}": they pay when they can (rule 118.12).
                 // `{X}`: the X this spell was cast with.
                 $unless = isset($fx->effect['unless']) ? str_replace('{X}', '{'.max(0, $fx->x).'}', $fx->effect['unless']) : null;
@@ -62,12 +68,25 @@ trait SpellEffects
                     if (isset($fx->effect['suspend']) && ! self::isAbility($item)) {
                         $this->suspendInExile($this->objects[$item['object']], $fx->effect['suspend']);
                     }
+                    if (($fx->effect['said'] ?? null) === 'bottom') {
+                        $this->toTheBottom($item['object']);
+                    }
                     // `Its controller loses 2 life.` after it: that player.
                     $this->followed[(string) $fx->target] = "p:{$item['controller']}";
                 }
                 break;
             }
         }
+    }
+
+    /** A card that was just put on top of its owner's library goes on the bottom, if it is there. */
+    private function toTheBottom(int $id): void
+    {
+        $library = &$this->players[$this->objects[$id]->owner]->library;
+        if (end($library) === $id) {
+            array_unshift($library, array_pop($library));
+        }
+        unset($library);
     }
 
     /** Where a spell goes once it is countered: `If that spell is countered this way, exile it instead …`. */

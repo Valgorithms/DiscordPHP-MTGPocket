@@ -93,6 +93,7 @@ trait AmountText
         'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
+        'times? that spell was kicked' => 'that kicked',
         'times? CARDNAME has mutated' => 'mutated',
         'times? this ability has resolved this turn' => 'times resolved @',
         'of its colors' => 'its: colors',
@@ -728,7 +729,7 @@ trait AmountText
      */
     private static function asksFor(array $effects, string $which): bool
     {
-        return (bool) preg_match('/"(?:xIs|times)":"(?:[^"]* )?'.$which.' (?:power|toughness|mv|colors)|_#(?:[^"]*,)?'.$which.',(?:power|toughness|mv)/', (string) json_encode($effects));
+        return (bool) preg_match('/"(?:xIs|times)":"(?:[^"]* )?'.$which.' (?:power|toughness|mv|colors|kicked)|_#(?:[^"]*,)?'.$which.',(?:power|toughness|mv)/', (string) json_encode($effects));
     }
 
     /**

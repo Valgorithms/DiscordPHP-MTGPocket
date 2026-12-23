@@ -5898,7 +5898,7 @@ final class Game
                 $value = is_string($value) ? str_replace('that_excess', (string) ($this->told['excess'] ?? 0), $value) : $value;
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|spent|spent_colors|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|kicked|spent|spent_colors|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -5969,7 +5969,13 @@ final class Game
                 $context = ($ability['about'] ?? null) === 'to' && ($this->told['to'] ?? null) instanceof GameObject ? $this->told['to']->id : $subject;
             }
             // Modular: the +1/+1 counters it had as it died. Graft: the creature that entered. Mentor: lesser power than it has now.
-            $about = function (array $effect) use (&$about, $event, $source, $context, $contextCharacteristics, $controller, $told, $there, $definition): array {
+            $about = function (array $effect) use (&$about, $event, $source, $context, $contextCharacteristics, $controller, $told, $there, $definition, $subject): array {
+                if (($effect['dealtBy'] ?? null) === 'event') {
+                    // `…, it deals 1 damage to target player.`: the one the event is about, not this one.
+                    $dealer = $told ? $subject : (preg_match('/^(?:attached|enchanted|equipped)_/', $event) ? (int) $source->attachedTo : ($event === 'dies' ? $source->id : $context));
+                    $effect = ['dealer' => $dealer] + array_diff_key($effect, ['dealtBy' => true]);
+                }
+
                 return match (true) {
                     // `you may sacrifice a creature. If you do, …`: what follows is about the event too.
                     $effect['type'] === 'optional_cost' => ['then' => array_map(fn (array $then) => $about((isset($effect['thatPlayer']) ? ['thatPlayer' => $effect['thatPlayer']] : []) + $then), $effect['then'])] + (isset($effect['else']) ? ['else' => array_map($about, $effect['else'])] : [])
