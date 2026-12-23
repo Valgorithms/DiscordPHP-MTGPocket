@@ -365,7 +365,7 @@ trait CostText
         if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
             // Discarding a card asks which one; see TriggerText::triggerPayment().
             // `you may pay {X}`: how much is asked as it resolves; see ChosenX. What `When you do` leads to has its targets chosen then.
-            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2], true)) === null || ! ($x = Game::leavesX($cost)) && $cost['items'] === [] && $m[1] === ''
+            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2], true)) === null || ! ($x = Game::leavesX($cost)) && $cost['items'] === [] && $m[1] === '' && ! str_contains($m[3], ". If you don't, ")
                 || $x && str_contains($text, '. When you do, ')) {
                 return null;
             }

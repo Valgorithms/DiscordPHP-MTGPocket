@@ -55,7 +55,7 @@ final class ObjectText
     private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic|(?:island|swamp|forest|mountain|plains)walk';
 
     /** Keyword abilities that are looked for in the text of a card. */
-    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular';
+    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular|awaken';
 
     /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
     private const array THIS_TURN = [

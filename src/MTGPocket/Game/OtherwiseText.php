@@ -133,7 +133,7 @@ trait OtherwiseText
             $text = (string) preg_replace('/(?<=\b[Ii]f )([^,.]*? spent to cast )that spell\b/', '$1PRIOR', $text);
         }
 
-        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the) [^.]+?|it\'s [^.]+?)(?=, | or if |[.]|$)/', function (array $m) use ($who): string {
+        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|an opponent controls) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($who): string {
             $what = self::aboutIt($m['if']);
 
             // `… if it's an instant card`: the card it is now, not the face-down creature it was.

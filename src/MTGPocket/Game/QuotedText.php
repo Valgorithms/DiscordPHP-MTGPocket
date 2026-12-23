@@ -141,6 +141,8 @@ trait QuotedText
         // `Create a 0/1 colorless Eldrazi Spawn creature token. It has "…"`
         $text = (string) preg_replace('/(\btokens?(?: named [^.]+?)?) with ([^.]+)\. (?:It has|They have|That token has|Those tokens have) (?=[^.]*'.self::QUOTED.')/', '$1 with $2 and ', $text);
         $text = (string) preg_replace('/(\btokens?(?: named [^.]+?)?)\. (?:It has|They have|That token has|Those tokens have) (?=[^.]*'.self::QUOTED.')/', '$1 with ', $text);
+        // How many there are stands between them.
+        $text = (string) preg_replace('/(\btokens?)((?:, where X is| for each) [^.]+)\. (?:The tokens|They|Those tokens) have ('.self::QUOTED.')\.?/', '$1 with $3$2.', $text);
 
         return $swapped ? $text : null;
     }

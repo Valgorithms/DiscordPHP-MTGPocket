@@ -1208,6 +1208,16 @@ trait TriggerText
             || isset($result['altCosts']['evidence']) && preg_match('/^if evidence was collected, (.+)$/', $text, $match))) {
             [$kicked, $text] = [true, $match[1]];
         }
+        // `…, tap target creature. If evidence was collected, put a stun counter on it.`: only what comes after it asks.
+        $text = (string) preg_replace_callback(
+            "/(?<=\\. )If (?:(?:CARDNAME|it) was(?<not>n't)? (?<how>kicked|bargained)|the (?<gift>gift) was(?<unsaid>n't)? promised|(?<evidence>evidence) was(?<lost>n't)? collected), (?![^.]*\\binstead\\b)/",
+            fn (array $m) => match (true) {
+                ($m['how'] ?? '') === 'kicked' => $result['kicker'] !== null,
+                ($m['how'] ?? '') === 'bargained' => in_array('bargain', $result['keywords'], true),
+                default => isset($result['altCosts'][($m['gift'] ?? '') !== '' ? 'gift' : 'evidence']),
+            } ? 'If CARDNAME '.(($m['not'] ?? '').($m['unsaid'] ?? '').($m['lost'] ?? '') === '' ? 'was kicked at all, ' : "wasn't kicked, ") : $m[0],
+            $text
+        );
         // `Whenever you cast a noncreature spell, if at least four mana was spent to cast it, …`
         if (str_contains($event, 'cast_') && $event !== 'cast_self' && preg_match('/^if at least (\w+) mana was spent to cast (?:it|that spell), (.+)$/', $text, $match) && is_int($spent = self::amount($match[1]))) {
             [$extra['minSpent'], $text] = [$spent, $match[2]];

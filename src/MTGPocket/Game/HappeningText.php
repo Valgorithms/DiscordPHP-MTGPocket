@@ -228,7 +228,7 @@ trait HappeningText
             }
             // `that land doesn't untap during its controller's next untap step`: what is done to a creature is done to any permanent.
             if ($said !== null && str_starts_with($said['event'], 'one:') && ! preg_match('/^one:(?:cast|activated)$/', $said['event'])
-                && ($does = (string) preg_replace("/\\bthat (?:land|artifact|enchantment|permanent)\\b(?!'s)/", 'that creature', substr($line, $at + 2), count: $times)) !== '' && $times > 0 && ! str_contains($does, 'target')
+                && ($does = (string) preg_replace("/\\bthat (?:land|artifact|enchantment|planeswalker|permanent)\\b(?!'s)/", 'that creature', substr($line, $at + 2), count: $times)) !== '' && $times > 0 && ! str_contains($does, 'target')
                 && self::happeningDoes($line, $said, $does, $result)) {
                 return true;
             }
@@ -298,9 +298,22 @@ trait HappeningText
                 [$does, $told] = [str_replace("its owner's library", "that player's library", $does), 'owner'];
             }
         }
+        // `Whenever CARDNAME deals combat damage to a creature, that creature's controller loses that much life.`
+        if (($extra['about'] ?? null) === 'to' && preg_match("/\\bthat creature's controller\\b/", $does)) {
+            [$does, $told, $whom] = [str_replace("that creature's controller", 'that player', $does), 'any', true];
+        }
         // Nobody but the target can be meant, when the event names no player.
         if (! preg_match('/\bthat player\b/', $does) || $told === null && preg_match('/^target (?:opponent|player) |\btarget (?:opponent|player)\b.*\bthat player\b/', $does)) {
             return self::triggerBody($line, $event, $does, $extra, $result);
+        }
+        // `you may sacrifice it. If you do, that player loses 3 life.`: asked, and then about the same player.
+        if ($told !== null && $told !== 'you' && preg_match('/^you may (?<cost>[^."]+)\. (?:If|When) you do, (?<then>[^"]*\bthat player\b[^"]*)$/s', $does, $m) && ! str_contains($m['cost'], 'that player') && ! str_contains($m['then'], 'target')
+            && ($cost = ($m['cost'] === 'sacrifice CARDNAME' || $m['cost'] === 'sacrifice it' && ($extra['is'] ?? null) === 'self') ? ['mana' => '', 'items' => [['do' => 'sacrifice', 'n' => 1, 'self' => true, 'text' => 'sacrifice CARDNAME']]] : self::costOf($m['cost'])) !== null
+            && ($then = self::effects(ucfirst(self::aboutEvent($event, str_replace('that player', 'target player', $m['then']))))) !== null
+            && ($then = self::aboutThatPlayer($then, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whom) ? 'whom' : (isset($whose) ? 'whose' : true)))) !== null) {
+            self::addTriggers($result, $line, [$event], [['type' => 'optional_cost', 'text' => ucfirst(rtrim($does, '.'))] + $cost + ['then' => $then]], $extra);
+
+            return true;
         }
         // Two players: when only an opponent can be meant, any wording about one serves.
         if ($told === 'opp') {
@@ -318,7 +331,7 @@ trait HappeningText
             [$extra['if'], $does] = [$if, $m[2]];
         }
         if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', str_contains($does, 'exile the top') ? (string) preg_replace('/\b(?:play|cast) (?:it|that card)\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
-            || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whose) ? 'whose' : true))) === null) {
+            || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whom) ? 'whom' : (isset($whose) ? 'whose' : true)))) === null) {
             return false;
         }
         self::addTriggers($result, $line, [$event], $effects, $extra);
@@ -554,7 +567,7 @@ trait HappeningText
             if (str_starts_with($to['to'], 'p:')) {
                 // `that player` is the one it was done to.
                 [$player, $more['about']] = [$to['to'] === 'p:enchanted' ? 'any' : substr($to['to'], 2), null];
-            } elseif ($to['many'] || ! isset($extra['is'])) {
+            } elseif ($to['many'] || ! isset($extra['is']) && array_filter(['creature', 'planeswalker'], fn (string $noun) => preg_match("/[{&|]{$noun}\b/", $to['to']) && ! preg_match("/[{&|](?:{$noun}\b|any\b)/", $extra['kind'] ?? '{any}')) === []) {
                 // Which ones is not remembered, or `that creature` could be either.
                 [$more['about'], $extra['batch']] = [null, $to['many'] ?: null];
                 $extra['either'] = true;

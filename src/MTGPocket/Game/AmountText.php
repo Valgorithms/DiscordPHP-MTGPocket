@@ -197,6 +197,9 @@ trait AmountText
         if (preg_match('/^the (?:greatest|highest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2])) === null || ! preg_match('/^(?:board|exile|grave|did) /', $among) ? null : 'most '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
         }
+        if (preg_match('/^the (?:least|lowest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
+            return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'slightest '.self::STATS[$m[1]].' '.substr($among, 6);
+        }
         if (preg_match('/^the total (power|toughness|mana value) of (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2]) ?? self::countOfDone((string) preg_replace('/^the (\w+) (creatures|cards|permanents)$/', '$2 $1 this way', $m[2]))) === null || ! preg_match('/^(?:board|exile|grave|did) /', $among) ? null : 'total '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
         }
@@ -260,6 +263,10 @@ trait AmountText
         }
         if (preg_match('/^card types? among (.*\bpermanents? you control)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "cardtypes {$among}";
+        }
+        // `card type among cards discarded this way`
+        if (preg_match('/^card types? among (?:the )?((?:milled |discarded )?cards?(?: .+ this way)?)$/', $text, $m) && ($done = self::countOfDone((string) preg_replace('/^(milled|discarded) (cards?)$/', '$2 $1 this way', $m[1]))) !== null) {
+            return "cardtypes {$done}";
         }
         if (preg_match('/^card types? among (cards? exiled .+)$/', $text, $m)) {
             return ($among = self::exiledCards($m[1])) === null ? null : "cardtypes {$among}";

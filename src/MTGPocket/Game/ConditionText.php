@@ -120,6 +120,8 @@ trait ConditionText
         "you didn't attack with a creature this turn" => 'NOT attacked',
         "you didn't lose life this turn" => 'NOT lost_life',
         "CARDNAME wasn't kicked" => 'NOT was_kicked',
+        "it's your first turn of the game" => 'your_turn AND NOT turns_begun 2',
+        "it's your first, second, or third turn of the game" => 'your_turn AND NOT turns_begun 4',
         "you haven't cast a spell from your hand this turn" => 'NOT happened you cast_hand - 1 {any}',
         'you faced a dilemma this turn' => 'happened you dilemma - 1 {any}',
         'you descended this turn' => 'happened you descended - 1 {any}',
@@ -451,11 +453,23 @@ trait ConditionText
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
         // `you put no cards into your hand this way`
         $text = (string) preg_replace('/^you put (.+) into your hand this way$/', '$1 were returned this way', $text);
+        $text = (string) preg_replace('/^you (?:draw|drew) (.+) this way$/', '$1 was drawn this way', $text);
+        // `you don't discard a card this way`
+        $text = (string) preg_replace('/^you (?:don\'t|didn\'t) (discard|mill|reveal|sacrifice|destroy|return|remove|draw) an? (.+) this way$/', 'you $1 no $2 this way', $text);
+        $text = (string) preg_replace('/^you draw (.+) this way$/', '$1 was drawn this way', $text);
         $text = (string) preg_replace_callback('/^you (discard|mill|reveal|sacrifice|destroy|return|remove)(?:e?d)? (.+) this way$/', fn (array $m) => "{$m[2]} was ".(str_ends_with($m[1], 'e') || $m[1] === 'reveal' ? $m[1] : $m[1]).(str_ends_with($m[1], 'e') ? 'd' : 'ed').' this way', $text);
-        if (! preg_match('/^'.self::MANY."(?<what>.+?) (?:is|are|was|were) (?<deed>{$deeds}) this way$/", $text, $m) || ($many = self::many($m['many'])) === null || $many['other']) {
+        if (! preg_match('/^'.self::MANY."(?<what>.+?) (?:is|are|was|were) (?<deed>{$deeds}) this way$/", $text, $m) || ($many = self::many($m['many'])) === null) {
             return null;
         }
         $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, str_replace('suspected', '', $what)) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
+
+        // `another Desert was returned this way`
+        if ($many['other']) {
+            if ($count === null || ! preg_match('/^did \w+ \{[^{}|]+\}$/', $count)) {
+                return null;
+            }
+            [$count, $many['other']] = [substr($count, 0, -1).'&other}', false];
+        }
 
         return $count === null ? null : self::counted(fn (int $n) => "counts {$n} {$count}", $many);
     }
@@ -525,9 +539,10 @@ trait ConditionText
             (bool) preg_match("/^(?:it|(?:that|the) (?:creature|permanent|artifact|land|enchantment|card|target|spell)) (?:(doesn't|didn't) )?shares? ((?:an?|at least one) (?:".AlikeText::WHAT.')s? with [^,]+)$/', $text, $m) => ["permanent that shares {$m[2]}", $m[1] !== ''],
             // `If you controlled it, …`
             (bool) preg_match('/^you control(?:led)? (?:it|that \w+)$/', $text) => ['permanent you control', false],
+            (bool) preg_match('/^(?:you don\'t control|an opponent controls) (?:it|that \w+)$/', $text) => ['permanent an opponent controls', false],
             (bool) preg_match("/^{$it} has greater power or toughness than CARDNAME$/", $text) || preg_match("/^its power is greater than CARDNAME's(?: power)? or its toughness is greater than CARDNAME's(?: toughness)?$/", $text) === 1
                 => [["permanent with power greater than CARDNAME's power", "permanent with toughness greater than CARDNAME's toughness"], false],
-            (bool) preg_match("/^(?:its|(?:that|the) \\w+'s) (power|toughness|mana value) (?:is|was) (.+)$/", $text, $m) => ['permanent with '.$m[1].' '.preg_replace(["/^(greater|less) than CARDNAME's(?: \w+)?$/", '/^less than 1$/'], ["\$1 than CARDNAME's {$m[1]}", '0 or less'], $m[2]), false],
+            (bool) preg_match("/^(?:its|THAT's|(?:that|the) \\w+'s) (power|toughness|mana value) (?:is|was) (.+)$/", $text, $m) => ['permanent with '.$m[1].' '.preg_replace(["/^(greater|less) than CARDNAME's(?: \w+)?$/", '/^less than 1$/'], ["\$1 than CARDNAME's {$m[1]}", '0 or less'], $m[2]), false],
             default => [null, false],
         };
         if ($what === null) {

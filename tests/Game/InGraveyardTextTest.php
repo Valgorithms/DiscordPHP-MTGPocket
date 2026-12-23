@@ -105,7 +105,7 @@ final class InGraveyardTextTest extends GameTestCase
         return [
             'nothing to pump there' => ['Creature', 'At the beginning of your upkeep, if this card is in your graveyard, this creature gets +1/+1 until end of turn.'],
             'face up or face down' => ['Creature', 'Whenever a permanent you control is turned face up, you may return this card from your graveyard to the battlefield face up or face down.'],
-            'two places in one sentence' => ['Creature', 'At the beginning of your upkeep, this creature deals 2 damage to each opponent. This ability triggers only if this creature is on the battlefield or if this creature is in your graveyard and you control a Giant.'],
+            'a place nobody knows' => ['Creature', 'At the beginning of your upkeep, this creature deals 2 damage to each opponent. This ability triggers only if this creature is on the battlefield or if this creature is in your sideboard and you control a Giant.'],
         ];
     }
 

@@ -329,11 +329,12 @@ trait Quantities
                 fn (GameObject $o) => $o->definition()->name === $source->printed()->name
             )),
             'most' => max([0, ...$this->statistics($first, $second, $controller, $source, $which)]),
+            'slightest' => min($this->statistics($first, $second, $controller, $source, $which) ?: [0]),
             'total' => array_sum($this->statistics($first, $second, $controller, $source, $which)),
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
-                fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : $this->among('grave', $first, '{any}', $controller, $source, $which), fn (GameObject $o) => $o->definition()->is($type)) !== []
+                fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : ($first === 'did' ? $this->done(...explode(' ', $second, 2), controller: $controller) : $this->among('grave', $first, '{any}', $controller, $source, $which)), fn (GameObject $o) => $o->definition()->is($type)) !== []
             )),
             'doors' => (function () use ($first, $second, $controller, $source, $which): int {
                 $names = array_merge([], ...array_map(

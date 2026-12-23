@@ -115,7 +115,7 @@ trait ThisWayText
         if (preg_match('/^two or more of (?:those|the exiled) cards have the same name$/', $text)) {
             return 'pair names exile now {any}';
         }
-        if (! preg_match('/^two (?<what>(?:\w+ )?)cards that share an? (?<shared>'.AlikeText::WHAT.') were (?<deed>milled|discarded|revealed) this way$/', $text, $m)) {
+        if (! preg_match('/^two (?<what>(?:\w+ )?)cards that share an? (?<shared>'.AlikeText::WHAT.') (?:are|were) (?<deed>milled|discarded|revealed) this way$/', $text, $m)) {
             return null;
         }
         $kind = trim($m['what']) === '' ? 'any' : self::searchedKind(trim($m['what']).' card');

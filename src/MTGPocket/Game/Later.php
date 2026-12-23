@@ -187,7 +187,8 @@ trait Later
     private function nowIs(string $when): void
     {
         foreach ($this->later as $index => $entry) {
-            if ($entry['when'] !== $when && ($entry['when'] !== "your {$when}" || $entry['controller'] !== $this->active)) {
+            $is = $entry['when'] === $when || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
+            if (! $is) {
                 continue;
             }
             // Epic: at every one of them.

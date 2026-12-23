@@ -1092,8 +1092,8 @@ final class TextParser
             }
 
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
-            // `When you cycle CARDNAME, …`: of an instant or sorcery, too.
-            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME), /', $line) && self::triggered($line, $result)) {
+            // `When you cycle CARDNAME, …`, `When CARDNAME is put into your graveyard from your library, …`: of an instant or sorcery, too.
+            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME|CARDNAME is put into your graveyard from your library), /', $line) && self::triggered($line, $result)) {
                 continue;
             }
             // Punishing Fire: `Whenever an opponent gains life, you may pay {R}. If you do, return CARDNAME from your graveyard to your hand.`
@@ -5017,6 +5017,14 @@ final class TextParser
 
             return true;
         }
+        // `You may clash with an opponent. If you win, …`: only what comes after a clash that they chose.
+        if (preg_match('/^If you win, (.+)$/', $sentence, $m) && $effects[$last]['type'] === 'optional_cost' && self::isFreeChoice($effects[$last]) && end($effects[$last]['then'])['type'] === 'clash'
+            && ($won = self::effects($m[1])) !== null && array_column($won, 'target') === []) {
+            $effects[$last]['then'] = [...$effects[$last]['then'], ...array_map(fn (array $effect) => $effect + ['ifWon' => true], $won)];
+            $effects[$last]['text'] .= '. '.rtrim($sentence, '.');
+
+            return true;
+        }
         // Fire Prophecy: `You may put a card from your hand on the bottom of your library. If you do, draw a card.`
         if ($sentence === 'You may put a card from your hand on the bottom of your library') {
             $effects[] = ['type' => 'bottom_draw', 'draw' => false];
@@ -5083,6 +5091,12 @@ final class TextParser
             && preg_match('/^(?:Then )?([Pp]ut|[Rr]emove) (.+? counters?(?: from among [a-z ,]+)?) (?:on|from) (?:it|that (?:creature|permanent|land|artifact|planeswalker|Vehicle))$/', $sentence, $m)
             && ($put = self::countersOn(ucfirst($m[1])." {$m[2]} ".(strtolower($m[1]) === 'put' ? 'on' : 'from').' CARDNAME')) !== null) {
             array_push($effects, ...array_map(fn (array $effect) => ['sameTarget' => true] + array_diff_key($effect, ['self' => true]), $put));
+
+            return true;
+        }
+        // `Tap target creature. Remove all counters from it.`
+        if ((isset($effects[$last]['target']) && ! self::isAboutPlayer($effects[$last]['target']) || ($effects[$last]['sameTarget'] ?? false)) && preg_match('/^Remove all (?:([+-]\d\/[+-]\d|[a-z]+) )?counters from (?:it|that \w+)$/i', $sentence, $m)) {
+            $effects[] = ['type' => 'remove_counters', 'amount' => 'all', 'kind' => ($m[1] ?? '') === '' ? 'any' : $m[1], 'sameTarget' => true];
 
             return true;
         }

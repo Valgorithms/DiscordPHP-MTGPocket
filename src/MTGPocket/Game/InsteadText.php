@@ -219,6 +219,10 @@ trait InsteadText
         if (preg_match('/^put (?<n>.+? counters?) on (?:it|them|CARDNAME|that \w+|those \w+)$/', $does, $m) && preg_match('/^(.*\b[Pp]ut )(?:an?|\w+) \S+ counters? on (.+)$/', $prior, $was)) {
             $said[] = "{$was[1]}{$m['n']} on {$was[2]}";
         }
+        // `Return target creature card from your graveyard to your hand. If …, return that card to the battlefield instead.`
+        if (preg_match('/^(?:you may )?(?:return|put) (?:that (?:[a-z]+ )*card|it) (?:to|onto) (?<where>the battlefield.*)$/', $does, $m) && preg_match('/^(.*\b[Rr]eturn (?:up to one )?target .+ from your graveyard )to your hand$/', $prior, $was)) {
+            $said[] = "{$was[1]}to {$m['where']}";
+        }
         // `Destroy target creature if …`, `destroy that creature if … instead`
         if (preg_match('/^(?<does>\w+) that \w+(?<if> if .+)?$/', $does, $m) && preg_match('/^\w+ (target .+?) if .+$/', $prior, $was)) {
             $said[] = "{$m['does']} {$was[1]}".($m['if'] ?? '');

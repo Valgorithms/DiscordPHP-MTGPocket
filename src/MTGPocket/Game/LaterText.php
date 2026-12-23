@@ -32,6 +32,7 @@ trait LaterText
         'at the beginning of your next end step' => 'your end step',
         'at the beginning of the next upkeep' => 'upkeep',
         "at the beginning of the next turn's upkeep" => 'upkeep',
+        'at the beginning of the end step on your next turn' => "next turn's end step",
         'at the beginning of your next upkeep' => 'your upkeep',
         'at the beginning of the next combat' => 'combat',
         'at the beginning of the next combat this turn' => 'combat',

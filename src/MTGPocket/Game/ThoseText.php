@@ -132,7 +132,7 @@ trait ThoseText
 
             return $aim === null || $does === null ? null : [...array_map(fn (array $effect) => ['type' => 'chosen'] + $effect, $aim), ['type' => 'each_done', 'did' => 'those', 'byLot' => true, 'effects' => $does]];
         }
-        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose an? (?<what>(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
+        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose an? (?<what>(?!card\b)[^.,]+? among [^.,]+|(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
             return null;
         }
         $kind = self::whatFits($m['what']);
