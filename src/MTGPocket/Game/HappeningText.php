@@ -149,6 +149,9 @@ trait HappeningText
         ['complete a dungeon', 'did:completed'],
         ['(?:are|is) tempted by the Ring', 'did:tempted'],
         ['(?<how>fully) unlock an? (?<kind>.+)', 'one:unlocked'],
+        // Whose it is now; see Control::controlledBy().
+        ['gain control of CARDNAME from another player', 'one:handed', ['is' => 'self']],
+        ['gain control of an? (?<kind>.+?) from (?:you|another player|an opponent)', 'one:handed'],
         ['shuffle (?:your|their) library', 'did:shuffled'],
         ['search (?:your|their) library', 'did:searched'],
         ['play a land(?: from (?<from>exile|your graveyard|a graveyard|your library|your hand))?', 'one:played'],

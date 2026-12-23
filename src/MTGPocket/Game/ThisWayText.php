@@ -57,6 +57,9 @@ trait ThisWayText
         if (! str_ends_with($text, ' this way')) {
             return null;
         }
+        // `each one they gained control of this way`
+        $text = (string) preg_replace('/^(?:(permanents?|creatures?|artifacts?|lands?)|ones?) (?:you|they|that player) gained control of(?= this way$)/', '$1 taken', $text);
+        $text = (string) preg_replace('/^ taken /', 'permanents taken ', $text);
         if (preg_match('/^(?:(\S+) )?counters? removed(?: from [^,]+)? this way$/', $text, $m)) {
             return 'way uncounted'.(($m[1] ?? '') === '' ? '' : ":{$m[1]}").' any';
         }
@@ -114,7 +117,9 @@ trait ThisWayText
                 '/ from among the cards milled this way\b|(?<=\bcard) milled this way(?= into your hand$)|(?<=\bcards) milled this way(?= into your hand$)/',
                 // `A creature dealt damage this way can't block this turn.`
                 "/^A (creature|permanent) dealt damage this way (?=can't )/",
-            ], [' from among them', 'If a $1 is dealt damage this way, that creature '], $sentence);
+                // `If you lost life this way, draw that many cards.`
+                '/^(If you lost life this way, draw) that many cards$/',
+            ], [' from among them', 'If a $1 is dealt damage this way, that creature ', '$1 cards equal to the amount of life you lost this way'], $sentence);
             // `Draw a card if you control a creature with a counter on it. If you don't draw a card this way, …`
             if (preg_match('/^(?:.*, )?draw a card if /i', $before)) {
                 $sentence = (string) preg_replace("/^If you don't draw a card this way, /", 'Otherwise, ', $sentence);

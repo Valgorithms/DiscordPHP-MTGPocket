@@ -1345,6 +1345,7 @@ final class TextParser
         $text = preg_replace('/\s*\([^)]*\)/', '', $text);
         // `Radiance — Choose a color. Target creature …`: a choice that begins the whole of it.
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
+        $text = self::handedOver($text);
         $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;
         $text = str_replace(' you do not control', " you don't control", $text);
@@ -2551,6 +2552,12 @@ final class TextParser
         }
         if (preg_match('/^(that|prior) one is (\{.+\})$/', $text, $m)) {
             return "{$m[1]} {$m[2]}";
+        }
+        // `If that creature's power is 2 or less or if you control another Lizard, …`
+        if (preg_match('/^((?:(?! or if ).)+) or if ((?:(?! or if ).)+)$/', $text, $m)) {
+            [$one, $other] = [self::staticCondition($m[1]), self::staticCondition($m[2])];
+
+            return $one === null || $other === null || str_contains("{$one} {$other}", ' AND ') ? null : "{$one} OR {$other}";
         }
 
         return match (true) {
@@ -4057,8 +4064,8 @@ final class TextParser
             $then = self::attaches(ucfirst($m[1])) ?? self::plainSentence(ucfirst($m[1])) ?? self::plainSentence('You '.$m[1]);
         }
         // `You may attach target Equipment you control to target creature you control.`, `You may exchange control of …`: both are chosen first.
-        if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && in_array($then[1]['type'], ['attach', 'exchange', 'swap_life'], true)) {
-            return [$then[0], ['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'with' => 'previous', 'then' => [$then[1]], 'target' => $then[1]['target']]];
+        if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && in_array($then[1]['type'], ['attach', 'exchange', 'swap_life', 'control'], true)) {
+            return self::optionalPair('You may '.$m[1], $then);
         }
         $aimed = array_column($then ?? [], 'target');
         if ($then === null || count($aimed) > 1 || in_array('optional_cost', array_column($then, 'type'), true)) {
@@ -4068,12 +4075,26 @@ final class TextParser
         return [['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'then' => $then] + ($aimed === [] ? [] : ['target' => $aimed[0]])];
     }
 
+    /** What a player may do to a second target with the first, both chosen before they are asked. */
+    private static function optionalPair(string $text, array $then): array
+    {
+        return [$then[0], ['type' => 'optional_cost', 'text' => $text, 'mana' => '', 'items' => [], 'with' => 'previous', 'then' => array_slice($then, 1), 'target' => $then[1]['target']]];
+    }
+
     /** `You may exile target creature. If you do, you gain 2 life.`: one thing to do or not to do. */
     private static function optionalTarget(string $text): ?array
     {
-        if (! preg_match('/^you may ((?!have )[^.]*\btarget\b[^.]*)\. If you do, (.+)$/is', $text, $m)
+        // `You may have target opponent gain control of target permanent you control. If you do, …`
+        $said = (string) preg_replace('/^you may have (target (?:opponent|player)) gain (?=control of target )/i', 'You may $1 gains ', $text);
+        if (! preg_match('/^you may ((?!have )[^.]*\btarget\b[^.]*)\. If you do, (.+)$/is', $said, $m)
             || ($then = self::effects(ucfirst($m[1]).'. '.ucfirst($m[2]))) === null
-            || count($aimed = array_column($then, 'target')) !== 1) {
+            || ($aimed = array_column($then, 'target')) === []) {
+            return null;
+        }
+        if (count($aimed) === 2 && $then[0]['type'] === 'chosen' && isset($then[1]['target']) && in_array($then[1]['type'], ['exchange', 'control'], true)) {
+            return self::optionalPair(ucfirst(rtrim($text, '.')), $then);
+        }
+        if (count($aimed) !== 1) {
             return null;
         }
 
@@ -4590,7 +4611,7 @@ final class TextParser
         // A manland: `… becomes a 3/3 … creature until end of turn. It's still a land.`
         // `Create a 0/0 green Fractal creature token. Put X +1/+1 counters on it, where X is …`: before it can die.
         if ($effects[$last]['type'] === 'token' && ! isset($effects[$last]['counters']) && ! isset($effects[$last]['xIs']) && ($effects[$last]['amount'] ?? 1) === 1
-            && preg_match('/^Put (\w+) \+1\/\+1 counters? on (?:it|that token)(?:, where X is (.+))?$/', $sentence, $m) && ($n = self::amount($m[1])) !== null) {
+            && preg_match('/^Put (\w+) \+1\/\+1 counters? on (?:it|that token)(?:, where X is (.+))?$/', (string) preg_replace('/^Put a (\+1\/\+1) counter on (it|that token) for each /', 'Put X $1 counters on $2, where X is the number of ', $sentence), $m) && ($n = self::amount($m[1])) !== null) {
             if (isset($m[2])) {
                 if ($n !== 'X' || ($count = self::quantity($m[2])) === null || str_contains($count, 'its:')) {
                     return false;
@@ -5638,6 +5659,9 @@ final class TextParser
         }
         if (preg_match('/^you get ((?:\{E\})+)$/i', $s, $m)) {
             return ['type' => 'energy', 'amount' => substr_count($m[1], '{E}')];
+        }
+        if (preg_match('/^you get (\w+) \{E\}$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
+            return ['type' => 'energy', 'amount' => $n];
         }
         // `Investigate twice.`: a Clue each time.
         if (preg_match('/^investigate(?: (twice|three times|(\w+) times))?$/i', $s, $m) && is_int($n = match ($m[1] ?? '') {

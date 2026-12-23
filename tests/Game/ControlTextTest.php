@@ -298,11 +298,11 @@ final class ControlTextTest extends GameTestCase
     {
         return array_map(fn (string $text) => [$text], [
             'Gain control of target creature until your next turn.',
-            'Gain control of target creature for as long as that creature is enchanted.',
-            'Gain control of target spell.',
+            'Gain control of target creature for as long as it is raining.',
+            'Gain control of target opponent during that player\'s next turn.',
             'Exchange control of target artifact or creature and another target permanent that shares one of those types with it.',
             'Target opponent gains control of it.',
-            'Target opponent gains control of target permanent you control until end of turn.',
+            'The player with the most cards in exile gains control of CARDNAME.',
         ]);
     }
 }

@@ -64,7 +64,7 @@ trait InsteadText
         }
         foreach ($effects as $index => &$effect) {
             if ($index >= $from) {
-                $effect['ifCondition'] = (isset($effect['ifCondition']) ? "{$effect['ifCondition']} AND " : '').'ELSE '.(isset($effect['target']) ? str_replace('prior {', 'aimed {', $if) : $if);
+                $effect['ifCondition'] = (isset($effect['ifCondition']) ? "{$effect['ifCondition']} AND " : '').'ELSE '.(isset($effect['target']) ? str_replace(['prior {', 'prior,'], ['aimed {', 'aimed,'], $if) : $if);
             }
         }
 
@@ -93,7 +93,7 @@ trait InsteadText
                 unset($effect['sameTarget']);
                 $effect['target'] = $aims[0];
                 if (isset($effect['ifCondition'])) {
-                    $effect['ifCondition'] = str_replace('prior {', 'aimed {', $effect['ifCondition']);
+                    $effect['ifCondition'] = str_replace(['prior {', 'prior,'], ['aimed {', 'aimed,'], $effect['ifCondition']);
                 }
                 break;
             }
@@ -153,7 +153,7 @@ trait InsteadText
                     unset($effect['target']);
                     $effect['sameTarget'] = true;
                     if (isset($effect['ifCondition'])) {
-                        $effect['ifCondition'] = str_replace('aimed {', 'prior {', $effect['ifCondition']);
+                        $effect['ifCondition'] = str_replace(['aimed {', 'aimed,'], ['prior {', 'prior,'], $effect['ifCondition']);
                     }
                     break;
                 }

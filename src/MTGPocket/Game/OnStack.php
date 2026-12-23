@@ -202,6 +202,21 @@ trait OnStack
         return $object;
     }
 
+    /** Another player gains control of a spell: what it does is theirs, and a permanent it becomes too (rule 608.3). */
+    private function handSpellTo(int $id, int $seat): void
+    {
+        foreach ($this->stack as $at => $item) {
+            if ($item['id'] !== $id || self::isAbility($item) || $item['controller'] === $seat) {
+                continue;
+            }
+            $this->stack[$at]['controller'] = $seat;
+            $object = $this->objects[$item['object']];
+            $object->controller = $seat;
+            $this->happens('taken', $seat, $object);
+            $this->log("{$this->players[$seat]->name} gains control of {$object->name()}.");
+        }
+    }
+
     /** @return string[] What a spell or ability targets. */
     private function targetsOf(array $item): array
     {

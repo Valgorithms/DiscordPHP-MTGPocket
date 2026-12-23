@@ -63,7 +63,20 @@ trait Combat
     private function foes(int $id, string $how, string $when): array
     {
         if ($how === 'attached') {
-            return array_values(array_filter($this->battlefield, fn (int $one) => $this->objects[$one]->attachedTo === $id));
+            if (($this->objects[$id] ?? null)?->zone === GameObject::BATTLEFIELD) {
+                return array_values(array_filter($this->battlefield, fn (int $one) => $this->objects[$one]->attachedTo === $id));
+            }
+            // As it last was, if it left this turn.
+            $worn = [];
+            $left = false;
+            foreach ($this->happened as [$what, , $one]) {
+                if ($what === "worn by {$id}") {
+                    [$worn, $left] = [[...$left ? [] : $worn, $one], false];
+                }
+                $left = $left || $what === 'left' && $one === $id;
+            }
+
+            return $worn;
         }
         $foes = [];
         // Once it has left, what blocked it still does.

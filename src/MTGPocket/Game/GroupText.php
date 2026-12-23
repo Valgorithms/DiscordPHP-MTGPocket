@@ -121,6 +121,7 @@ trait GroupText
         if ($each) {
             $line = (string) preg_replace_callback('/\b(for each opponent, )(\w)/i', fn (array $m) => $m[1][0] === 'F' ? ucfirst($m[2]) : $m[2], $line, 1);
             // One opponent, so one target.
+            $line = preg_match('/\bup to one target\b/', $line) ? (string) preg_replace('/\bthey become ([A-Z][a-z]+)s in addition to their other types and gain /', 'it becomes a $1 in addition to its other types and gains ', $line) : $line;
             $line = preg_match('/\bup to one target\b/', $line) ? str_replace(['each of those creatures', 'those creatures', 'Those creatures', 'They gain ', 'they gain '], ['that creature', 'that creature', 'That creature', 'It gains ', 'it gains '], $line) : $line;
         }
         if (! $each && ! preg_match(self::OF_ONE, $line)) {

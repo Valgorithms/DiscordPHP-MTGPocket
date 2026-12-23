@@ -217,10 +217,22 @@ trait PermanentEffects
         $to = match ($fx->effect['to'] ?? null) {
             null, 'owner' => $fx->controller,
             'opponent' => array_values($fx->opponents)[0] ?? $fx->controller,
+            // `The player who controls the most creatures gains control of …`: nobody, when as many.
+            'most' => match ($this->quantity($fx->effect['most'][0], $fx->source, $fx->controller) <=> $this->quantity($fx->effect['most'][1], $fx->source, $fx->controller)) {
+                1 => $fx->controller,
+                0 => null,
+                default => array_values($fx->opponents)[0] ?? null,
+            },
             // `Target opponent gains control of …`: that player, when they are still a legal target.
             default => str_starts_with($player = (string) ($fx->effect['to'] === 'target' ? $fx->target : ($fx->effect['with'] ?? null)), 'p:') ? (int) substr($player, 2) : null,
         };
         if ($to === null) {
+            return;
+        }
+        // `Gain control of target noncreature spell.`
+        if (str_starts_with((string) $fx->target, 's:')) {
+            $this->handSpellTo((int) substr((string) $fx->target, 2), $to);
+
             return;
         }
         $gained = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : array_filter([$fx->affected]);
@@ -236,6 +248,17 @@ trait PermanentEffects
     /** `exchange`: both change hands, or neither does (rule 701.12b). */
     private function effectExchange(EffectContext $fx): void
     {
+        // `You and target opponent each gain control of all creatures the other controls until end of turn.`
+        if (isset($fx->effect['every'])) {
+            $this->doneToGroup($fx->effect);
+            $all = array_filter($this->selected(Selector::group($fx->effect['every']), $fx->controller, $fx->source), fn (GameObject $o) => in_array("p:{$o->controller}", ["p:{$fx->controller}", $fx->target], true));
+            foreach (array_map(fn (GameObject $o) => [$o, $o->controller === $fx->controller ? (int) substr((string) $fx->target, 2) : $fx->controller], $all) as [$object, $seat]) {
+                $this->group[] = $object->id;
+                $this->giveControl($object, $seat, $fx->effect['until'] ?? 'always', $fx->source, $fx->sourceIncarnation);
+            }
+
+            return;
+        }
         $other = $fx->effect['with'] === 'self' ? $fx->self : $this->targetObject((string) $fx->effect['with']);
         [$one, $two] = [$fx->affected?->controller, $other?->controller];
         if ($one === null || $two === null || $one === $two || $fx->affected->zone !== GameObject::BATTLEFIELD || $other->zone !== GameObject::BATTLEFIELD) {

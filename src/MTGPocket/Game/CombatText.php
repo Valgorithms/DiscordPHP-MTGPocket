@@ -49,7 +49,7 @@ trait CombatText
             (bool) preg_match("/^(?: that(?:'s| is|'re| are))? (?<how>blocking or blocked by|blocking|blocked by) {$who}(?![\w'-])/", $text, $m) => [$m['how'], $m],
             (bool) preg_match("/^ that (?<how>blocked or (?:was|were) blocked by|blocked|(?:was|were) blocked by) {$who} {$when}/", $text, $m) => [$m['how'], $m],
             // `Equipment attached to CARDNAME`
-            (bool) preg_match("/^(?: that(?:'s| is|'re| are))? (?<how>attached) to (?:that (?:land|permanent|artifact)|{$who})(?![\\w'-])/", $text, $m) => [$m['how'], $m],
+            (bool) preg_match("/^(?: that(?:'s| is|'re| are| was| were))? (?<how>attached) to (?:that (?:land|permanent|artifact)|{$who})(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             // `each creature it blocked this combat`
             (bool) preg_match("/^ {$who} blocked {$when}/", $text, $m) => ['blocked by', $m],
             default => ['', []],

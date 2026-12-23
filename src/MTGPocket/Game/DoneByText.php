@@ -36,7 +36,7 @@ trait DoneByText
     ];
 
     /** Whom a line can name for it; see waysOfDoing(). */
-    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller';
+    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller|that (?:creature|spell or ability|spell|permanent)\'s controller|the attacking player';
 
     /** What you can do to something of your own. */
     private const string OWN_DEEDS = 'sacrifice|exile|return|put|tap|untap|choose|discard|reveal';

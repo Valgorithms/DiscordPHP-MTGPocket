@@ -102,7 +102,15 @@ trait LaterText
             return [$later, count($sentences)];
         }
 
-        return ($later = self::laterSentence($sentence)) === null ? null : [$later, $at + 1];
+        // `At the beginning of the next combat, gain control of that creature until end of turn. Untap it. It gains haste until end of turn.`: all of it then.
+        $next = $at + 1;
+        if (preg_match('/, gain control of /', $sentence)) {
+            for (; isset($sentences[$next]) && preg_match('/^(?:Untap (?:it|that creature)|(?:It|That creature) (?:gains|gets) .+)$/', rtrim($sentences[$next], '.')); $next++) {
+                $sentence .= '. '.rtrim($sentences[$next], '.');
+            }
+        }
+
+        return ($later = self::laterSentence($sentence)) === null ? null : [$later, $next];
     }
 
     /**

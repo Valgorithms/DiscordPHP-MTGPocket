@@ -906,7 +906,7 @@ final class GameObject
         }
         foreach (is_array($controls) ? $controls : [null] as $effect) {
             if (! is_array($effect) || ! is_int($effect['seat'] ?? null) || ! is_int($effect['by'] ?? null) || ! is_int($effect['incarnation'] ?? null)
-                || ! in_array($effect['until'] ?? null, ['turn', 'next turn', 'always', 'aura', 'controls', 'stays', 'tapped'], true)
+                || ! in_array($effect['until'] ?? null, ['turn', 'next turn', 'always', 'aura', 'controls', 'controls tapped', 'stays', 'tapped'], true) && ! preg_match('/^while \{[^{}]+\}$/', (string) ($effect['until'] ?? ''))
                 || ($effect['until'] === 'next turn') !== is_int($effect['since'] ?? null)) {
                 throw new GameException('Invalid saved control of a permanent.');
             }

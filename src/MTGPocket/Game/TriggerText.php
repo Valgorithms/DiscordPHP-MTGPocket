@@ -1220,6 +1220,10 @@ trait TriggerText
             // `… attach CARDNAME to that creature`, `… attach it to CARDNAME`
             $text = (string) preg_replace(['/\b(attach [^.]+? to )(?:it|that \w+)(?=[.,]|$)/', '/\b((?:un)?attach )(?:it|that \w+)(?= to |[.,]|$)/'], '$1THATONE', $text, 1);
         }
+        // `… gain control of that creature for as long as you control CARDNAME`; see ControlText.
+        if ($entering && str_contains($text, 'CARDNAME')) {
+            $text = (string) preg_replace('/\b(gains? control of )(?:it|that \w+)(?= for as long as | until |[.,]|$)/', '$1THATONE', $text);
+        }
         // `Whenever another creature you control enters, that creature fights …`; see FightText.
         if ($entering) {
             $text = (string) preg_replace('/\b(remove )(?:that creature|it)(?= from combat\b)/', '$1THATONE', $text);
