@@ -42,7 +42,8 @@ trait FightText
     {
         // `Remove target attacking creature from combat and untap it`, `remove it from combat`
         if (preg_match('/^remove (?<who>\S[^,.]*?) from combat$/i', $sentence, $m)) {
-            $found = self::sentenceEffects("Tap {$m['who']}");
+            // The creature an event is about; see TriggerText.
+            $found = $m['who'] === 'THATONE' ? [['type' => 'tap', 'entering' => true]] : self::sentenceEffects("Tap {$m['who']}");
 
             return $found === null || count($found) !== 1 || $found[0]['type'] !== 'tap' ? null : [['type' => 'leave_combat'] + $found[0]];
         }

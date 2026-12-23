@@ -145,6 +145,7 @@ trait TriggerText
         '/^Whenever CARDNAME and at least two other creatures attack, /' => 'Whenever CARDNAME attacks, if you attacked with three or more creatures this combat, ',
         // Two players: whose source it is can only be the opponent.
         '/^(Whenever a source an opponent controls deals (?:combat )?damage to you, )that player (?=\w+s\b)/' => '$1each opponent ',
+        '/^(Whenever a source an opponent controls deals (?:combat )?damage to you(?: or a permanent you control)?, (?:you may have )?CARDNAME deals? \w+ damage to )that (?:player|source\'s controller)\./' => '$1each opponent.',
         "/^At the beginning of each player's end step, (?!.*\\bthat player\\b)/" => 'At the beginning of each end step, ',
         '/^(Whenever one or more \\+1\\/\\+1 counters are put on CARDNAME, )it /' => '$1CARDNAME ',
         '/^(Whenever [^,]+ attack) a player, /' => '$1, ',
@@ -1295,6 +1296,13 @@ trait TriggerText
         if ($effects === null && preg_match('/^(?:[^—]+ — )?When(?:ever)? (?:CARDNAME|you cycle CARDNAME)\b/u', $line)) {
             // `When CARDNAME enters, you may have it deal 2 damage to target creature.`
             $effects = self::effects((string) preg_replace(['/^you may have it /', '/^([^.]+ on )it(?=\. When you do, )/'], ['you may have CARDNAME ', '$1CARDNAME'], $text));
+        }
+        // `… exile it. Destroy target creature.`: what comes before any target is about the event, what follows is read on its own.
+        if (($effects === null || self::aimless($effects, true)) && preg_match('/^((?:[^."]+\. )*[^."]*\b(?:it|that creature)\. )([^."]*\btarget\b.+)$/s', $text, $m) && ! str_contains($m[1], 'target')
+            && ($entering ? ! str_contains($m[1], 'CARDNAME') : preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line) && ! str_contains($m[1], 'that creature'))) {
+            $first = self::effects(rtrim((string) preg_replace('/\b(?:it|that creature)\b/', 'CARDNAME', $m[1])));
+            $then = self::effects($m[2]);
+            $effects = $first === null || $then === null ? null : [...$entering ? self::aboutThatOne($first) : $first, ...$then];
         }
         // `… return it to your hand unless target opponent pays 3 life.`: about what the event is about, too.
         $effects ??= self::unlessInEvent(explode(', ', $line)[0], $text, function (string $does) use ($line, $event, $extra, $result): ?array {

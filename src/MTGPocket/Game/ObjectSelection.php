@@ -96,6 +96,7 @@ trait ObjectSelection
                 'counter' => Selector::hasCounters($object->counters, $value),
                 'enchanted' => array_filter($this->permanents(), fn (GameObject $o) => $o->attachedTo === $object->id && $o->definition()->isAura()) !== [],
                 'equipped' => array_filter($this->attachments($object), fn (GameObject $o) => in_array('Equipment', $o->definition()->subtypes, true)) !== [],
+                'wears' => $this->wears($object, (string) $value, $source),
                 // Modified (rule 700.9): counters, or Equipment or an Aura its controller controls.
                 'modified' => array_filter($object->counters) !== []
                     || array_filter($this->permanents($object->controller), fn (GameObject $o) => $o->attachedTo === $object->id) !== [],
@@ -146,6 +147,12 @@ trait ObjectSelection
 
         return $described !== null ? $this->selects($object, $described, $source->controller, $source)
             : in_array($type, $object->definition()->subtypes, true) || $object->definition()->is($type);
+    }
+
+    /** Whether something such is attached to it: `Aura`, `Legendary+Equipment`, or `other+Aura` than the one that asks. */
+    private function wears(GameObject $object, string $what, ?GameObject $source): bool
+    {
+        return array_filter($this->attachments($object), fn (GameObject $o) => array_diff(explode('+', $what), $o->definition()->subtypes, $o->definition()->supertypes, $o->id === $source?->id ? [] : ['other']) === []) !== [];
     }
 
     /**
@@ -225,7 +232,7 @@ trait ObjectSelection
                 'tapped', 'attacking', 'blocking', 'unblocked', 'blocked', 'enchanted', 'equipped', 'modified', 'renowned', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
                 'attacks' => $source !== null && $onField && $this->selects($object, $term, $source->controller, $source),
-                'wears' => $this->isCreature($object) && array_filter($this->attachments($object), fn (GameObject $o) => in_array($value, $o->definition()->subtypes, true)) !== [],
+                'wears' => $this->isCreature($object) && $this->wears($object, (string) $value, $source),
                 default => match (Selector::number($term)[0] ?? null) {
                     // X counts on the stack (rule 202.3e).
                     'mv' => Selector::compare($term, $characteristics?->manaValue ?? $card->cost->manaValue($this->xOnStack($object))),

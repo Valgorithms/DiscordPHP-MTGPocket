@@ -289,7 +289,7 @@ trait HappeningText
         }
         // `Whenever a creature dies, its controller loses 1 life.`
         if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about']) && ! str_contains($does, 'that player')) {
-            $about = (string) preg_replace("/\\b(?:its|(?:that|the) (?:creature|permanent|artifact|land|enchantment|spell)'s) controller(?= (?:loses|discards|mills|sacrifices|draws|gains|may)|[.,])/", 'that player', $does);
+            $about = (string) preg_replace("/\\b(?:its|(?:that|the) (?:creature|permanent|artifact|land|enchantment|spell|source)'s) controller(?= (?:exiles|gets|loses|discards|mills|sacrifices|draws|gains|may)|[.,])/", 'that player', $does);
             [$does, $told] = $about === $does ? [$does, $told] : [$about, $extra['by'] ?? 'any'];
             $whose = true;
             // `When enchanted creature dies, exile the top card of its owner's library.`

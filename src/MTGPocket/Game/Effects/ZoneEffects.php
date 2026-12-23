@@ -299,7 +299,10 @@ trait ZoneEffects
             $this->log("{$this->players[$fx->controller]->name} puts {$card->name()} onto the battlefield from their {$from}.");
             $this->followed[$before] = "o:{$id}:{$card->incarnation}";
         }
-        $this->nextSteps = $this->stepsFor($effect[$effect['taken'] === [] ? 'else' : 'then'] ?? [], null);
+        $then = $effect[$effect['taken'] === [] ? 'else' : 'then'] ?? [];
+        // `If it's an Equipment, attach it to CARDNAME.`: about the one card that was put there.
+        $it = ($effect['about'] ?? false) ? end($this->followed) ?: null : null;
+        $this->nextSteps = $this->stepsFor($it === null ? $then : $this->telling($then, 'prior', $this->objectOf($it)), $it);
     }
 
     /** `chosen` */

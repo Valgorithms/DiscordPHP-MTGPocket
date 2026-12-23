@@ -97,7 +97,7 @@ trait Attaching
         $card = $gear->definition();
 
         return $gear->zone === GameObject::BATTLEFIELD && $host->zone === GameObject::BATTLEFIELD && $gear->id !== $host->id && match (true) {
-            $card->isAura() => $gear->enchantedPlayer === null && $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $gear->controller),
+            $card->isAura() => $gear->enchantedPlayer === null && $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $gear->controller, $gear),
             $card->isEquipment() => $this->isCreature($host),
             default => false,
         } && ! $this->shedBy($host, $gear);

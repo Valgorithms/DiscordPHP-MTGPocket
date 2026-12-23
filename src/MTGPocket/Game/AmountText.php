@@ -313,6 +313,16 @@ trait AmountText
      */
     private static function bonusOfItsOwn(string $line): ?array
     {
+        // `Enchanted creature gets +1/+1 for each other creature that shares a creature type with it.`, `… for each card in its controller's hand.`
+        if (preg_match('/^(?:Enchanted|Equipped) creature gets ([+-]\d+)\/([+-]\d+) for each ((?!other (?!creature))[^.]+)\.$/', $line, $m)) {
+            $theirs = (string) preg_replace(['/\bits controller controls\b/', '/\bin its controller\'s (?=hand|graveyard)/'], ['you control', 'in your '], $m[3]);
+            // Any other count is the same for whatever wears it.
+            $count = str_contains($line, 'CARDNAME') || $theirs === $m[3] && ! str_ends_with($theirs, ' with it') ? null : self::countOf((string) preg_replace('/ with it$/', ' with CARDNAME', $theirs))
+                ?? self::quantity('the number of '.preg_replace('/\bcard(?= in )/', 'cards', $theirs));
+
+            return $count === null || preg_match(self::LIVE, $count) ? null : ['power' => (int) $m[1], 'toughness' => (int) $m[2], 'keywords' => [], 'other' => false, 'attached' => true, 'each' => $count]
+                + ($theirs === $m[3] ? [] : ['theirs' => true]);
+        }
         if (! preg_match('/^(?:Chroma — )?(?<who>Each .+?) gets (?<much>[+-]\d+\/[+-]\d+) for each (?<each>[^.]+?)(?:, to a maximum of (?<most>\d+))?\.$/', $line, $m)) {
             return null;
         }

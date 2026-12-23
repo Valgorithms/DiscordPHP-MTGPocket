@@ -1444,8 +1444,8 @@ final class TextParser
 
             return implode("\n", [$m['first'], ...$lines]);
         }, $text);
-        // `As long as equipped creature is a Human, it gets an additional +1/+0.`
-        $text = (string) preg_replace('/^(As long as (equipped|enchanted) creature [^,\n"]+, )it (?=gets |has )/m', '$1$2 creature ', $text);
+        // `As long as equipped creature is a Human, it gets an additional +1/+0.`, `As long as another Aura is attached to enchanted creature, it has …`
+        $text = (string) preg_replace('/^(As long as (?!CARDNAME )(?:[^,\n"]+ )?(equipped|enchanted) (?:creature|permanent)(?:\'s [^,\n"]+| [^,\n"]+)?, )it (?=gets |has |assigns |can\'t |doesn\'t )(?!.+\. Otherwise, )/m', '$1$2 creature ', $text);
         // `CARDNAME and enchanted creature each get +X/+X, where X is …`
         $text = (string) preg_replace_callback('/^CARDNAME and ((?:enchanted|equipped) creature) each get ((?!.* and )[^.\n"]+\.)$/m', fn (array $m) => "CARDNAME gets {$m[2]}\n".ucfirst($m[1])." gets {$m[2]}", $text);
         // `Whenever CARDNAME transforms into CARDNAME, it deals 2 damage to target opponent and 2 damage to target creature that player controls.`
@@ -3070,6 +3070,8 @@ final class TextParser
             'can block only creatures with flying' => ['can block only creatures with flying'],
             // Read by Game::crew().
             'crews Vehicles as though its power were 2 greater' => ['crews with 2 more power'],
+            'saddles Mounts and crews Vehicles using its toughness rather than its power' => ['crews with its toughness', 'saddles with its toughness'],
+            'crews Vehicles using its toughness rather than its power' => ['crews with its toughness'],
             'saddles Mounts and crews Vehicles as though its power were 2 greater' => ['crews with 2 more power', 'saddles with 2 more power'],
             "can't attack" => ["can't attack"],
             "can't block" => ["can't block"],
@@ -3154,6 +3156,12 @@ final class TextParser
         $who = '';
         if (preg_match('/^(.+) (you control|an opponent controls|you don\'t control)$/', $text, $m)) {
             [$text, $who] = [$m[1], $m[2] === 'you control' ? '@you' : '@opp'];
+        }
+        // `Enchant creature with another Aura attached to it`: as any other description.
+        if (str_ends_with($text, ' attached to it')) {
+            $read = ObjectText::read($text);
+
+            return $read === null || $read['rest'] !== '' || $who !== '' ? null : $read['selector'];
         }
         $parts = preg_split('/,? or (?!less|greater)|, /', $text);
         $noun = null;
@@ -4541,8 +4549,8 @@ final class TextParser
             return $m[1] === 'graveyards' ? $found : self::withRule($found, 0, 'graveyard');
         }
         // `Return two target creature cards …`, `Exile one or two target cards …`: so many different targets.
-        if (preg_match('/^((?:return|exile|put|destroy|tap|untap) )(one or )?(two|three|four|five|six|seven|eight) (target .+)$/i', $sentence, $m)
-            && ($found = self::sentenceEffects($m[1].str_replace(["to their owners' hands", "of their owners' libraries", "of their owner's library"], ["to its owner's hand", "of its owner's library", "of its owner's library"], (string) preg_replace('/^((?:[\w\/-]+ )*?)(\w+)s\b/', '$1$2', $m[4])))) !== null
+        if (preg_match('/^((?:return|exile|put|destroy|tap|untap) )(one or )?(two|three|four|five|six|seven|eight) (?:(other) )?(target .+)$/i', $sentence, $m)
+            && ($found = self::sentenceEffects($m[1].($m[4] === '' ? '' : 'another ').str_replace(["to their owners' hands", "of their owners' libraries", "of their owner's library"], ["to its owner's hand", "of its owner's library", "of its owner's library"], (string) preg_replace('/^((?:[\w\/-]+ )*?)(\w+)s\b/', '$1$2', $m[5])))) !== null
             && count($found) === 1 && isset($found[0]['target']) && ! str_starts_with($found[0]['target'], '?')) {
             $found = self::repeatedTargets($found[0], (int) self::amount($m[3]));
 
@@ -4906,6 +4914,17 @@ final class TextParser
         if (in_array($effects[$last]['type'], ['from_hand', 'from_exile'], true) || $effects[$last]['type'] === 'find' && ! isset($effects[$last]['who'])) {
             if (preg_match('/^(?:It|That (?:creature|permanent|artifact)) gains haste(?: until end of turn)?$/', $sentence) && ($effects[$last]['to'] ?? 'battlefield') === 'battlefield') {
                 $effects[$last]['haste'] = true;
+
+                return true;
+            }
+            // `If it's a Wolf or Werewolf, …`, `If you put a Cave onto the battlefield this way, …`: about the one that was put there.
+            if ($effects[$last]['type'] === 'from_hand' && array_intersect_key($effects[$last], ['count' => 0, 'then' => 0]) === []
+                && preg_match('/^If (?:it\'s|that card is|you put) (an? [^,]+?)(?: onto the battlefield this way)?, (.+)$/', $sentence, $m)) {
+                $then = array_slice(self::effects("Untap target permanent. If it's {$m[1]}, {$m[2]}.") ?? [], 1);
+                if ($then === [] || array_column($then, 'target') !== []) {
+                    return false;
+                }
+                $effects[$last] += ['then' => $then, 'about' => true];
 
                 return true;
             }
