@@ -107,7 +107,7 @@ trait Counters
     private function playerCountersBecome(int $n, string $kind, int $by, int $who): int
     {
         // Solemnity: `Players can't get counters.`
-        if ($n > 0 && $this->isRuled('counters none', $who)) {
+        if ($n > 0 && ($this->isRuled('counters none', $who) || $kind === 'poison' && $this->isRuled('counters poison', $who))) {
             return 0;
         }
         foreach ($n > 0 ? $this->rulers() : [] as $permanent) {

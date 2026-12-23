@@ -269,7 +269,7 @@ trait ChoiceText
                 // `Demons`, `Zombies`: also what is no creature.
                 (bool) preg_match('/^[A-Z][a-z]+s$/', $one) && ($type = self::subtypeOf($one)) !== null => self::typeSelector($type),
                 // `non-Human creatures`, `creatures your opponents control`
-                ($read = ObjectText::read($one)) !== null && $read['noun'] === '' && in_array($read['rest'], ['', ' your opponents control'], true) && ! preg_match(self::LIVE, $read['selector'])
+                ($read = ObjectText::read($one)) !== null && $read['noun'] === '' && in_array($read['rest'], ['', ' your opponents control'], true) && ! preg_match(self::LIVE, (string) preg_replace('/\bcounter:/', '', $read['selector']))
                     => $read['selector'].($read['rest'] === '' ? '' : '&opp'),
                 default => null,
             };

@@ -155,10 +155,10 @@ trait ObjectSelection
             : in_array($type, $object->definition()->subtypes, true) || $object->definition()->is($type);
     }
 
-    /** Whether something such is attached to it: `Aura`, `Legendary+Equipment`, `Equipment+` and its name, or `other+Aura` than the one that asks. */
+    /** Whether something such is attached to it: `Aura`, `Legendary+Equipment`, `Equipment+` and its name, or `other+Aura` than the one that asks, or `Aura+yours`. */
     private function wears(GameObject $object, string $what, ?GameObject $source): bool
     {
-        return array_filter($this->attachments($object), fn (GameObject $o) => array_diff(explode('+', $what), $o->definition()->subtypes, $o->definition()->supertypes, [$o->definition()->name], $o->id === $source?->id ? [] : ['other']) === []) !== [];
+        return array_filter($this->attachments($object), fn (GameObject $o) => array_diff(explode('+', $what), $o->definition()->subtypes, $o->definition()->supertypes, [$o->definition()->name], $o->id === $source?->id ? [] : ['other'], $o->controller === $source?->controller ? ['yours'] : []) === []) !== [];
     }
 
     /**

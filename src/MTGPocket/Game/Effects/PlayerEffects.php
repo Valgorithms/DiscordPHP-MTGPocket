@@ -280,6 +280,7 @@ trait PlayerEffects
         $this->log("{$this->players[$fx->controller]->name} gets {$fx->amount} energy.");
         if ($fx->amount > 0) {
             $this->announce('you_get_energy', $this->watchers($fx->controller));
+            $this->tell('did:energized', $fx->controller, null, ['amount' => $fx->amount]);
         }
     }
 

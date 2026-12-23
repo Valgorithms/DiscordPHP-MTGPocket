@@ -458,6 +458,17 @@ trait PlayText
     private static function standingPlay(string $line): ?string
     {
         $text = rtrim((string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $line), '.');
+        // As Foretold and Charred Foyer: `Once each turn, you may pay {0} rather than pay the mana cost for a spell you cast from exile.`, one that may be cast anyway.
+        $free = '/^(Once each turn, you may) pay \{0\} rather than pay the mana cost for (an? (?:\w+ )?spell) you cast/i';
+        if (preg_match($free, $text) === 1) {
+            $text = (string) preg_replace([$free, '/ with mana value X or less, where X is (the number of [^,.]+)$/'], ['$1 cast $2', ' with mana value less than or equal to $1'], $text);
+            if (preg_match('/ cast an? (\w+ )?spell from exile$/', $text, $m)) {
+                $what = isset($m[1]) ? self::standingKinds("cast {$m[1]}spells") : [];
+
+                return $what === null ? null : self::MAY_PLAY.json_encode(['text' => rtrim($line, '.'), 'from' => 'allowed', 'once' => true, 'free' => true, 'cast' => true] + $what, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            }
+            $text .= ' from your hand without paying its mana cost';
+        }
         if (! preg_match('/(?:^|, (?:and )?)you may (?:play|cast) /i', $text)) {
             return null;
         }
@@ -592,7 +603,7 @@ trait PlayText
             }
             $filters[] = trim($k[1].$k[2]) === '' ? 'any' : self::cardsToPlay("{$k[1]}card{$k[2]}");
         }
-        if (in_array(null, $filters, true) || count($filters) > 2 || preg_grep('/#(?!(?:\w+,)?(?:board,you|grave,you|exile,with))/', $filters) !== [] || str_contains($filters[1] ?? '', '#')) {
+        if (in_array(null, $filters, true) || count($filters) > 2 || preg_grep('/#(?!(?:\w+,)?(?:board,you|grave,you|exile,with|counters,self))/', $filters) !== [] || str_contains($filters[1] ?? '', '#')) {
             return null;
         }
 

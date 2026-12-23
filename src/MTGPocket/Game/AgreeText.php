@@ -23,6 +23,7 @@ namespace MTGPocket\Game;
  * - `share kins`, `differ kins`: a creature type in common or none, with the words of {@see AlikeText::SHARED};
  * - `total mv 3`, `total power X`: no more than that together;
  * - `lesser mv`: the second has no more than the first;
+ * - `worn`: all but the first are attached to it;
  * - `theirs`: all but the first are controlled by the first, who is a player, or by its controller.
  *
  * With `agreeing` it is about so many targets in a row, rather than about
@@ -90,6 +91,13 @@ trait AgreeText
     private static function targetOfTheirs(string $sentence, array $before): ?array
     {
         $who = array_column($before, 'target');
+        // `… target creature. Exile up to one target Equipment attached to that creature.`
+        if ($who !== [] && self::isObjectTarget(end($who)) && preg_match('/^(\w+ (?:up to one )?target )(Equipment|Aura) attached to that (?:creature|permanent)$/', $sentence, $m)) {
+            $found = self::sentenceEffects("{$m[1]}permanent");
+            $kind = ['permanent' => "sub:{$m[2]}", '?permanent' => "?sub:{$m[2]}"][$found[0]['target'] ?? ''] ?? null;
+
+            return count($found ?? []) !== 1 || $kind === null ? null : [['target' => $kind] + $found[0] + ['agree' => ['worn'], 'agreeing' => 2, 'behind' => 1]];
+        }
         if ($who === [] || ! preg_match('/^\??(?:player|opponent)(?:_or_(?:planeswalker|battle))?$/', end($who))
             || ! preg_match('/^(?<does>.*\btargets? [^.,"]+?) that player controls\b(?<after>.*)$/', $sentence, $m) || substr_count($sentence, 'target') !== 1 || str_contains($m['after'], 'that player')) {
             return null;

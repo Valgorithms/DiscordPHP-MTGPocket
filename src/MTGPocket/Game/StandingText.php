@@ -24,6 +24,8 @@ namespace MTGPocket\Game;
  * - `hasty {selector}`: `You may activate abilities of creatures you control as though those creatures had haste.`;
  * - `unguarded you {selector}`, `unguarded opp players`: whose hexproof the spells and abilities of a player pass by;
  * - `ward sleeps {selector}`, `withers any`, `infected you`: ward that doesn't trigger, damage dealt as though with wither or infect;
+ * - `equips free you`, `equips at once you`, `way free cycling you`: what is paid with {0}, or done at any time;
+ * - `way less plot 2`, `foretells always you`: `Plotting cards from your hand costs {2} less.`;
  * - `hand size you is 10`, `hand size opp less 2`: `Each opponent's maximum hand size is reduced by two.`
  *
  * @since 0.8.0
@@ -31,7 +33,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |draws one |draws none |counters none |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always ';
 
     /**
      * A line that is such a rule.
@@ -76,8 +78,8 @@ trait StandingText
         if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t draw cards$/i', $line, $m)) {
             return 'draws none '.$whose[strtolower($m['who'])];
         }
-        if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t get counters$/i', $line, $m)) {
-            return 'counters none '.$whose[strtolower($m['who'])];
+        if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t get (?<poison>poison )?counters$/i', $line, $m)) {
+            return (isset($m['poison']) ? 'counters poison ' : 'counters none ').$whose[strtolower($m['who'])];
         }
         // `No more than two creatures can attack you each combat.`
         if (preg_match('/^No more than (?<n>\w+) creatures? can (?<what>attack|block)(?<you> you)? each combat$/', $line, $m) && is_int($n = self::amount($m['n'])) && ($m['what'] === 'attack' || ! isset($m['you']))) {
@@ -111,6 +113,18 @@ trait StandingText
         }
         if (preg_match('/^Ward abilities of (?<which>.+) don\'t trigger$/', $line, $m)) {
             return ($which = self::whichPermanents($m['which'])) === null ? null : "ward sleeps {{$which}}";
+        }
+        if (preg_match('/^you may activate equip abilities any time you could cast an instant$/i', $line)) {
+            return 'equips at once you';
+        }
+        if (preg_match('/^you may pay \{0\} rather than pay (?:the equip cost of the first equip ability you activate each turn|(?<way>cycling) costs|the (?<of>echo) cost for permanents you control)$/i', $line, $m)) {
+            return ($m['way'] ?? '').($m['of'] ?? '') === '' ? 'equips free you' : 'way free '.$m['way'].($m['of'] ?? '').' you';
+        }
+        if (preg_match('/^(?<way>foretell|plot)t?ing cards from your hand costs \{(?<n>\d+)\} less$/i', $line, $m)) {
+            return 'way less '.strtolower($m['way'])." {$m['n']}";
+        }
+        if ($line === 'You may foretell cards from your hand on any player\'s turn') {
+            return 'foretells always you';
         }
         if (preg_match('/^All damage is dealt (?:as though its source had wither|(?<you>to you) as though its source had infect)$/i', $line, $m)) {
             return isset($m['you']) ? 'infected you' : 'withers any';

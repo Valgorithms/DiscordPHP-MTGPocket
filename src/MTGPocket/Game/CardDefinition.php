@@ -394,8 +394,8 @@ final class CardDefinition
             if (isset($change['colors'])) {
                 $is['colors'] = array_values(array_unique([...($change['addsColors'] ?? false) ? $is['colors'] : [], ...$change['colors']]));
             }
-            if ($change['legendary'] ?? false) {
-                $is['supertypes'] = array_values(array_unique(['Legendary', ...$is['supertypes']]));
+            if (isset($change['legendary'])) {
+                $is['supertypes'] = array_values(array_unique([...$change['legendary'] ? ['Legendary'] : [], ...array_diff($is['supertypes'], ['Legendary'])]));
             }
             if (isset($change['snow'])) {
                 $is['supertypes'] = array_values(array_unique([...array_diff($is['supertypes'], ['Snow']), ...$change['snow'] ? ['Snow'] : []]));

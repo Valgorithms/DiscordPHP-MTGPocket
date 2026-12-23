@@ -3692,7 +3692,7 @@ final class Game
         }
         $object = $this->objects[$id];
         $after = ['kind' => 'plot', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation];
-        if (! $this->pay($seat, $this->payFor($seat, $object->printed()->altCosts['plot']), $after)) {
+        if (! $this->pay($seat, $this->payForSpecial($seat, 'plot', $object->printed()->altCosts['plot']), $after)) {
             $this->finishPaidUtility($after);
         }
     }
@@ -3755,7 +3755,7 @@ final class Game
         }
         $object = $this->objects[$id];
         $after = ['kind' => 'foretell', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation];
-        if (! $this->pay($seat, $this->spendingOn(['do' => 'foretell'], fn (): ?array => $this->payFor($seat, '{2}')), $after)) {
+        if (! $this->pay($seat, $this->payForSpecial($seat, 'foretell', '{2}'), $after)) {
             $this->finishPaidUtility($after);
         }
     }
@@ -3769,10 +3769,10 @@ final class Game
         if (! isset($object->printed()->altCosts['foretell'])) {
             return "{$object->name()} has no foretell.";
         }
-        if ($this->active !== $seat || $this->priority !== $seat) {
+        if ($this->active !== $seat && ! $this->isRuled('foretells always', $seat) || $this->priority !== $seat) {
             return 'Foretell only on your own turn, while you have priority.';
         }
-        if ($this->spendingOn(['do' => 'foretell'], fn (): ?array => $this->payFor($seat, '{2}')) === null) {
+        if ($this->payForSpecial($seat, 'foretell', '{2}') === null) {
             return 'You cannot pay {2}.';
         }
 
@@ -3891,7 +3891,7 @@ final class Game
         if (! $this->sorcerySpeed($seat)) {
             return 'Plot only as a sorcery.';
         }
-        if ($this->payFor($seat, $object->printed()->altCosts['plot']) === null) {
+        if ($this->payForSpecial($seat, 'plot', $object->printed()->altCosts['plot']) === null) {
             return "You cannot pay {$object->printed()->altCosts['plot']}.";
         }
 
@@ -5103,7 +5103,7 @@ final class Game
         $opponents = array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller);
         $affected = match (true) {
             // `Whenever a creature an opponent controls dies, exile it.`: the card it became, or what it was for a copy.
-            isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && ($that->zone === GameObject::GRAVEYARD || in_array($effect['type'], self::COPIES, true)) ? $that : null,
+            isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && (in_array($that->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) || in_array($effect['type'], self::COPIES, true)) ? $that : null,
             isset($effect['thatCard']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatCard'] && $that->zone !== GameObject::GONE ? $that : null,
             isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->zone === GameObject::BATTLEFIELD
                 && (! isset($effect['thatIncarnation']) || $that->incarnation === $effect['thatIncarnation']) ? $that : null,
@@ -5517,6 +5517,10 @@ final class Game
             $host = $this->objects[$source->attachedTo ?? -1] ?? null;
 
             return $host?->zone === GameObject::BATTLEFIELD && $this->conditionMet(substr($condition, 7), $host, $host->controller);
+        }
+        // `if it has no task counters on it`: of the Aura that gives the ability; see QuotedText::byGiver().
+        if (preg_match('/^giver (\d+) (.+)$/', $condition, $m)) {
+            return isset($this->objects[(int) $m[1]]) && $this->conditionMet($m[2], $this->objects[(int) $m[1]], $controller);
         }
         // `if that player has more life than you`: asked of that player, as they would say it.
         if (preg_match('/^seat (\d) (apart )?(.+)$/', $condition, $m)) {
@@ -6828,7 +6832,7 @@ final class Game
         if (! self::isSpecialAction($ability) && ($holder = $this->forbiddenBy('activate', $seat, $object, $ability)) !== null) {
             return "{$holder} stops you activating abilities of {$card->name}.";
         }
-        if ($ability['sorcery'] && ! $this->sorcerySpeed($seat) && ! (isset($ability['cost']['loyalty']) && $this->loyaltyRules($object, 'any') > 0)) {
+        if ($ability['sorcery'] && ! $this->sorcerySpeed($seat) && ! (self::isEquip($ability) && $this->isRuled('equips at once', $seat)) && ! (isset($ability['cost']['loyalty']) && $this->loyaltyRules($object, 'any') > 0)) {
             return "That ability of {$card->name} can be activated only in your own main phase, when the stack is empty.";
         }
         // `Activate only if you control an artifact.`, `Activate only during your turn.`
@@ -7407,6 +7411,9 @@ final class Game
             $station->tapped = true;
             $effects[0]['amount'] = $this->power($station);
             $crew = [$station->id];
+        }
+        if (self::isEquip($ability)) {
+            $this->happens('equip', $seat, $object);
         }
         if (isset($cost['loyalty'])) {
             $this->happens('loyal', $seat, $object);
@@ -9027,7 +9034,7 @@ final class Game
             $this->hasDealt($source, $combat, $amount);
             // `target creature that dealt damage to you this turn`
             $this->happens("hitter of {$parts[1]}", $source->controller, $source);
-            array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
+            array_push($this->happened, ["hits by {$source->id}", (int) $parts[1], $amount, ''], ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
             // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
             $this->eventAmount = $amount;
             $yours = $this->permanents((int) $parts[1]);

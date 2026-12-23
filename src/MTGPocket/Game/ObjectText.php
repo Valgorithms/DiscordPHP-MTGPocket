@@ -560,6 +560,10 @@ final class ObjectText
 
             return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
         }
+        // `creatures you control that are enchanted by Auras you control`
+        if (preg_match('/^ (?:that (?:is|are) )?enchanted by (?:an Aura|Auras) you control(?![\w\'-])/', $text, $m)) {
+            return [['wears:Aura+yours'], strlen($m[0]), true];
+        }
         // `creature you control with a legendary Equipment attached to it`, `creature with another Aura attached to it`
         if (preg_match('/^ with an?(other)? (legendary )?([A-Z]\w+)(?: named ([A-Z][\w\' ]+?))? attached to (?:it|them)(?![\w\'-])/', $text, $m)) {
             return [['wears:'.($m[1] === '' ? '' : 'other+').($m[2] === '' ? '' : 'Legendary+').$m[3].(($m[4] ?? '') === '' ? '' : "+{$m[4]}")], strlen($m[0]), true];

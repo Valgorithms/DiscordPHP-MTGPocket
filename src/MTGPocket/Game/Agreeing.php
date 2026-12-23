@@ -215,6 +215,7 @@ trait Agreeing
             'differ' => $alike(false) ? null : "targets that share no {$word}",
             'total' => array_sum(array_map(fn (GameObject $o) => max(0, $this->statistic(explode(' ', $of)[0], "o:{$o->id}")), $objects)) <= (int) explode(' ', $of)[1] ? null
                 : 'targets with total '.(str_starts_with($of, 'mv') ? 'mana value' : 'power').' '.explode(' ', $of)[1].' or less',
+            'worn' => array_filter(array_slice($objects, 1), fn (GameObject $o) => $o->attachedTo !== $objects[0]->id) !== [] ? 'something attached to the first target' : null,
             'lesser' => isset($objects[1]) && $this->statistic($of, "o:{$objects[1]->id}") > $this->statistic($of, "o:{$objects[0]->id}") ? 'a second target with equal or lesser '.($of === 'mv' ? 'mana value' : $of) : null,
         };
     }

@@ -41,7 +41,7 @@ trait BecomeText
     public const string LASTS = 'lasts: ';
 
     /** Phrases {@see withoutChanges()} may swap. */
-    private const string CHANGING = '/\b(?:becomes?|gains? (?!control|life|\d|X|that much)|(?:is|are) (?:(?:not )?snow|legendary)|isn\'t snow|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|until CARDNAME is cast|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
+    private const string CHANGING = '/\b(?:becomes?|gains? (?!control|life|\d|X|that much)|(?:is|are) (?:(?:not )?snow|legendary)|isn\'t (?:snow|legendary)|(?:is|are) (?:the chosen (?:type|color)|every creature type)|loses? (?:all|flying|first|double|defender|hexproof|indestructible|infect|trample|deathtouch|lifelink|haste|menace|vigilance|reach|shroud)|base (?:power|toughness)|in addition to (?:its|their|his|her) other|gains? all creature types|every basic land type|until your next turn|until CARDNAME is cast|for as long as|(?:is|are|it\'s|they\'re) (?:an? |all )?(?:\w+ and )?(?:\d+\/\d+|white|blue|black|red|green|colorless|artifact|creature|enchantment|land|[A-Z][a-z]+))\b/';
 
     private const string CHANGE_VERBS = '(?:gets?|gains?|has|have|loses?|becomes?|is|are|isn\'t|aren\'t|can\'t|doesn\'t|don\'t|attacks?|blocks?)';
 
@@ -283,9 +283,9 @@ trait BecomeText
                 if (! self::hadToo($m[1], $found, $where)) {
                     return null;
                 }
-            } elseif (preg_match('/^(?:is|are)(n\'t| not)? snow$/', $clause, $m)) {
+            } elseif (preg_match('/^(?:is|are)(n\'t| not)? (snow|legendary)$/', $clause, $m) && ($m[1] !== '' || $m[2] === 'snow')) {
                 $found['is'] = true;
-                $found['change']['snow'] = ! isset($m[1]);
+                $found['change'][$m[2]] = $m[1] === '';
             } elseif (preg_match('/^(becomes?|is|are) (.+)$/', $clause, $m)) {
                 $found[str_starts_with($m[1], 'become') ? 'happens' : 'is'] = true;
                 if (! self::becomesA($m[2], $found, $still, $where)) {

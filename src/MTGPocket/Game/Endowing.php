@@ -66,7 +66,7 @@ trait Endowing
             }
         }
         foreach ($now as $id => $lines) {
-            $this->objects[$id]->endow($lines);
+            $this->objects[$id]->endow(str_replace(TextParser::ITS_VALUE, '{'.$this->objects[$id]->copiable()->cost->manaValue().'}', $lines));
         }
         $this->endowed = array_keys($now);
     }

@@ -332,7 +332,7 @@ trait StackText
 
             return isset($m[1]) ? ['type' => 'each_done', 'did' => 'exile now {any}', 'effects' => [$plotted]] : $plotted;
         }
-        $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if )[^,.]+?)?)|(?<that>'.self::THAT.')';
+        $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if |twice\b|\w+ times\b)[^,.]+?)?)|(?<that>'.self::THAT.')';
         $aim = function (array $m): ?array {
             if (($m['target'] ?? '') === '') {
                 return ['thatStack' => true];

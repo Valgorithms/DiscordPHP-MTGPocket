@@ -345,6 +345,12 @@ trait CostText
 
             return $effects === null ? null : self::pointed($effects);
         }
+        // `you may pay {X} as {1}{G}. When you do, …`: an X, each for that much mana; see WordingText::reworded().
+        if (preg_match('/^[Yy]ou may pay \{X\} as ((?:\{\w+\})+)\. (.+)$/s', $text, $m)) {
+            $effects = self::effects("You may pay {X}. {$m[2]}");
+
+            return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' ? null : [['text' => rtrim("You may pay {$m[1]} any number of times. {$m[2]}", '.'), 'xPays' => $m[1]] + $effects[0]];
+        }
         // `you may collect evidence 4.`: for what waits for it.
         if (preg_match('/^[Yy]ou may (collect evidence \d+|forage|blight \d+|pay X \{E\}|exert CARDNAME)\.?$/', $text, $m) && ($cost = self::costOf($m[1], true)) !== null) {
             return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + $cost + ['then' => []]];
@@ -437,6 +443,10 @@ trait CostText
         }
         // `Put a counter on CARDNAME, then sacrifice it unless you pay …`: only the sacrifice is spared; see joinedEffects().
         if (preg_match('/^(.+) unless you ([^.]+)\.?$/', $text, $m) && ! preg_match('/\. |, then /', $m[1])) {
+            // `you lose 1 life unless you sacrifice CARDNAME`: what does it is no cost that is planned.
+            if ($m[2] === 'sacrifice CARDNAME' && ($else = self::effects($m[1])) !== null && array_filter($else, fn (array $effect) => isset($effect['target'])) === []) {
+                return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.')), 'mana' => '', 'items' => [], 'then' => [['type' => 'sacrifice', 'self' => true]], 'else' => $else]];
+            }
             if (($cost = self::costOf($m[2])) === null || ($else = self::effects($m[1])) === null || array_filter($else, fn (array $effect) => isset($effect['target'])) !== []) {
                 return null;
             }
@@ -746,6 +756,20 @@ trait CostText
         return true;
     }
 
+    /** `Crew 1. Activate only once each turn.`, and another way to pay for crewing it: `You may remove a loyalty counter from a planeswalker you control rather than pay CARDNAME's crew cost.` */
+    private static function crewing(string $line): ?array
+    {
+        $crewed = ['effects' => [['type' => 'crewed', 'self' => true]], 'sorcery' => false];
+        if (preg_match('/^Crew (\d+)\. Activate only once each turn\.$/', $line, $m)) {
+            return ['text' => $line, 'cost' => ['crew' => (int) $m[1]]] + $crewed + ['once' => true];
+        }
+        if (! preg_match("/^You may (.+) rather than pay CARDNAME's crew cost\\.$/", $line, $m) || ($cost = self::costOf($m[1])) === null) {
+            return null;
+        }
+
+        return ['text' => $line, 'cost' => array_filter($cost)] + $crewed + ['once' => false];
+    }
+
     /**
      * What makes other abilities cost more or less: `Activated abilities of
      * creatures you control cost {2} less to activate.`, `Equip abilities you
@@ -755,12 +779,12 @@ trait CostText
     {
         // `Equip costs you pay cost {1} less.`, `Abilities you activate that aren't mana abilities cost {2} less to activate.`
         $line = (string) preg_replace([
-            '/\bequip costs you pay cost (\S+ (?:less|more))\.$/i',
+            '/\b(equip|unlock) costs you pay cost (\S+ (?:less|more))\.$/i',
             "/^((?:During your turn, )?)Abilities (you|your opponents) activate that aren't mana abilities cost ([^.]+)\\./i",
             '/^((?:During your turn, )?)Abilities (you|your opponents) activate (that target .+? )?cost/i',
-        ], ['equip abilities you activate cost $1 to activate.', "\$1Activated abilities of permanents \$2 control cost \$3 unless they're mana abilities.", '$1Activated abilities of permanents $2 control $3cost'], $line);
+        ], ['$1 abilities you activate cost $2 to activate.', "\$1Activated abilities of permanents \$2 control cost \$3 unless they're mana abilities.", '$1Activated abilities of permanents $2 control $3cost'], $line);
         $sorts = '(?<sort>equip|boast|exhaust|power-up|loyalty)';
-        if (! preg_match("/^(During your turn, )?(?:(?:activated|{$sorts}) abilities(?: of (?<of>.+?))?|(?<own>CARDNAME)'s equip abilit(?:y|ies)|(?<yours>equip|boast|exhaust|power-up|loyalty) abilities you activate(?<others> of other Equipment)?)(?: that targets? (?<at>CARDNAME|an? .+?))? costs? (?<mana>(?:\{[0-9WUBRGCX]+\})+) (?<way>less|more) to activate(?: (?<when>(?:for each|if it targets) .+?)|(?<where>, where X is .+?))?(?<real> unless they're mana abilities)?\.(?<floor> This effect can't reduce the mana in that cost to less than one mana\.)?$/i", $line, $m)
+        if (! preg_match("/^(During your turn, )?(?:(?:activated|{$sorts}) abilities(?: of (?<of>.+?))?|(?<own>CARDNAME)'s equip abilit(?:y|ies)|(?<yours>equip|unlock|boast|exhaust|power-up|loyalty) abilities you activate(?<others> of other Equipment)?)(?: that targets? (?<at>CARDNAME|an? .+?))? costs? (?<mana>(?:\{[0-9WUBRGCX]+\})+) (?<way>less|more) to activate(?: (?<when>(?:for each|if it targets) .+?)|(?<where>, where X is .+?))?(?<real> unless they're mana abilities)?\.(?<floor> This effect can't reduce the mana in that cost to less than one mana\.)?$/i", $line, $m)
             || ($change = self::changeBy($m['mana'], strtolower($m['way']), ($m['when'] ?? '') !== '' ? $m['when'] : ($m['where'] ?? ''))) === null) {
             return false;
         }

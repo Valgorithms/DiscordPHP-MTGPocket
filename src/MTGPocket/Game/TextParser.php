@@ -825,6 +825,11 @@ final class TextParser
 
                 continue;
             }
+            if (! $spell && ($crews = self::crewing($line)) !== null) {
+                $result['activated'][] = $crews;
+
+                continue;
+            }
             if (! $spell && ($stands = self::standingRule($line)) !== null) {
                 $result['keywords'][] = $stands;
 
@@ -1743,7 +1748,7 @@ final class TextParser
         );
         $line = self::saidSuspended($line);
         // `Exile target card from a graveyard and copy it.`
-        $line = (string) preg_replace('/\b(exile [^.]+?) and copy it\. /i', '$1. Copy it. ', $line);
+        $line = (string) preg_replace('/\b(exile [^.]+?) and copy (it|them|those cards)\. /i', '$1. Copy $2. ', $line);
         // `Gain control of target creature until end of turn, untap that creature, and it gains haste until end of turn.`: one sentence for each.
         $line = (string) preg_replace_callback('/\b(gain control of [^,.]+ until end of turn), untap (it|that creature|that permanent), and (it|that creature) gains /i', fn (array $m) => "{$m[1]}. Untap {$m[2]}. ".ucfirst($m[3]).' gains ', $line);
 

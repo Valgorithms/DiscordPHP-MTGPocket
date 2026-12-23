@@ -274,8 +274,10 @@ trait Quantities
         if (preg_match('/^(\d+) \* (.+)$/', $count, $m)) {
             return (int) $m[1] * $of($m[2]);
         }
-        if (preg_match('/^half_(up|down) (.+)$/', $count, $m)) {
-            return $m[1] === 'up' ? (int) ceil($of($m[2]) / 2) : (int) floor($of($m[2]) / 2);
+        if (preg_match('/^(half|third)_(up|down) (.+)$/', $count, $m)) {
+            $share = $of($m[3]) / ($m[1] === 'half' ? 2 : 3);
+
+            return (int) ($m[2] === 'up' ? ceil($share) : floor($share));
         }
         // `for each five counters removed this way`
         if (preg_match('/^each_(\d+) (.+)$/', $count, $m)) {
@@ -629,6 +631,9 @@ trait Quantities
             'bushido' => array_sum(array_map(fn (string $word) => preg_match('/^bushido (\d+)$/', $word, $m) ? (int) $m[1] : 0, $object->definition()->keywords)),
             'attacks' => count(array_filter($this->happened, fn (array $fact) => $fact[0] === 'attacked' && $fact[2] === $object->id)),
             'pips_W' => substr_count((string) $object->definition()->cost, 'W'),
+            'toxic' => $here ? $this->keywordAmount($object, 'toxic') : 0,
+            // `it has dealt 10 or more damage to that player this turn`: there is one that it attacks.
+            'hits_out' => array_sum(array_map(fn (array $fact) => $fact[0] === "hits by {$object->id}" && $fact[1] !== $object->controller ? $fact[2] : 0, $this->happened)),
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,

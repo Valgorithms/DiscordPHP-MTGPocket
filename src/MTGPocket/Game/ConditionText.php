@@ -69,6 +69,8 @@ trait ConditionText
         'you have an enduring story' => 'storied',
         'there are no cards in your library' => 'library_le 0',
         'CARDNAME was cast' => 'cast_it',
+        'CARDNAME is saddled' => 'self {kw:saddled}',
+        "CARDNAME isn't saddled" => 'NOT self {kw:saddled}',
         'CARDNAME is your Ring-bearer' => 'ring_bearer',
         'you control a Ring-bearer' => 'has_ring_bearer',
         "you don't control a Ring-bearer" => 'NOT has_ring_bearer',
@@ -258,6 +260,8 @@ trait ConditionText
             // `4 or more damage was dealt to CARDNAME this turn`
             (bool) preg_match('/^(\w+) or more damage was dealt to (?:CARDNAME|it) this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} self harmed",
             $text === 'CARDNAME dealt combat damage to you this turn' => 'self {did:hitter:you_combat}',
+            // Only opponents are attacked, and there is one.
+            (bool) preg_match('/^an opponent was dealt combat damage by an? ([^,]+) this turn$/', $text, $m) => ($by = self::whatFits($m[1], false)) === null ? null : "happened you hit_player - 1 {{$by}}",
             (bool) preg_match('/^CARDNAME dealt damage to (an opponent|you) this turn$/', $text, $m) => 'self {did:hitter:'.($m[1] === 'you' ? 'you' : 'opp').'}',
             (bool) preg_match('/^you put (?:an?|one or more) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? on CARDNAME this turn$/', $text, $m) => 'self {did:countered'.(($m[1] ?? '') === '' ? '' : "_{$m[1]}").':you}',
             (bool) preg_match('/^this ability has resolved (\w+) or more times this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} times resolved @",
@@ -305,6 +309,7 @@ trait ConditionText
             // What dealt it is known as it was then; see Game::dealDamage().
             (bool) preg_match('/^(white|blue|black|red|green) sources you controlled dealt (\w+) or more noncombat damage this turn$/', $text, $m) && is_int($n = self::amount($m[2]))
                 => "counts {$n} burnt ".['white' => 'W', 'blue' => 'U', 'black' => 'B', 'red' => 'R', 'green' => 'G'][$m[1]],
+            (bool) preg_match('/^(?:it|CARDNAME) has dealt (\w+) or more damage to that player this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} self hits_out",
             (bool) preg_match('/^CARDNAME has dealt (\w+) or more damage this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} self dealt_out",
             (bool) preg_match('/^there are (\w+) or more permanent types among cards in your graveyard$/', $text, $m) => $with('permanent_types', $m[1]),
             // Whatever has become of the others since; see CombatText.

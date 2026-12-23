@@ -161,7 +161,7 @@ trait QuotedText
      */
     private static function namingGiver(string $quote, string $before, array $names): string
     {
-        if (! preg_match('/\b(Equipped|Enchanted) \w+ [^".\n]*\b(?:has|have) (?:[^".\n]* and )?$/', $before, $m)) {
+        if (! preg_match('/\b(Equipped|Enchanted) \w+ (?:[^".\n]*\. It )?[^".\n]*\b(?:has|have) (?:[^".\n]* and )?$/', $before, $m)) {
             return $quote;
         }
         $giver = $m[1] === 'Equipped' ? 'THISEquipment' : 'THISAura';
@@ -196,8 +196,16 @@ trait QuotedText
         if (! preg_match('/'.self::GIVER.'/', $sentence, $m) || str_contains($sentence, 'CARDNAME')) {
             return null;
         }
-        $found = self::sentenceEffects((string) preg_replace('/'.self::GIVER.'/', 'CARDNAME', $sentence));
+        // `Then if it has no task counters on it, destroy Heliod's Punishment.`
+        $sentence = (string) preg_replace('/^(?:Then )?(i)f it has (?=[^,]+ on it, )/i', '$1f CARDNAME has ', (string) preg_replace('/'.self::GIVER.'/', 'CARDNAME', $sentence));
+        $found = self::sentenceEffects($sentence) ?? (str_starts_with(strtolower($sentence), 'if ') ? self::effects("{$sentence}.") : null);
         foreach ($found ?? [] as $i => $effect) {
+            if (isset($effect['ifCondition'])) {
+                if (preg_match('/ (?:AND|OR) |^ELSE /', $effect['ifCondition'])) {
+                    return null;
+                }
+                $effect['ifCondition'] = "giver {$m[1]} {$effect['ifCondition']}";
+            }
             $found[$i] = match (true) {
                 $effect['type'] === 'attach' && ! isset($effect['with']) => ['with' => (int) $m[1]] + $effect,
                 $effect['type'] === 'damage' && ! isset($effect['with']) => ['dealer' => (int) $m[1]] + $effect,

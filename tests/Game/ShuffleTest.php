@@ -300,7 +300,7 @@ final class ShuffleTest extends GameTestCase
     {
         return array_map(fn (string $text) => [$text], [
             "CARDNAME can't be the target of lucky spells.",
-            'CARDNAME can block an additional creature each combat for each Equipment attached to CARDNAME.',
+            'CARDNAME can block an additional creature each combat for each pocket attached to CARDNAME.',
             'Whenever a creature card is put into a pocket from your library, draw a card.',
             'When CARDNAME enters, its owner shuffles their pockets into their library.',
         ]);

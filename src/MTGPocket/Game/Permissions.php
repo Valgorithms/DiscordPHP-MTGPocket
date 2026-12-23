@@ -232,6 +232,20 @@ trait Permissions
             return null;
         }
         $land = $card->printed()->isLand();
+        // `Once each turn, you may pay {0} rather than pay the mana cost for a spell you cast from exile.`: one that may be cast from there anyway.
+        foreach (! $land && $card->zone === GameObject::EXILE && in_array($how, [null, 'free'], true) ? $this->standingRules($seat) : [] as [$rule, $holder]) {
+            if ($rule['from'] === 'allowed' && $holder->playedWith !== $this->turn && $this->fitsSearch($card, $rule + ['filter' => 'any']) && ($other = $this->allowed($seat, $card, null)) !== null) {
+                return ['holder' => $holder->id, 'once' => true, 'free' => true] + $other;
+            }
+        }
+
+        return $this->allowed($seat, $card, $how);
+    }
+
+    /** The rule that lets a player play a card now, whatever else it could cost; see {@see permission()}. */
+    private function allowed(int $seat, GameObject $card, ?string $how): ?array
+    {
+        $land = $card->printed()->isLand();
         foreach ($card->mayPlay as $rule) {
             // Whoever controls the prepared creature now may cast its spell.
             $by = $rule['lasts'] === self::WHILE_PREPARED ? $this->objects[$rule['source']]->controller : $rule['by'];

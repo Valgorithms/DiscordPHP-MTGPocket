@@ -34,6 +34,64 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // Light of Judgment.
+        '/\bDestroy (up to one Equipment attached to that creature)\./' => 'Choose $1. Destroy it.',
+        // Goliath Hatchery.
+        '/\bchoose a creature you control, then draw cards equal to its total toxic value\./' => 'choose a creature you control. Draw cards equal to its total toxic value.',
+        // Cosmos Charger.
+        '/^(Foretelling cards from your hand costs \{\d+\} less) and can be done on any player\'s turn\.$/m' => "$1.\nYou may foretell cards from your hand on any player's turn.",
+        // Lizard, Connors's Curse, whose name is a creature type.
+        '/\bbecomes a green CARDNAME creature with base\b/' => 'becomes a green Lizard creature with base',
+        // Kaya, Orzhov Usurper.
+        '/\bCARDNAME deals damage to target player equal to ([^.]+?) and you gain that much life\./' => 'CARDNAME deals X damage to target player and you gain X life, where X is $1.',
+        // Feast of the Victorious Dead.
+        '/(\bif one or more creatures died this turn, you gain )that much life and distribute that many (\S+ counters [^.]+)\./' => '$1X life and distribute X $2, where X is the number of creatures that died this turn.',
+        // Lightning Runner.
+        '/, then you may pay eight \{E\}\. If you pay, untap all creatures you control, and /' => '. Then you may pay {E}{E}{E}{E}{E}{E}{E}{E}. If you do, untap all creatures you control and ',
+        // Knowledge Exploitation.
+        '/^(Search target opponent\'s library for an? [^.]+? card)\. (You may cast that card without paying its mana cost)\. Then that player shuffles\.$/m' => '$1 and exile it. Then that player shuffles. $2.',
+        // Koya, Death from Above.
+        '/(\bAt the beginning of the next end step, )you may pay ((?:\{\w+\})+)\. If you don\'t, (return that card to the battlefield under its owner\'s control)\./' => '$1$3 unless you pay $2.',
+        // Hymn of the Faller.
+        '/\bdraw another card\./' => 'draw a card.',
+        // Foul-Tongue Shriek.
+        '/(\bloses 1 life for each [^.]+\. You gain )that much life\./' => '$1life equal to the life lost this way.',
+        // Flames of the Raze-Boar: that player is the one opponent there is.
+        '/(\btarget creature an opponent controls\. Then CARDNAME deals \d+ damage to each other creature )that player controls\b/' => '$1your opponents control',
+        // Froghemoth.
+        '/(\bdeals combat damage to a player, exile up to that many target cards from )their graveyard\b/' => '$1that player\'s graveyard',
+        // Gix's Command.
+        '/\bPut (\w+ \S+ counters?) on up to one creature\. (?=It )/' => 'Choose up to one creature. Put $1 on it. ',
+        // Gomazoa: on top and then shuffled is shuffled in.
+        '/(: )Put (CARDNAME and each creature )(?:blocked by it|it\'s blocking) on top of their owners\' libraries, then those players shuffle\./' => '$1Shuffle $2blocked by it into their owners\' libraries.',
+        // Heretic's Punishment: it is aimed as it is activated either way.
+        '/\bChoose any target, then (mill \w+ cards)\. (CARDNAME deals damage to )that permanent or player (equal to the greatest mana value among )the milled cards\./' => '$1. $2any target $3cards milled this way.',
+        // Illuna.
+        '/(\buntil you exile a nonland permanent card\. )Put that card onto the battlefield or into your hand\./' => '$1You may put that card onto the battlefield. If you don\'t, put it into your hand.',
+        // Imaginary Threats.
+        '/^(Creatures target opponent controls attack this turn if able\. )During that player\'s next untap step, creatures they control don\'t untap\./m' => '$1Creatures that player controls don\'t untap during that player\'s next untap step.',
+        // Heartwood Storyteller, for two players.
+        '/^Whenever a player casts (an? [^,]*?spell), each of that player\'s opponents may draw a card\.$/m' => "Whenever you cast $1, each opponent may draw a card.\nWhenever an opponent casts $1, you may draw a card.",
+        // Great Train Heist, for two players.
+        '/\bChoose target opponent\. (Whenever a creature you control deals combat damage to )that player this turn, /' => '$1an opponent this turn, ',
+        // Invoke the Ancients.
+        '/(\bcreate \w+ [^.]+ tokens\. )For each of them, put (your choice of [^.]+ counter) on it\./i' => '$1Put $2 on each of them.',
+        // Dalkovan Encampment.
+        '/(\bWhenever you attack this turn, create [^.]+ tokens that are tapped and attacking\. Sacrifice )them (at the beginning of the next end step\.)/' => '$1those tokens $2',
+        // Empty-Shrine Kannushi.
+        '/^CARDNAME has protection from each color among permanents you control\.$/m' => "As long as you control a white permanent, CARDNAME has protection from white.\nAs long as you control a blue permanent, CARDNAME has protection from blue.\nAs long as you control a black permanent, CARDNAME has protection from black.\nAs long as you control a red permanent, CARDNAME has protection from red.\nAs long as you control a green permanent, CARDNAME has protection from green.",
+        // Caustic Bronco.
+        '/(\. )(You lose life equal to that card\'s mana value) if CARDNAME isn\'t saddled\. Otherwise, each opponent loses that much life\./' => '$1If CARDNAME isn\'t saddled, you lose life equal to that card\'s mana value. If CARDNAME is saddled, each opponent loses life equal to that card\'s mana value.',
+        // Aeve.
+        '/^CARDNAME isn\'t legendary if it\'s a token\.$/m' => 'As long as CARDNAME is a token, it isn\'t legendary.',
+        // Aetherstorm Roc.
+        '/^(Whenever CARDNAME attacks, you may pay [^.]+\. If you do, put a [+]1\/[+]1 counter on )it (and tap )/m' => '$1CARDNAME $2',
+        // Asmodeus.
+        '/(: Return all cards exiled with CARDNAME to their owner(?:\'s hand|s\' hands)) and you lose that much life\.$/m' => '$1. You lose life equal to the number of cards returned this way.',
+        // Blademane Baku.
+        '/(Remove X ki counters from CARDNAME: )For each counter removed, (CARDNAME gets [+])2(\/[+]0 until end of turn\.)/' => '$1$2X$3 $2X$3',
+        // Forge Anew.
+        '/^You may pay \{0\} rather than pay the equip cost of the first equip ability you activate during each of your turns\.$/m' => 'During your turn, you may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.',
         // With nothing else it could be, `it` is CARDNAME all the way.
         '/^(When(?:ever)? CARDNAME (?:attacks|deals combat damage to a player|becomes tapped|enters), (?:if it has [^.,\n"]+, )?put an? \S+ counter on )it(\. Then if )it (?=has )/m' => '$1CARDNAME$2CARDNAME ',
         '/\ball permanents except for (\w+?)s and (\w+?)s\b/' => 'all non$1, non$2 permanents',
@@ -487,7 +545,7 @@ trait WordingText
         '/\bWhen that creature dies this turn, exile its controller\'s graveyard\./' => 'When that creature dies this turn, its controller exiles their graveyard.',
         '/\bWhen that creature dies this turn, you earthbend /' => 'When that creature dies this turn, earthbend ',
         '/\bThat player investigates for each nontoken creature exiled this way\./' => 'Its controller investigates X times, where X is the number of nontoken creatures exiled this way.',
-        '/\bwith base power and toughness each equal to X plus 1\./' => 'with base power and toughness X/X, where X is X plus 1.',
+        '/\bwith base power and toughness each equal to X plus 1\./' => 'with base power and toughness X/X, where X is 1 plus X.',
         '/^(Target opponent reveals their hand\. You may choose [^.]+ from it\. )If you do, that player discards that card\. If you don\'t, (?!that player )/m' => '$1That player discards that card. If no cards were discarded this way, ',
         '/^Whenever you cycle CARDNAME or cycle another card while CARDNAME is on the battlefield, ([^\n]+)$/m' => "When you cycle CARDNAME, $1\nWhenever you cycle another card, $1",
         '/\bcreate a tapped Mutavault token\./' => 'create a tapped colorless land token named Mutavault with "{T}: Add {C}" and "{1}: CARDNAME becomes a 2/2 creature with all creature types until end of turn. It\'s still a land."',
@@ -589,6 +647,8 @@ trait WordingText
         $text = str_replace(["\n• Create .", ', Choose one —'], ['', ', choose one —'], $text);
 
         $text = str_replace('Rreturn ', 'Return ', $text);
+        // `you may pay {1}{G} any number of times. When you pay this cost one or more times, put that many …`: an X, each for that much mana.
+        $text = (string) preg_replace_callback('/\byou may pay ((?:\{[\dWUBRGC]+\})+) any number of times\. When you pay this cost one or more times, (.+)$/m', fn (array $m) => "you may pay {X} as {$m[1]}. When you do, ".str_replace('that many', 'X', $m[2]), $text);
 
         // `You mill two cards.` begins a sentence as `Mill two cards.`
         return (string) preg_replace_callback('/(?<=^|\. |: )You ('.self::YOURS.')\b/m', fn (array $m) => ucfirst($m[1]), $text);

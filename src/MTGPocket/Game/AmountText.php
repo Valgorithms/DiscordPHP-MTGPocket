@@ -145,8 +145,8 @@ trait AmountText
         if (preg_match('/^(.+) minus (.+)$/', $text, $m) && ($of = self::quantity($m[1])) !== null && ($less = self::quantity($m[2])) !== null && ! preg_match('/ [-+*] | less /', $of.$less)) {
             return "{$of} less {$less}";
         }
-        if (preg_match('/^half (.+?),? rounded (up|down)$/', $text, $m)) {
-            return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "half_{$m[2]} {$of}";
+        if (preg_match('/^(half|a third of) (.+?),? rounded (up|down)$/', $text, $m)) {
+            return ($of = self::quantity($m[2])) === null || str_contains($of, ' + ') ? null : ($m[1] === 'half' ? 'half' : 'third')."_{$m[3]} {$of}";
         }
         if (preg_match('/^(twice|three times) (.+)$/', $text, $m)) {
             return ($of = self::quantity($m[2])) === null || str_contains($of, ' + ') ? null : ($m[1] === 'twice' ? 2 : 3)." * {$of}";
@@ -199,6 +199,9 @@ trait AmountText
         if (preg_match('/^the greatest (power|toughness|mana value) among (?:the )?(.+ this way)$/', $text, $m) && ($did = self::countOfDone($m[2])) !== null && str_starts_with($did, 'did ')) {
             return 'most '.self::STATS[$m[1]]." {$did}";
         }
+        if ($text === 'the amount of unspent mana you have') {
+            return 'pool any';
+        }
         if (preg_match('/^the greatest power (?:and\/)?or toughness among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : 'most size '.substr($among, 6);
         }
@@ -207,6 +210,10 @@ trait AmountText
         }
         if (preg_match('/^the (?:least|lowest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'slightest '.self::STATS[$m[1]].' '.substr($among, 6);
+        }
+        // `its power`, of the one that was chosen; see ChosenText.
+        if (preg_match('/^the total (power|toughness|mana value|toxic value) of the chosen creature$/', $text, $m)) {
+            return 'total '.(self::STATS[$m[1]] ?? 'toxic').' did chosen {any}';
         }
         if (preg_match('/^the total (power|toughness|mana value) of (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2]) ?? self::countOfDone((string) preg_replace('/^the (\w+) (creatures|cards|permanents)$/', '$2 $1 this way', $m[2]))) === null || ! preg_match('/^(?:board|exile|grave|did) /', $among) ? null : 'total '.self::STATS[$m[1]].' '.(string) preg_replace('/^board /', '', $among);
@@ -796,7 +803,7 @@ trait AmountText
     private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
-    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
+    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
         'dealt_damage', 'deals_damage', 'opponent_dealt_damage', 'opponent_dealt_noncombat_damage', 'your_source_noncombat_damages_opponent', 'you_dealt_damage', 'combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'];
 
     /**
