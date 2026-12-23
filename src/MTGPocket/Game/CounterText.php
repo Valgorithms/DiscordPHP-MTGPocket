@@ -299,12 +299,14 @@ trait CounterText
     private static function whichPermanents(string $text): ?string
     {
         $other = (string) preg_replace('/^other |,? other than CARDNAME$/', '', $text);
+        // `creatures enchanted player controls`: whom the Curse that says so is attached to.
+        $other = (string) preg_replace('/ enchanted player controls$/', '', $other, count: $cursed);
         $read = ObjectText::read($other, str_contains($other, ' the chosen '));
         if ($read === null || $read['noun'] !== '' || ! preg_match('/^(?: (you control)| (you don\'t control|an opponent controls|your opponents control))?$/', $read['rest'], $m)) {
             return null;
         }
 
-        return $read['selector'].(isset($m[2]) ? '&opp' : (isset($m[1]) ? '&you' : '')).($other === $text ? '' : '&other');
+        return $read['selector'].(isset($m[2]) ? '&opp' : (isset($m[1]) ? '&you' : '')).($cursed > 0 ? '&'.Selector::counted('seat_is', 'cursed_seat') : '').(preg_match('/^other |,? other than CARDNAME$/', $text) ? '&other' : '');
     }
 
     /**

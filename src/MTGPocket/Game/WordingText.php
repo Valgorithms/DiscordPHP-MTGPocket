@@ -38,7 +38,16 @@ trait WordingText
         '/\b([Rr]eturn (?:[^.\n"]+ )?'.self::SEVERAL.' (?:other )?target [^.\n"]*? to) their owner\'s hand\b/' => "$1 their owners' hands",
         '/\b([Rr]eturn '.self::SEVERAL.' (?:other )?target [^.\n"]*? you own to) your hand\b/' => "$1 their owners' hands",
         '/\b([Rr]eturn (?:up to one )?target [\w-]+(?: or [\w-]+)?) you own to your hand\b/' => "$1 you own to its owner's hand",
+        // What was found, not what the ability is about.
+        '/\b([Ss]earch [^.\n]* for an? [^.\n]*card[^.\n]* and exile it\. [^.\n]*\bequal to )(?:its|that card\'s) (power|toughness|mana value)\b/' => "$1the exiled card's $2",
         '/\b([Pp]roliferate), then proliferate again\b/' => '$1 twice',
+        '/\b(deals \w+ damage to each opponent\. )Each player dealt damage this way gets\b/' => '$1If a player was dealt damage this way, each opponent gets',
+        // The day is no permanent.
+        '/^(At [^.\n]*, )it becomes (day|night)(?=\. )/m' => '$1the time becomes $2',
+        '/\bthat (?:doesn\'t|don\'t) have (?=[a-z ]+, )/' => 'without ',
+        '/^(Whenever a source an opponent controls deals damage to you[^,\n]*, that )source\'s controller\b/m' => '$1player',
+        '/\bDestroy all other permanents except for artifacts, lands, and Phyrexians\./' => 'Destroy all other nonartifact, nonland, non-Phyrexian permanents.',
+        '/\b(you (?:next )?cast [^,\n]+ from your hand(?: this turn)?), it gains rebound\./' => '$1, that spell gains rebound.',
         '/\b(explores), then it explores again\b/' => '$1. It explores',
         '/^Whenever you play a card, /m' => 'Whenever you play a land or cast a spell, ',
         '/^(CARDNAME (?:has|gets) [^.,"\n]+) during your turn\.$/m' => 'During your turn, $1.',

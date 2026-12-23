@@ -94,6 +94,7 @@ final class Game
     use Combat;
     use Battles;
     use Phasing;
+    use Transforming;
     use Happenings;
     use Later;
     use Counters;
@@ -3511,7 +3512,7 @@ final class Game
         $this->trigger($spell, 'cast_self', $seat);
         foreach ($this->watchers($seat) as $permanent) {
             foreach ($events as $event) {
-                $this->trigger($permanent, $event, $seat, null, in_array($event, ['first_spell', 'second_spell'], true) ? $spell->id : 0);
+                $this->trigger($permanent, $event, $seat, null, $spell->id);
             }
             $this->trigger($permanent, 'you_cast_kind', $seat, null, $spell->id);
         }
@@ -3530,7 +3531,7 @@ final class Game
                 $this->trigger($permanent, 'opponent_cast_kind', $permanent->controller, null, $spell->id);
                 // `Whenever an opponent casts their first spell each turn, …`
                 if ($caster->cast <= 2) {
-                    $this->trigger($permanent, $caster->cast === 1 ? 'opponent_first_spell' : 'opponent_second_spell', $permanent->controller);
+                    $this->trigger($permanent, $caster->cast === 1 ? 'opponent_first_spell' : 'opponent_second_spell', $permanent->controller, null, $spell->id);
                 }
             }
         }
@@ -3539,7 +3540,7 @@ final class Game
             $this->trigger($permanent, 'any_cast', $permanent->controller, null, $spell->id);
             $this->trigger($permanent, 'any_cast_kind', $permanent->controller, null, $spell->id);
             foreach ($card->colors as $color) {
-                $this->trigger($permanent, "any_cast_color_{$color}", $permanent->controller);
+                $this->trigger($permanent, "any_cast_color_{$color}", $permanent->controller, null, $spell->id);
             }
         }
         $this->tell('one:cast', $seat, $spell, [
@@ -4215,6 +4216,10 @@ final class Game
             }
             foreach ($this->isCreature($object) ? array_intersect($item['riders'] ?? [], ['haste', 'haste until end of turn']) : [] as $rider) {
                 $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']] + ($rider === 'haste' ? ['lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]] : []);
+            }
+            // What it was given as a spell it still has; see Endowing::endowSpell().
+            if (($has = preg_filter('/^has /', '', $item['riders'] ?? [])) !== []) {
+                $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => array_values($has), 'lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]];
             }
             $object->spent = (string) ($item['spent'] ?? '');
             // Compleated: two fewer loyalty counters for each Phyrexian symbol paid with 2 life.
@@ -5661,6 +5666,7 @@ final class Game
             'attacking_alone' => array_keys($this->attackers) === [$source->id],
             'alone' => array_filter($this->permanents($controller), fn (GameObject $o) => $o->id !== $source->id && $this->isCreature($o)) === [],
             'delirium' => count(array_filter(['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'], fn (string $type) => array_filter($this->players[$controller]->graveyard, fn (int $id) => $this->objects[$id]->definition()->is($type)) !== [])) >= (int) $n,
+            'permanent_types' => count(array_filter(['Artifact', 'Battle', 'Creature', 'Enchantment', 'Land', 'Planeswalker'], fn (string $type) => array_filter($this->players[$controller]->graveyard, fn (int $id) => $this->objects[$id]->printed()->is($type)) !== [])) >= (int) $n,
             'always' => true,
             'untapped' => ! $source->tapped,
             'tapped' => $source->tapped,
@@ -7753,16 +7759,19 @@ final class Game
         $was = $this->dayNight;
         $this->dayNight = $next;
         $this->log("It becomes {$next}.");
+        $steps = [];
         foreach ($this->permanents() as $object) {
-            if (! $object->faceDown && $object->printed()->back !== null && in_array('daybound', $object->printed()->keywords, true) && $object->transformed !== ($next === 'night')) {
+            if (! $object->faceDown && $object->printed()->back !== null && in_array('daybound', $object->printed()->keywords, true) && $object->transformed !== ($next === 'night')
+                && ! $this->hasKeyword($object, "can't transform")) {
                 $object->transformed = $next === 'night';
-                $this->tell('one:turned', $object->controller, $object);
+                array_push($steps, ...$this->nowTurned($object));
             }
         }
         // `Whenever day becomes night or night becomes day`: not when it was neither.
         if ($was !== null) {
             $this->announce('day_night', $this->watchers());
         }
+        $this->followSteps($steps);
     }
 
     /**
@@ -8172,8 +8181,10 @@ final class Game
     }
 
     /** Remembers that a permanent has dealt damage since it entered: `as long as it hasn't dealt damage yet`. */
-    private function hasDealt(GameObject $source, bool $combat): void
+    private function hasDealt(GameObject $source, bool $combat, int $amount): void
     {
+        // How much, and of which colors it was: `if red sources you controlled dealt 4 or more noncombat damage this turn`.
+        $this->happened[] = ["dealt by {$source->id}", $source->controller, $amount, ($combat ? 'c' : '-').implode('', $source->definition()->colors)];
         $now = $this->objects[$source->id] ?? null;
         if ($now?->zone === GameObject::BATTLEFIELD && $now->incarnation === $source->incarnation && $now->dealt !== 'combat') {
             $now->dealt = $combat ? 'combat' : 'other';
@@ -8932,7 +8943,7 @@ final class Game
                 $this->lostLife((int) $parts[1], $lost);
             }
             $this->happens('hitter', $source->controller, $source);
-            $this->hasDealt($source, $combat);
+            $this->hasDealt($source, $combat, $amount);
             // `target creature that dealt damage to you this turn`
             $this->happens("hitter of {$parts[1]}", $source->controller, $source);
             array_push($this->happened, ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
@@ -8992,7 +9003,7 @@ final class Game
             $how = [$combat ? 'combat' : 'noncombat', ...(in_array($source->id, $this->hitters, true) ? ['again'] : []), ...($excess > 0 ? ['excess'] : [])];
             $this->happens('hurt', $object->controller, $object);
             $this->happens('hitter', $source->controller, $source);
-            $this->hasDealt($source, $combat);
+            $this->hasDealt($source, $combat, $amount);
             array_push($this->happened, ['dealt', $object->controller, $amount, ''], ['excess', $object->controller, $excess, ''], ["harm {$object->id}", $object->controller, $amount, '']);
             if ($excess > 0) {
                 $this->happens('overkilled', $object->controller, $object);
@@ -9565,6 +9576,7 @@ final class Game
         foreach ($entryState['counters'] ?? [] as $kind => $count) {
             $object->addCounters($kind, $count);
         }
+        $object->enchantedPlayer = $entryState['enchantedPlayer'] ?? null;
         if (isset($entryState['attachedTo'])) {
             $object->attachedTo = $entryState['attachedTo'];
             $this->nowAttached($object);
@@ -9588,7 +9600,7 @@ final class Game
             foreach ($object->doors as $door) {
                 $this->doorOpened($object, $door);
             }
-            $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped',
+            $this->tell('one:entered', $controller, $object, ['how' => ["from:{$from}", $object->tapped ? 'tapped' : 'untapped', ...($object->transformed ? ['transformed'] : []),
                 ...($from === GameObject::GRAVEYARD || $from === GameObject::STACK && str_starts_with($object->castAs, GameObject::GRAVEYARD) ? ['came:'.GameObject::GRAVEYARD] : []),
                 ...($from === GameObject::EXILE || $from === GameObject::STACK && in_array(GameObject::EXILE, explode(' ', $object->castAs), true) ? ['came:'.GameObject::EXILE] : []),
                 ...($object->cast !== '' ? ['cast', "cast by {$controller}", ...($object->cast === 'hand' ? ["cast by {$controller} from hand"] : [])] : [])]]);
@@ -10662,6 +10674,7 @@ final class Game
         $player->lost = true;
         $player->lossReason = $reason;
         $this->log("{$player->name} {$reason} and loses the game.", $player->seat, $reason === 'concedes' ? 'resign' : null);
+        $this->tell('did:lost', $player->seat);
     }
 
     /**

@@ -153,7 +153,11 @@ trait ZoneEffects
                 default => $this->objects[$fx->effect['attachTo']] ?? null,
             };
             $host = $host?->zone === GameObject::BATTLEFIELD ? $host : null;
-            if (isset($fx->effect['attachTo']) && ($aura = $fx->affected->printed()->aura) !== null && ($host === null || ! $this->matchesKind($host, $aura['enchant'], $fx->affected->owner))) {
+            $card = ($fx->effect['transformed'] ?? false) ? $fx->affected->printed()->back : $fx->affected->printed();
+            // A Curse is put on a player.
+            $cursed = isset($fx->effect['attachTo']) && in_array($card?->aura['enchant'] ?? null, ['player', 'opponent'], true) && str_starts_with((string) $fx->target, 'p:') ? (int) substr((string) $fx->target, 2) : null;
+            if (isset($fx->effect['attachTo']) && $cursed === null && ($aura = $card?->aura) !== null
+                && ($host === null || ! $this->matchesKind($host, $aura['enchant'], ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner))) {
                 return;
             }
             $this->log("{$fx->affected->name()} returns to the battlefield.");
@@ -164,7 +168,7 @@ trait ZoneEffects
                 tapped: (bool) ($fx->effect['tapped'] ?? false),
                 entryState: array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
                     + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : [])
-                    + ($host === null ? [] : ['attachedTo' => $host->id])
+                    + ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed])
             );
         }
     }
@@ -433,14 +437,18 @@ trait ZoneEffects
     /** `exile_transformed` */
     private function effectExileTransformed(EffectContext $fx): void
     {
-        if ($fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && (($front = $fx->effect['front'] ?? false) || $fx->self->printed()->back !== null)) {
-            $this->moveTo($fx->self, GameObject::EXILE);
-            if ($fx->self->zone !== GameObject::EXILE) {
-                return;
-            }
-            $this->putOntoBattlefield($fx->self, $front ? $fx->self->owner : $fx->controller, transformed: ! $front);
-            $this->log("{$fx->self->printed()->name} returns to the battlefield".($front ? '.' : " transformed into {$fx->self->name()}."));
+        $front = $fx->effect['front'] ?? false;
+        // `If CARDNAME was cast from a graveyard, exile it, then put it onto the battlefield transformed …`: a spell that is resolving.
+        $object = $fx->self ?? ($fx->source->zone === GameObject::STACK && $fx->source->incarnation === $fx->sourceIncarnation ? $fx->source : null);
+        if ($object === null || ! in_array($object->zone, [GameObject::BATTLEFIELD, GameObject::STACK], true) || ! $front && $object->printed()->back === null) {
+            return;
         }
+        $this->moveTo($object, GameObject::EXILE);
+        if ($object->zone !== GameObject::EXILE) {
+            return;
+        }
+        $this->putOntoBattlefield($object, $front || ($fx->effect['owner'] ?? false) ? $object->owner : $fx->controller, transformed: ! $front, entryState: array_intersect_key($fx->effect, ['counters' => true]));
+        $this->log("{$object->printed()->name} returns to the battlefield".($front ? '.' : " transformed into {$object->name()}."));
     }
 
     /** `shuffle_in` */

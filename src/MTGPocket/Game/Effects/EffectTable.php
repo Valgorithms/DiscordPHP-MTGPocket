@@ -158,7 +158,7 @@ final class EffectTable
         'hold' => 'effectHold',
         'phase_out' => 'effectPhaseOut',
         'goad' => 'effectGoad',
-        'attach' => 'effectAttach', 'attach_to' => 'effectAttachTo',
+        'attach' => 'effectAttach', 'attach_to' => 'effectAttachTo', 'attach_player' => 'effectAttachPlayer',
         'control' => 'effectControl',
         'exchange' => 'effectExchange',
         'transform' => 'effectTransform',

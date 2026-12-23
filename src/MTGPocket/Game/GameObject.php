@@ -146,6 +146,9 @@ final class GameObject
     /** The turn it was exiled by warp or plotted, to be cast from exile on a later turn. */
     public int $exiledOn = 0;
 
+    /** The next number of the stack when it last transformed; see {@see Transforming::turnOver()}. */
+    public int $turnedAt = 0;
+
     /** The last turn it attacked, for `if CARDNAME attacked this turn`. */
     public int $attackedTurn = 0;
 
@@ -610,6 +613,7 @@ final class GameObject
         $this->alt = null;
         $this->endExileContext = null;
         $this->exiledOn = 0;
+        $this->turnedAt = 0;
         $this->attackedTurn = 0;
         $this->playableFrom = 0;
         $this->mayPlay = [];
@@ -727,6 +731,9 @@ final class GameObject
         }
         if ($this->endExileContext !== null) {
             $data['endExileContext'] = $this->endExileContext;
+        }
+        if ($this->turnedAt !== 0) {
+            $data['turnedAt'] = $this->turnedAt;
         }
         if ($this->enchantedPlayer !== null) {
             $data['enchantedPlayer'] = $this->enchantedPlayer;
@@ -855,6 +862,7 @@ final class GameObject
         }
         $object->endExileContext = $context;
         $object->exiledOn = (int) ($data['exiledOn'] ?? 0);
+        $object->turnedAt = (int) ($data['turnedAt'] ?? 0);
         $object->attackedTurn = (int) ($data['attackedTurn'] ?? 0);
         $object->playableFrom = (int) ($data['playableFrom'] ?? 0);
         $object->exiledBy = isset($data['exiledBy']) ? (string) $data['exiledBy'] : null;

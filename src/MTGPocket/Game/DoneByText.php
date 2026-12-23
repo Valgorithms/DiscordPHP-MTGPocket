@@ -32,14 +32,15 @@ trait DoneByText
         'target player' => ['target' => 'player'], 'target opponent' => ['target' => 'opponent'],
         'each player' => ['each' => 'player'], 'each opponent' => ['each' => 'opponent'], 'each other player' => ['each' => 'opponent'],
         // Two players: the only one there is.
+        "enchanted creature's controller" => ['worn' => true], "enchanted permanent's controller" => ['worn' => true], "enchanted land's controller" => ['worn' => true],
         'an opponent' => ['each' => 'opponent'], 'defending player' => ['each' => 'opponent'],
     ];
 
     /** Whom a line can name for it; see waysOfDoing(). */
-    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller|that (?:creature|spell or ability|spell|permanent)\'s controller|the attacking player';
+    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller|that (?:creature|spell or ability|spell|permanent)\'s controller|enchanted (?:creature|permanent|land)\'s controller|the attacking player';
 
     /** What you can do to something of your own. */
-    private const string OWN_DEEDS = 'sacrifice|exile|return|put|tap|untap|choose|discard|reveal';
+    private const string OWN_DEEDS = 'sacrifice|exile|return|put|tap|untap|transform|choose|discard|reveal';
 
     /** What is said of one player and is not just the verb with an `s`. */
     private const array SAID_TO_YOU = ['copies' => 'copy', 'searches' => 'search', 'scries' => 'scry', 'amasses' => 'amass', 'does' => 'do', 'has' => 'have', 'discusses' => 'discuss'];
@@ -54,7 +55,7 @@ trait DoneByText
      */
     private static function doneBy(string $text): ?array
     {
-        if (! preg_match('/^doing (?<who>'.implode('|', array_keys(self::DOERS)).') (?<does>(?:may )?(?:'.self::DOES_WHAT.')\b.*)$/is', $text, $m) || ($does = self::saidToYou($m['does'])) === null) {
+        if (! preg_match('/^doing (?<who>'.implode('|', array_keys(self::DOERS)).') (?<does>(?:may )?(?:'.self::DOES_WHAT.')\b.*)$/is', $text, $m) || ($does = self::saidToYou(str_replace(', then that player ', ', then ', $m['does']))) === null) {
             return null;
         }
         foreach (self::inSentences($does) as $said) {

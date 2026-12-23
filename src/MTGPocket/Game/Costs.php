@@ -567,6 +567,10 @@ trait Costs
      */
     private function aimedAt(string $kind, GameObject $asker, int $seat, ?array $targets): bool
     {
+        // `enchanted player`: anyone can be, until the targets are known.
+        if ($kind === 'cursed') {
+            return $asker->enchantedPlayer !== null && ($targets === null || in_array("p:{$asker->enchantedPlayer}", $targets, true));
+        }
         [$where, $what] = preg_match('/^(spell|card):(.+)$/', $kind, $m) ? [$m[1], $m[2]] : ['', $kind];
         $aimed = [];
         foreach ($targets ?? [] as $target) {

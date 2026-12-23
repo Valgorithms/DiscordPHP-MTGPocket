@@ -275,6 +275,9 @@ trait Quantities
         if ($word === 'paid') {
             return GameObject::manaSpent($this->spentOnThis, $rest);
         }
+        if ($count === 'cursed_seat') {
+            return $source->enchantedPlayer ?? -1;
+        }
         if ($count === 'curses') {
             return count(array_filter($this->permanents(), fn (GameObject $o) => $source->enchantedPlayer !== null && $o->enchantedPlayer === $source->enchantedPlayer && in_array('Curse', $o->definition()->subtypes, true)));
         }
@@ -293,6 +296,11 @@ trait Quantities
             'library' => array_sum(array_map(fn (int $seat) => count($this->players[$seat]->library), $this->seatsOf($first, $controller, $which))),
             'drawn' => array_sum(array_map(fn (int $seat) => $this->players[$seat]->drawnTurn === $this->turn ? $this->players[$seat]->drawn : 0, $this->seatsOf($first, $controller, $which))),
             'lost', 'hurt', 'burned' => array_sum(array_map(fn (array $fact) => $fact[0] === ['lost' => 'lost_life', 'hurt' => 'hurt_player', 'burned' => 'burned'][$word] && in_array($fact[1], $this->seatsOf($first, $controller, $which), true) ? $fact[2] : 0, $this->happened)),
+            // Combat damage alone, and noncombat damage by sources of a color.
+            'struck' => $of("hurt {$first}") - $of("burned {$first}"),
+            'burnt' => array_sum(array_map(fn (array $fact) => str_starts_with($fact[0], 'dealt by ') && $fact[1] === $controller && str_starts_with($fact[3], '-') && str_contains($fact[3], $first) ? $fact[2] : 0, $this->happened)),
+            // Those that attacked this combat, also the ones that are gone.
+            'raiders' => count(array_filter(array_slice($this->happened, (array_key_last(array_filter($this->happened, fn (array $fact) => $fact[0] === 'combat')) ?? -1) + 1), fn (array $fact) => $fact[0] === 'attacked' && $fact[1] === $controller)),
             'countered' => array_sum(array_map(fn (GameObject $o) => $this->countersOn("o:{$o->id}", $first), $this->among('board', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which))),
             'alike' => $this->mostAlike($this->among('board', $first, $second, $controller, $source, $which)),
             'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
@@ -579,6 +587,7 @@ trait Quantities
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
             // `4 or more damage was dealt to it this turn`
+            'dealt_out' => array_sum(array_map(fn (array $fact) => $fact[0] === "dealt by {$object->id}" ? $fact[2] : 0, $this->happened)),
             'harmed' => array_sum(array_map(fn (array $fact) => $fact[0] === "harm {$object->id}" ? $fact[2] : 0, $this->happened)),
             'seat' => $object->lastKnownDamage[(int) $incarnation]['object']['controller'] ?? $object->controller,
             default => str_starts_with($statistic, 'spent') ? GameObject::manaSpent($object->spent, $statistic) : 0,

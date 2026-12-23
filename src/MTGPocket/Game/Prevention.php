@@ -447,7 +447,7 @@ trait Prevention
     private function damageBecomes(GameObject $source, string $target, int $amount, bool $combat, array $rules): int
     {
         $rules = array_filter($rules, fn (array $entry) => isset($entry['rule']['becomes']) && $this->isAbout($entry, $source, $target, $combat));
-        $order = ['minus' => 0, 'times' => 1, 'plus' => 2, 'half' => 3];
+        $order = ['minus' => 0, 'least' => 1, 'times' => 2, 'plus' => 3, 'half' => 4];
         usort($rules, fn (array $a, array $b) => $order[key($a['rule']['becomes'])] <=> $order[key($b['rule']['becomes'])]);
         $dealt = $amount;
         foreach ($rules as $entry) {
@@ -457,6 +457,7 @@ trait Prevention
             // What doubles itself again and again must not hold up the other matches.
             $dealt = min(self::MOST_DAMAGE, max(0, match ($how) {
                 'minus' => $dealt - $n,
+                'least' => max($dealt, $n),
                 'times' => $dealt * $n,
                 'plus' => $dealt + $n,
                 'half' => intdiv($dealt + ($n === 'up' ? 1 : 0), 2),

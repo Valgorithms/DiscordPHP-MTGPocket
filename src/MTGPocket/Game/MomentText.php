@@ -41,8 +41,8 @@ trait MomentText
      */
     private static function momentSaid(string $words): ?array
     {
-        if (preg_match('/^At (?:the )?end of combat$/', $words)) {
-            return ['event' => 'did:begun', 'extra' => ['how' => ['end of combat']], 'player' => 'any'];
+        if (preg_match('/^At (?:the )?end of combat(?<yours> on your turn)?$/', $words, $m)) {
+            return ['event' => 'did:begun', 'extra' => ['how' => ['end of combat']] + (isset($m['yours']) ? ['by' => 'you'] : []), 'player' => isset($m['yours']) ? 'you' : 'any'];
         }
         // `the beginning of combat on each opponent's turn`
         $words = (string) preg_replace("/^(At the beginning of )combat on (your|each player's|each opponent's|enchanted player's) turn$/", '$1$2 combat', $words);

@@ -839,6 +839,9 @@ trait CostText
     /** `a creature spell`, `an attacking or tapped creature`, `a permanent you control` … as what a spell targets. */
     private static function costTarget(string $words): ?string
     {
+        if ($words === 'enchanted player') {
+            return 'cursed';
+        }
         if (! preg_match('/^an? (.+)$/', $words, $m) || ($read = ObjectText::read($m[1])) === null) {
             return null;
         }

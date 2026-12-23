@@ -327,38 +327,6 @@ trait PermanentEffects
         $this->becomesDay($fx->effect['to']);
     }
 
-    /** `transform` */
-    private function effectTransform(EffectContext $fx): void
-    {
-        // Rule 701.28: a double-faced permanent turns over; the werewolves' only if the spell count says so.
-        $met = match ($fx->effect['if'] ?? null) {
-            'no_spells' => $this->spellsLastTurn() === 0,
-            'two_spells' => $this->spellsLastTurn() >= 2,
-            default => true,
-        };
-        // A flip card (rule 710): once, and it is not transforming.
-        if ($fx->effect['flip'] ?? false) {
-            if ($fx->self?->zone === GameObject::BATTLEFIELD && ! $fx->self->transformed && ! $fx->self->faceDown && ($fx->self->printed()->card['layout'] ?? null) === 'flip' && $fx->self->printed()->back !== null) {
-                $before = $fx->self->name();
-                $fx->self->transformed = true;
-                $this->log("{$before} flips into {$fx->self->name()}.");
-            }
-
-            return;
-        }
-        if ($met && $fx->self !== null && $fx->self->zone === GameObject::BATTLEFIELD && ($fx->self->printed()->card['layout'] ?? null) !== 'flip' && ($fx->self->face === 'back' || $fx->self->printed()->back !== null)) {
-            $before = $fx->self->name();
-            // The back of a modal double-faced card is a card of its own, with its own mana value.
-            if ($fx->self->face === 'back' || isset($fx->self->printed()->faces['back'])) {
-                $fx->self->face = $fx->self->face === null ? 'back' : null;
-            } else {
-                $fx->self->transformed = ! $fx->self->transformed;
-            }
-            $this->log("{$before} transforms into {$fx->self->name()}.");
-            $this->tell('one:turned', $fx->self->controller, $fx->self);
-        }
-    }
-
     /** `tap_or_untap`: its controller chooses, or neither if they `may`. What helps them more is offered first. */
     private function effectTapOrUntap(EffectContext $fx): void
     {

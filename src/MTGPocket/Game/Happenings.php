@@ -268,7 +268,8 @@ trait Happenings
         }
         if (isset($ability['crowd'])) {
             [$least, $kind] = $ability['crowd'];
-            if (count(array_filter($told['ids'] ?? [], fn (int $id) => $this->objectFits($this->objects[$id], $kind, null, $source))) < $least) {
+            $many = count(array_filter($told['ids'] ?? [], fn (int $id) => $this->objectFits($this->objects[$id], $kind, null, $source)));
+            if ($many < $least || isset($ability['crowd'][2]) && $many !== $least) {
                 return false;
             }
         }
