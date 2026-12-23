@@ -145,20 +145,40 @@ trait Replacing
      */
     private function doInstead(GameObject $holder, int $seat, array $does, array $after = []): void
     {
+        $this->followSteps([...$this->insteadSteps($holder, $seat, $does), ...array_map(fn (array $effect) => [$effect, null], $after)]);
+    }
+
+    /**
+     * What a player does instead, as steps: in between, it is the permanent
+     * that says so whose text is followed.
+     *
+     * @return array[]
+     */
+    private function insteadSteps(GameObject $holder, int $seat, array $does, int $x = 0, ?int $incarnation = null): array
+    {
+        $incarnation ??= $holder->incarnation;
         $item = [
-            'id' => 0, 'object' => $holder->id, 'incarnation' => $holder->incarnation, 'controller' => $seat, 'x' => 0, 'targets' => [],
+            'id' => 0, 'object' => $holder->id, 'incarnation' => $incarnation, 'controller' => $seat, 'x' => $x, 'targets' => [],
             'kind' => 'ability', 'effects' => [], 'kinds' => [], 'label' => $holder->name(), 'quiet' => true,
         ];
-        $self = $holder->zone === GameObject::BATTLEFIELD ? [$holder->id, $holder->incarnation] : null;
-        $steps = $this->stepsFor($does, null);
-        $after = array_map(fn (array $effect) => [$effect, null], $after);
+        $self = $holder->zone === GameObject::BATTLEFIELD && $holder->incarnation === $incarnation ? [$holder->id, $incarnation] : null;
+
+        return [[['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...$this->stepsFor($does, null), [['type' => 'stand_in'], null]];
+    }
+
+    /** Goes on with such steps: as part of what is resolving, or by themselves. */
+    private function followSteps(array $steps): void
+    {
+        if ($steps === []) {
+            return;
+        }
         if ($this->applying) {
-            // In between, it is that permanent whose text is followed.
-            array_push($this->nextSteps, [['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...$steps, ...[[['type' => 'stand_in'], null]], ...$after);
+            array_push($this->nextSteps, ...$steps);
 
             return;
         }
-        $this->runSteps($item, [...$steps, ...$after], $self);
+        $first = $steps[0][0];
+        $this->runSteps($first['item'], $steps, $first['self']);
     }
 
     /**

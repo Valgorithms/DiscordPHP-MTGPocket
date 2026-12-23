@@ -54,6 +54,8 @@ trait DivideText
             $gives = [];
         } elseif (preg_match("/^(?<may>you may )?distribute (?<n>\\w+) (?<kind>\\+1\\/\\+1|-1\\/-1|[a-z]+) counters? {$among}$/i", $sentence, $m)) {
             $gives = ['gives' => ['type' => 'counters', 'kind' => $m['kind']]];
+        } elseif (preg_match('/^prevent the next (?<n>\w+) damage that would be dealt this turn to (?<many>any number of) (?<what>(?:other )?target.*), (?<how>divided as you choose)$/i', $sentence, $m)) {
+            $gives = ['gives' => ['type' => 'prevent']];
         } else {
             return null;
         }

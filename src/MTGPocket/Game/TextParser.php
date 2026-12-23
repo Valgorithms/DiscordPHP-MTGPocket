@@ -121,6 +121,9 @@ final class TextParser
         'eleven' => 11, 'twelve' => 12, 'thirteen' => 13, 'fourteen' => 14, 'fifteen' => 15, 'twenty' => 20,
     ];
 
+    /** What a level up creature can have at some of its levels only; see Game::gained(). */
+    private const array AT_LEVELS = ['triggered' => true, 'activated' => true, 'anthem' => true];
+
     /**
      * Target phrases => target kinds.
      */
@@ -579,7 +582,16 @@ final class TextParser
                 }
                 while (isset($lines[$i + 1]) && ! preg_match('/^LEVEL /', $lines[$i + 1])) {
                     $keywords = self::keywordList(str_replace(',', ', ', $lines[++$i]));
-                    if ($keywords === null) {
+                    $before = $result;
+                    if ($keywords === null && (self::preventing($lines[$i], $result) || self::triggered($lines[$i], $result) || self::activated($lines[$i], $result) || self::anthem($lines[$i], $result)) && array_diff_key($before, self::AT_LEVELS) === array_diff_key($result, self::AT_LEVELS)) {
+                        // Any other ability it has only at that level.
+                        foreach (array_keys(self::AT_LEVELS) as $key) {
+                            foreach (array_slice(array_keys($result[$key]), count($before[$key])) as $index) {
+                                $result[$key][$index]['band'] = [$band['min'], $band['max']];
+                            }
+                        }
+                    } elseif ($keywords === null) {
+                        $result = $before;
                         $result['unsupported'][] = "{$line}: {$lines[$i]}";
                     } else {
                         $band['keywords'] = [...$band['keywords'], ...$keywords];
@@ -1098,6 +1110,9 @@ final class TextParser
                 $before = $result['effects'];
                 if ($sentence === "CARDNAME can't be countered") {
                     $result['keywords'][] = "can't be countered";
+                } elseif (preg_match("/^(?:\w+ — )?(If .+), CARDNAME can't be countered and the damage can't be prevented$/u", $sentence, $m) && ($certain = self::uncountered("{$m[1]}, CARDNAME can't be countered.")) !== null && $result['effects'] !== []
+                    && self::modifies("{$m[1]}, the damage can't be prevented", $result['effects'])) {
+                    $result['keywords'][] = $certain;
                 } elseif (preg_match("/^You may pay ".self::COST." rather than pay CARDNAME's mana cost$/", $sentence, $mastery)) {
                     // An alternative cost (rule 118.9), cast like surge; "If the {M} cost was paid" reads as kicked.
                     $result['altCosts']['mastery'] = $mastery[1];
@@ -1340,6 +1355,9 @@ final class TextParser
         // `Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered.`: each on its own.
         $text = preg_replace('/\b(spells) (with \w+) (you cast)(?= cost \{| can\'t)/i', '$1 $3 $2', $text);
         $text = preg_replace('/^(.*\bspells\b.*?) (cost \{\d\} less to cast) and (can\'t be countered\.)$/mi', "$1 $2.\n$1 $3", $text);
+        $text = self::randomInWords((string) $text);
+        // `As long as CARDNAME has an ice counter on it, prevent all combat damage it would deal and it has defender.`
+        $text = preg_replace('/^(As long as [^,."\n]+, )(prevent [^."\n]+?) and (it (?:has|gets) [^."\n]+\.)$/m', "$1$2.\n$1$3", $text);
         // `Count the number of permanents you control. Your life total becomes that number.`, `if your life total is less than your starting life total, it becomes …`
         $text = (string) preg_replace(
             ['/\bcount (the number of [^.]+)\. (Your life total becomes) that number\./i', '/\bif your life total is (less than [^,.]+), it becomes /', '/\bwhere X is the difference\.(?<=^If your life total is less than your starting life total, CARDNAME costs \{X\} less to cast, where X is the difference\.)/m'],
@@ -3781,6 +3799,9 @@ final class TextParser
             if (self::modifies($sentence, $effects)) {
                 continue;
             }
+            if (($chosen = self::doneToChosenOne($sentence, array_slice($sentences, $index + 1))) !== null) {
+                return [...$effects, ...$chosen];
+            }
             $following = isset($sentences[$index + 1]);
             // `If you discard a creature card this way, … equal to that card's power`: the card that was discarded.
             if (preg_match('/^If .+? (discard|sacrifice|exile|mill|return)(?:s|e?d)?\b[^,]* this way, .*\bthat card\'s /', $sentence, $it)) {
@@ -4148,7 +4169,7 @@ final class TextParser
             return $tokens;
         }
         // `Prevent all damage that would be dealt to you this turn.`, unless one of the effects below says it; see PreventText.
-        if (preg_match('/^(?:prevent|the next time|until your next turn, prevent|(?:combat )?damage|each time|if .+ would deal .*damage\b.* instead\b)(?: |$)/i', $sentence) && self::effect($sentence) === null && ($barriers = self::barriers($sentence)) !== null) {
+        if (preg_match('/^(?:prevent|the next time|until your next turn, (?:prevent|all)|(?:combat )?damage|each time|(?:all|the next \w+) (?:(?:non)?combat )?damage|if .+ would (?:deal|be dealt) .*damage\b.* instead\b|if .*damage would be dealt\b.* instead\b)(?: |$)/i', $sentence) && self::effect($sentence) === null && ($barriers = self::barriers($sentence)) !== null) {
             return $barriers;
         }
         // `Search your library for up to two Forest cards, put them onto the battlefield tapped, then shuffle.`, after something else or not; see SearchText.

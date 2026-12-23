@@ -88,7 +88,7 @@ final class RandomTextTest extends GameTestCase
             'nothing to destroy' => ['Sorcery', 'Destroy it.'],
             'nothing to tap' => ['Creature', '{1}: Tap that creature.'],
             'a card is not a creature to exile' => ['Sorcery', 'Return target creature card from your graveyard to your hand. Exile it.'],
-            'a library in order' => ['Sorcery', 'Return a card at random from your graveyard to your hand, then reorder your graveyard as you choose.'],
+            'a library in order' => ['Sorcery', 'Return a card at random from your graveyard to your hand, then reorder your library as you choose.'],
         ];
     }
 
@@ -149,6 +149,58 @@ final class RandomTextTest extends GameTestCase
             $this->assertCount($n, $this->within($theirs, GameObject::BATTLEFIELD), 'It does not target.');
         }
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($mine));
+    }
+
+    public function testOneOfTheTargetsAtRandom(): void
+    {
+        $three = [$this->creature(0), $this->creature(1), $this->creature(1)];
+        $safe = $this->creature(1);
+        $this->casts('Choose three target nonenchantment permanents. Destroy one of them at random.', $three);
+        $this->assertCount(2, $this->within($three, GameObject::BATTLEFIELD));
+        // Only one of those that are still there.
+        $left = $this->within($three, GameObject::BATTLEFIELD);
+        $this->casts('Choose three target nonenchantment permanents. Destroy one of them at random.', [...$left, $safe]);
+        $this->assertCount(2, $this->within([...$left, $safe], GameObject::BATTLEFIELD));
+    }
+
+    public function testACreatureThatAttackedAtRandom(): void
+    {
+        $land = $this->made(0, 'Land', '{T}: Choose a creature at random that attacked this turn. Destroy that creature.');
+        [$attacker, $home] = [$this->creature(0), $this->creature(0)];
+        $this->uses($land);
+        $this->assertCount(2, $this->within([$attacker, $home], GameObject::BATTLEFIELD), 'None attacked.');
+        $this->game->objects[$land]->tapped = false;
+        $this->hits($attacker);
+        $this->uses($land);
+        $this->assertSame([$home], $this->within([$attacker, $home], GameObject::BATTLEFIELD));
+    }
+
+    public function testATokenWithThoseCharacteristics(): void
+    {
+        $this->made(0, 'Enchantment', "At the beginning of your upkeep, choose one at random. Create a red and white creature token with those characteristics.\n• 3/1 Human Warrior with trample and haste.\n• 2/1 Human Cleric with lifelink and haste.");
+        $before = $this->game->battlefield;
+        $this->passUntil(Step::PrecombatMain, 3);
+        $this->restore();
+        $made = array_values(array_diff($this->game->battlefield, $before));
+        $this->assertCount(1, $made);
+        $token = $this->game->objects[$made[0]]->definition();
+        $this->assertContains($token->subtypes, [['Human', 'Warrior'], ['Human', 'Cleric']]);
+        $this->assertContains('haste', $token->keywords);
+        $this->assertEqualsCanonicalizing(['R', 'W'], $token->colors);
+    }
+
+    public function testACreatureThePlayerChooses(): void
+    {
+        [$one, $two, $theirs] = [$this->creature(0), $this->creature(0), $this->creature(1)];
+        $this->casts('Choose a creature you control. That creature gets +2/+2 until end of turn. Draw a card.');
+        $choice = $this->game->choiceAwaiting(0);
+        $this->assertSame([$one, $two], $choice['cards']);
+        $this->restore();
+        $hand = count($this->game->players[0]->hand);
+        $this->game->choosePick(0, $choice['id'], $two);
+        $this->settle();
+        $this->assertSame([2, 4, 2], array_map(fn (int $id) => $this->game->power($this->game->objects[$id]), [$one, $two, $theirs]));
+        $this->assertCount($hand + 1, $this->game->players[0]->hand);
     }
 
     public function testATargetAtRandomIsPickedForTheTrigger(): void

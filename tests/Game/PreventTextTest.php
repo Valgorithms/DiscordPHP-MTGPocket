@@ -28,49 +28,12 @@ use MTGPocket\Game\Step;
  */
 final class PreventTextTest extends GameTestCase
 {
+    use DealsDamage;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->newGame();
-    }
-
-    /** Has a player cast a spell that costs nothing, and lets it resolve. */
-    private function does(int $seat, string $text, array $targets = [], array $more = [], string $type = 'Instant'): int
-    {
-        $spell = $this->made($seat, $type, $text, $more + ['manaCost' => '{0}'], GameObject::HAND);
-        $this->game->priority = $seat;
-        $this->game->cast($seat, $spell, 0, $targets);
-        $this->settle();
-
-        return $spell;
-    }
-
-    /** Has a player's red spell deal damage to a target. */
-    private function burn(int $seat, int $amount, string $target, array $more = []): void
-    {
-        $this->does($seat, "CARDNAME deals {$amount} damage to any target.", [$target], $more + ['colors' => ['R']]);
-    }
-
-    /** Attacks with creatures of the active player, blocked as given, through combat damage. */
-    private function fight(array $attackers, array $blocks = []): void
-    {
-        foreach ($attackers as $id) {
-            $this->game->objects[$id]->sick = false;
-        }
-        $this->passUntil(Step::DeclareAttackers);
-        $this->game->declareAttackers(0, $attackers);
-        $this->settle();
-        $this->passUntil(Step::DeclareBlockers);
-        if ($blocks !== []) {
-            $this->game->declareBlockers(1, $blocks);
-        }
-        $this->restore();
-        $this->passUntil(Step::EndCombat);
-    }
-
-    private function hurt(int $id): int
-    {
-        return $this->game->objects[$id]->damage;
     }
 
     /** @dataProvider protectors */
@@ -401,7 +364,7 @@ final class PreventTextTest extends GameTestCase
             'no duration' => ['Instant', 'Prevent all damage that would be dealt to you.'],
             'a duration on a permanent' => ['Enchantment', 'Prevent all damage that would be dealt to you this turn.'],
             'what follows' => ['Enchantment', 'If damage would be dealt to you, prevent that damage and dance that many times.'],
-            'a target for what follows' => ['Instant', 'Prevent all damage that would be dealt to you this turn. If damage is prevented this way, CARDNAME deals that much damage to any target.'],
+            'a target for what follows' => ['Instant', 'Prevent all damage that would be dealt to you this turn. If damage is prevented this way, destroy target creature.'],
         ];
     }
 }

@@ -109,6 +109,39 @@ trait ThoseText
     }
 
     /**
+     * `Choose a creature you control. That creature gains flying …`: one that
+     * is chosen as this resolves, and what is done to it.
+     *
+     * Read as said of a target, which it is not: the effect `each_done` has
+     * `did` `it` and what it is chosen `among`.
+     *
+     * @param string   $sentence
+     * @param string[] $after    The sentences after it.
+     *
+     * @return array[]|null All of what the sentences read as.
+     */
+    private static function doneToChosenOne(string $sentence, array $after): ?array
+    {
+        // `Choose three target nonenchantment permanents. Destroy one of them at random.`
+        if (count($after) === 1 && preg_match('/^(\w+) one of (?:them|those \w+) at random$/', $after[0], $m) && preg_match('/^[Cc]hoose (.*\btargets?\b.+)$/', $sentence, $of)) {
+            [$aim, $does] = [self::aimedAt($of[1]), self::doneToOne("{$m[1]} that creature")];
+
+            return $aim === null || $does === null ? null : [...array_map(fn (array $effect) => ['type' => 'chosen'] + $effect, $aim), ['type' => 'each_done', 'did' => 'those', 'byLot' => true, 'effects' => $does]];
+        }
+        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose an? (?<what>(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
+            return null;
+        }
+        $kind = self::whatFits($m['what']);
+        $found = $kind === null ? null : self::effects("Choose target {$m['what']}{$m['whose']}. ".implode('. ', $after).'.');
+        if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2) {
+            return null;
+        }
+        $does = array_slice($found, 1);
+
+        return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => $kind.self::whose($m['whose']), 'effects' => $does]];
+    }
+
+    /**
      * What is done to the one target before it, by its owner or if its
      * controller wants to: `Its owner puts it on …`, `You may put that card
      * on top of your library`.
