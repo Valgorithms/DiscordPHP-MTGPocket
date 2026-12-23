@@ -86,7 +86,11 @@ trait Turns
     private function effectPhases(EffectContext $fx): void
     {
         $late = ($fx->effect['late'] ?? false) && ($this->mains < 2 || $this->mains === 2 && $this->step->isMain());
-        $this->phases[$late ? 'late' : 'next'] = [...$fx->effect['phases'], ...$this->phases[$late ? 'late' : 'next']];
+        $many = max(0, (int) ($fx->effect['many'] ?? 1));
+        if ($many === 0) {
+            return;
+        }
+        $this->phases[$late ? 'late' : 'next'] = [...array_merge(...array_fill(0, $many, $fx->effect['phases'])), ...$this->phases[$late ? 'late' : 'next']];
         $this->log('There will be an additional '.implode(' and an additional ', array_map(fn (string $phase) => $phase.($phase === 'upkeep' ? ' step' : ' phase'), $fx->effect['phases'])).'.');
     }
 

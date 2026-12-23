@@ -392,7 +392,7 @@ final class LaterTextTest extends GameTestCase
         return [
             'nothing before' => ['Exile those cards at the beginning of the next end step.'],
             'a player before' => ['Target player draws a card. Return it to the battlefield at the beginning of the next end step.'],
-            'more about it after' => ['Exile target creature. Return it to the battlefield under its owner\'s control at the beginning of the next end step. It gains haste.'],
+            'more about it after' => ['Exile target creature. Return it to the battlefield under its owner\'s control at the beginning of the next end step. It gains haste unless you pay {1}.'],
             'not chosen, yet done anyway' => ['Tap target creature. If you do, you lose 2 life at the beginning of the next end step.'],
         ];
     }

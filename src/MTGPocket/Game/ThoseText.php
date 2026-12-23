@@ -70,6 +70,12 @@ trait ThoseText
         if ($did === null || ! preg_match('/\b(?:[Tt]hose|[Tt]hey|them|[Ii]t|[Tt]hat (?:creature|token|permanent))\b/', $sentence) || str_contains($sentence, 'CARDNAME')) {
             return null;
         }
+        // `Exile those creatures and all Auras attached to them.`
+        if (preg_match('/^Exile (?:them|those \w+) and all (Auras|Equipment) attached to them$/', $sentence, $m)) {
+            $found = self::alone("Exile target creature and all {$m[1]} attached to it.", 'sorcery')->effects;
+
+            return count($found) < 2 ? null : [['type' => 'each_done', 'did' => $did, 'effects' => array_slice($found, 1)]];
+        }
         // `For each of them, create a token that's a copy of that creature.`
         $sentence = ucfirst((string) preg_replace(['/^Then /', '/^For each of (?:them|those \w+), (?=create .*? (?:(?:a copy|copies) of|attached to) (?:it|that \w+)\b)/i'], '', $sentence, -1, $each));
         if (($copied = str_contains($sentence, ' cop') ? self::copiedToken((string) preg_replace('/ (?:a copy|copies) of \K'.self::COPY_OF_IT.'(?=,|$)/', 'CARDNAME', $sentence)) : null) !== null && $each > 0) {

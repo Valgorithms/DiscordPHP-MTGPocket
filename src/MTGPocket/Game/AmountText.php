@@ -392,7 +392,10 @@ trait AmountText
         }
         // `for each five counters removed this way`
         if (preg_match('/^(two|three|four|five|six|seven|eight|nine|ten) (.+)$/', $text, $m)) {
-            return ($of = self::countOf($m[2])) === null || str_contains($of, ' + ') ? null : 'each_'.self::amount($m[1])." {$of}";
+            // `for each five creature types among creatures you control`: counted as `for each creature type among …` is.
+            $of = self::countOf($m[2]) ?? (str_contains($m[2], ' types among ') ? self::quantity("the number of {$m[2]}") : null);
+
+            return $of === null || str_contains($of, ' + ') ? null : 'each_'.self::amount($m[1])." {$of}";
         }
         // `cards in your graveyard that have an Adventure`, `cards you own in exile and in your graveyard that …`
         $text = (string) preg_replace("/ that(?:'s| is) an instant card, a sorcery card, or a card that has an Adventure$/", ' that are instant cards, sorcery cards, and/or have an Adventure', $text);
@@ -728,7 +731,7 @@ trait AmountText
 
     private static function isAboutPlayer(string $target): bool
     {
-        return in_array(ltrim($target, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle'], true);
+        return in_array(ltrim($target, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'opponent_or_theirs'], true);
     }
 
     /**
@@ -786,9 +789,11 @@ trait AmountText
         if (in_array($event, self::ABOUT_AMOUNT, true)) {
             $text = (string) preg_replace('/\bwhere X is the amount of (?:damage (?:it|CARDNAME|those creatures) dealt to that player|life you gained|life (?:you|that player|they) lost)(?=[.,]|$)/', 'where X is THAT MANY', $text);
         }
+        // `you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained.`
+        $text = in_array($event, self::ABOUT_AMOUNT, true) ? (string) preg_replace('/(?<= X can\'t be greater than )the amount of life you gained(?=\.|$)/', 'THAT MANY', $text) : $text;
         if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && substr_count(rtrim($text, '.'), '.') === 0 && ! str_contains($text, 'where X')) {
             $text = preg_replace('/\bthat (?:many|much)\b/', 'X', rtrim($text, '.')).', where X is THAT MANY'.($after === '' ? '' : '.');
-        } elseif (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && ! preg_match('/"|\bX\b|\bthat many cards from the top\b/', $text)) {
+        } elseif (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && ! preg_match('/"[^"]*\bthat (?:many|much)\b|\bX\b|\bthat many cards from the top\b/', $text)) {
             // `mill that many cards. You may put …`: said in the sentence it is in.
             $text = (string) preg_replace('/^([^.]*)\bthat (?:many|much)\b([^.]*)\. /', '$1X$2, where X is THAT MANY. ', $text);
         }
@@ -803,7 +808,7 @@ trait AmountText
     private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
-    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
+    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
         'dealt_damage', 'deals_damage', 'opponent_dealt_damage', 'opponent_dealt_noncombat_damage', 'your_source_noncombat_damages_opponent', 'you_dealt_damage', 'combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'];
 
     /**

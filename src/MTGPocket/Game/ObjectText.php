@@ -605,6 +605,10 @@ final class ObjectText
                 default => Selector::counted($stats[$m[3]].'_ge', "1 + {$count}"),
             }], strlen($m[0]), $m[3] !== 'mana value'];
         }
+        // `a spell with mana value, power, or toughness equal to the chosen number`
+        if (preg_match('/^ with mana value, power, or toughness equal to the chosen number(?![\w\'-])/', $text, $m)) {
+            return [[implode('|', array_map(fn (string $stat) => Selector::counted("{$stat}_is", 'chosen_number'), array_values($stats)))], strlen($m[0]), false];
+        }
         if (preg_match('/^ with (power|toughness|mana value) X(?: (plus) (\d+))?(?: or (less|greater))?(?![\w\'-])/', $text, $m)) {
             $how = ['' => 'is', 'less' => 'le', 'greater' => 'ge'][$m[4] ?? ''];
 

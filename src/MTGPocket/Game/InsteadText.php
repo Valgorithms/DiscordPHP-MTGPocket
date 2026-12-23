@@ -231,8 +231,8 @@ trait InsteadText
         if (preg_match('/ twice that many (?<of>\w+)$/', $does, $m) && preg_match("/^(.+ )(\\w+) ((?i:".preg_quote(rtrim($m['of'], 's'), '/').')s?)$/', $prior, $was) && (is_int($once = self::amount($was[2])) || $was[2] === 'X')) {
             $said[] = $was[1].(is_int($once) ? (string) (2 * $once) : 'twice X')." {$m['of']}";
         }
-        if (preg_match('/^create (?<n>\w+) of those tokens$/', $does, $m) && preg_match("/^[Cc]reate a token that's a copy of (.+)$/", $prior, $was)) {
-            $said[] = "create {$m['n']} tokens that are copies of {$was[1]}";
+        if (preg_match('/^create (?<n>\w+) of those tokens$/', $does, $m) && preg_match("/^[Cc]reate a ((?:tapped |attacking |and )*)token that's a copy of (.+)$/", $prior, $was)) {
+            $said[] = "create {$m['n']} {$was[1]}tokens that are copies of {$was[2]}";
         }
         if (preg_match('/^create (?<n>.+?) of those tokens(?<more>| and .+|, where X is .+)$/', $does, $m) && preg_match('/^[Cc]reate (?:an?|\w+) (.+? tokens?)\b(?! that\'s| attached)(.*?)(?: and you .+)?$/', $prior, $was)) {
             $said[] = "create {$m['n']} ".(str_ends_with($was[1], 's') ? $was[1] : "{$was[1]}s").$was[2].$m['more'];

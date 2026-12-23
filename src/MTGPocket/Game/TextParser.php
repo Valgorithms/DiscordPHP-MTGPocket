@@ -151,6 +151,7 @@ final class TextParser
         'target player or planeswalker' => 'player_or_planeswalker',
         'target player or battle' => 'player_or_battle',
         'target opponent or battle' => 'opponent_or_battle',
+        'target opponent, creature an opponent controls, or planeswalker an opponent controls' => 'opponent_or_theirs',
         'another target battle or opponent' => 'opponent_or_battle',
         'target opponent or planeswalker' => 'player_or_planeswalker',
         'target artifact' => 'artifact',
@@ -761,6 +762,7 @@ final class TextParser
                 "Permanents can't phase in." => "permanents can't phase in",
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
+                "You can't gain life." => "you can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
                 "Enchanted player can't gain life." => "enchanted player can't gain life",
                 // Its colors are those the card has everywhere already.
@@ -4940,7 +4942,7 @@ final class TextParser
             return true;
         }
         // "Destroy target creature. Its controller loses 2 life.", "… Its controller draws a card.", also after a permanent or a spell.
-        if (isset($effects[$last]['target']) && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle'], true) && ! str_contains($effects[$last]['target'], 'card')
+        if (isset($effects[$last]['target']) && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'opponent_or_theirs'], true) && ! str_contains($effects[$last]['target'], 'card')
             && preg_match('/^Its controller (loses (\w+) life|mills (\w+) cards?|draws (\w+) cards?)$/', $sentence, $m) && is_int($n = self::amount($m[2] !== '' ? $m[2] : (($m[3] ?? '') !== '' ? $m[3] : $m[4])))) {
             $effects[] = ['type' => $m[2] !== '' ? 'lose_life' : (($m[3] ?? '') !== '' ? 'mill' : 'draw'), 'amount' => $n, 'sameTarget' => true, 'toController' => true];
 
@@ -4954,14 +4956,14 @@ final class TextParser
             return true;
         }
         // `Destroy target artifact or enchantment. Its controller gains 3 life.`
-        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature'], true)
+        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'opponent_or_theirs', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature'], true)
             && preg_match('/^Its controller gains (\w+) life$/', $sentence, $m) && is_int($n = self::amount($m[1]))) {
             $effects[] = ['type' => 'gain_life', 'amount' => $n, 'sameTarget' => true, 'toController' => true];
 
             return true;
         }
         // Beast Within: `Destroy target permanent. Its controller creates a 3/3 green Beast creature token.`
-        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle'], true)
+        if (isset($effects[$last]['target']) && ! str_contains($effects[$last]['target'], 'card') && ! in_array(ltrim($effects[$last]['target'], '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'opponent_or_theirs'], true)
             && preg_match("/^(?:Its|That \w+'s) controller creates (.+)$/", $sentence, $m) && ($tokens = self::createdTokens('create '.$m[1])) !== null && array_column($tokens, 'target') === []) {
             array_push($effects, ...array_map(fn (array $token) => $token + ['sameTarget' => true, 'toController' => true], $tokens));
 
@@ -5703,8 +5705,8 @@ final class TextParser
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'flicker', 'target' => self::TARGETS[strtolower($m[1])]] + ($m[2] === 'your' ? ['yours' => true] : []);
         }
-        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield (tapped )?under (its owner's|your|an opponent's) control$/i", $s, $m)) {
-            return ['type' => 'flicker', 'self' => true] + (['your' => ['yours' => true], 'an opponent\'s' => ['under' => true]][strtolower($m[2])] ?? []) + ($m[1] === '' ? [] : ['tapped' => true]);
+        if (preg_match("/^exile CARDNAME, then return (?:that card|it|CARDNAME) to the battlefield (tapped |face down )?under (its owner's|your|an opponent's) control$/i", $s, $m)) {
+            return ['type' => 'flicker', 'self' => true] + ($m[1] === 'face down ' ? ['down' => 'face down'] : []) + (['your' => ['yours' => true], 'an opponent\'s' => ['under' => true]][strtolower($m[2])] ?? []) + ($m[1] !== 'tapped ' ? [] : ['tapped' => true]);
         }
         // Scaled Herbalist: `You may put a land card from your hand onto the battlefield.`; see GraveyardText.
         if (($put = self::fromHand($s)) !== null) {
@@ -6204,12 +6206,12 @@ final class TextParser
     /** Whether a kind of target is an object rather than a player, or a spell. */
     private static function isObjectTarget(string $kind): bool
     {
-        return ! in_array(ltrim($kind, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle'], true) && ! preg_match('/spell/', $kind);
+        return ! in_array(ltrim($kind, '?'), ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'opponent_or_theirs'], true) && ! preg_match('/spell/', $kind);
     }
 
     private static function isPermanentTarget(string $phrase): bool
     {
-        return ! in_array(self::TARGETS[strtolower($phrase)], ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature', 'instant_sorcery_spell', 'instant_sorcery_spell_yours', 'creature_card_yours', 'legendary_creature_card_yours', 'card_yours', 'card_graveyard_nonbasic', 'instant_sorcery_card_yours', 'artifact_card_yours', 'land_card_yours', 'enchantment_card_yours', 'permanent_card_yours', 'creature_card_graveyard', 'card_graveyard', 'creature_card_yours_other', 'card_graveyard_opponent', 'creature_card_graveyard_opponent'], true)
+        return ! in_array(self::TARGETS[strtolower($phrase)], ['any', 'any_other', 'player', 'opponent', 'player_or_planeswalker', 'permanent_or_player', 'player_or_battle', 'opponent_or_battle', 'opponent_or_theirs', 'spell', 'creature_spell', 'noncreature_spell', 'spell_targets_your_creature', 'spell_targets_you', 'spell_targets_you_or_creature', 'instant_sorcery_spell', 'instant_sorcery_spell_yours', 'creature_card_yours', 'legendary_creature_card_yours', 'card_yours', 'card_graveyard_nonbasic', 'instant_sorcery_card_yours', 'artifact_card_yours', 'land_card_yours', 'enchantment_card_yours', 'permanent_card_yours', 'creature_card_graveyard', 'card_graveyard', 'creature_card_yours_other', 'card_graveyard_opponent', 'creature_card_graveyard_opponent'], true)
             && ! str_starts_with(self::TARGETS[strtolower($phrase)], 'creature_card_yours_mv_le_') && ! str_starts_with(self::TARGETS[strtolower($phrase)], 'spell_mv_le_');
     }
 }

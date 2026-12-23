@@ -145,6 +145,7 @@ trait HappeningText
         ['sacrifice (?<object>.+)', 'one:sacrificed'],
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['get one or more \{E\}', 'did:energized'],
+        ['put one or more counters on a player', 'did:countered'],
         ['lose life', 'did:lost'],
         ['lose exactly (?<exactly>\w+) life', 'did:lost'],
         ['proliferate', 'did:proliferated'],

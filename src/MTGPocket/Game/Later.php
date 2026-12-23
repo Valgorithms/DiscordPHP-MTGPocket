@@ -188,7 +188,7 @@ trait Later
     private function nowIs(string $when): void
     {
         foreach ($this->later as $index => $entry) {
-            $is = $entry['when'] === $when || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
+            $is = $entry['when'] === $when || $entry['when'] === "owner's {$when}" && $this->objects[$entry['source']]->owner === $this->active || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
             if (! $is) {
                 continue;
             }

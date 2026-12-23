@@ -213,7 +213,8 @@ trait ChosenX
     {
         $kind = $target === null ? null : $effect['target'] ?? null;
         $found = [];
-        for ($x = self::leastX($effect); $x <= self::MOST_X; $x++) {
+        $most = isset($effect['mostX']) ? min(self::MOST_X, $this->quantity($effect['mostX'], $source, $seat)) : self::MOST_X;
+        for ($x = self::leastX($effect); $x <= $most; $x++) {
             if ($this->canPayChoice($seat, $source, self::costWithX($effect, $x))
                 && ($kind === null || ($now = self::kindsForX([$kind], $x)[0]) === $kind || $this->isLegalTarget($now, $target, $seat, null, $source))) {
                 $found[] = $x;

@@ -203,6 +203,21 @@ trait Combat
         return $anthems;
     }
 
+    /** What an attacker must be blocked by if able, as a selector, or an empty one for anything; null when it need not be. */
+    private function mustBeBlockedBy(GameObject $object): ?string
+    {
+        if ($this->hasKeyword($object, 'must be blocked if able')) {
+            return '';
+        }
+        foreach ($this->keywords($object) as $keyword) {
+            if (preg_match('/^must be blocked by \{(.+)\}$/', $keyword, $m)) {
+                return $m[1];
+            }
+        }
+
+        return null;
+    }
+
     /**
      * How many attackers a creature can block: one, and more with `can block
      * an additional creature each combat`, once for each time it was said this turn.

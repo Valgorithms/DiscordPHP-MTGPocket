@@ -312,7 +312,7 @@ final class CountersTest extends GameTestCase
             ['If a modular triggered ability would put one or more +1/+1 counters on a creature you control, that many plus one +1/+1 counters are put on it instead.'],
             ['If one or more counters would be put on a permanent or player, twice that many are put on that permanent or player instead.'],
             ['If one or more tokens would be created under your control, those tokens plus an additional moonbeam are created instead.'],
-            ['Whenever you put one or more counters on a permanent or player, you gain 1 life.'],
+            ['Whenever you put one or more counters on a permanent or an outlaw, you gain 1 life.'],
             ["Whenever one or more +1/+1 counters are put on a creature you control, if it's the first time counters have been put on that creature this turn, you gain 1 life."],
         ];
     }
