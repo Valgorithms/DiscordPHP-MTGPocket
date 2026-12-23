@@ -26,7 +26,7 @@ namespace MTGPocket\Game;
 trait GroupText
 {
     /** What can be done to all of a group as it is to one target. */
-    private const string DONE_TO_ALL = 'put|tap|untap|remove|return|exile|destroy|transform|turn';
+    private const string DONE_TO_ALL = 'put|tap|untap|regenerate|remove|return|exile|destroy|transform|turn';
 
     /** The term for what the player that was chosen controls. */
     private const string AIMED = 'seat_is_AIMED';
@@ -50,6 +50,10 @@ trait GroupText
      */
     private static function groupOfPlayer(string $sentence, array $before = []): ?array
     {
+        // `Return all artifacts target player owns to their hand.`
+        if (preg_match('/^return all ([^."]+?) target (player|opponent) owns to their hand$/i', $sentence, $m) && ($which = self::whichPermanents($m[1])) !== null) {
+            return [['type' => 'chosen', 'target' => $m[2]], ['type' => 'bounce', 'sameTarget' => true, 'theirs' => 'group', 'all' => "{$which}&owner_is_AIMED"]];
+        }
         if (! preg_match(self::WHOSE, $sentence, $m) || preg_match('/\b(?:you control|target)\b/', $m['before'].$m['after'])) {
             return null;
         }
@@ -96,7 +100,9 @@ trait GroupText
         $which = in_array($how, ['enchanted', 'equipped'], true) ? 'any' : self::whichPermanents($m['what']);
         $where = str_replace(["their owners' hands", "their owners' libraries", 'on them'], ["its owner's hand", "its owner's library", 'on it'], $m['where'] ?? '');
         $one = $which === null || str_contains($which, '#') ? null : self::sentenceEffects("{$m['does']} target permanent{$where}");
-        if ($one === null || count($one) !== 1 || ($one[0]['target'] ?? null) !== 'permanent') {
+        // Only a creature regenerates.
+        $one ??= $which === null || str_contains($which, '#') ? null : self::sentenceEffects("{$m['does']} target creature{$where}");
+        if ($one === null || count($one) !== 1 || ! in_array($one[0]['target'] ?? null, ['permanent', 'creature'], true)) {
             return null;
         }
         $done = array_diff_key($one[0], ['target' => true]);

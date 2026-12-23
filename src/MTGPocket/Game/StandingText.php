@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always ';
+    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |unpaid ';
 
     /**
      * A line that is such a rule.
@@ -61,9 +61,18 @@ trait StandingText
             return $which === null ? null : "has riot {{$which}}";
         }
         if (preg_match('/^The "legend rule" doesn\'t apply(?: to (?<which>.+))?$/', $line, $m)) {
-            $which = isset($m['which']) ? self::whichPermanents($m['which']) : 'any';
+            $which = match ($m['which'] ?? '') {
+                '' => 'any',
+                // Brothers Yamazaki.
+                'permanents with this name' => 'called_is_#self,named',
+                default => self::whichPermanents($m['which']),
+            };
 
             return $which === null ? null : "no legend rule {{$which}}";
+        }
+        // Altar of the Pantheon; see Game::devotion().
+        if ($line === 'Your devotion to each color and each combination of colors is increased by one') {
+            return 'devoted';
         }
         // Of a line that says both, WordingText makes two.
         if (preg_match('/^Spells and abilities your opponents control can\'t cause you to (sacrifice permanents|discard cards)$/', $line, $m)) {
@@ -76,6 +85,12 @@ trait StandingText
             $which = $m['self'] !== '' ? 'not:other' : self::whichPermanents($m['which']);
 
             return $which === null ? null : "damage stays {{$which}}";
+        }
+        // What casting or activating can't cost.
+        if (preg_match('/^Players can\'t (?:(?<life>pay life)|sacrifice (?<which>[^,.]+?)) to cast spells or (?:to )?activate abilities(?<but> that aren\'t mana abilities)?$/', $line, $m)) {
+            $which = $m['life'] !== '' ? 'any' : self::whichPermanents($m['which']);
+
+            return $which === null ? null : 'unpaid '.($m['life'] !== '' ? 'life' : 'sacrifice').(isset($m['but']) ? ' nomana' : ' ever')." {{$which}}";
         }
         $whose = ['you' => 'you', 'players' => 'any', 'each player' => 'any', 'each opponent' => 'opp', 'your opponents' => 'opp'];
         if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?<what>upkeep|draw|untap) steps?$/i', $line, $m)) {

@@ -121,6 +121,7 @@ trait ObjectSelection
                     'btou' => $this->isCreature($object) && Selector::compare($term, $this->baseToughness($object)),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
+                    'owner' => Selector::compare($term, $object->owner),
                     default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($object->definition(), $term),
                 },
             };
@@ -260,6 +261,7 @@ trait ObjectSelection
                     'size' => Selector::compare($term, $onField ? $this->power($object) + $this->toughness($object) : (int) $card->power + (int) $card->toughness),
                     'id' => Selector::compare($term, $object->id),
                     'seat' => Selector::compare($term, $object->controller),
+                    'owner' => Selector::compare($term, $object->owner),
                     default => Selector::isOneOf($object->id, $term) || Selector::cardTerm($card, $term),
                 },
             };

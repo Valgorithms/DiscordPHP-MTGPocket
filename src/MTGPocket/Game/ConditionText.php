@@ -293,7 +293,7 @@ trait ConditionText
             (bool) preg_match('/^(?:that player|target player|an opponent) had another land enter the battlefield under their control this turn$/', $text) => 'happened opp entered - 2 {land}',
             // A Case, see TextParser::parse().
             $text === 'CARDNAME is solved' => 'counters class 2',
-            (bool) preg_match('/^there are (\w+) (colors among .+)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($count = self::quantity("the number of {$m[2]}")) !== null => "counts {$n} {$count}",
+            (bool) preg_match('/^there are (\w+) (colors among .+|basic land types among lands you control)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($count = self::quantity("the number of {$m[2]}")) !== null => "counts {$n} {$count}",
             (bool) preg_match('/^you have (\w+) or more cards in hand$/', $text, $m) => $with('hand_ge', $m[1]),
             (bool) preg_match('/^you have exactly (\w+) cards? in (?:your )?hand$/', $text, $m) && is_int($n = self::amount($m[1])) => "hand_ge {$n} AND hand_le {$n}",
             (bool) preg_match('/^you have (\w+) or more cards in your library$/', $text, $m) && is_int($n = self::amount($m[1])) => 'NOT library_le '.($n - 1),

@@ -46,7 +46,7 @@ trait Standing
     private function isAmong(string $sort, GameObject $object, bool $entering = false): bool
     {
         foreach ($this->standing($sort) as [$ruler, $which]) {
-            if (! ($entering && $ruler === $object) && $this->selects($object, Selector::group($which), $ruler->controller, $ruler)) {
+            if (! ($entering && $ruler === $object) && $this->selects($object, Selector::group($this->countedOut($which, $ruler, $ruler->controller)), $ruler->controller, $ruler)) {
                 return true;
             }
         }
@@ -184,5 +184,30 @@ trait Standing
         }
 
         return max(0, $size);
+    }
+
+    /**
+     * Whether a spell or ability can't cost this: `Players can't pay life or sacrifice creatures to cast spells or activate abilities.`
+     *
+     * @param string          $what      `life` or `sacrifice`.
+     * @param GameObject|null $object    What would be sacrificed.
+     * @param bool            $makesMana Whether it is for a mana ability.
+     *
+     * @return bool
+     */
+    private function isUnpaid(string $what, ?GameObject $object = null, bool $makesMana = false): bool
+    {
+        // What is paid while something resolves is neither cast nor activated.
+        if ($this->applying || $this->pendingChoice !== null) {
+            return false;
+        }
+        foreach ($this->standing("unpaid {$what}") as [$ruler, $rule]) {
+            [$when, $which] = explode(' ', $rule, 2);
+            if (! ($makesMana && $when === 'nomana') && ($object === null || $this->selects($object, Selector::group($which), $ruler->controller, $ruler))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

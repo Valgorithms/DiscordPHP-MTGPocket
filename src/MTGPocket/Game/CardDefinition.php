@@ -413,7 +413,8 @@ final class CardDefinition
                 $is['text'] = trim(($change['creatureTypes'] ? "Changeling\n" : '').preg_replace('/^Changeling(?: \([^)]*\))?\n?/m', '', $is['text']));
             }
             if ($change['loses'] ?? false) {
-                $is['text'] = '';
+                // Blood Sun: `… except mana abilities`, which are activated and add mana.
+                $is['text'] = $change['loses'] === 'but mana' ? implode("\n", preg_grep('/^[^:"•]+: (?!.*\btarget\b).*\bAdd /', explode("\n", $is['text'])) ?: []) : '';
             }
             $is['name'] = $change['name'] ?? $is['name'];
             $size = array_map(strval(...), array_intersect_key($change, ['power' => 1, 'toughness' => 1])) + $size;

@@ -1267,7 +1267,7 @@ trait TriggerText
             $text = (string) preg_replace(['/^(?:CARDNAME|it) deals (\w+) damage to defending player\b/', '/\b(deals (?:\w+ damage|damage equal to [^.]+?)) to defending player\b/'], ['CARDNAME deals $1 damage to each opponent', '$1 to each opponent'], $text);
         }
         $kicked = false;
-        if (in_array($event, ['enters', 'cast_self'], true) && ($result['kicker'] !== null && preg_match('/^if it was kicked, (.+)$/', $text, $match)
+        if (in_array($event, ['enters', 'cast_self'], true) && ($result['kicker'] !== null && preg_match('/^if (?:it|CARDNAME) was kicked, (.+)$/', $text, $match)
             || in_array('bargain', $result['keywords'], true) && preg_match('/^if it was bargained, (.+)$/', $text, $match)
             || isset($result['altCosts']['gift']) && preg_match('/^if the gift was promised, (.+)$/', $text, $match)
             || isset($result['altCosts']['evidence']) && preg_match('/^if evidence was collected, (.+)$/', $text, $match))) {

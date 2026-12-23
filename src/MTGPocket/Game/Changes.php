@@ -269,6 +269,8 @@ trait Changes
                 [$from, $before] = [$index, $effect['before']];
             }
         }
+        $spares = array_unique(array_filter(array_column($object->changes(), 'loses'))) === ['but mana'];
+        $stays = fn (string $keyword): bool => self::isNoAbility($keyword) || $spares && preg_match('/^'.TextParser::GIVEN.'[^:]+: (?!.*\btarget\b).*\bAdd /', $keyword) === 1;
         $kept = [$this->bonusSources, $this->bonuses];
         $given = function (array $sources) use ($object): array {
             [$this->bonusSources, $this->bonuses] = [$sources, []];
@@ -290,12 +292,12 @@ trait Changes
             $also = $given($sources);
             foreach ($this->attachments($object) as $attached) {
                 $more = $this->attachedKeywords($object, $attached);
-                array_push($keywords, ...in_array($attached->id, $before, true) ? array_filter($more, self::isNoAbility(...)) : $more);
+                array_push($keywords, ...in_array($attached->id, $before, true) ? array_filter($more, $stays) : $more);
             }
             foreach ($object->untilEndOfTurn as $index => $effect) {
-                array_push($keywords, ...$index < $from ? array_filter($effect['keywords'], self::isNoAbility(...)) : $effect['keywords']);
+                array_push($keywords, ...$index < $from ? array_filter($effect['keywords'], $stays) : $effect['keywords']);
             }
-            array_push($keywords, ...array_filter($also, self::isNoAbility(...)), ...$given(array_values(array_diff($sources, $before))));
+            array_push($keywords, ...array_filter($also, $stays), ...$given(array_values(array_diff($sources, $before))));
             if ($object->goadedBy !== null) {
                 $keywords[] = 'attacks each combat if able';
             }

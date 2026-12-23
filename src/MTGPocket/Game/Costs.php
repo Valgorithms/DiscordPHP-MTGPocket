@@ -127,7 +127,7 @@ trait Costs
             $picks = [];
             if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert'], true)) {
                 if (match ($item['do']) {
-                    'life' => ($life -= $n) < 0 || $n > 0 && $this->lifeIsFixed($seat),
+                    'life' => ($life -= $n) < 0 || $n > 0 && ($this->lifeIsFixed($seat) || $this->isUnpaid('life')),
                     'energy' => ($energy -= $n) < 0,
                     'evidence' => $this->evidence($seat, $source->id, $n) === null,
                     'exert' => $source->zone !== GameObject::BATTLEFIELD,
@@ -136,7 +136,7 @@ trait Costs
                     return null;
                 }
             } else {
-                $picks = array_values(array_filter($this->costCandidates($seat, $source, $item), fn (GameObject $o) => ! in_array($o->id, $taken, true)));
+                $picks = array_values(array_filter($this->costCandidates($seat, $source, $item), fn (GameObject $o) => ! in_array($o->id, $taken, true) && ! ($item['do'] === 'sacrifice' && $this->isUnpaid('sacrifice', $o))));
                 if ($item['do'] === 'remove') {
                     // `from among creatures you control`: from those with the most.
                     $counters = fn (GameObject $o) => isset($item['kind']) ? $o->counter($item['kind']) : array_sum($o->counters);

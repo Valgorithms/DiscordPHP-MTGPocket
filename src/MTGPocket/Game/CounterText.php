@@ -85,10 +85,16 @@ trait CounterText
         $kinds = '(?:([+-]\d\/[+-]\d|[a-z]+) )?';
         $on = fn (string $where): ?array => ($found = self::countersWhere($where)) === null || $found[1] > 1 || isset($found[0]['among']) ? null
             : (isset($found[0]['target']) && $found[2] === 0 ? ['target' => "?{$found[0]['target']}"] : $found[0]);
-        if (preg_match("/^remove (?:(all)|up to (\\w+)) {$kinds}counters? from (.+)$/i", $sentence, $m) && ($where = $on($m[4])) !== null) {
-            $n = $m[1] !== '' ? 'all' : self::amount($m[2]);
+        // `… from among all permanents`, `… from target artifact, creature, planeswalker, or opponent`: their player says how many of each.
+        if (preg_match("/^remove (?:(all)|(any number of)|up to (\\w+)) {$kinds}counters? from (?:among (?:all )?(.+?)(?: on the battlefield)?|(.+))$/i", $sentence, $m)) {
+            $where = match (true) {
+                $m[5] !== '' => ($which = self::whichPermanents($m[5])) === null ? null : ['all' => $which],
+                str_ends_with($m[6], ', or opponent') => ($found = $on((string) preg_replace('/, (\w+), or opponent$/', ', or $1', $m[6]))) === null ? null : ['target' => "oneof{{$found['target']} // opponent}"],
+                default => $on($m[6]),
+            };
+            $n = $m[1] !== '' ? 'all' : ($m[2] !== '' ? Game::MOST_COUNTERS : self::amount($m[3]));
 
-            return $n === null ? null : [['type' => 'remove_counters', 'amount' => $n, 'kind' => $m[3] === '' ? 'any' : $m[3]] + $where];
+            return $n === null || $where === null ? null : [['type' => 'remove_counters', 'amount' => $n, 'kind' => $m[4] === '' ? 'any' : $m[4]] + ($n === 'all' ? [] : ['upto' => true]) + $where];
         }
         // `For each kind of counter on target permanent, put another counter of that kind on it or remove one from it.`
         if (preg_match('/^for each kind of counter on (target .+), put another counter of that kind on it or remove one from it$/i', $sentence, $m) && ($where = $on($m[1])) !== null) {

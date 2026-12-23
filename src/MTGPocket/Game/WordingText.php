@@ -199,6 +199,56 @@ trait WordingText
         '/(?<=\. )Return (CARDNAME to the battlefield under its owner\'s control) when that token dies\./' => 'When that token dies, return $1.',
         // Tizerus Charger.
         '/^CARDNAME escapes (with your choice of an? \S+ counter or an? \S+ counter on it)\.$/m' => 'If CARDNAME escaped, CARDNAME enters $1.',
+        // Fa'adiyah Seer, Sindbad.
+        '/(?<=\b[Dd]raw a card and reveal it\. )If it isn\'t a land card, discard it\./' => 'If a nonland card was drawn this way, discard the drawn card.',
+        // Pact Weapon.
+        // Without `it`, which would be the creature.
+        '/\b(draw a card and reveal) it\. The creature (gets \+X\/\+X until end of turn) and you lose X life, where X is that card\'s mana value\./' => '$1 them. Equipped creature $2, where X is the drawn card\'s mana value. You lose life equal to the drawn card\'s mana value.',
+        // Jace, Mirror Mage.
+        '/(?<=\b[Dd]raw a card and reveal it\. )Remove a number of loyalty counters equal to that card\'s mana value from CARDNAME\./' => 'Remove X loyalty counters from CARDNAME, where X is the drawn card\'s mana value.',
+        // Exponential Growth.
+        '/^Until end of turn, double target creature\'s power X times\.$/m' => 'If X is 1 or more, double target creature\'s power until end of turn. Repeat this process X times in all.',
+        // Altar of the Pantheon.
+        '/\bIf you control a God, a Demigod, or (?=a legendary enchantment\b)/' => 'If you control a God or Demigod or ',
+        // Andúril, Flame of the West.
+        '/(?<=\bcreate two tapped 1\/1 white Spirit creature tokens with flying\. )If that creature is legendary, instead create two of those tokens that are tapped and attacking\./' => 'If equipped creature is legendary, instead create two 1/1 white Spirit creature tokens with flying that are tapped and attacking.',
+        // Dark Dabbling.
+        '/(?<=, )also (?=regenerate each other creature you control\.)/' => '',
+        // Angel of Jubilation, Yasharn, Implacable Earth: a line for each.
+        '/^(Players can\'t )(pay life) or (sacrifice [^,.\n]+?)( to cast spells or activate abilities\.)$/m' => "$1$2$4\n$1$3$4",
+        // Brothers Yamazaki.
+        '/^If (there are exactly two permanents named CARDNAME on the battlefield, the "legend rule" doesn\'t apply to )them\.$/m' => 'As long as $1permanents with this name.',
+        // Candles of Leng.
+        '/(\bReveal the top card of your library\. If it)( has the same name as a card in your graveyard, )/' => '$1\'s a card with the same name as a card in your graveyard, ',
+        // Captured by the Consulate.
+        '/^(Whenever an opponent casts a spell), if it has a single target, change the target to enchanted creature if able\.$/m' => '$1 with a single target, change the target of that spell to enchanted creature.',
+        // Captivating Glance: with two players, the opponent it clashed with.
+        '/(, clash with an opponent\. If you win, [^.]+\. Otherwise, )that player(?= gains control of enchanted creature\.)/' => '$1an opponent',
+        // The Incredible Hulk.
+        '/(\bWhenever CARDNAME is dealt damage, put a \+1\/\+1 counter on it\. )If it\'s attacking, untap it and /' => '$1If CARDNAME is attacking, untap CARDNAME and ',
+        // Champion of Lambholt: with two players, only what an opponent controls could block those.
+        '/^Creatures with power less than CARDNAME\'s power can\'t block creatures you control\.$/m' => 'Creatures your opponents control with power less than CARDNAME\'s power can\'t block.',
+        // Boros Battleshaper, Hustle // Bustle.
+        '/\b([Tt]arget creature attacks) or blocks this (turn|combat) if able\b/' => '$1 this $2 if able and blocks this $2 if able',
+        // Cloudstone Curio: another than the one that entered.
+        '/^(Whenever a nonartifact permanent you control enters, you may return a)nother (permanent you control that shares a (?:card|permanent) type with )it (?=to its owner\'s hand\.$)/m' => '$1 $2THE OTHER THAT ',
+        // Chandra's Phoenix: an ability for each way.
+        '/^Whenever an opponent is dealt damage by (a red instant or sorcery spell you control) or by (a red planeswalker you control), ([^.\n]+\.)$/m' => "Whenever $1 deals damage to an opponent, $3\nWhenever $2 deals damage to an opponent, $3",
+        // Coalition Victory.
+        '/(?<=\bif )you control a land of each basic land type and a creature of each color\b/' => 'there are five basic land types among lands you control and there are five colors among creatures you control',
+        // Combustible Gearhulk: with two players, that player is each opponent.
+        '/(\bIf the player doesn\'t, )(?:you )?(mill three cards), then CARDNAME deals damage to that player equal to the total mana value of those cards\./' => '$1$2. CARDNAME deals damage to each opponent equal to the total mana value of the milled cards.',
+        // Chandra, Chill of Compliance.
+        '/(\bSurveil 1\. )If you put (a noncreature, nonland card) into your graveyard this way, put that card into your hand\./' => '$1Return $2 put into your graveyard this way to your hand.',
+        // Corrupted Grafstone.
+        '/\bChoose a color of a card in your graveyard\. Add one mana of (?:that|the chosen) color\./' => 'Add one mana of any color among cards in your graveyard.',
+        // Cut Propulsion.
+        '/\b(Target creature deals damage) to itself (equal to its power)\. If that creature has flying, it deals twice that much damage to itself instead\./' => '$1 $2 to itself. If it has flying, it deals damage equal to twice its power to itself instead.',
+        // Crown of Convergence: the card is revealed all the time.
+        '/(?<=^As long as the top card of your library is a creature card, creatures you control that share a color with )that card\b/m' => 'the top card of your library',
+        '/(?<=: )Put the top card of your library on the bottom of your library\.(?<=^\{G\}\{W\}: Put the top card of your library on the bottom of your library\.)/m' => 'Reveal the top card of your library. Put that card on the bottom of your library.',
+        // Eventide's Shadow.
+        '/\bYou draw cards and lose life equal to ([^,.\n]+)\.$/m' => 'You draw cards equal to $1 and you lose life equal to $1.',
         // Surge of Salvation.
         '/^You and permanents you control gain (hexproof until end of turn\.)/m' => 'You gain $1 Permanents you control gain $1',
         // Summon: Choco/Mog: the name of what a chapter does.

@@ -295,8 +295,8 @@ trait StackText
         );
 
         return (string) preg_replace(
-            ["/\\b(cop(?:y|ies)) {$copied}(?=\\b(?!'))/i", "/\\bcounter ".($aimed ? $that : "(?:it|{$that})")."(?=\\b(?!'))/i", "/\\bnew targets for (?:{$that}|the spell)\\b/i", "/\\bunless (?:(?:its|{$that}'s) controller|that player)(?= pays\\b)/"],
-            ['$1 '.self::THAT, 'counter '.self::THAT, 'new targets for '.self::THAT, 'unless its controller'],
+            ["/\\b(cop(?:y|ies)) {$copied}(?=\\b(?!'))/i", "/\\bcounter ".($aimed ? $that : "(?:it|{$that})")."(?=\\b(?!'))/i", "/\\bnew targets for (?:{$that}|the spell)\\b/i", "/\\bchange the target of {$that}(?=\\b(?!'))/i", "/\\bunless (?:(?:its|{$that}'s) controller|that player)(?= pays\\b)/"],
+            ['$1 '.self::THAT, 'counter '.self::THAT, 'new targets for '.self::THAT, 'change the target of '.self::THAT, 'unless its controller'],
             $text
         );
     }
@@ -332,7 +332,7 @@ trait StackText
 
             return isset($m[1]) ? ['type' => 'each_done', 'did' => 'exile now {any}', 'effects' => [$plotted]] : $plotted;
         }
-        $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if |twice\b|\w+ times\b)[^,.]+?)?)|(?<that>'.self::THAT.')';
+        $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if |twice\b|\w+ times\b|to (?:CARDNAME|enchanted creature)$)[^,.]+?)?)|(?<that>'.self::THAT.')';
         $aim = function (array $m): ?array {
             if (($m['target'] ?? '') === '') {
                 return ['thatStack' => true];
@@ -378,8 +378,8 @@ trait StackText
         if (preg_match("/^(?:you may )?choose new targets for (?:{$which})$/i", $sentence, $m) && ($about = $aim($m)) !== null) {
             return ['type' => 'retarget'] + $about;
         }
-        if (preg_match("/^change (?<which>the|a) targets? of (?:{$which}?)(?<to> to CARDNAME)?$/i", $sentence, $m) && (strtolower($m['which']) === 'the' || ($m['to'] ?? '') !== '') && ($about = $aim($m)) !== null) {
-            return ['type' => 'retarget', 'must' => true] + $about + (($m['to'] ?? '') === '' ? [] : ['to' => 'self']);
+        if (preg_match("/^change (?<which>the|a) targets? of (?:{$which}?)(?<to> to (?<whom>CARDNAME|enchanted creature))?$/i", $sentence, $m) && (strtolower($m['which']) === 'the' || ($m['to'] ?? '') !== '') && ($about = $aim($m)) !== null) {
+            return ['type' => 'retarget', 'must' => true] + $about + (($m['to'] ?? '') === '' ? [] : ['to' => ($m['whom'] ?? '') === 'CARDNAME' ? 'self' : 'host']);
         }
 
         return null;

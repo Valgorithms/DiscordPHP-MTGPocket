@@ -471,6 +471,11 @@ trait Quantities
         }
         $selector = Selector::described($this->countedOut($kind, $source, $controller, target: $which('target'))) ?? 'none';
         $seats = $this->seatsOf($who, $controller, $which);
+        if ($where === 'top') {
+            $tops = array_filter(array_map(fn (int $seat) => $this->players[$seat]->library === [] ? null : $this->objects[$this->players[$seat]->library[array_key_last($this->players[$seat]->library)]], $seats));
+
+            return array_filter($tops, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term)));
+        }
         if ($where === 'grave') {
             $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $this->players[$seat]->graveyard, $seats)));
 

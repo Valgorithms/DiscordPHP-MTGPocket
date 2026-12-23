@@ -131,6 +131,12 @@ trait InGraveyardText
         if (! preg_match('/^As long as CARDNAME is in your graveyard(?: and ([^,]+))?, ([^"]+)$/', $line, $m) || str_contains($m[2], 'CARDNAME')) {
             return false;
         }
+        // Dearly Departed: `… each Human creature you control enters with an additional +1/+1 counter on it.`
+        if (($m[1] ?? '') === '' && ($entering = self::othersEnterWithCounters($m[2])) !== null) {
+            array_push($result['keywords'], ...array_map(fn (string $word) => "there {$word}", $entering));
+
+            return true;
+        }
         $found = ['anthem' => []] + $result;
         $read = ($m[1] ?? '') === '' ? self::anthem(ucfirst($m[2]), $found) : self::conditional("As long as {$m[1]}, {$m[2]}", $found, $card);
         if (! $read || $found['anthem'] === [] || array_diff_key($found, ['anthem' => true]) != array_diff_key($result, ['anthem' => true])) {

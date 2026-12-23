@@ -100,7 +100,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
         'share' => ['status' => 'divide what is dealt or put by', 'select' => 'How much…', 'prompt' => 'divide it among its targets.'],
-        'moved' => ['status' => 'choose how many counters to move with', 'select' => 'How many…', 'prompt' => 'choose how many counters to move.'],
+        'moved' => ['status' => 'choose how many counters to move or remove with', 'select' => 'How many…', 'prompt' => 'choose how many counters to move or remove.'],
         'tally' => ['status' => 'choose what happens to the counters with', 'select' => 'Put or remove…', 'prompt' => 'choose whether to put another counter of that kind on it or to remove one.'],
         'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
         'dungeon' => ['status' => 'choose a dungeon for', 'select' => 'Venture into…', 'prompt' => 'choose which dungeon to go into.'],

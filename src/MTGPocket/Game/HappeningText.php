@@ -698,7 +698,7 @@ trait HappeningText
      */
     private static function toWhom(string $words): ?array
     {
-        $player = ['you' => 'p:you', 'an opponent' => 'p:opp', 'one of your opponents' => 'p:opp', 'a player' => 'p:any', 'another player' => 'p:opp', 'enchanted player' => 'p:enchanted', 'CARDNAME' => 'self'][$words] ?? null;
+        $player = ['you' => 'p:you', 'an opponent' => 'p:opp', 'an opponent or battle' => 'p:opp', 'one of your opponents' => 'p:opp', 'a player' => 'p:any', 'a player or battle' => 'p:any', 'another player' => 'p:opp', 'enchanted player' => 'p:enchanted', 'CARDNAME' => 'self'][$words] ?? null;
         if ($player !== null) {
             return ['to' => $player, 'many' => false, 'other' => false];
         }

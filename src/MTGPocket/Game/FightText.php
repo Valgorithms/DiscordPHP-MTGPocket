@@ -52,6 +52,8 @@ trait FightText
         }
         // `It deals damage to you equal to its power.`
         $sentence = (string) preg_replace('/^(.+? deals?) damage to ([^,]+?) equal to ((?:twice )?(?:its|their) power)$/', '$1 damage equal to $3 to $2', $sentence);
+        // `Target planeswalker you control deals damage equal to its loyalty to …`
+        $sentence = (string) preg_replace('/^(target \S+(?: you control)? deals damage equal to its )loyalty(?= to )/i', '$1power', $sentence, -1, $loyal);
         if (! preg_match('/^(?:Then )?(?<who>\S[^,]*?) (?<does>'.self::FIGHTS.') (?<whom>.+)$/i', $sentence, $m)) {
             return null;
         }
@@ -91,7 +93,7 @@ trait FightText
         }
         $much = ($m['twice'] ?? '').($m['double'] ?? '') === '' ? 1 : 2;
         $does = ($fight ? ['type' => 'fight', 'mutual' => true] : ['type' => 'damage', 'amount' => $much]) + ['with' => $with] + ($with === 'that' ? ['entering' => true] : []);
-        $found = array_map(fn (array $one) => $one + $does, $found);
+        $found = array_map(fn (array $one) => $one + $does + ($loyal > 0 ? ['stat' => 'loyalty'] : []), $found);
 
         return $chosen === [] || ! preg_match('/\b(?:an)?other target\b/', $m['whom']) ? [...$chosen, ...$found] : self::allDifferent([...$chosen, ...$found]);
     }
