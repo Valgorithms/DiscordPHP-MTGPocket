@@ -3943,7 +3943,7 @@ final class Game
         $object = $this->objects[$id];
         $card = $object->printed();
         $after = ['kind' => 'ninjutsu', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation, 'returned' => $this->pinTarget("o:{$back->id}")];
-        if (! $this->pay($seat, $this->payFor($seat, $card->altCosts['ninjutsu']), $after)) {
+        if (! $this->pay($seat, $this->payForSpecial($seat, 'ninjutsu', $card->altCosts['ninjutsu']), $after)) {
             $this->finishPaidUtility($after);
         }
     }
@@ -3979,7 +3979,7 @@ final class Game
         if ($this->unblockedAttackers($seat) === []) {
             return 'You have no unblocked attacker to return.';
         }
-        if ($this->payFor($seat, $object->printed()->altCosts['ninjutsu']) === null) {
+        if ($this->payForSpecial($seat, 'ninjutsu', $object->printed()->altCosts['ninjutsu']) === null) {
             return "You cannot pay {$object->printed()->altCosts['ninjutsu']}.";
         }
 
@@ -5512,6 +5512,10 @@ final class Game
         if (str_starts_with($condition, 'chosen ')) {
             return $source->chosen === substr($condition, 7);
         }
+        // `if CARDNAME is still on the battlefield`, whatever else is done to another one; see LaterText.
+        if ($condition === 'still there') {
+            return $source->zone === GameObject::BATTLEFIELD;
+        }
         // `as long as its controller has no cards in hand`: of what this is attached to, as its controller would say it.
         if (str_starts_with($condition, 'holder ')) {
             $host = $this->objects[$source->attachedTo ?? -1] ?? null;
@@ -5919,7 +5923,7 @@ final class Game
             };
             array_walk_recursive($effects, function (&$value, $key) use ($many): void {
                 if (is_string($value)) {
-                    $value = in_array($key, ['xIs', 'times', 'ifCondition'], true) ? str_replace('that_many', (string) $many, $value)
+                    $value = in_array($key, ['xIs', 'times', 'ifCondition', 'mostX'], true) ? str_replace('that_many', (string) $many, $value)
                         : Selector::count($value, fn (string $count) => str_replace('that_many', (string) $many, $count));
                 }
             });
@@ -7574,7 +7578,7 @@ final class Game
 
                 return match ($kind) {
                     'any', 'any_other', 'player', 'player_or_planeswalker', 'player_or_battle', 'permanent_or_player' => true,
-                    'opponent', 'opponent_or_battle' => $seat !== $controller,
+                    'opponent', 'opponent_or_battle', 'opponent_or_theirs' => $seat !== $controller,
                     default => false,
                 };
 
@@ -8489,13 +8493,15 @@ final class Game
         if (count($blocks) > ($most = $this->mostInCombat('blockers'))) {
             throw new GameException("No more than {$most} ".($most === 1 ? 'creature' : 'creatures').' can block.');
         }
-        // An attacker that must be blocked if able gets a free creature that can block it (rule 509.1c).
+        // An attacker that must be blocked if able, or by a creature of some kind, gets a free creature that can block it (rule 509.1c).
         foreach (array_keys($this->attackers) as $attacker) {
-            if (in_array($attacker, array_map('intval', $blocks), true) || ! $this->hasKeyword($this->objects[$attacker], 'must be blocked if able') || $this->minBlockers($this->objects[$attacker]) > 1) {
+            $by = $this->mustBeBlockedBy($this->objects[$attacker]);
+            $fits = fn (int $blocker) => $by === '' || $this->selects($this->objects[$blocker], Selector::group($by), $this->objects[$attacker]->controller, $this->objects[$attacker]);
+            if ($by === null || array_filter(array_keys($blocks, $attacker), $fits) !== [] || $this->minBlockers($this->objects[$attacker]) > 1) {
                 continue;
             }
             foreach ($this->blockCandidates() as $candidate) {
-                if (! isset($blocks[$candidate]) && $this->canBlock($this->objects[$candidate], $this->objects[$attacker])) {
+                if (! isset($blocks[$candidate]) && $fits($candidate) && $this->canBlock($this->objects[$candidate], $this->objects[$attacker])) {
                     $blocks[$candidate] = $attacker;
                     break;
                 }
@@ -9176,7 +9182,7 @@ final class Game
             return true;
         }
         foreach ($this->rulers() as $permanent) {
-            if ($this->hasKeyword($permanent, "players can't gain life") || $permanent->enchantedPlayer === $seat && $this->hasKeyword($permanent, "enchanted player can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life"))) {
+            if ($this->hasKeyword($permanent, "players can't gain life") || $permanent->enchantedPlayer === $seat && $this->hasKeyword($permanent, "enchanted player can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life")) || ($permanent->controller === $seat && $this->hasKeyword($permanent, "you can't gain life"))) {
                 return true;
             }
         }

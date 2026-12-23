@@ -223,7 +223,7 @@ final class TurnsTest extends GameTestCase
             'who may attack then' => ['Whenever CARDNAME attacks, there is an additional combat phase after this phase. Only land creatures can attack during that combat phase.'],
             'instead of a turn' => ['If a player would begin an extra turn, that player takes a nap instead.'],
             'after what' => ['Whenever CARDNAME attacks, there is an additional combat phase.'],
-            'as many as' => ['Whenever CARDNAME deals combat damage to a player, you get that many additional upkeep steps after this phase.'],
+            'as many as' => ['Whenever CARDNAME deals combat damage to a player, you get that many additional upkeep steps after the next phase.'],
         ];
     }
 }

@@ -30,7 +30,7 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|players can\'t search libraries|permanents can\'t phase in|opponents can\'t gain life)$'
+    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|you can\'t gain life|players can\'t gain life|players can\'t search libraries|permanents can\'t phase in|opponents can\'t gain life)$'
         .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|'.self::STANDS.'|counters \{|tokens times |entering \{|tapping )/';
 
     /**
@@ -42,10 +42,13 @@ trait CommandText
      */
     private static function commandEffects(string $sentence): ?array
     {
-        if (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
+        // `That player can't gain life for the rest of the game.`: nothing takes an emblem away either.
+        if (preg_match('/^(?<who>(?:target|that) (?:player|opponent)) can\'t gain life for the rest of the game$/i', $sentence, $m)) {
+            $m['text'] = "You can't gain life.";
+        } elseif (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
             return null;
         }
-        $text = "={$m['first']}".(isset($m['second']) ? "\n={$m['second']}" : '');
+        $text = $m['text'] ?? "={$m['first']}".(isset($m['second']) ? "\n={$m['second']}" : '');
         $who = self::plainSentence($m['who'].(strtolower($m['who']) === 'you' ? ' lose' : ' loses').' 1 life');
 
         return $who === null || count($who) !== 1 || $who[0]['type'] !== 'lose_life' ? null : [['type' => 'emblem', 'text' => $text] + array_diff_key($who[0], ['type' => true, 'amount' => true])];

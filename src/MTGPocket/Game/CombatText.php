@@ -406,6 +406,10 @@ trait CombatText
         if (preg_match('/^can\'t have (?:(\S+) )?counters? put on (?:it|them|CARDNAME)$/', $text, $m)) {
             return ["can't have ".($m[1] ?? 'any').' counters'];
         }
+        // `must be blocked by an Eldrazi if able`
+        if (preg_match('/^must be blocked by an? (.+) if able$/', $text, $m)) {
+            return ($whom = self::whom("{$m[1]}s") ?? self::whom($m[1])) === null ? null : ["must be blocked by {$whom}"];
+        }
         // `can't block and can't be blocked`
         if (preg_match('/^(.+?) and ((?:can\'t|attacks?|blocks?|must) .+)$/', $text, $m) && ($first = self::restrictions($m[1])) !== null && ($second = self::restrictions($m[2])) !== null) {
             return [...$first, ...$second];

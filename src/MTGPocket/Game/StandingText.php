@@ -123,6 +123,9 @@ trait StandingText
         if (preg_match('/^(?<way>foretell|plot)t?ing cards from your hand costs \{(?<n>\d+)\} less$/i', $line, $m)) {
             return 'way less '.strtolower($m['way'])." {$m['n']}";
         }
+        if (preg_match('/^Ninjutsu abilities you activate cost \{(\d+)\} less to activate$/', $line, $m)) {
+            return "way less ninjutsu {$m[1]}";
+        }
         if ($line === 'You may foretell cards from your hand on any player\'s turn') {
             return 'foretells always you';
         }

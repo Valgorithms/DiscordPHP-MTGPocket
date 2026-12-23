@@ -34,6 +34,7 @@ trait LaterText
         "at the beginning of the next turn's upkeep" => 'upkeep',
         'at the beginning of the end step on your next turn' => "next turn's end step",
         'at the beginning of your next upkeep' => 'your upkeep',
+        "at the beginning of its owner's next upkeep" => "owner's upkeep",
         'at the beginning of the next combat' => 'combat',
         'at the beginning of the next combat this turn' => 'combat',
         'at the beginning of the next combat phase this turn' => 'combat',
@@ -115,8 +116,8 @@ trait LaterText
 
         $later = self::laterSentence($sentence);
         // Grave Betrayal: `… return it to the battlefield … at the beginning of the next end step. That creature is a black Zombie in addition to its other colors and types.`
-        if ($later !== null && (end($later)['effects'][0]['type'] ?? null) === 'return_self' && preg_match('/^(?:That creature|It|CARDNAME) is an? .+ in addition to its other .+$/', $is = rtrim($sentences[$next] ?? '', '.'))
-            && count($then = self::alone('Return target creature card from your graveyard to the battlefield. That creature '.strstr($is, 'is a').'.', 'sorcery')->effects) === 2 && ($then[1]['sameTarget'] ?? false)) {
+        if ($later !== null && (end($later)['effects'][0]['type'] ?? null) === 'return_self' && preg_match('/^(?:That creature|It|CARDNAME) (is an? .+ in addition to its other .+|gains haste)$/', rtrim($sentences[$next] ?? '', '.'), $is)
+            && count($then = self::alone("Return target creature card from your graveyard to the battlefield. That creature {$is[1]}.", 'sorcery')->effects) === 2 && ($then[1]['sameTarget'] ?? false)) {
             $later[array_key_last($later)]['effects'][] = ['those' => true] + array_diff_key($then[1], ['sameTarget' => true]);
             $next++;
         }
@@ -222,6 +223,16 @@ trait LaterText
      */
     private static function laterBody(string $does): ?array
     {
+        // `return that card to the battlefield if CARDNAME is still on the battlefield`: asked then, of the one with the ability.
+        if (preg_match('/^(?:If (?:CARDNAME|THATONE) is (?:still )?on the battlefield, (?<then>.+)|(?<does>.+) if (?:CARDNAME|this one) is still on the battlefield)$/', $does, $m)) {
+            $found = self::laterBody(ucfirst(($m['does'] ?? '').$m['then']));
+            if ($found === null || array_column($found['effects'], 'ifCondition') !== []) {
+                return null;
+            }
+            $found['effects'] = array_map(fn (array $effect) => $effect + ['ifCondition' => 'still there'], $found['effects']);
+
+            return $found;
+        }
         $about = preg_match_all('/\b'.self::THOSE.'\b/i', $does, $found) > 0;
         // Said of two things at once, only a player would know which is which.
         if ($about && str_contains($does, 'CARDNAME') || str_contains($does, 'THATONE')) {

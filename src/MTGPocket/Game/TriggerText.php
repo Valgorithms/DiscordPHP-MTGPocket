@@ -1324,6 +1324,8 @@ trait TriggerText
         if ($entering && preg_match('/^one:(?:died|buried|left|binned)$/', $event)) {
             $text = (string) preg_replace('/\b(return|exile) that card\b/', '$1 it', $text);
         }
+        // `… you may return that card to the battlefield if CARDNAME is still on the battlefield.`: the rest is about the other one.
+        $text = $entering ? str_replace(' if CARDNAME is still on the battlefield', ' if this one is still on the battlefield', $text) : $text;
         // `… create a token that's a copy of that creature`, `… have CARDNAME become a copy of it`: see CopyText::copySource().
         if ($entering) {
             $text = self::copyingThatOne($event, $text);

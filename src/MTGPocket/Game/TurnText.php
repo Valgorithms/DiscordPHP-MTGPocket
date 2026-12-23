@@ -100,6 +100,10 @@ trait TurnText
         if (preg_match('/^take an extra turn after this one for each (.+)$/i', $sentence, $m) && ($n = self::numberOf($m[1])) !== null) {
             return [['type' => 'extra_turn', 'turns' => '#X', 'xIs' => $n]];
         }
+        // `you get that many additional upkeep steps after this phase`
+        if (preg_match('/^(?:you get|there are) X additional upkeep steps after this (?:phase|step), where X is (.+)$/i', $sentence, $m) && ($n = self::quantity($m[1])) !== null) {
+            return [['type' => 'phases', 'phases' => ['upkeep'], 'many' => '#X', 'xIs' => $n]];
+        }
         if (strtolower($sentence) === 'take an extra turn without an untap step after this one') {
             return [['type' => 'extra_turn', 'skips' => 'untap step']];
         }

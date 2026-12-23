@@ -118,6 +118,10 @@ trait Counters
             }
         }
 
+        if ($n > 0) {
+            $this->tell('did:countered', $by, null, ['amount' => $n]);
+        }
+
         return $n;
     }
 

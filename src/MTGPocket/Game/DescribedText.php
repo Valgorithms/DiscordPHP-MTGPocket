@@ -124,7 +124,7 @@ trait DescribedText
         $line = self::withoutX($line);
         // `Create a 1/1 white Soldier creature token` and `becomes a 3/3 blue Dragon creature`, or how a copy differs, say what something is, not which.
         $skipped = [];
-        if (preg_match_all('/\b[Cc]reates? [^.]*?\btokens?\b(?: named [\w\' ]+)?(?: with [^.]*)?|\b[\dX]+\/[\dX]+ [^.]*?(?:creatures?|tokens?)\b|, except [^.]*/', $line, $m, PREG_OFFSET_CAPTURE)) {
+        if (preg_match_all('/\b[Cc]reates? [^.]*?\btokens?\b(?: named [\w\' ]+)?(?: with [^.]*)?|\b[\dX]+\/[\dX]+ [^.]*?(?:creatures?|tokens?)\b|, except [^.]*|\bonly as a sorcery\b/', $line, $m, PREG_OFFSET_CAPTURE)) {
             foreach ($m[0] as [$text, $at]) {
                 $skipped[] = [$at, $at + strlen($text)];
             }
@@ -321,7 +321,21 @@ trait DescribedText
     {
         $clear = true;
         $names = preg_match('/\bchoose [^.]*card name\b/i', $card->text) === 1;
-        $within = function (array $part, ?string $about, bool $x, bool $many, bool $itself) use (&$clear, $names): array {
+        $within = null;
+        // `When that creature dies this turn, search your library for a creature card with lesser mana value`: than what it waits for.
+        $waiting = function (array $part, bool $x) use (&$waiting, &$within): array {
+            foreach ($part as $key => $value) {
+                if (is_array($value)) {
+                    $event = $key === 'ability' && ($part['type'] ?? null) === 'later' ? $value['event'] ?? null : null;
+                    $part[$key] = $event === null ? $waiting($value, $x)
+                        : $within($value, preg_match(self::ABOUT_ONE, $event) || preg_match(self::ABOUT_SPELL, $event) ? 'that' : null, $x, in_array($event, self::ABOUT_AMOUNT, true), true);
+                }
+            }
+
+            return $part;
+        };
+        $within = function (array $part, ?string $about, bool $x, bool $many, bool $itself) use (&$clear, $names, $waiting): array {
+            $part = $waiting($part, $x);
             // `return target creature to its owner's hand and all others with the same name as that creature`: what was targeted before.
             $targets = $about === null && str_contains((string) json_encode($part), '"target":');
             // `Look at the top X cards of your library, where X is …`: what X is there, too.

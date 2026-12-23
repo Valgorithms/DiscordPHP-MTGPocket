@@ -34,6 +34,59 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // Ruric Thar, Magecrusher, who is they.
+        '/^(CARDNAME has [^.]+ as long as )they haven\'t (dealt combat damage yet\.)$/m' => '$1it hasn\'t $2',
+        // Singularity Rupture.
+        '/^(Destroy all creatures), then any (number of target players each mill )/m' => '$1. Any $2',
+        // Shark Shredder.
+        '/ onto the battlefield under your control\. It enters tapped and attacking that player\./' => ' onto the battlefield tapped and attacking under your control.',
+        // Necrodominance.
+        '/\byou may pay any amount of life\. If you do, draw that many cards\./' => 'you may pay X life. If you do, draw X cards.',
+        // Surge of Salvation.
+        '/^You and permanents you control gain (hexproof until end of turn\.)/m' => 'You gain $1 Permanents you control gain $1',
+        // Summon: Choco/Mog: the name of what a chapter does.
+        '/^([IVX, ]+ — )[A-Z][\w\' ]*! — /mu' => '$1',
+        // The Kami War.
+        '/(\bReturn that card to your hand\. [^.\n]+, where X is )the mana value of that card\./' => '$1that card\'s mana value.',
+        // Viv Vision.
+        '/^(?:[A-Z][\w ]+ — )?(Whenever CARDNAME attacks, draw a card if )(?:its|his|her)(?= power is )/mu' => '$1its',
+        // The Notary Hobbits; Tom, Bert, and William: cards that speak of themselves as several.
+        '/^When CARDNAME enter, if they\'re not a token, create (two tokens that are copies of) them,/m' => 'When CARDNAME enters, if it\'s not a token, create $1 it,',
+        '/^When CARDNAME die, if they were a creature, return them to the battlefield\. They\'re (an artifact\.)/m' => 'When CARDNAME dies, if it was a creature, return it to the battlefield. It\'s $1',
+        // Tolsimir, Midnight's Light.
+        '/^(Whenever a Wolf you control attacks, [^\n]+ blocks that )Wolf\b/m' => '$1creature',
+        // Unlucky Cabbage Merchant: at the bottom of what is then shuffled.
+        '/(\bsearch your library for a basic land card) and (put it onto the battlefield tapped)\. If you search your library this way, put CARDNAME on the bottom of its owner\'s library, then shuffle\./' => '$1, $2, then shuffle. If you do, shuffle CARDNAME into its owner\'s library.',
+        // Well of Lost Dreams.
+        '/\b(you may pay \{X\}), where X is less than or equal to (the amount of life you gained)\. (If you do, draw X cards\.)/' => '$1. $3 X can\'t be greater than $2.',
+        // Tide of War.
+        '/\beach (block(?:ing|ed)) creature is sacrificed by its controller\./' => 'each player sacrifices all $1 creatures they control.',
+        // Vraska, Swarm's Eminence.
+        '/^(Whenever a creature you control with deathtouch deals damage to )a player or planeswalker, ([^\n]+)$/m' => "$1a player, $2\n$1a planeswalker, $2",
+        // Nissa's Revelation.
+        '/\b(If it\'s a creature card, )you (draw cards equal to its power) and (you gain life equal to its toughness\.)/' => '$1$2. $1$3',
+        // Sapling of Colfenor.
+        '/\b(If it\'s a creature card, )(you gain life equal to )that card\'s (toughness), (lose life equal to its power), then (put it into your hand\.)/' => '$1$2its $3. $1you $4. $1$5',
+        // Pharika's Spawn.
+        '/^(CARDNAME escapes with [^.]+ on it\.) When it enters this way, /m' => "$1\nWhen CARDNAME enters, if CARDNAME escaped, ",
+        // Sheoldred's Restoration.
+        '/(\bIf CARDNAME was kicked, you gain )(life equal to that card\'s mana value)\. Otherwise, you lose that much life\./' => '$1$2. If CARDNAME wasn\'t kicked, you lose $2.',
+        // Saffi Eriksdotter.
+        '/(\bWhen target creature is put into your graveyard )(this turn, return that card to the battlefield\.)/' => '$1from the battlefield $2',
+        // Shirei, Shizo's Caretaker.
+        '/ (you may return that card to the battlefield) (at the beginning of the next end step)( if CARDNAME is still on the battlefield\.)/' => ' $2, $1$3',
+        // Phytotitan.
+        '/( to the battlefield tapped under its owner\'s control at the beginning of )their (next upkeep\.)/' => '$1its owner\'s $2',
+        // Silence the Believers.
+        '/^Exile (any number of target creatures) and all Auras attached to them\.$/m' => 'Choose $1. Exile those creatures and all Auras attached to them.',
+        // All Will Be One.
+        '/^Whenever you put one or more counters on a permanent or player, ([^\n]+)$/m' => "Whenever you put one or more counters on a permanent, $1\nWhenever you put one or more counters on a player, $1",
+        // Seasoned Cryomancer.
+        '/\b(When you discard one or more )(nonland cards)( this way, tap up to )that many (target creatures and put a stun counter on each of them)\./' => '$1$2$3X $4, where X is the number of $2 discarded this way.',
+        // Self-Destruct.
+        '/^Target creature you control deals X damage to any other target and X damage to itself, where X is its power\.$/m' => 'Choose target creature you control. It deals damage equal to its power to itself. It deals damage equal to its power to any other target.',
+        // Shield of Kaldra.
+        '/^Equipment named ([^,.]+), CARDNAME, and ([^,.]+) have (\w+)\.$/m' => "All Equipment named $1 have $3.\n$3\nAll Equipment named $2 have $3.",
         // Light of Judgment.
         '/\bDestroy (up to one Equipment attached to that creature)\./' => 'Choose $1. Destroy it.',
         // Goliath Hatchery.

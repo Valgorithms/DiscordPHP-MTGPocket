@@ -249,7 +249,7 @@ trait ThisWayText
         $aimed = array_filter($effects, fn (array $effect) => isset($effect['target']));
         $hits = $aimed !== [] && end($aimed)['type'] === 'damage';
         // `If a player is dealt damage this way, they discard a card.`
-        if ($hits && preg_match('/^If a player is dealt damage this way, (?:they|that player) (\w+)(.*)$/', $sentence, $m)) {
+        if ($hits && preg_match('/^If a player is dealt damage this way, (?:they|that player) ([\w\']+)(.*)$/', $sentence, $m)) {
             $does = "Target player {$m[1]}".(str_ends_with($m[1], 's') || $m[1] === "can't" ? '' : 's')."{$m[2]}.";
             $found = self::effects($does);
             if ($found === null || count($found) !== 1 || ($found[0]['target'] ?? null) !== 'player') {

@@ -351,6 +351,12 @@ trait CostText
 
             return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' ? null : [['text' => rtrim("You may pay {$m[1]} any number of times. {$m[2]}", '.'), 'xPays' => $m[1]] + $effects[0]];
         }
+        // `you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained this turn.`
+        if (preg_match('/^([Yy]ou may pay [^."]*\bX\b[^."]*\. If you do, .+?)\. X can\'t be greater than ([^."]+)\.?$/', $text, $m)) {
+            [$effects, $most] = [self::effects("{$m[1]}."), self::quantity($m[2])];
+
+            return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' || $most === null ? null : [['text' => rtrim(ucfirst($text), '.'), 'mostX' => $most] + $effects[0]];
+        }
         // `you may collect evidence 4.`: for what waits for it.
         if (preg_match('/^[Yy]ou may (collect evidence \d+|forage|blight \d+|pay X \{E\}|exert CARDNAME)\.?$/', $text, $m) && ($cost = self::costOf($m[1], true)) !== null) {
             return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + $cost + ['then' => []]];
