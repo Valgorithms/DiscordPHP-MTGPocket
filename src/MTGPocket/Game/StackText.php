@@ -30,6 +30,7 @@ namespace MTGPocket\Game;
  * - `from:TERM`: what the source is;
  * - `copied`: a spell that was not cast;
  * - `single`: it has one target;
+ * - `cast:hand`, `cast:graveyard`, `cast:exile`: it was cast from there;
  * - `aims:WHAT`, `only:WHAT`: one of its targets, or the one thing it targets,
  *   is that: `self`, `player.you`, `player.opp`, `player.any`, or a selector
  *   with `+` for `&`, and `/` between two of these.
@@ -75,6 +76,8 @@ trait StackText
                 [$words, $all[]] = [$m[1], 'single'];
             } elseif (preg_match("/^(.*?) that (?:wasn't|weren't) cast$/", $words, $m)) {
                 [$words, $all[]] = [$m[1], 'copied'];
+            } elseif (preg_match("/^(.*?spells?) (?:that (?<not>wasn't|was) )?cast from (?:(?<zone>exile)|an? (?<any>graveyard)|its owner's (?<own>hand|graveyard))$/", $words, $m)) {
+                [$words, $all[]] = [$m[1], ($m['not'] === "wasn't" ? 'not:' : '').'cast:'.($m['own'] ?? $m['any'] ?? $m['zone'])];
             } elseif (preg_match("/^(.*?) that (?:isn't a mana ability|aren't mana abilities)$/", $words, $m)) {
                 // Mana abilities do not use the stack.
                 $words = $m[1];
@@ -317,6 +320,17 @@ trait StackText
             $kind = $m['target'] === '' ? null : self::onStack($m['target']);
 
             return $m['target'] !== '' && $kind === null ? null : ['type' => 'uncounterable'] + ($kind === null ? ['thatStack' => true] : ['target' => $kind]);
+        }
+        // `Whenever you cast an instant spell from your hand, exile that card with a dream counter on it instead of putting it into your graveyard as it resolves.`
+        if (preg_match('/^(?:exile (?:'.self::THAT.'|that (?:card|spell))(?: with an? (?<kind>\w+) counter on (?:it|CARDNAME))? instead of putting (?:it|CARDNAME) into|put (?:'.self::THAT.'|that (?:card|spell)) into (?<hand>your hand) instead of into) (?:your|its owner\'s) graveyard as (?:it|CARDNAME) resolves(?: (?<then>for plotting|for a while))?$/i', $sentence, $m)) {
+            return ['type' => 'goes_to', 'thatStack' => true, 'to' => ($m['hand'] ?? '') === '' ? 'exile' : 'hand'] + (($m['kind'] ?? '') === '' ? [] : ['counters' => [$m['kind'] => 1]])
+                + (['for plotting' => ['plot' => true], 'for a while' => ['back' => true]][$m['then'] ?? ''] ?? []);
+        }
+        // `Exile target spell. It becomes plotted.`
+        if (preg_match('/^(?:it|that card|(each card exiled this way)) becomes plotted$/i', $sentence, $m)) {
+            $plotted = ['type' => 'plotted', 'sameTarget' => true];
+
+            return isset($m[1]) ? ['type' => 'each_done', 'did' => 'exile now {any}', 'effects' => [$plotted]] : $plotted;
         }
         $which = 'target (?<target>(?:[^,.]+?(?:, [^,.]+)*?)?(?:spell|ability|abilities|activated ability|triggered ability)(?: (?!if )[^,.]+?)?)|(?<that>'.self::THAT.')';
         $aim = function (array $m): ?array {

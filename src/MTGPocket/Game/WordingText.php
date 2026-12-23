@@ -34,6 +34,36 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // With nothing else it could be, `it` is CARDNAME all the way.
+        '/^(When(?:ever)? CARDNAME (?:attacks|deals combat damage to a player|becomes tapped|enters), (?:if it has [^.,\n"]+, )?put an? \S+ counter on )it(\. Then if )it (?=has )/m' => '$1CARDNAME$2CARDNAME ',
+        '/\ball permanents except for (\w+?)s and (\w+?)s\b/' => 'all non$1, non$2 permanents',
+        '/\bTarget player shuffles\.$/m' => 'Target player shuffles their library.',
+        '/\b(Destroy all creatures [^.\n"]+\. CARDNAME deals damage to that player equal to )their total power\./' => '$1the total power of creatures destroyed this way.',
+        '/^Each creature you control has ([a-z ]+) if it\'s white, ([a-z ]+) if it\'s blue, ([a-z ]+) if it\'s black, ([a-z ]+) if it\'s red, and ([a-z ]+) if it\'s green\.$/m'
+            => "White creatures you control have $1.\nBlue creatures you control have $2.\nBlack creatures you control have $3.\nRed creatures you control have $4.\nGreen creatures you control have $5.",
+        '/\b(put )a number of (\S+ counters) equal to ([^.,\n"]+?\'s power|its power) (on [^.,\n"]+)(?=\.)/' => '$1X $2 $4, where X is $3',
+        // The damage is dealt to the one other player there is.
+        '/^(Whenever CARDNAME deals combat damage to a player, )(you may pay (?:\{\w+\})+) if that player has (\w+ or less life)\. When you do, that player loses the game\./m' => '$1if an opponent has $3, $2. When you do, each opponent loses the game.',
+        '/^(Whenever CARDNAME deals (?:combat )?damage to a player, tap target \w+) that player controls(?=\. That \w+ doesn\'t untap )/m' => '$1 an opponent controls',
+        '/\btarget creature an opponent controls (gets [^.\n"]+? until end of turn) if that opponent controls no other creatures\./' => 'choose target creature an opponent controls. If an opponent controls exactly one creature, that creature $1.',
+        '/\b(mill \w+ cards\. Then you may [^\n"]*?\bfrom among )those cards\b/i' => '$1the milled cards',
+        '/\b(any number of|one or more) (\w+s), (\w+s), and\/or (\w+s)\b/i' => '$1 $2, $3, and $4',
+        // Each is put there as if it came alone.
+        '/^Whenever one or more (\w+) cards are put into your graveyard from your library, put them (onto the battlefield(?: tapped)?)\.$/m' => 'Whenever a $1 card is put into your graveyard from your library, put it $2.',
+        '/\bEach of your opponents (?=[a-z]+s )/' => 'Each opponent ',
+        '/(?<= )instead only (creatures your opponents control get )/' => 'instead $1',
+        '/^If (target (?:player|opponent)) ((?:has|controls) [^.,\n"]+), (?=[^.\n"]*\bthat player\b)/m' => 'Choose $1. If that player $2, ',
+        '/(\bexile an? [^.\n"]*card[^.\n"]* from your hand\. If you do, )it becomes plotted\./' => '$1each card exiled this way becomes plotted.',
+        // What follows is about the card in exile: said with it.
+        '/(?<= )(exile that (?:card|spell) instead of putting it into your graveyard as it resolves)\. If you do, it becomes plotted\./' => '$1 for plotting.',
+        '/(?<= )(exile that (?:card|spell) instead of putting it into your graveyard as it resolves)\. If you do, return it to your hand at the beginning of the next end step\./' => '$1 for a while.',
+        '/\bThe next time you (cast [^.,\n"]+ from your hand this turn), (put that card into your hand instead of into your graveyard as it resolves\.)/' => 'When you next $1, $2',
+        // `Exile target card from a graveyard with a memory counter on it.`: what it is exiled with, not which one.
+        '/\b(exile (?:up to one )?(?:other )?target [^."\n]*?\bcard from (?:a|your|an opponent\'s) graveyard) with (an? \w+ counter on it)(?=\.)/i' => '$1. Put $2',
+        '/(?<=, )(exile it) with (an? \w+ counter on it)(?=\.)/' => '$1. Put $2',
+        '/(?<=discards a card, )exile it from their graveyard with (an? \w+ counter on it)(?=\.)/' => 'exile it. Put $1',
+        '/\b(exile the top \w+ cards of your library) and put (an? \w+ counter) on each of them\./i' => '$1. Put $2 on each card exiled this way.',
+        '/\b(exile the top card of each player\'s library) with (an? \w+ counter) on it\./i' => '$1. Put $2 on each card exiled this way.',
         // Not other than CARDNAME: other than those that are chosen.
         '/(\bfor each player, you choose [^.]+\. Then each player sacrifices all) other ([^.]+ they control)\b/i' => '$1 $2 not chosen this way',
         '/(?<=\. )The creature is an? (?=[A-Z]\w+ in addition to its other types\.)/' => 'It\'s a ',

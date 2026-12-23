@@ -161,6 +161,7 @@ trait OnStack
                 in_array($name, ['loyalty', 'exhaust'], true) => in_array($name, $how, true),
                 $name === 'from' => Selector::cardTerm($card, $value),
                 $name === 'copied' => (bool) ($item['copy'] ?? false),
+                $name === 'cast' => ! ($item['copy'] ?? false) && in_array($value, explode(' ', $this->objects[$item['object']]->castAs), true),
                 $name === 'single' => count($this->targetsOf($item)) === 1,
                 $name === 'aims' => array_filter($this->targetsOf($item), fn (string $target) => $this->isAim($target, $value, $controller, $source)) !== [],
                 $name === 'only' => count($all = array_unique($this->targetsOf($item))) === 1 && $this->isAim(reset($all), $value, $controller, $source),
@@ -585,6 +586,71 @@ trait OnStack
             if ($item['id'] === $id) {
                 $this->stack[$at]['riders'] = array_values(array_unique([...$item['riders'] ?? [], 'uncounterable']));
             }
+        }
+    }
+
+    /** `goes_to`: `… exile that card instead of putting it into your graveyard as it resolves.` */
+    private function effectGoesTo(EffectContext $fx): void
+    {
+        $rule = json_encode(array_intersect_key($fx->effect, ['to' => true, 'counters' => true, 'plot' => true, 'back' => true]) + ['by' => $fx->controller, 'source' => $fx->source->id], JSON_THROW_ON_ERROR);
+        foreach ($this->stack as $at => $item) {
+            if ($item['id'] === ($fx->effect['stack'] ?? null)) {
+                $this->stack[$at]['riders'][] = "goes {$rule}";
+            }
+        }
+    }
+
+    /**
+     * What an ability has a spell do as it resolves, instead of going to a graveyard.
+     *
+     * @param GameObject $object
+     * @param array      $item   Of the stack.
+     *
+     * @return bool Whether it went elsewhere.
+     */
+    private function goesAsSaid(GameObject $object, array $item): bool
+    {
+        // The first of several rules, as each is only instead of going to a graveyard.
+        $rider = array_values((array) preg_filter('/^goes /', '', $item['riders'] ?? []))[0] ?? null;
+        if ($rider === null) {
+            return false;
+        }
+        $rule = json_decode($rider, true, 8, JSON_THROW_ON_ERROR);
+        $this->moveTo($object, $rule['to'] === 'hand' ? GameObject::HAND : GameObject::EXILE);
+        $this->log($rule['to'] === 'hand' ? "{$object->name()} returns to {$this->players[$object->owner]->name}'s hand." : "{$object->name()} is exiled as it resolves.");
+        if ($object->zone !== GameObject::EXILE) {
+            return true;
+        }
+        foreach ($rule['counters'] ?? [] as $kind => $n) {
+            $this->putCounters($object, (string) $kind, (int) $n);
+        }
+        if ($rule['plot'] ?? false) {
+            $this->plotted($object);
+        }
+        if ($rule['back'] ?? false) {
+            $this->later[] = ['source' => $rule['source'], 'incarnation' => $this->objects[$rule['source']]->incarnation, 'controller' => $rule['by'], 'when' => 'end step', 'text' => "Return {$object->name()} to its owner's hand.", 'turn' => $this->turn,
+                'effects' => [['type' => 'bounce', 'thatObject' => $object->id, 'thatCard' => $object->incarnation]]];
+        }
+
+        return true;
+    }
+
+    /** `It becomes plotted.`: a card in exile that its owner may cast on a later turn (rule 702.170). */
+    private function plotted(GameObject $card): void
+    {
+        [$card->exiledBy, $card->exiledOn] = ['plot', $this->turn];
+        $this->ownTrigger($card, 'one:plotted', $card->owner, null);
+    }
+
+    /** `plotted`: `Exile target card. It becomes plotted.` */
+    private function effectPlotted(EffectContext $fx): void
+    {
+        // A spell is no longer on the stack: it is what was exiled last.
+        $id = str_starts_with((string) $fx->target, 'o:') ? (int) explode(':', (string) $fx->target)[1] : (end($this->exiledNow) ?: -1);
+        $card = $this->objects[$id] ?? null;
+        if ($card?->zone === GameObject::EXILE) {
+            $this->log("{$card->name()} becomes plotted.");
+            $this->plotted($card);
         }
     }
 

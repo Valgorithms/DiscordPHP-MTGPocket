@@ -258,7 +258,7 @@ trait Happenings
         }
         // `your first instant or sorcery spell each turn`: the first of those, whatever came before.
         if (isset($ability['nth']) || isset($ability['after'])) {
-            $nth = $told['nth'] ?? $this->timesHappened('cast', 'you', $ability['kind'] ?? '{any}', null, $told['seat']);
+            $nth = $told['nth'] ?? $this->timesHappened('cast', ($ability['inAll'] ?? false) ? 'any' : 'you', $ability['kind'] ?? '{any}', null, $told['seat']);
             if ($nth !== ($ability['nth'] ?? $nth) || $nth <= ($ability['after'] ?? 0)) {
                 return false;
             }

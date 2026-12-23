@@ -101,8 +101,12 @@ trait ExileText
                 continue;
             }
             $what = str_replace('and/or', 'or', str_replace([' that has ', ' that have '], ' with ', $m['what'].($m['with'] ?? '')));
+            // `creature cards with memory counters on them`: any description, and the counter.
+            if (preg_match('/^(.* cards?) with (?:an? )?([a-z]+) counters? on (?:it|them)$/', $what, $is) && ($read = self::exiledCards("{$is[1]} exiled this way")) !== null) {
+                return "exile {$who} {counter:{$is[2]}&".substr($read, strlen('exile now {'));
+            }
             // `a card with a silver counter on it`, `face-up card`, `card with an Adventure`.
-            $terms = ! preg_match('/^(?<up>face-up )?(?:foretold )?cards?(?: with (?:an? (?<counter>[a-z]+) counters? on (?:it|them)|an (?<adventure>Adventure)))?$/', $what, $is) ? []
+            $terms = ! preg_match('/^(?<up>face-up )?(?:foretold )?cards?(?: with (?:(?:an? )?(?<counter>[a-z]+) counters? on (?:it|them)|an (?<adventure>Adventure)))?$/', $what, $is) ? []
                 : array_filter([($is['up'] ?? '') === '' ? '' : 'faceup', ($is['counter'] ?? '') === '' ? '' : "counter:{$is['counter']}", isset($is['adventure']) ? 'adventure' : '', str_starts_with($what, 'foretold') ? 'foretold' : '']);
             if ($terms !== []) {
                 return "exile {$who} {".implode('&', $terms).'}';

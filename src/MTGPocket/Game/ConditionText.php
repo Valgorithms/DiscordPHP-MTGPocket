@@ -355,6 +355,8 @@ trait ConditionText
             (bool) preg_match('/^there are (\w+) or more mana values among (.+)$/', $text, $m) => self::condition("there are {$m[1]} or more different mana values among {$m[2]}"),
             // See InsteadText::insteadUnder().
             (bool) preg_match('/^poisoned (\w+) prior$/', $text, $m) => $with('poisoned', $m[1]).' prior {any}',
+            // What is asked of the player before; see OtherwiseText::askingAbout().
+            (bool) preg_match('/^prior seat is (.+)$/', $text, $m) => "prior seat {$m[1]}",
             $text === 'CARDNAME was kicked at all' => 'was_kicked',
             $text === 'CARDNAME was the second spell you cast this turn' => 'cast_nth 2',
             $text === 'CARDNAME was cast from your hand' => 'cast_as hand',
@@ -382,6 +384,10 @@ trait ConditionText
                 return ($which[$m[1]] > 1 ? "counts {$which[$m[1]]} times resolved @ AND " : '').'NOT counts '.($which[$m[2] ?? $m[1]] + 1).' times resolved @';
             })(),
             (bool) preg_match('/^you have exactly (\w+) life$/', $text, $m) && is_int($n = self::amount($m[1])) => "life {$n} AND life_le {$n}",
+            (bool) preg_match('/^CARDNAME has exactly (\w+) ([+-]\d\/[+-]\d|[a-z]+) counters? on it$/', $text, $m) && is_int($n = self::amount($m[1])) => "NOT counts 1 counters self {$m[2]} versus {$n}",
+            // `if a Pirate and a Vehicle attacked this combat`: each of them did.
+            (bool) preg_match('/^an? ([^,.]+?) and an? ([^,.]+?) attacked this combat$/', $text, $m) && ($one = self::describedKind($m[1])) !== null && ($two = self::describedKind($m[2])) !== null
+                => 'counts 1 board any '.substr($one, 0, -1).'&did:attacked:combat} AND counts 1 board any '.substr($two, 0, -1).'&did:attacked:combat}',
             (bool) preg_match('/^(you|an opponent) lost (\w+) or more life this turn$/', $text, $m) => $with($m[1] === 'you' ? 'lost_life you' : 'lost_life opp', $m[2]),
             (bool) preg_match('/^a player lost (\w+) or more life this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "lost_life you {$n} OR lost_life opp {$n}",
             // Two players: one of them did.

@@ -295,6 +295,9 @@ trait Permissions
             'graveyard' => $card->zone === GameObject::GRAVEYARD && $card->owner === $seat,
             'graveyards' => $card->zone === GameObject::GRAVEYARD,
             'exile' => $card->zone === GameObject::EXILE,
+            // `cards you own in exile with croak counters on them`; exiled by an ability of this player's.
+            'kept' => $card->zone === GameObject::EXILE && $card->counter($rule['counter']) > 0 && (! isset($rule['owned']) || ($card->owner === $seat) === $rule['owned'])
+                && (! ($rule['mine'] ?? false) || ($card->exiledWith['by'] ?? null) === $seat),
             'outside' => $card->zone === GameObject::OUTSIDE && $card->owner === $seat,
             'linked' => $this->isLinked($card, $holder) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
             default => false,

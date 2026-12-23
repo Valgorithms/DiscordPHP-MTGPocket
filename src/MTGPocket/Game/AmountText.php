@@ -477,6 +477,7 @@ trait AmountText
             (bool) preg_match('/^(?<what>.+) that (?:was|were) exiled under your opponents\' control$/', $text, $m) => ['opp', 'expelled'],
             // Whose card it is, whoever controlled it.
             (bool) preg_match('/^(?<what>.+?) (?:that (?:was|were) )?put into your graveyard from the battlefield$/', $text, $m) => ['any', 'buried', 'owned'],
+            (bool) preg_match('/^(?:(?<what>.+) )?cards? (?:that (?:was|were) )?put into your graveyard from anywhere$/', $text, $m) => ['you', 'binned'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) you attacked with$/', $text, $m) => ['you', 'attacked'],
@@ -486,7 +487,7 @@ trait AmountText
             (bool) preg_match('/^(?:(?<what>.+) )?spells? cast$/', $text, $m) => ['any', 'cast'],
             default => [null, null],
         } + [2 => null];
-        if ($who === null || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], ! in_array($did, ['discarded', 'cast'], true))) === null || preg_match(self::LIVE, $what)) {
+        if ($who === null || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], ! in_array($did, ['binned', 'discarded', 'cast'], true))) === null || preg_match(self::LIVE, $what)) {
             return null;
         }
 

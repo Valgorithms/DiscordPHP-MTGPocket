@@ -67,10 +67,10 @@ trait PlayText
     /** Which cards, when it is all of those there are. */
     private const string PLAY_THEM = '(?:it|them|CARDNAME|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?cards exiled this way|(?:that|the) card exiled this way|the discarded card)';
 
-    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it)))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
+    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>cards you own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
 
     /** Where cards may be cast from that nothing was done to before. */
-    private const array PLAY_ZONES = ['grave' => true, 'hand' => true, 'theirs' => true, 'graves' => true];
+    private const array PLAY_ZONES = ['grave' => true, 'hand' => true, 'theirs' => true, 'graves' => true, 'of' => true];
 
     /** `you may cast target instant card from your graveyard`: the card a spell or ability aims at. */
     private const string PLAY_TARGET = '/^(you may (?:cast|play) )((?:up to one )?target .+? card(?: with [^.]+?)? from (?:your|a|an opponent\'s|that player\'s) graveyard)(.*)$/is';
@@ -425,6 +425,7 @@ trait PlayText
         }
 
         return $cast + ($most === 'any' ? [] : ['most' => $most]) + ($filter === 'any' ? [] : ['filter' => $filter])
+            + (($m['kept'] ?? '') !== '' ? ['of' => 'you {'.(preg_match('/ (\w+) counters? on /', $m['kept'], $on) ? "counter:{$on[1]}" : 'any').'}'] : [])
             + (($m['linked'] ?? '') !== '' ? ['linked' => true] : []) + (($m['grave'] ?? '') !== '' ? ['grave' => true] : []) + (($m['hand'] ?? '') !== '' ? ['hand' => true] : []) + (($m['graves'] ?? '') !== '' ? ['graves' => true] : []) + (($m['theirs'] ?? '') !== '' ? ['theirs' => true] : []);
     }
 
@@ -466,6 +467,14 @@ trait PlayText
             $rule = (stripos($m[1], 'once') === 0 ? ['once' => true] : []) + (stripos($m[1], 'your turn') !== false ? ['yours' => true] : []);
             $text = ucfirst($m[2]);
         }
+        // `… play cards you don't own with stash counters on them from exile`, `… a card from exile with a collection counter on it if it was exiled by an ability you controlled`
+        $text = (string) preg_replace(
+            ['/\bfrom among cards in exile your opponents own (?=with )/', '/^(you may) play cards( you (?:own|don\'t own))? (with \w+ counters on them) from exile\b/i', '/^(you may) play a card from exile (with an? \w+ counter on it) if it was exiled by an ability you controlled\b/i'],
+            ["from among cards your opponents own in exile ", '$1 play lands and cast spells from among cards$2 in exile $3', '$1 play lands and cast spells from among cards in exile $2 BY YOU'],
+            $text
+        );
+        $text = str_replace(' BY YOU', '', $text, $mine);
+        $rule += $mine === 1 ? ['mine' => true] : [];
         if (preg_match('/^As long as |^If | if | as long as /', $text)) {
             [$text, $if] = self::underCondition($text, self::condition(...), 'as long as|if') ?? [null, null];
             if ($text === null) {
@@ -491,11 +500,12 @@ trait PlayText
         $text = str_replace(['cast SPELLS', 'play SPELLS'], ['cast spells', 'play lands and cast spells'], $text);
         // `play a permanent card you own from outside the game`
         $text = (string) preg_replace('/^(you may) play an? permanent card you own from /i', '$1 play lands and cast permanent spells from ', $text);
-        if (! preg_match('/^you may (?<what>.+?) from (?<from>outside the game or from your graveyard|your hand or the top of your library|your hand|any graveyard|the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME)(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
+        if (! preg_match('/^you may (?<what>.+?) from (?<from>outside the game or from your graveyard|your hand or the top of your library|your hand|any graveyard|the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME|among cards(?<whose> you own| you don\'t own| your opponents own)? in exile with (?:an? )?(?<counter>\w+) counters? on (?:them|it))(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
             .'(?: by (?:(?<more>.+?) in addition to (?:paying )?(?:its|their) other costs|(?<else>.+?) rather than paying (?:its|their) mana costs?))?$/i', $text, $m)) {
             return null;
         }
-        $rule += ['from' => ['outside the game or from your graveyard' => 'outside graveyard', 'your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? 'linked'];
+        $rule += ['from' => ['outside the game or from your graveyard' => 'outside graveyard', 'your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? (($m['counter'] ?? '') === '' ? 'linked' : 'kept')]
+            + (($m['counter'] ?? '') === '' ? [] : ['counter' => $m['counter']] + ([' you own' => ['owned' => true], '' => []][$m['whose']] ?? ['owned' => false]));
         $m += ['new' => '', 'free' => '', 'more' => '', 'else' => ''];
         // Playing it from there needs no leave.
         if ($m['new'] !== '' && $rule['from'] !== 'linked' || str_starts_with($rule['from'], 'hand') && $m['free'].$m['else'] === '') {

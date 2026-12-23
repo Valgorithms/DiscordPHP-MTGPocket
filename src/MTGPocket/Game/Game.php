@@ -4502,7 +4502,7 @@ final class Game
             // `… if it has ten or more point counters on it, remove them all and draw a card`: asked once for all of it.
             $asked = isset($effect['ifCondition']) ? self::knowingX($effect['ifCondition'], (int) $item['x']) : null;
             // There was no target to ask it of.
-            if ($asked !== null && preg_match('/\b(?:prior|aimed) (?:\{|mv|spent)/', $asked) === 1) {
+            if ($asked !== null && preg_match('/\b(?:prior|aimed) (?:\{|mv|spent|seat)/', $asked) === 1) {
                 continue;
             }
             // `Otherwise, …`: the answer was given, whatever changed since.
@@ -4784,6 +4784,9 @@ final class Game
             $this->moveTo($object, GameObject::HAND);
             $this->log("{$object->name()} returns to {$this->players[$object->owner]->name}'s hand (buyback).");
 
+            return;
+        }
+        if ($resolved && ! ($item['flashback'] ?? false) && $this->goesAsSaid($object, $item)) {
             return;
         }
         // `Shuffle CARDNAME into its owner's library.` as the spell's last instruction.
@@ -5514,6 +5517,10 @@ final class Game
             $host = $this->objects[$source->attachedTo ?? -1] ?? null;
 
             return $host?->zone === GameObject::BATTLEFIELD && $this->conditionMet(substr($condition, 7), $host, $host->controller);
+        }
+        // `if that player has more life than you`: asked of that player, as they would say it.
+        if (preg_match('/^seat (\d) (apart )?(.+)$/', $condition, $m)) {
+            return ($m[2] === '' || (int) $m[1] !== $controller) && $this->conditionMet($m[3], $source, (int) $m[1]);
         }
         // `if you haven't completed Tomb of Annihilation`; see Dungeons.
         if (str_starts_with($condition, 'completed ')) {

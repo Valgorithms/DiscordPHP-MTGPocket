@@ -419,6 +419,10 @@ trait HappeningText
                 default => ['event' => 'one:discarded', 'extra' => ['is' => 'self'] + $whose, 'player' => null],
             };
         }
+        // `Whenever the first noncreature spell of a turn is cast, …`: whoever cast those before it.
+        if (preg_match('/^the (?<n>first|second|third|fourth|fifth) (?:(?<kind>[a-z ]+) )?spell of a turn is cast$/', $words, $m) && ($kind = ($m['kind'] ?? '') === '' ? '{any}' : self::spellKind($m['kind'], '')) !== null) {
+            return ['event' => 'one:cast', 'extra' => ['nth' => 1 + array_search($m['n'], ['first', 'second', 'third', 'fourth', 'fifth'], true), 'inAll' => true, 'kind' => $kind], 'player' => null];
+        }
         // `Whenever CARDNAME and at least one other Warrior attack, …`
         if (preg_match('/^(?:you attack with CARDNAME and (?<another>another) (?<kind>.+)|CARDNAME and at least (?<n>\w+) other (?<kinds>.+?) attack)$/', $words, $m)) {
             [$n, $kind] = $m['another'] !== '' ? [1, self::kindOf($m['kind'])] : [self::amount($m['n']), self::kindOf($m['kinds'], true)];

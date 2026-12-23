@@ -1332,6 +1332,8 @@ trait TriggerText
         }
         // `… gain control of that creature for as long as you control CARDNAME`; see ControlText.
         if ($entering && str_contains($text, 'CARDNAME')) {
+            // `… exile that creature until CARDNAME leaves the battlefield.`
+            $text = (string) preg_replace('/\b(exile )that (?:creature|permanent)(?= until CARDNAME leaves the battlefield\b)/', '$1THATONE', $text);
             $text = (string) preg_replace('/\b(gains? control of )(?:it|that \w+)(?= for as long as | until |[.,]|$)/', '$1THATONE', $text);
         }
         // `Whenever another creature you control enters, that creature fights …`; see FightText.

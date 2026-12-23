@@ -165,8 +165,10 @@ trait CounterEffects
 
             return;
         }
-        if ($fx->affected !== null) {
-            $this->putCounters($fx->affected, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
+        // `Exile target card from a graveyard. Put a memory counter on it.`: the card it is in exile.
+        $object = $fx->affected ?? $this->cardJustExiled($fx->effect, $fx->target);
+        if ($object !== null) {
+            $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
         }
     }
 

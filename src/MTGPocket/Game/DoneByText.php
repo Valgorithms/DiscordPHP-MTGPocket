@@ -33,11 +33,12 @@ trait DoneByText
         'each player' => ['each' => 'player'], 'each opponent' => ['each' => 'opponent'], 'each other player' => ['each' => 'opponent'],
         // Two players: the only one there is.
         "enchanted creature's controller" => ['worn' => true], "enchanted permanent's controller" => ['worn' => true], "enchanted land's controller" => ['worn' => true],
+        'enchanted player' => ['toEnchanted' => true],
         'an opponent' => ['each' => 'opponent'], 'defending player' => ['each' => 'opponent'],
     ];
 
     /** Whom a line can name for it; see waysOfDoing(). */
-    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller|that (?:creature|spell or ability|spell|permanent)\'s controller|enchanted (?:creature|permanent|land)\'s controller|the attacking player';
+    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller|that (?:creature|spell or ability|spell|permanent)\'s controller|enchanted (?:creature|permanent|land)\'s controller|enchanted player|the attacking player';
 
     /** What you can do to something of your own. */
     private const string OWN_DEEDS = 'sacrifice|exile|return|put|tap|untap|transform|choose|discard|reveal';

@@ -301,11 +301,16 @@ trait PermanentEffects
         if (isset($fx->effect['once']) && array_filter($this->happened, fn (array $fact) => $fact[0] === $fx->effect['once'] && $fact[2] === $fx->source->id) === []) {
             return;
         }
+        $effects = $this->sayingWhatWasDone(self::forX($fx->effect['effects'], $fx->x), $fx->source, $fx->controller);
+        if ($fx->affected !== null) {
+            // `When you do, it fights …`: what the first part was done to.
+            $effects = array_map(fn (array $effect) => ($effect['with'] ?? null) === 'that' ? ['thatObject' => $fx->affected->id, 'thatIncarnation' => $fx->affected->incarnation] + $effect : $effect, $effects);
+        }
         $this->pendingTriggers[] = [
             'source' => $fx->source->id,
             'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation,
             'controller' => $fx->controller,
-            'effects' => $effects = $this->sayingWhatWasDone(self::forX($fx->effect['effects'], $fx->x), $fx->source, $fx->controller),
+            'effects' => $effects,
             'kinds' => self::kindsForX(self::targetKindsOf($effects), $fx->x),
             'label' => "{$fx->source->name()}'s ability",
             'text' => str_replace('CARDNAME', $fx->source->name(), $fx->effect['text']),
@@ -330,6 +335,8 @@ trait PermanentEffects
                 && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
             // `Put all creatures on the bottom of their owners' libraries.`
             'all' => $this->selected(Selector::group($deed), $fx->controller, $fx->source),
+            // `Put a study counter on each card exiled this way.`
+            'exile' => $this->exiledCards("{$deed} {$kind}", $fx->source, $fx->controller, $fx->sourceIncarnation),
             default => $this->done($deed, $kind, $fx->controller),
         };
         // `Destroy one of them at random.`
@@ -337,7 +344,7 @@ trait PermanentEffects
             $done = array_slice($this->random()->shuffleArray(array_values($done)), 0, 1);
         }
         foreach (array_reverse($done) as $object) {
-            $was = $object->zone === GameObject::BATTLEFIELD ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
+            $was = $object->zone === GameObject::BATTLEFIELD || $who === 'exile' ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
             array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, "o:{$object->id}:{$was}"], $fx->effect['effects']));
         }
     }
@@ -394,7 +401,8 @@ trait PermanentEffects
     /** `saddled` */
     private function effectSaddled(EffectContext $fx): void
     {
-        $mount = $fx->self ?? $fx->affected;
+        // `Target Mount you control becomes saddled until end of turn.`, or this one, as its ability resolves.
+        $mount = ($fx->effect['self'] ?? false) ? $fx->self : $fx->affected;
         if ($mount !== null) {
             $mount->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['saddled']];
             $this->log("{$mount->name()} becomes saddled until end of turn.");
