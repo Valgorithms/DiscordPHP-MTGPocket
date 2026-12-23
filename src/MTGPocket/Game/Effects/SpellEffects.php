@@ -28,8 +28,8 @@ trait SpellEffects
     private function effectEntersWith(EffectContext $fx): void
     {
         foreach ($this->stack as $at => $item) {
-            if ($item['id'] === ($fx->effect['stack'] ?? null) && $fx->effect['amount'] > 0) {
-                $this->stack[$at]['riders'][] = "with {$fx->effect['amount']} {$fx->effect['kind']}";
+            if ($item['id'] === ($fx->effect['stack'] ?? null) && $fx->amount > 0) {
+                $this->stack[$at]['riders'][] = "with {$fx->amount} {$fx->effect['kind']}";
             }
         }
     }

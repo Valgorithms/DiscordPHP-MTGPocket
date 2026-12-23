@@ -604,7 +604,11 @@ final class PracticeBot
     {
         $group = $choice['groups'][$choice['group']];
         $does = $choice['does'] ?? ['do' => 'sacrifice'];
-        $gains = ($does['keep'] ?? false) || in_array($does['do'], ['untap', 'battlefield'], true) || $does['do'] === 'hand' && isset($does['zone']);
+        // Its tokens are worth a counter or more each.
+        if ($does['do'] === 'devour') {
+            return array_values(array_filter($choice['cards'], fn (int $id) => $game->objects[$id]->definition()->isToken()));
+        }
+        $gains = ($does['keep'] ?? false) || in_array($does['do'], ['untap', 'battlefield', 'reveal'], true) || $does['do'] === 'hand' && isset($does['zone']);
         $worth = function (int $id) use ($game): array {
             $object = $game->objects[$id];
 

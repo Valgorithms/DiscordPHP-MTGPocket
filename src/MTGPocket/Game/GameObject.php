@@ -149,6 +149,9 @@ final class GameObject
     /** The next number of the stack when it last transformed; see {@see Transforming::turnOver()}. */
     public int $turnedAt = 0;
 
+    /** @var int[] What it devoured as it entered. */
+    public array $devoured = [];
+
     /** The last turn it attacked, for `if CARDNAME attacked this turn`. */
     public int $attackedTurn = 0;
 
@@ -614,6 +617,7 @@ final class GameObject
         $this->endExileContext = null;
         $this->exiledOn = 0;
         $this->turnedAt = 0;
+        $this->devoured = [];
         $this->attackedTurn = 0;
         $this->playableFrom = 0;
         $this->mayPlay = [];
@@ -734,6 +738,9 @@ final class GameObject
         }
         if ($this->turnedAt !== 0) {
             $data['turnedAt'] = $this->turnedAt;
+        }
+        if ($this->devoured !== []) {
+            $data['devoured'] = $this->devoured;
         }
         if ($this->enchantedPlayer !== null) {
             $data['enchantedPlayer'] = $this->enchantedPlayer;
@@ -863,6 +870,7 @@ final class GameObject
         $object->endExileContext = $context;
         $object->exiledOn = (int) ($data['exiledOn'] ?? 0);
         $object->turnedAt = (int) ($data['turnedAt'] ?? 0);
+        $object->devoured = array_map(intval(...), array_values((array) ($data['devoured'] ?? [])));
         $object->attackedTurn = (int) ($data['attackedTurn'] ?? 0);
         $object->playableFrom = (int) ($data['playableFrom'] ?? 0);
         $object->exiledBy = isset($data['exiledBy']) ? (string) $data['exiledBy'] : null;

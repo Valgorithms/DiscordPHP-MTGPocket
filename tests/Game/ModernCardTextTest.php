@@ -3039,6 +3039,7 @@ final class ModernCardTextTest extends GameTestCase
         $riot = $this->put(0, 'Riot Lite', GameObject::HAND);
         $game->cast(0, $riot, 0, []);
         $this->resolve();
+        $game->chooseWord(0, $game->choiceAwaiting()['id'], 'counter');
         $this->assertSame(3, $game->power($game->objects[$riot]));
         $vanishing = $this->put(0, 'Vanishing Lite', GameObject::HAND);
         $game->cast(0, $vanishing, 0, []);
@@ -3148,14 +3149,14 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame(1, $game->objects[$squire]->counter('+1/+1'));
         $this->assertSame(0, $game->power($game->objects[$initiate]));
 
-        $this->put(0, 'Rakdos Cackler', GameObject::BATTLEFIELD);
         $oil = $this->put(0, 'Oil Lite', GameObject::BATTLEFIELD);
         $this->assertSame(3, $game->objects[$oil]->counter('oil'));
         $this->lands(0, 'Mountain', 3);
         $devour = $this->put(0, 'Devour Lite', GameObject::HAND);
         $game->cast(0, $devour, 0, []);
         $this->resolve();
-        $this->assertSame(0, $game->objects[$devour]->counter('+1/+1'), 'Devour eats only tokens.');
+        $game->chooseSacrifice(0, $game->choiceAwaiting()['id'], []);
+        $this->assertSame(0, $game->objects[$devour]->counter('+1/+1'), 'Its controller had it devour nothing.');
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($squire));
 
         $fog = $this->put(0, 'Fog', GameObject::HAND);
@@ -3167,8 +3168,8 @@ final class ModernCardTextTest extends GameTestCase
     public function testUnleashCantBlockAndLeylines(): void
     {
         $game = $this->newGame();
-        $this->assertSame(1, self::read('Rakdos Cackler')->entersWithCounters);
         $cackler = $this->put(1, 'Rakdos Cackler', GameObject::BATTLEFIELD);
+        $game->chooseWord(1, $game->choiceAwaiting()['id'], 'counter');
         $attacker = $this->battlefield(0, 'Grizzly Bears');
         $game->objects[$attacker]->sick = false;
         $this->passUntil(Step::DeclareAttackers);

@@ -141,7 +141,7 @@ trait OwnChoiceText
     private static function ownDeed(string $sentence): ?array
     {
         $sentence = (string) preg_replace('/(?<!^)\bdoing (?=\w)/', '', $sentence);
-        if (! preg_match('/^doing (?:(?<shows>reveal your hand)(?: and |$))?(?:(?<verb>sacrifice|exile|return|put|tap|untap|choose|discard) (?<what>.+))?$/i', rtrim($sentence, '.'), $m) || ($m['shows'] ?? '') === '' && ! isset($m['verb'])) {
+        if (! preg_match('/^doing (?:(?<shows>reveal your hand)(?: and |$))?(?:(?<verb>sacrifice|exile|return|put|tap|untap|choose|discard|reveal) (?<what>.+))?$/i', rtrim($sentence, '.'), $m) || ($m['shows'] ?? '') === '' && ! isset($m['verb'])) {
             return null;
         }
         $shows = ($m['shows'] ?? '') === '' ? [] : [['type' => 'reveal_hand', 'you' => true]];
@@ -162,6 +162,8 @@ trait OwnChoiceText
         $does = match (true) {
             // `Discard all the cards in your hand.`
             $verb === 'discard' && $what === 'all cards from their hand' => ['type' => 'discard', 'amount' => 0, 'all' => true],
+            // `Discard any number of creature cards.`
+            $verb === 'discard' && str_starts_with($what, 'any number of ') => ($many = self::howManyOfTheirs($what, true)) === null ? null : ['type' => 'edict', 'do' => 'discard', 'zone' => 'hand'] + $many,
             $verb === 'discard' => preg_match('/^all (.+)$/', $what, $n) && ($kind = self::kindOfTheirs($n[1], true)) !== null ? ['type' => 'edict', 'do' => 'discard', 'zone' => 'hand', 'kind' => $kind, 'amount' => self::ANY_NUMBER, 'you' => true] : null,
             // `Choose a card in your hand and discard the rest.`, `Choose up to seven cards in your hand, then shuffle the rest into your library.`
             $verb === 'choose' && preg_match('/^(.+) in their (hand|graveyard),? (?:and|then) (?:(discard)|(exile)|(shuffle)) the rest(?(5) into their library)$/', $what, $n) === 1 => ($kept = self::howManyOfTheirs($n[1], true)) === null || $n[3] !== '' && $n[2] !== 'hand' ? null
@@ -213,6 +215,7 @@ trait OwnChoiceText
         [$do, $zone, $how] = match (true) {
             $verb === 'sacrifice' => ['sacrifice', null, []],
             $verb === 'exile' && preg_match('/^(.+) from their (hand|graveyard)$/', $text, $m) === 1 => ['exile', $m[2], []],
+            $verb === 'reveal' && preg_match('/^(any number of) (?:other )?(.+) from their hand$/', $text, $m) === 1 => ['reveal', 'hand', []],
             $verb === 'return' && preg_match('/^(.+) from their graveyard to (?:(their hand)|the battlefield( tapped)?)$/', $text, $m) === 1 => [($m[2] ?? '') !== '' ? 'hand' : 'battlefield', 'graveyard', isset($m[3]) ? ['tapped' => true] : []],
             $verb === 'return' && preg_match('/^(.+) to (?:its|their) owners?\'s? hands?$/', $text, $m) === 1 => ['hand', null, []],
             $verb === 'put' && preg_match('/^(.+) from their (graveyard|hand) onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', $m[2], isset($m[3]) ? ['tapped' => true] : []],
@@ -224,7 +227,7 @@ trait OwnChoiceText
         if ($do === null || $zone === null && $verb !== 'sacrifice' && ! $theirs) {
             return null;
         }
-        $what = self::howManyOfTheirs($m[1] ?? $text, $zone !== null);
+        $what = self::howManyOfTheirs($do === 'reveal' ? "{$m[1]} {$m[2]}" : $m[1] ?? $text, $zone !== null);
 
         return $what === null ? null : ['type' => 'edict', 'do' => $do] + ($zone === null ? [] : ['zone' => $zone]) + $how + $what;
     }

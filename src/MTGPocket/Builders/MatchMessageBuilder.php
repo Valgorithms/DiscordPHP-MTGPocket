@@ -83,7 +83,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
     private const array OWN_DEEDS = [
         'sacrifice' => 'sacrifice', 'keep' => 'keep', 'exile' => 'exile', 'hand' => 'return to hand', 'battlefield' => 'put onto the battlefield',
         'tap' => 'tap', 'untap' => 'untap', 'top' => 'put on top of your library', 'bottom' => 'put on the bottom of your library',
-        'library' => 'shuffle into your library', 'discard' => 'discard', 'destroy' => 'destroy', 'blight' => 'put -1/-1 counters on',
+        'library' => 'shuffle into your library', 'discard' => 'discard', 'destroy' => 'destroy', 'devour' => 'devour', 'reveal' => 'reveal', 'blight' => 'put -1/-1 counters on',
     ];
 
     /** What is said when a word is to be chosen; the reasons are those of {@see Game::WORDS}. */
@@ -104,6 +104,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'pile' => ['status' => 'choose one of two piles for', 'select' => 'Choose a pile…', 'prompt' => 'choose one of these piles.'],
         'end' => ['status' => 'choose the top or bottom of their library for', 'select' => 'Top or bottom…', 'prompt' => 'choose whether it goes on the top or the bottom of your library.'],
         'player' => ['status' => 'choose a player for', 'select' => 'Choose a player…', 'prompt' => 'choose the player it is attached to.'],
+        'riot' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter or haste.'],
+        'unleash' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter. With one, it can\'t block.'],
         'coin' => ['status' => 'choose which coin counts for', 'select' => 'Heads or tails…', 'prompt' => 'choose which of the coins you flipped counts. You win a flip with heads.'],
         'strike' => ['status' => 'choose what is struck by', 'select' => 'Deal its damage to…', 'prompt' => 'choose whether it deals its combat damage to what it attacks, as though it weren\'t blocked, or to what blocks it.'],
         'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],

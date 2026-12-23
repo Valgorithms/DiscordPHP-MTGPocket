@@ -128,6 +128,10 @@ trait ExileText
      */
     private static function exileCondition(string $text): ?string
     {
+        // `… if it devoured a creature`: what it did as it entered, too.
+        if (preg_match('/^(?:it|CARDNAME) devoured an? (.+)$/', $text, $m) && ($what = self::whatFits($m[1], false)) !== null) {
+            return "counts 1 devoured {{$what}}";
+        }
         $text = (string) preg_replace('/^there are (?=cards exiled )/', 'there are one or more ', $text);
         // Each way to say it is one of these: `there are MANY WHAT`.
         $text = (string) preg_replace([

@@ -285,7 +285,11 @@ trait StackText
         $aimed = str_contains($event, 'targeted');
         $copied = $aimed ? $that : "(?:it|{$that}|the spell)";
 
-        $text = (string) preg_replace('/\bthat (?:creature|permanent)(?= enters with (?:an?|\w+) additional )/', self::THAT, $text);
+        $text = (string) preg_replace(
+            ['/\bthat (?:creature|permanent)( enters with \w+ additional \S+ counters?) on it\b/', "/^that spell(?= can't be countered\b)/"],
+            [self::THAT.'$1', self::THAT],
+            $text
+        );
 
         return (string) preg_replace(
             ["/\\b(cop(?:y|ies)) {$copied}(?=\\b(?!'))/i", "/\\bcounter ".($aimed ? $that : "(?:it|{$that})")."(?=\\b(?!'))/i", "/\\bnew targets for (?:{$that}|the spell)\\b/i", "/\\bunless (?:(?:its|{$that}'s) controller|that player)(?= pays\\b)/"],
@@ -306,7 +310,7 @@ trait StackText
     private static function doneOnStack(string $sentence): ?array
     {
         // `Whenever you cast a creature spell, that creature enters with an additional +1/+1 counter on it.`
-        if (preg_match('/^'.self::THAT.' enters with (?<n>\w+) additional (?<kind>\S+) counters? on it$/i', $sentence, $m) && is_int($n = self::amount($m['n']))) {
+        if (preg_match('/^'.self::THAT.' enters with (?<n>\w+) additional (?<kind>\S+) counters?$/i', $sentence, $m) && is_int($n = self::amount($m['n']))) {
             return ['type' => 'enters_with', 'amount' => $n, 'kind' => $m['kind'], 'thatStack' => true];
         }
         if (preg_match('/^(?:target (?<target>[^,.]*spell)|(?<that>'.self::THAT.')) can\'t be countered(?: this turn)?$/i', $sentence, $m)) {

@@ -18,6 +18,7 @@ namespace MTGPocket\Game;
  * {@see Standing} asks for:
  *
  * - `enter tapped {selector}`: `Nonbasic lands your opponents control enter tapped.`;
+ * - `has riot {selector}`: `Nontoken creatures you control have riot.`;
  * - `untaps along {selector}`: `Untap all artifacts you control during each other player's untap step.`;
  * - `no legend rule {selector}`, `skips any upkeep step`, `lives on you`, `draws one opp`, `more lands any 1`;
  * - `hand size you is 10`, `hand size opp less 2`: `Each opponent's maximum hand size is reduced by two.`
@@ -27,7 +28,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size ';
 
     /**
      * A line that is such a rule.
@@ -46,6 +47,12 @@ trait StandingText
             $which = self::whichPermanents(lcfirst($m['which'])) ?? self::whichPermanents($m['which']);
 
             return $which === null ? null : "enter {$m['how']} {{$which}}";
+        }
+        // `Nontoken creatures you control have riot.`: asked as each of them enters; see Entering.
+        if (preg_match('/^(?<which>.+?) have riot$/', $line, $m)) {
+            $which = self::whichPermanents(lcfirst($m['which'])) ?? self::whichPermanents($m['which']);
+
+            return $which === null ? null : "has riot {{$which}}";
         }
         if (preg_match('/^The "legend rule" doesn\'t apply(?: to (?<which>.+))?$/', $line, $m)) {
             $which = isset($m['which']) ? self::whichPermanents($m['which']) : 'any';

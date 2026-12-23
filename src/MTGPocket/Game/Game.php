@@ -52,6 +52,7 @@ final class Game
 {
     use WardObservation;
     use WardExecution;
+    use Entering;
     use TriggerOrdering;
     use DamageResolution;
     use Prevention;
@@ -2837,6 +2838,10 @@ final class Game
         $object->transformed = $options['grave'] === 'disturb';
         $object->face = ($options['face'] ?? '') === '' ? null : $options['face'];
         $object->spent = (string) ($payment['spent'] ?? '');
+        // `each creature that convoked it`; see CombatText::facing().
+        foreach ($payment['convoked'] ?? [] as $helper) {
+            $this->happens("convoked {$object->id}", $seat, $this->objects[$helper]);
+        }
         $object->kicks = $options['kicked'] ? max(1, (int) $options['kicks']) : 0;
         $object->castX = $x;
         // How it was cast is asked as a spell resolves, too.
@@ -4194,57 +4199,7 @@ final class Game
                     $with[$m[2]] = ($with[$m[2]] ?? 0) + (int) $m[1];
                 }
             }
-            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: (($item['copy'] ?? false) ? [] : ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? '']) + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id]));
-            // It waits for what it enters as.
-            if ($object->zone === GameObject::STACK) {
-                return;
-            }
-            $object->alt = ($item['alt'] ?? '') === '' ? null : $item['alt'];
-            // Impending (rule 702.176): with N time counters, not a creature until the last is removed.
-            if ($object->alt === 'impending') {
-                foreach ($card->keywords as $keyword) {
-                    if (preg_match('/^impending (\d+)$/', $keyword, $m)) {
-                        $this->putCounters($object, 'time', (int) $m[1]);
-                    }
-                }
-            }
-            // Sneak: a creature enters tapped and attacking.
-            if ($object->alt === 'sneak' && $this->isCreature($object) && in_array($this->step, [Step::DeclareBlockers, Step::FirstStrikeDamage, Step::CombatDamage], true)) {
-                $object->tapped = true;
-                $this->attackers[$object->id] = true;
-                $this->log("{$object->name()} enters tapped and attacking.");
-            }
-            foreach ($this->isCreature($object) ? array_intersect($item['riders'] ?? [], ['haste', 'haste until end of turn']) : [] as $rider) {
-                $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']] + ($rider === 'haste' ? ['lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]] : []);
-            }
-            // What it was given as a spell it still has; see Endowing::endowSpell().
-            if (($has = preg_filter('/^has /', '', $item['riders'] ?? [])) !== []) {
-                $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => array_values($has), 'lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]];
-            }
-            $object->spent = (string) ($item['spent'] ?? '');
-            // Compleated: two fewer loyalty counters for each Phyrexian symbol paid with 2 life.
-            if (($item['compleated'] ?? 0) > 0) {
-                $object->addCounters('loyalty', -min($object->counter('loyalty'), (int) $item['compleated']));
-            }
-            // Evoke (rule 702.74): sacrificed as it enters; its own enters abilities resolve first.
-            if ($object->alt === 'evoke') {
-                array_unshift($this->pendingTriggers, [
-                    'source' => $object->id, 'incarnation' => $object->incarnation, 'controller' => $item['controller'],
-                    'effects' => [['type' => 'sacrifice', 'self' => true]], 'kinds' => [], 'label' => "{$object->name()}'s evoke", 'text' => 'Evoke: sacrifice it.',
-                ]);
-            }
-            if ($card->aura !== null && str_starts_with($item['targets'][0] ?? '', 'p:')) {
-                $object->enchantedPlayer = (int) substr($item['targets'][0], 2);
-            } elseif ($card->aura !== null || ($item['bestowed'] ?? false)) {
-                $object->attachedTo = $worn?->id;
-                $object->bestowed = (bool) ($item['bestowed'] ?? false);
-            }
-            $this->log("{$object->name()} enters the battlefield".match (true) {
-                $object->attachedTo !== null => ' attached to '.$this->objects[$object->attachedTo]->name(),
-                $object->enchantedPlayer !== null => ' attached to '.$this->players[$object->enchantedPlayer]->name,
-                default => '',
-            }.'.');
-
+            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: (($item['copy'] ?? false) ? [] : ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? '']) + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id, 'riot' => (int) in_array('riot', $item['riders'] ?? [], true)]) + ['spell' => $item]);
             return;
         }
 
@@ -9427,13 +9382,14 @@ final class Game
         $card = $object->printed();
         $faceDown = $faceDown || isset($entryState['down']);
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] && ($this->pendingChoice['type'] ?? null) === 'word' || (! $faceDown && ($card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] || (! $faceDown && ($this->asItEnters($card, $controller, $entryState) !== [] || $card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
                 'kicked' => $kicked, 'x' => $x, 'transformed' => $transformed, 'tapped' => $tapped, 'entryState' => $entryState,
             ];
-            if ($this->pendingChoice === null) {
+            // Those that wait already come first.
+            if ($this->pendingChoice === null && count($this->pendingEntries) === 1) {
                 $this->advanceEntries();
             }
 
@@ -9534,17 +9490,7 @@ final class Game
         foreach ($card->entersWithOther as $kind => $n) {
             $object->addCounters($kind, $counted[$kind]);
         }
-        // Devour (rule 702.82): the game feeds it your creature tokens.
-        if (($n = $this->keywordAmount($object, 'devour')) > 0) {
-            $eaten = array_filter($this->permanents($controller), fn (GameObject $o) => $o->id !== $object->id && $o->definition()->isToken() && $this->isCreature($o));
-            foreach ($eaten as $token) {
-                $this->moveTo($token, GameObject::GRAVEYARD);
-            }
-            if ($eaten !== []) {
-                $object->addCounters('+1/+1', $n * count($eaten));
-                $this->log("{$object->name()} devours ".count($eaten).' creature'.(count($eaten) === 1 ? '' : 's').'.');
-            }
-        }
+        $object->devoured = $entryState['devoured'] ?? [];
         if (($n = $this->keywordAmount($object, 'vanishing')) > 0) {
             $object->addCounters('time', $n);
         }
@@ -9572,6 +9518,9 @@ final class Game
         $object->unearthed = $entryState['unearthed'] ?? false;
         if ($object->unearthed || ($entryState['haste'] ?? false)) {
             $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']];
+        }
+        foreach ($entryState['gains'] ?? [] as $keyword) {
+            $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => [$keyword], 'lasts' => ['until' => 'always', 'seat' => $controller, 'by' => $object->id, 'incarnation' => $object->incarnation]];
         }
         foreach ($entryState['counters'] ?? [] as $kind => $count) {
             $object->addCounters($kind, $count);
@@ -9667,6 +9616,66 @@ final class Game
                 }
             }
         }
+        if (isset($entryState['spell'])) {
+            $this->spellEntered($object, $entryState['spell']);
+        }
+    }
+
+    /**
+     * What else is so of a permanent because of how it was cast, once it is there.
+     *
+     * @param GameObject $object
+     * @param array      $item   The spell it was.
+     *
+     * @return void
+     */
+    private function spellEntered(GameObject $object, array $item): void
+    {
+        $card = $object->printed();
+        $object->alt = ($item['alt'] ?? '') === '' ? null : $item['alt'];
+        // Impending (rule 702.176): with N time counters, not a creature until the last is removed.
+        if ($object->alt === 'impending') {
+            foreach ($card->keywords as $keyword) {
+                if (preg_match('/^impending (\d+)$/', $keyword, $m)) {
+                    $this->putCounters($object, 'time', (int) $m[1]);
+                }
+            }
+        }
+        // Sneak: a creature enters tapped and attacking.
+        if ($object->alt === 'sneak' && $this->isCreature($object) && in_array($this->step, [Step::DeclareBlockers, Step::FirstStrikeDamage, Step::CombatDamage], true)) {
+            $object->tapped = true;
+            $this->attackers[$object->id] = true;
+            $this->log("{$object->name()} enters tapped and attacking.");
+        }
+        foreach ($this->isCreature($object) ? array_intersect($item['riders'] ?? [], ['haste', 'haste until end of turn']) : [] as $rider) {
+            $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']] + ($rider === 'haste' ? ['lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]] : []);
+        }
+        // What it was given as a spell it still has; see Endowing::endowSpell().
+        if (($has = preg_filter('/^has /', '', $item['riders'] ?? [])) !== []) {
+            $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => array_values($has), 'lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]];
+        }
+        $object->spent = (string) ($item['spent'] ?? '');
+        // Compleated: two fewer loyalty counters for each Phyrexian symbol paid with 2 life.
+        if (($item['compleated'] ?? 0) > 0) {
+            $object->addCounters('loyalty', -min($object->counter('loyalty'), (int) $item['compleated']));
+        }
+        // Evoke (rule 702.74): sacrificed as it enters; its own enters abilities resolve first.
+        if ($object->alt === 'evoke') {
+            array_unshift($this->pendingTriggers, [
+                'source' => $object->id, 'incarnation' => $object->incarnation, 'controller' => $item['controller'],
+                'effects' => [['type' => 'sacrifice', 'self' => true]], 'kinds' => [], 'label' => "{$object->name()}'s evoke", 'text' => 'Evoke: sacrifice it.',
+            ]);
+        }
+        if ($card->aura !== null && str_starts_with($item['targets'][0] ?? '', 'p:')) {
+            $object->enchantedPlayer = (int) substr($item['targets'][0], 2);
+        } elseif ($card->aura !== null || ($item['bestowed'] ?? false)) {
+            $object->bestowed = (bool) ($item['bestowed'] ?? false);
+        }
+        $this->log("{$object->name()} enters the battlefield".match (true) {
+            $object->attachedTo !== null => ' attached to '.$this->objects[$object->attachedTo]->name(),
+            $object->enchantedPlayer !== null => ' attached to '.$this->players[$object->enchantedPlayer]->name,
+            default => '',
+        }.'.');
     }
 
     /**
@@ -9910,6 +9919,11 @@ final class Game
 
                 return;
             }
+            if (! $entry['faceDown'] && ($does = $this->asItEnters($card, $entry['controller'], $entry['entryState'])) !== []) {
+                $this->beforeEntering($object, $does);
+
+                return;
+            }
             array_shift($this->pendingEntries);
             $this->finishEntry($entry, false);
         }
@@ -9944,6 +9958,11 @@ final class Game
             $payLife,
             $entry['entryState'] ?? []
         );
+        $entered = $this->objects[$entry['object']];
+        if (isset($entry['entryState']['since'])) {
+            $this->happenedFirst = $entry['entryState']['since'];
+            $this->keepLinked($entered, $entry['incarnation']);
+        }
         foreach ($this->followed as $target => $replacement) {
             if ($replacement === $before) {
                 $object = $this->objects[$entry['object']];

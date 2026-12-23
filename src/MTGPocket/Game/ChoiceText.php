@@ -39,7 +39,7 @@ trait ChoiceText
     private const string CARD_TYPES = 'Artifact|Battle|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery';
 
     /** Lines about a choice that are said in another way before they are read; see rechosen(). */
-    private const string CHOOSING = '/^• [A-Z][a-z]+ — |^As [^.\n]+ enters(?: the battlefield)?, (?:it becomes your choice of|choose an opponent)|\benters(?: the battlefield)? with your choice of|^As [^.\n]+ enters(?: the battlefield)?, choose [^.]+\. /m';
+    private const string CHOOSING = '/^• [A-Z][a-z]+ — |^As [^.\n]+ enters(?: the battlefield)?, (?:it becomes your choice of|choose an opponent|choose a player\.)|\benters(?: the battlefield)? with your choice of|^As [^.\n]+ enters(?: the battlefield)?, choose [^.]+\. /m';
 
     /**
      * `choose a creature type`, `choose Khans or Dragons`, `choose a number
@@ -234,7 +234,7 @@ trait ChoiceText
         if ($text === 'spells that are one or more colors') {
             return 'spell not:colorless';
         }
-        $known = ['everything' => 'any', 'each of your opponents' => 'opp', 'snow' => 'snow', 'Arcane' => 'sub:Arcane', 'each color' => 'not:colorless', 'colorless' => 'colorless', 'monocolored' => 'monocolored', 'multicolored' => 'multicolored', 'sorceries' => 'sorcery'];
+        $known = ['everything' => 'any', 'each of your opponents' => 'opp', 'you' => 'you', 'snow' => 'snow', 'Arcane' => 'sub:Arcane', 'each color' => 'not:colorless', 'colorless' => 'colorless', 'monocolored' => 'monocolored', 'multicolored' => 'multicolored', 'sorceries' => 'sorcery'];
         $terms = [];
         foreach (preg_split('/, and |, | and (?:from )?/', $text) as $one) {
             $term = $known[$one] ?? match (true) {
@@ -351,6 +351,26 @@ trait ChoiceText
         // Two players: the opponent who is chosen is the only one.
         if (preg_match('/^As [^.\n]+ enters(?: the battlefield)?, choose an opponent\.\n?/m', $text, $m)) {
             $text = str_replace([$m[0], "The chosen player's", "the chosen player's", 'The chosen player', 'the chosen player'], ['', "Each opponent's", "each opponent's", 'Each opponent', 'each opponent'], $text);
+        }
+
+        // A player: what is so for that one depends on which of the two it is.
+        if (preg_match('/^(As [^.\n]+ enters(?: the battlefield)?), choose a player\.$/m', $text, $m)) {
+            $who = [
+                'You' => ["the chosen player's" => 'your', 'the chosen player or a permanent they control' => 'you or a permanent you control', 'the chosen player' => 'you'],
+                'Opponent' => ["the chosen player's" => "each opponent's", 'the chosen player or a permanent they control' => 'an opponent or a permanent an opponent controls', 'from the chosen player' => 'from each of your opponents', 'the chosen player' => 'each opponent'],
+            ];
+            $lines = [];
+            foreach (explode("\n", str_replace($m[0], "{$m[1]}, choose You or Opponent.", $text)) as $line) {
+                // What a chosen player does is said of `you` in other words.
+                if (! str_contains($line, 'the chosen player') || preg_match('/the chosen player [a-z]+s\b/', $line)) {
+                    $lines[] = $line;
+                    continue;
+                }
+                foreach ($who as $word => $said) {
+                    $lines[] = $if($word, preg_match('/^When/', $line) ? 'this permanent has "'.strtr($line, $said).'"' : preg_replace_callback('/^[A-Z](?=[a-z ])/', fn (array $n) => strtolower($n[0]), strtr($line, $said)));
+                }
+            }
+            $text = implode("\n", $lines);
         }
 
         // `As CARDNAME enters, choose a basic land type. Then you may pay 2 life.`, `… CARDNAME enters with …`: lines of their own.

@@ -29,6 +29,7 @@ trait KeywordText
      */
     private const array IN_FULL = [
         'Absorb {n}' => 'If a source would deal damage to CARDNAME, prevent {n} of that damage.',
+        'Amplify {n}' => 'As CARDNAME enters, reveal any number of cards that share a creature type with CARDNAME from your hand. CARDNAME enters with {n} +1/+1 counters on it for each card revealed this way.',
         'Bloodthirst X' => 'CARDNAME enters with X +1/+1 counters on it, where X is the amount of damage dealt to your opponents this turn.',
         'Champion an? {what}' => "When CARDNAME enters, sacrifice it unless you exile another {what} you control.\nWhen CARDNAME leaves the battlefield, return the exiled card to the battlefield under its owner's control.",
         'Dethrone' => "Whenever CARDNAME attacks, if an opponent has at least as much life as you, put a +1/+1 counter on CARDNAME.",

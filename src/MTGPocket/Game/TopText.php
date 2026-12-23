@@ -106,6 +106,10 @@ trait TopText
     {
         $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of|all) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
         $where = '(?:from (?<whose>your|a) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way))';
+        // `exile a card from a graveyard`
+        if (preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?exile {$what} from a graveyard\$/is", $sentence, $m) && stripos($m['what'], 'all ') !== 0) {
+            return ($m['start'] === 'Then ' ? '' : $m['start']).'look at a graveyard. '.($m['may'] === '' ? 'Exile' : 'You may exile')." {$m['what']} from among them";
+        }
         if (! preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?(?:you )?(?:return|put) {$what} {$where} (?:to|onto|into|on) (?<to>.+)$/is", $sentence, $m)) {
             return $sentence;
         }

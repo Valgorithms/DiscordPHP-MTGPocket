@@ -161,6 +161,9 @@ final class CardDefinition
     /** @var array{of: string, graveyard: bool, tapped: bool, except: array, if?: string}|null What it may enter as a copy of; see {@see CopyText}. */
     public readonly ?array $entersAs;
 
+    /** @var array[] The effects of what is done as it enters, before it is there; see {@see Entering}. */
+    public readonly array $asEnters;
+
     /** `type` or `color`: what is chosen as it enters (`As this enters, choose a creature type.`). */
     public readonly ?string $chooses;
 
@@ -516,6 +519,7 @@ final class CardDefinition
         $this->bestow = $parsed['bestow'];
         $this->chooses = $parsed['chooses'];
         $this->entersAs = $parsed['entersAs'];
+        $this->asEnters = $parsed['asEnters'];
         $this->stationBands = $parsed['stationBands'];
         $this->maxSpeed = $parsed['maxSpeed'];
         $this->countsAs = $parsed['countsAs'];
