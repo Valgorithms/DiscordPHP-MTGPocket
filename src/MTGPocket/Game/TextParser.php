@@ -1396,7 +1396,8 @@ final class TextParser
         }
 
         foreach (self::namesOf($card) as $name) {
-            $text = str_replace($name, 'CARDNAME', $text);
+            // `Target Assembly-Worker creature`: the creature type, not the card of that name.
+            $text = in_array($name, $card->subtypes, true) ? (string) preg_replace('/(?<=non-)'.preg_quote($name, '/').'|'.preg_quote($name, '/').'(?! creatures?\b| you control\b)/', 'CARDNAME', $text) : str_replace($name, 'CARDNAME', $text);
         }
         // Exile and Regenerate are also what the cards of that name do.
         $text = (string) preg_replace('/(?<=^|\. )CARDNAME (?=target )/m', "{$card->name} ", $text);
@@ -1720,7 +1721,8 @@ final class TextParser
             $names[] = $numbered[1];
         }
         // `Jaraku the Interloper`: "Remove a ki counter from Jaraku".
-        if ($card->isLegendary() && in_array($words[1] ?? '', ['the', 'of'], true) && ! in_array($words[0], $card->subtypes, true)
+        // `Vraska the Unseen`: "deals combat damage to Vraska", though that is a planeswalker type too.
+        if ($card->isLegendary() && in_array($words[1] ?? '', ['the', 'of'], true) && (! in_array($words[0], $card->subtypes, true) || preg_match('/\bdamage to '.preg_quote($words[0], '/').'(?=[,.])/', $card->text))
             && ! preg_match('/\b'.preg_quote($words[0], '/').' (?:the|of) /', str_replace($face, '', $card->text))) {
             $names[] = $words[0];
         } elseif ($card->isLegendary() && count($words) > 1) {
@@ -1734,7 +1736,7 @@ final class TextParser
             }
         }
 
-        return array_unique(array_filter($names, fn ($name) => strlen(trim($name)) > 2));
+        return array_unique(array_filter($names, fn ($name) => strlen(trim($name)) > (str_starts_with($face, "{$name}, ") ? 1 : 2)));
     }
 
     /**
@@ -4757,7 +4759,7 @@ final class TextParser
         $said = self::bonusFirst($sentence);
 
         return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
-            ?? self::suspends($sentence) ?? self::orSuspended($sentence) ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence) ?? self::doneToAll($sentence);
+            ?? self::suspends($sentence) ?? self::orSuspended($sentence) ?? self::fromEitherPlace($sentence) ?? self::ofEitherSide($sentence) ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence) ?? self::doneToAll($sentence);
     }
 
     /**
@@ -5722,6 +5724,10 @@ final class TextParser
         }
         if (preg_match("/^put ({$targets}) into its owner's library (second|third|fourth|fifth|sixth|seventh) from the top$/i", $s, $m) && self::isPermanentTarget($m[1])) {
             return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'nth' => ['second' => 2, 'third' => 3, 'fourth' => 4, 'fifth' => 5, 'sixth' => 6, 'seventh' => 7][strtolower($m[2])]];
+        }
+        // Quarry Colossus.
+        if (preg_match("/^put ({$targets}) into its owner's library just beneath the top (\\w+) cards of that library$/i", $s, $m) && self::isPermanentTarget($m[1]) && is_int($n = self::amount($m[2]))) {
+            return ['type' => 'tuck', 'target' => self::TARGETS[strtolower($m[1])], 'beneath' => $n];
         }
         // What is taken from the stack without being countered; see StackText.
         if (($gone = self::offTheStack($s)) !== null) {

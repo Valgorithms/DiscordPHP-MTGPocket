@@ -565,8 +565,8 @@ trait ConditionText
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
             // `… if it entered from your graveyard or you cast it from your graveyard`
-            (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?<of>a|your) (?<there>graveyard|exile))$/", $text, $m)
-                => ['permanent that entered or was cast from '.($m['of'] ?? $m['whose']).' '.($m['there'] ?? $m['zone']), false],
+            (bool) preg_match("/^{$it} (?:entered from (?<whose>a|your) (?<zone>graveyard|exile) or (?:you cast it|was cast) from \\g{whose} \\g{zone}|entered or was cast from (?:(?<of>a|your) )?(?<there>graveyard|(?<!a |your )exile))$/", $text, $m)
+                => ['permanent that entered or was cast from '.ltrim(($m['of'] ?? $m['whose']).' ').($m['there'] ?? $m['zone']), false],
             // `if it shares a card type with the exiled card`; see AlikeText.
             (bool) preg_match("/^(?:it|(?:that|the) (?:creature|permanent|artifact|land|enchantment|card|target|spell)) (?:(doesn't|didn't) )?shares? ((?:an?|at least one) (?:".AlikeText::WHAT.')s? with [^,]+)$/', $text, $m) => ["permanent that shares {$m[2]}", $m[1] !== ''],
             // `If you controlled it, …`
@@ -945,6 +945,12 @@ trait ConditionText
             }
             if (preg_match('/^CARDNAME enters with (.+ counters?) on it$/', $does, $m) && ($kinds = self::counterList($m[1])) !== null && ! in_array('X', array_column($kinds, 0), true)) {
                 foreach ($kinds as [$n, $kind]) {
+                    if (str_starts_with($kind, self::ONE_OF)) {
+                        // `with your choice of a +1/+1 counter or a flying counter on it`: asked as it enters.
+                        $result['asEnters'][] = ['type' => 'as_enters', 'amount' => $n, 'kind' => $kind, 'ifCondition' => $if];
+
+                        continue;
+                    }
                     $result['keywords'][] = 'enters counters '.match ($kind) {
                         '+1/+1' => $n,
                         '-1/-1' => "minus {$n}",

@@ -401,7 +401,7 @@ trait ZoneEffects
         if ($object === null || ! in_array($object->zone, $spell === null ? [GameObject::BATTLEFIELD, GameObject::GRAVEYARD] : [GameObject::STACK], true)) {
             return;
         }
-        $nth = $fx->effect['nth'] ?? 1;
+        $nth = $fx->effect['nth'] ?? (int) ($fx->effect['beneath'] ?? 0) + 1;
         // `… on their choice of the top or bottom of their library`, `… second from the top or on the bottom`
         if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said'])) {
             // `… on your choice of the top or bottom of its owner's library`

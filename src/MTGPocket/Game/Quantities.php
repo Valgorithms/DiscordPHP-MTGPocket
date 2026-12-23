@@ -173,6 +173,10 @@ trait Quantities
             if ($count === 'stays') {
                 return implode('+', array_unique([...$this->handledLast(), ...(str_starts_with((string) $target, 'o:') ? [explode(':', (string) $target)[1]] : [])])) ?: '0';
             }
+            // `Put a stun counter on one of them.`: what the step before was done to.
+            if ($count === 'those') {
+                return implode('+', $this->handledLast()) ?: '0';
+            }
             // `that shares a color with it`, `… with a creature you control`; see AlikeText.
             if (preg_match('/^(self|host|target|prior|that|sacrificed) (types|kins|hues|lands)$/', $count, $m)) {
                 $one = ['self' => "o:{$source->id}:".($incarnation ?? $source->incarnation), 'host' => $source->attachedTo === null ? null : "o:{$source->attachedTo}", 'target' => $target][$m[1]] ?? null;
@@ -307,6 +311,17 @@ trait Quantities
         }
         if ($count === 'curses') {
             return count(array_filter($this->permanents(), fn (GameObject $o) => $source->enchantedPlayer !== null && $o->enchantedPlayer === $source->enchantedPlayer && in_array('Curse', $o->definition()->subtypes, true)));
+        }
+        // `the total power of those creatures`: as each was when it left, if it did.
+        if ($word === 'crowd') {
+            [$what, $said] = explode(' ', $rest, 2);
+            $numbers = array_filter(explode('+', $said), ctype_digit(...));
+
+            return match ($what) {
+                'many' => count($numbers),
+                'harm' => array_sum($numbers),
+                default => array_sum(array_map(fn (string $id) => (int) $this->statistic($what, "o:{$id}".($this->objects[(int) $id]->lastKnownStatistics !== [] && $this->objects[(int) $id]->zone !== GameObject::BATTLEFIELD ? ':'.array_key_last($this->objects[(int) $id]->lastKnownStatistics) : '')), $numbers)),
+            };
         }
         if ($word === 'devoured') {
             return $this->devouredBy($source, $rest);

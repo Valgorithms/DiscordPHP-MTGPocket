@@ -28,6 +28,7 @@ trait EventText
     /** When an event must happen, as a condition. */
     private const array WHEN = [
         'during your turn' => 'your_turn',
+        'during your untap step' => 'your_untap',
         'during your main phase' => 'main_phase',
         'during combat' => 'combat',
         "during an opponent's turn" => 'not_your_turn',

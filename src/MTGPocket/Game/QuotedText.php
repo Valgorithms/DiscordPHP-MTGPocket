@@ -84,7 +84,7 @@ trait QuotedText
     /** The text of a card with every quoted ability that is read swapped, or null when there is none. */
     private static function requoted(CardDefinition $card): ?string
     {
-        $names = self::namesOf($card);
+        $names = self::namesOf($card) ?: [$card->name];
         $printed = (string) preg_replace('/\s*\([^)]*\)/', '', $card->text);
         $text = self::exiledAsItLeaves(self::rechosen(self::keywordsGiven($printed)));
         $swapped = $text !== $printed;
