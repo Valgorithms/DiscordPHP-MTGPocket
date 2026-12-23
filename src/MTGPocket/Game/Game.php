@@ -2617,7 +2617,7 @@ final class Game
         $life = $discard = 0;
         foreach ($targets as $target) {
             $object = $this->targetObject($target);
-            if ($object === null || $object->zone !== GameObject::BATTLEFIELD || $object->controller === $seat || ($ward = $object->definition()->ward ?? $this->grantedWard($object)) === null || (($ward['tax'] ?? false) && ! $spell)) {
+            if ($object === null || $object->zone !== GameObject::BATTLEFIELD || $object->controller === $seat || $this->isAmong('ward sleeps', $object) || ($ward = $object->definition()->ward ?? $this->grantedWard($object)) === null || (($ward['tax'] ?? false) && ! $spell)) {
                 continue;
             }
             $mana .= $ward['mana'] ?? '';
@@ -6089,7 +6089,8 @@ final class Game
             // Valiant: `… for the first time each turn, …`; recorded with the activated-ability uses, under a negative key.
             if ($ability['oncePerTurn'] ?? false) {
                 $key = -2 - (crc32($ability['text']) % 1000000000);
-                if (($source->used[$key] ?? 0) === $this->turn) {
+                // `This ability triggers only once.`: ever, for as long as it is the same object.
+                if (($source->used[$key] ?? 0) === $this->turn || ($ability['onlyOnce'] ?? false) && isset($source->used[$key])) {
                     continue;
                 }
                 $source->used[$key] = $this->turn;
@@ -6826,7 +6827,7 @@ final class Game
             if ($object->tapped) {
                 return "{$card->name} is tapped.";
             }
-            if ($this->isCreature($object) && $object->sick && ! $this->hasKeyword($object, 'haste')) {
+            if ($this->isCreature($object) && $object->sick && ! $this->actsAtOnce($object)) {
                 return "{$card->name} has not been under your control since your turn began.";
             }
         }
@@ -6834,7 +6835,7 @@ final class Game
             if (! $object->tapped) {
                 return "{$card->name} is untapped.";
             }
-            if ($this->isCreature($object) && $object->sick && ! $this->hasKeyword($object, 'haste')) {
+            if ($this->isCreature($object) && $object->sick && ! $this->actsAtOnce($object)) {
                 return "{$card->name} has not been under your control since your turn began.";
             }
         }
@@ -7519,7 +7520,7 @@ final class Game
                     // `Cards in graveyards can't be the targets of spells or abilities.`
                     return array_filter($this->rulers(), fn (GameObject $o) => $this->hasKeyword($o, "cards in graveyards can't be targets")) === [] && $this->matchesKind($object, $kind, $controller, $source);
                 }
-                if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && ($this->hasKeyword($object, 'hexproof') || $source !== null && $this->hexproofFrom($object, $source))) || $source !== null && $this->isUntargetable($object, $controller, $source)) {
+                if ($this->hasKeyword($object, 'shroud') || ($object->controller !== $controller && ($this->hasKeyword($object, 'hexproof') || $source !== null && $this->hexproofFrom($object, $source)) && ! $this->passesHexproof($controller, $object)) || $source !== null && $this->isUntargetable($object, $controller, $source)) {
                     return false;
                 }
 
@@ -8134,7 +8135,7 @@ final class Game
         foreach ($this->rulers($seat) as $ruler) {
             foreach (preg_grep('/^you (?:have |protected )/', $this->keywords($ruler)) as $keyword) {
                 if (match (true) {
-                    $keyword === 'you have hexproof' => $seat !== $controller,
+                    $keyword === 'you have hexproof' => $seat !== $controller && ! $this->passesHexproof($controller),
                     $keyword === 'you have shroud' => true,
                     preg_match('/^you protected (spell )?(\{.+\})$/', $keyword, $m) === 1 => $source !== null && ($m[1] === '' || $this->isSpell($source)) && $this->objectFits($source, $m[2], null, $ruler),
                     default => false,
@@ -8199,7 +8200,7 @@ final class Game
 
     public function canBlock(GameObject $blocker, GameObject $attacker): bool
     {
-        if (! $this->isCreature($blocker) || $blocker->tapped || $blocker->zone !== GameObject::BATTLEFIELD || $blocker->controller !== $this->defender() || $this->hasKeyword($blocker, "can't block") || $this->hasKeyword($blocker, 'decayed') || ! $this->controlsNeeded($blocker, 'block')
+        if (! $this->isCreature($blocker) || $blocker->tapped && ! $this->hasKeyword($blocker, 'blocks tapped') || $blocker->zone !== GameObject::BATTLEFIELD || $blocker->controller !== $this->defender() || $this->hasKeyword($blocker, "can't block") || $this->hasKeyword($blocker, 'decayed') || ! $this->controlsNeeded($blocker, 'block')
             || ($this->hasKeyword($blocker, 'unleash') && $blocker->counter('+1/+1') > 0)) {
             return false;
         }
@@ -8210,7 +8211,7 @@ final class Game
         if ($this->hasKeyword($blocker, "can't block o{$attacker->id}")) {
             return false;
         }
-        if ($this->hasKeyword($attacker, 'flying') && ((! $this->hasKeyword($blocker, 'flying') && ! $this->hasKeyword($blocker, 'reach')) || $this->hasKeyword($blocker, "can't block flying"))) {
+        if ($this->hasKeyword($attacker, 'flying') && ((! $this->hasKeyword($blocker, 'flying') && ! $this->hasKeyword($blocker, 'reach') && ! $this->reaches($blocker, $attacker)) || $this->hasKeyword($blocker, "can't block flying"))) {
             return false;
         }
         if ($this->protectedFrom($attacker, $blocker)) {
@@ -8221,7 +8222,7 @@ final class Game
 
         foreach (['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] as $land) {
             // Landwalk (rule 702.14): unblockable while the defender controls that land type.
-            if ($this->hasKeyword($attacker, strtolower($land).'walk')) {
+            if ($this->hasKeyword($attacker, strtolower($land).'walk') && ! $this->hasKeyword($blocker, 'blocks landwalk')) {
                 foreach ($this->permanents($blocker->controller) as $permanent) {
                     if (in_array($land, $permanent->definition()->subtypes, true)) {
                         return false;
@@ -8244,7 +8245,7 @@ final class Game
         return ! match (true) {
             $this->hasKeyword($attacker, "can't be blocked") => true,
             // Shadow (rule 702.28): blocks and is blocked only by creatures with shadow.
-            $this->hasKeyword($attacker, 'shadow') !== $this->hasKeyword($blocker, 'shadow') => true,
+            $this->hasKeyword($attacker, 'shadow') !== $this->hasKeyword($blocker, 'shadow') && ! ($this->hasKeyword($attacker, 'shadow') && $this->hasKeyword($blocker, 'blocks shadow')) => true,
             // Horsemanship (rule 702.31): blocked only by creatures with it.
             $this->hasKeyword($attacker, 'horsemanship') && ! $this->hasKeyword($blocker, 'horsemanship') => true,
             // Fear (702.36): only artifact and black creatures; intimidate (702.13): only artifact creatures and those sharing a color.
@@ -8264,6 +8265,18 @@ final class Game
             $this->ringLevel($attacker) >= 1 && $this->power($blocker) > $this->power($attacker) => true,
             default => false,
         };
+    }
+
+    /** `CARDNAME can block Dragons as though it had reach.` */
+    private function reaches(GameObject $blocker, GameObject $attacker): bool
+    {
+        foreach (preg_grep('/^reaches \{/', $this->keywords($blocker)) as $keyword) {
+            if ($this->isOfType($attacker, substr($keyword, 8), $blocker)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -8903,7 +8916,7 @@ final class Game
         if ($parts[0] === 'p') {
             $this->players[(int) $parts[1]]->damagedOnTurn = $this->turn;
             // Infect (rule 702.90b): poison counters instead of life loss.
-            if (in_array('infect', $damageKeywords, true)) {
+            if (in_array('infect', $damageKeywords, true) || $this->isRuled('infected', (int) $parts[1])) {
                 $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller);
             } else {
                 $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $this->lifeInstead('lose', (int) $parts[1], $amount));
@@ -8983,7 +8996,7 @@ final class Game
             }
             // A permanent that is both a creature and a planeswalker has both results.
             if (! $planeswalker && ! $battle || $this->isCreature($object)) {
-                if (in_array('infect', $damageKeywords, true) || in_array('wither', $damageKeywords, true)) {
+                if (in_array('infect', $damageKeywords, true) || in_array('wither', $damageKeywords, true) || $this->standing('withers') !== []) {
                     // Infect and wither (rules 702.90 and 702.80): -1/-1 counters instead of damage.
                     $this->putCounters($object, '-1/-1', $amount, $source->controller);
                     if (in_array('deathtouch', $damageKeywords, true)) {
@@ -11596,6 +11609,13 @@ final class Game
                 if (! ($anthem['other'] && $source->id === $object->id)) {
                     $anthems[] = $anthem;
                 }
+            }
+        }
+        // `Each creature gets +1/+1 for each other creature that shares a creature type with it.`
+        foreach ($anthems as $index => $anthem) {
+            if (isset($anthem['each'])) {
+                $n = min($anthem['most'] ?? PHP_INT_MAX, $this->quantity($anthem['each'], $object, $object->controller));
+                $anthems[$index] = ['power' => $anthem['power'] * $n, 'toughness' => $anthem['toughness'] * $n] + $anthem;
             }
         }
         if ($anthems !== [] && ! $this->isCreature($object)) {

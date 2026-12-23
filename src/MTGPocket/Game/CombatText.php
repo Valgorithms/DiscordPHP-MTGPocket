@@ -65,7 +65,7 @@ trait CombatText
     }
 
     /** How a phrase about combat starts. */
-    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of|be equipped|be enchanted|become untapped|transform\b|have (?:\S+ )?counters? put)\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
+    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of|be equipped|be enchanted|become untapped|transform\b|have (?:\S+ )?counters? put)\b|can block (?:[^.,"]+ )?as though (?:it|they) (?:were untapped|had reach|didn\'t have (?:shadow|those abilities))\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
 
     /** Who a phrase is about when it is one creature. */
     private const string ONE = '/^(?:CARDNAME|it|that|each|target|another|up to one|enchanted|equipped|a|an)\b/i';

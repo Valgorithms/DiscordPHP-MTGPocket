@@ -114,6 +114,8 @@ trait QuotedText
                 (bool) preg_match('/^\[?[+−-]?(?:\d+|X)\]?: /u', $quote) => 'planeswalker',
                 default => 'creature',
             };
+            // `Return a card named Deathpact Angel from your graveyard to the battlefield.`: any card of that name, whoever says so.
+            $quote = str_replace("named {$names[0]}", "named \0", $quote);
             foreach ($emblem ? [] : $names as $name) {
                 if (str_contains($quote, $name)) {
                     // Its own name in an ability it gives itself is itself; in one it gives another, it is still the giver.
@@ -125,6 +127,7 @@ trait QuotedText
                     $quote = str_replace($name, "this {$type}", $quote);
                 }
             }
+            $quote = str_replace("named \0", "named {$names[0]}", $quote);
             $standIn = 'zq'.strtr(substr(md5(($emblem ? 'emblem ' : '').$quote), 0, 12), '0123456789abcdef', 'abcdefghijklmnop');
             self::$quotes[$standIn] ??= ($emblem ? self::isEmblem($quote) : self::isRead($quote, $type)) ? $quote : false;
             if (self::$quotes[$standIn] === false) {

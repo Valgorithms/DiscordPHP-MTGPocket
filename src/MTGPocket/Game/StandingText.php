@@ -21,6 +21,9 @@ namespace MTGPocket\Game;
  * - `has riot {selector}`: `Nontoken creatures you control have riot.`;
  * - `untaps along {selector}`: `Untap all artifacts you control during each other player's untap step.`;
  * - `no legend rule {selector}`, `skips any upkeep step`, `lives on you`, `draws one opp`, `more lands any 1`;
+ * - `hasty {selector}`: `You may activate abilities of creatures you control as though those creatures had haste.`;
+ * - `unguarded you {selector}`, `unguarded opp players`: whose hexproof the spells and abilities of a player pass by;
+ * - `ward sleeps {selector}`, `withers any`, `infected you`: ward that doesn't trigger, damage dealt as though with wither or infect;
  * - `hand size you is 10`, `hand size opp less 2`: `Each opponent's maximum hand size is reduced by two.`
  *
  * @since 0.8.0
@@ -28,7 +31,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|no legend rule \{|skips |lives on |draws one |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected ';
 
     /**
      * A line that is such a rule.
@@ -73,6 +76,25 @@ trait StandingText
             $which = $m['self'] !== '' ? 'not:other' : self::whichPermanents($m['which']);
 
             return $which === null ? null : "untaps along {{$which}}";
+        }
+        if (preg_match('/^You may activate abilities of (?<which>.+?) as though (?:those creatures|they) had haste$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'])) === null ? null : "hasty {{$which}}";
+        }
+        // `Creatures your opponents control with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof.`
+        if (preg_match('/^(?<which>.+?) can be the targets of spells and abilities(?<yours> you control)? as though they didn\'t have hexproof$/', $line, $m)) {
+            $by = isset($m['yours']) ? 'you' : 'any';
+            if (strtolower($m['which']) === 'your opponents') {
+                return "unguarded {$by} players";
+            }
+            $which = self::whichPermanents(lcfirst($m['which']));
+
+            return $which === null ? null : "unguarded {$by} {{$which}}";
+        }
+        if (preg_match('/^Ward abilities of (?<which>.+) don\'t trigger$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'])) === null ? null : "ward sleeps {{$which}}";
+        }
+        if (preg_match('/^All damage is dealt (?:as though its source had wither|(?<you>to you) as though its source had infect)$/i', $line, $m)) {
+            return isset($m['you']) ? 'infected you' : 'withers any';
         }
         if (! preg_match('/^(?<whose>your|each player\'s|each opponent\'s|your opponents\') maximum hand sizes? (?:is|are) (?<how>increased by |reduced by |equal to |)(?<n>.+)$/i', $line, $m)) {
             return null;

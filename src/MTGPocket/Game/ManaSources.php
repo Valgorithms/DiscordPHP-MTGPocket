@@ -400,7 +400,7 @@ trait ManaSources
                 continue;
             }
             // A creature's {T} abilities need it to have been under your control since your turn began (rule 302.6).
-            if ($this->isCreature($object) && $object->sick && ! $noTap && ! $this->hasKeyword($object, 'haste')) {
+            if ($this->isCreature($object) && $object->sick && ! $noTap && ! $this->actsAtOnce($object)) {
                 continue;
             }
             $ways = $ability['ways'] ?? [];
