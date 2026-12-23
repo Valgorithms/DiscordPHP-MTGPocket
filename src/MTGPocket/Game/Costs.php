@@ -448,6 +448,7 @@ trait Costs
             ...self::isPermitted($options['exiled']) ? $this->permittedItems($seat, $spell, $options['exiled']) : [],
             // With `or pay {2}`, that instead when it cannot.
             ...self::itemsToCast($card, $options, isset($card->costItems['additional']) && $this->orPay($seat, $spell->id, $card) !== ''),
+            ...array_merge([], ...array_map(fn (int $splicer) => $this->objects[$splicer]->printed()->costItems['splice'] ?? [], $options['splice'])),
         ];
 
         return $x === null ? array_values(array_filter($items, fn (array $item) => ! self::itemsLeaveX([$item]))) : self::itemsWithX($items, $x);
@@ -466,13 +467,16 @@ trait Costs
         foreach ($options['faceDown'] ? [] : $card->costItems as $way => $items) {
             if (match ($way) {
                 'additional' => ! $orPaid,
-                'conditional', 'evoke' => $options['alt'] === $way,
+                'bestow' => $options['bestowed'],
+                'escalate' => count($options['modes']) > 1,
                 'entwine' => $options['entwined'],
                 'kicker' => self::isKicked($options),
                 'flashback', 'buyback' => $options[$way],
-                default => false,
+                default => $options['alt'] === $way,
             }) {
-                array_push($owed, ...($way === 'kicker' && $options['kicks'] > 1 ? array_map(fn (array $item) => ['n' => $item['n'] * $options['kicks']] + $item, $items) : $items));
+                // For each time it is kicked, and for each mode beyond the first.
+                $times = ['kicker' => $options['kicks'], 'escalate' => count($options['modes']) - 1][$way] ?? 1;
+                array_push($owed, ...($times > 1 ? array_map(fn (array $item) => ['n' => $item['n'] * $times] + $item, $items) : $items));
             }
         }
 

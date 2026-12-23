@@ -47,9 +47,9 @@ trait PaidActionContinuation
                     'source' => $object->id,
                     'incarnation' => $object->incarnation,
                     'controller' => $seat,
-                    'effects' => [$card->cyclingFinds === null ? ['type' => 'draw', 'amount' => 1] : ['type' => 'search', 'find' => $card->cyclingFinds, 'to' => 'hand']],
+                    'effects' => [$card->cyclingFinds === null ? ['type' => 'draw', 'amount' => 1] : ['type' => 'find', 'slots' => [['filter' => $card->cyclingFinds, 'count' => 1]], 'reveal' => true, 'to' => 'hand']],
                     'kinds' => [],
-                    'label' => "{$card->name}'s ".($card->cyclingFinds === null ? 'cycling' : 'landcycling'),
+                    'label' => "{$card->name}'s ".($card->cyclingFinds === null ? 'cycling' : 'typecycling'),
                 ], [], 'is activated', "cycle {$card->name}");
                 $this->settle();
 

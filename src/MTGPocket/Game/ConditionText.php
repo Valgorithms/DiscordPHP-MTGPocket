@@ -217,6 +217,9 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME (attacked|blocked|attacked or blocked) this combat$/', $text, $m) => 'self {'.implode('|', array_map(fn (string $did) => "did:{$did}:combat", explode(' or ', $m[1]))).'}',
             // Two players: one of them does, unless it is as much; see ControlText.
             (bool) preg_match('/^a player (has|controls) more (.+) than (?:another|each other) player$/', $text, $m) => ($most = self::mostOf(($m[1] === 'has' ? 'who has the most ' : 'who controls the most ').$m[2])) === null ? null : "counts 1 {$most[0]} versus {$most[1]}",
+            // `an opponent has at least as much life as you`: you don't have more.
+            (bool) preg_match('/^(you|an opponent) ha(?:s|ve) (more|less|at least as much) life (?:than|as) (?:you|an opponent|each opponent)$/', $text, $m) => ($m[2] === 'at least as much' ? 'NOT ' : '')
+                .(($m[1] === 'you') === ($m[2] === 'more') ? 'counts 1 lives most you versus lives most opp' : 'counts 1 lives most opp versus lives most you'),
             $text === 'two or more players are tied for lowest life total' => 'NOT counts 1 lives most you versus lives most opp',
             // From exile, lands and spells alike.
             (bool) preg_match("/^you (played|didn't play) a card from exile this turn$/", $text, $m) => $m[1] === 'played' ? 'happened you played_exile - 1 {any} OR happened you cast_exile - 1 {any}'
@@ -272,7 +275,7 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME has no ([+-]\d\/[+-]\d|[a-z]+) counters on it$/', $text, $m) => "NOT counters {$m[1]} 1",
             (bool) preg_match('/^there are no ([+-]\d\/[+-]\d|[a-z]+) counters on CARDNAME$/', $text, $m) => "NOT counters {$m[1]} 1",
             // How it was cast; see GameObject::$castAs.
-            (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|sneak|blitz|dash|overload|mayhem) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
+            (bool) preg_match("/^CARDNAME's (madness|surge|spectacle|freerunning|prowl|sneak|blitz|dash|overload|mayhem) cost was paid$/", $text, $m) => "cast_as {$m[1]}",
             in_array($text, ['CARDNAME was cast from a graveyard', 'CARDNAME was cast from your graveyard'], true) => 'cast_as graveyard',
             $text === 'CARDNAME was cast from anywhere other than your hand', $text === "CARDNAME wasn't cast from your hand" => 'ELSE cast_as hand',
             $text === 'CARDNAME was foretold' => 'cast_as foretell',

@@ -339,15 +339,16 @@ final class CommonCardTextTest extends GameTestCase
     public function testBasicLandcycling(): void
     {
         $game = $this->newGame();
-        // Alice has Forests, so the Island is what she needs.
         $this->lands(0, 'Forest', 2);
-        $game->addCard(0, self::card('Island'), GameObject::LIBRARY);
+        $island = $game->addCard(0, self::card('Island'), GameObject::LIBRARY)->id;
         $witness = $this->put(0, 'Undulating Witness', GameObject::HAND);
         $this->assertTrue($game->canCycle(0, $witness));
         $game->cycle(0, $witness);
         $this->resolve();
-        $this->assertCount(1, $game->players[0]->hand);
-        $this->assertSame('Island', $game->objects[$game->players[0]->hand[0]]->name());
+        // Alice chooses which one.
+        $game->take(0, [$island]);
+        $this->resolve();
+        $this->assertSame([$island], $game->players[0]->hand);
     }
 
     public function testFightAndBite(): void

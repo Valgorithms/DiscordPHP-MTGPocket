@@ -109,6 +109,10 @@ trait FightText
             return null;
         }
         $aims = array_values(array_filter($before, fn (array $effect) => isset($effect['target'])));
+        // `Untap up to one target creature. That creature blocks CARDNAME this turn if able.`
+        if (preg_match('/^(?:it|that creature)$/i', $m['who']) && $m['whom'] === 'CARDNAME' && count($aims) === 1 && $m['may'] === '') {
+            return [['type' => 'must_block_source', 'sameTarget' => true]];
+        }
         $with = match (true) {
             $m['whom'] === 'CARDNAME', $aims === [] && $m['whom'] === 'it' => [],
             $m['whom'] === 'THATONE' => ['with' => 'that', 'entering' => true],

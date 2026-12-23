@@ -94,7 +94,7 @@ final class EffectTable
         'explore' => 'effectExplore',
 
         // {@see SpellEffects}
-        'copy_spell' => 'effectCopySpell',
+        'copy_spell' => 'effectCopySpell', 'epic' => 'effectEpic',
         'retarget' => 'effectRetarget',
         'counter' => 'effectCounter',
         'enters_with' => 'effectEntersWith',
