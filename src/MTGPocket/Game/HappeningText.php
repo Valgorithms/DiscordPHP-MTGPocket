@@ -149,6 +149,8 @@ trait HappeningText
         ['lose life', 'did:lost'],
         ['lose exactly (?<exactly>\w+) life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['investigate', 'did:investigated'],
+        ['discover', 'did:discovered'],
         ['face a dilemma', 'did:dilemma'],
         ['discard one or more cards', 'did:discarded'],
         ['discard CARDNAME', 'one:discarded', ['is' => 'self']],
@@ -274,6 +276,8 @@ trait HappeningText
         if (preg_match('/\beach other\b/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
             return false;
         }
+        // Massacre Girl: `Whenever a creature dies this turn, each creature other than CARDNAME gets -1/-1 until end of turn.`
+        $does = (string) preg_replace('/\beach creature other than CARDNAME (?=gets )/', 'each other creature ', $does);
         // `Whenever an opponent draws a card, they lose 1 life.`
         $does = (string) preg_replace(['/^((?:if [^,]+, )?)they (lose|discard|mill|sacrifice|draw|gain|return)\b/', "/\\bthat opponent\\b/"], ['$1that player $2s', 'that player'], $does);
         // An Aura put onto what the event is about, not onto this one, is not read yet.

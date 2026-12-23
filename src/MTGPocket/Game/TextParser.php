@@ -5340,7 +5340,7 @@ final class TextParser
     }
 
     /** Keywords that are abilities of their own, not something the engine asks a permanent for. */
-    private const string ABILITY_KEYWORDS = '/^(annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+| (?:\{\w+\})+)?$/';
+    private const string ABILITY_KEYWORDS = '/^(annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+| (?:\{[\w\/]+\})+)?$/';
 
     /**
      * `flying and first strike` => keywords, or null when one is not a keyword.
@@ -5956,7 +5956,7 @@ final class TextParser
         if (preg_match('/^each (opponent|player) mills (\w+) cards?$/i', $s, $m) && ($n = self::amount($m[2])) !== null) {
             return ['type' => 'mill', 'amount' => $n, 'each' => strtolower($m[1])];
         }
-        if (preg_match('/^discover (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
+        if (preg_match('/^discover (\w+)$/i', $s, $m) && ($n = self::amount($m[1])) !== null) {
             return ['type' => 'discover', 'amount' => $n];
         }
         // Goblin Piledriver: `it gets +2/+0 until end of turn for each other attacking Goblin`.
@@ -5990,7 +5990,7 @@ final class TextParser
         if (preg_match('/^investigate(?: (twice|three times|(\w+) times))?$/i', $s, $m) && is_int($n = match ($m[1] ?? '') {
             '' => 1, 'twice' => 2, 'three times' => 3, default => self::amount($m[2])
         })) {
-            return ['type' => 'token', 'amount' => $n, 'token' => self::artifactToken('Clue')];
+            return ['type' => 'token', 'amount' => $n, 'token' => self::artifactToken('Clue'), 'investigates' => true];
         }
         if (($control = self::controlChanges($s)) !== null && count($control) === 1) {
             return $control[0];

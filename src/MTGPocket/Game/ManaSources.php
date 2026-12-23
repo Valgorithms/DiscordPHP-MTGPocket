@@ -689,15 +689,7 @@ trait ManaSources
             $colors = [];
             foreach ($this->permanents($m[3] === 'yours' ? $seat : $this->opponent($seat)) as $land) {
                 if (isset($m[4]) ? $this->objectFits($land, $m[4], null, $source) : $land->definition()->isLand() && ($m[2] === '' || in_array('Basic', $land->definition()->supertypes, true))) {
-                    $mana = $this->manaOf($land) ?? [];
-                    // Not what such a land itself asks of others.
-                    foreach ([$mana, ...$mana['ways'] ?? []] as $way) {
-                        if (! isset($way['among']) && ($way['count'] ?? 0) > 0) {
-                            array_push($colors, ...($way['chosen'] ?? false) && $land->chosen !== null ? [$land->chosen] : $way['colors']);
-                        } elseif (isset($way['filterAs']) && ! isset($way['filterAs']['among'])) {
-                            array_push($colors, ...$way['filterAs']['colors']);
-                        }
-                    }
+                    array_push($colors, ...$this->typesFrom($land));
                 }
             }
 
@@ -709,6 +701,28 @@ trait ManaSources
         $colors = array_map(fn (GameObject $o) => array_filter($kinds[0], fn (string $kind) => $this->objectFits($o, $kind, null, $source)) === [] ? [] : $o->definition()->colors, $objects);
 
         return array_values(array_intersect(ColorIdentity::ORDER, array_merge([], ...array_values($colors))));
+    }
+
+    /**
+     * The types of mana a permanent could produce, but for what it asks of others itself.
+     *
+     * @param GameObject $land
+     *
+     * @return string[]
+     */
+    private function typesFrom(GameObject $land): array
+    {
+        $types = [];
+        $mana = $this->manaOf($land) ?? [];
+        foreach ([$mana, ...$mana['ways'] ?? []] as $way) {
+            if (! isset($way['among']) && ($way['count'] ?? 0) > 0) {
+                array_push($types, ...($way['chosen'] ?? false) && $land->chosen !== null ? [$land->chosen] : $way['colors']);
+            } elseif (isset($way['filterAs']) && ! isset($way['filterAs']['among'])) {
+                array_push($types, ...$way['filterAs']['colors']);
+            }
+        }
+
+        return $types;
     }
 
     /** Mana goes away as each step and phase ends (rule 500.4), but for what a card says stays or becomes something else. */

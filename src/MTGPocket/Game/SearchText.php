@@ -115,7 +115,16 @@ trait SearchText
     {
         $last = array_key_last($effects);
         $find = self::asFind($effects[$last]);
-        if ($find['type'] !== 'find' || $find['to'] !== 'battlefield' || isset($find['then']) || ! preg_match('/^(?:Then )?(?:if (.+?), )?untap that land$/i', $sentence, $m)
+        if ($find['type'] !== 'find' || $find['to'] !== 'battlefield') {
+            return false;
+        }
+        // `… put it onto the battlefield, then shuffle. It gains haste.`: the one that was found.
+        if (array_column($find['slots'], 'count') === [1] && ($said = self::saidOfOne(ucfirst($sentence), true)) !== null && ($does = self::doneToOne($said)) !== null) {
+            $effects[$last] = ['then' => [...$find['then'] ?? [], ...$does]] + $find;
+
+            return true;
+        }
+        if (isset($find['then']) || ! preg_match('/^(?:Then )?(?:if (.+?), )?untap that land$/i', $sentence, $m)
             || isset($m[1]) && ($if = self::condition($m[1])) === null) {
             return false;
         }

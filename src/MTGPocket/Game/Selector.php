@@ -450,6 +450,8 @@ final class Selector
             // Rule 700.6.
             'historic' => $card->is('Artifact') || $card->isLegendary() || in_array('Saga', $card->subtypes, true),
             'x_cost' => $card->cost->xCount > 0,
+            'pips' => preg_match('/\{[^{}]*'.$value.'[^{}]*\}/', (string) $card->cost) === 1,
+            'phyrexian' => str_contains((string) $card->cost, '/P}'),
             'costs' => (string) $card->cost === "{{$value}}",
             'even' => $card->cost->manaValue() % 2 === 0,
             'color' => in_array($value, $card->colors, true),

@@ -87,6 +87,7 @@ trait TokenEffects
             // `Each player creates …`: in turn order.
             foreach (array_filter($this->turnOrderSeats(), fn (int $seat) => $fx->effect['each'] === 'player' || in_array($seat, $fx->opponents, true)) as $seat) {
                 $this->createTokens($seat, $fx);
+                $this->hasInvestigated($seat, $fx);
             }
 
             return;
@@ -101,6 +102,15 @@ trait TokenEffects
             default => $fx->controller,
         };
         $this->createTokens($for, $fx);
+        $this->hasInvestigated($for, $fx);
+    }
+
+    /** `Whenever you investigate, …`: once for each time (rule 701.16a). */
+    private function hasInvestigated(int $seat, EffectContext $fx): void
+    {
+        for ($n = 0; $n < $fx->amount && ($fx->effect['investigates'] ?? false); $n++) {
+            $this->tell('did:investigated', $seat);
+        }
     }
 
     /**

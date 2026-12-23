@@ -420,7 +420,7 @@ trait Costs
                     $say("pays {$much} life");
                     break;
                 case 'energy':
-                    $player->energy -= $item['n'];
+                    $this->usesEnergy($seat, $item['n']);
                     $this->happened[] = ['energy', $seat, $item['n'], ''];
                     $say("pays {$item['n']} energy");
                     break;
@@ -481,6 +481,15 @@ trait Costs
         $this->exiler = $exiler;
 
         return count($sacrificed) === 1 ? $sacrificed[0] : null;
+    }
+
+    /** A player pays energy, which is remembered for the turn. */
+    private function usesEnergy(int $seat, int $much): void
+    {
+        if ($much > 0) {
+            $this->players[$seat]->energy -= $much;
+            $this->happened[] = ['used_energy', $seat, $much, ''];
+        }
     }
 
     /**

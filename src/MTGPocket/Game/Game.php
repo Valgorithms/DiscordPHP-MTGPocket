@@ -1159,7 +1159,7 @@ final class Game
         $this->cleanupPhasedOut();
         foreach ($this->phasedToo() as $id) {
             $object = $this->objects[$id];
-            $object->damage = 0;
+            $object->damage = $this->isAmong('damage stays', $object) ? $object->damage : 0;
             $object->deathtouched = false;
             $object->damagedBy = [];
             if ($object->copiesUntil() === true) {
@@ -2534,7 +2534,7 @@ final class Game
                     $this->sacrifice($this->objects[$source]);
                 }
             }
-            $player->energy -= $ability['energy'] ?? 0;
+            $this->usesEnergy($seat, $ability['energy'] ?? 0);
             if ($ability['stays'] ?? false) {
                 $this->objects[$source]->frozen = true;
             }
@@ -5997,7 +5997,7 @@ final class Game
                 $value = is_string($value) ? str_replace('that_excess', (string) ($this->told['excess'] ?? 0), $value) : $value;
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|kicked|spent\w*|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|pips_\w|kicked|spent\w*|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -6926,7 +6926,8 @@ final class Game
         }
         // How often loyalty abilities may be activated is asked below. Modes with one limit share a key of their own, under a negative one.
         $counted = $ability['together'] ?? $index;
-        if ($ability['once'] && ! isset($ability['cost']['loyalty']) && ($object->used[$counted] ?? 0) === $this->turn) {
+        if ($ability['once'] && ! isset($ability['cost']['loyalty']) && ($object->used[$counted] ?? 0) === $this->turn
+            && ! (($ability['boast'] ?? false) && ($object->activations[$index] ?? 0) < 2 && $this->isRuled('boasts twice', $seat))) {
             return "You have already activated that ability of {$card->name} this turn.";
         }
         if (isset($ability['perTurn']) && ($object->used[$index] ?? 0) === $this->turn && ($object->activations[$index] ?? 0) >= $ability['perTurn']) {
@@ -7484,7 +7485,7 @@ final class Game
                 $object->addCounters('loyalty', $cost['loyalty']);
             }
         }
-        $player->energy -= $cost['energy'] ?? 0;
+        $this->usesEnergy($seat, $cost['energy'] ?? 0);
         if ($cost['discardSelf'] ?? false) {
             $this->discardCards($seat, [$object->id]);
         }

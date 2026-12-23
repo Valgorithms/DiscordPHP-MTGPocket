@@ -61,6 +61,50 @@ trait WordingText
         "/^((?:Enrage — )?Whenever CARDNAME is dealt damage, put a \\+1\\/\\+1 counter on it\\. If )it's attacking, untap it and /m" => '$1CARDNAME is attacking, untap CARDNAME and ',
         // Lightning Runner.
         '/, then you may pay eight \{E\}\. If you (?:pay|do), /' => '. Then you may pay {E}{E}{E}{E}{E}{E}{E}{E}. If you do, ',
+        // Minimus Containment, its ability in quotes read already; see QuotedText.
+        '/^(Enchanted permanent) (is an? [A-Z]\w+ artifact with '.self::QUOTED.'),? and it loses all other abilities\.$/m' => '$1 loses all abilities and $2.',
+        // Nantuko Cultivator.
+        '/\b(you may discard any number of land cards\. Put )that many (\+1\/\+1 counter)s (on CARDNAME) and draw that many cards\./' => '$1a $2 $3 for each card discarded this way, then draw a card for each card discarded this way.',
+        // Loyal Inventor.
+        '/^(When CARDNAME enters, )(you may search your library for an artifact card, reveal it, )then shuffle\. Put that card into your hand if (you )(control an Assassin)\. Otherwise, put that card on top of your library\.$/m'
+            => "$1if $3$4, $2put it into your hand, then shuffle.\n$1if $3don't $4, $2then shuffle and put that card on top.",
+        // Thraben Exorcism.
+        '/\btarget Spirit, creature with disturb, or enchantment\./' => 'target Spirit, enchantment, or creature with disturb.',
+        // Revenge of the Hunted.
+        '/( gains trample), and (?=all creatures able to block it this turn do so\.)/' => '$1. ',
+        // Kinzu of the Bleak Coven.
+        '/\b(you may pay 2 life) and (exile it)\. (If you do, )(create )/' => '$1. $3$2 and $4',
+        // Namor the Sub-Mariner.
+        '/^(Whenever you cast [^,\n]*\bspell with one or more )(\w+ mana symbols)( in its mana cost, create )that many ([^.\n]+)\.$/m' => '$1$2$3X $4, where X is the number of $2 in that spell\'s mana cost.',
+        // Profaner of the Dead: whatever it exploits is a creature.
+        '/^(When CARDNAME exploits a )creature, (return )to their owners\' hands (all [^.\n]+ less than )the exploited creature(\'s toughness)\./m' => '$1permanent, $2$3that permanent$4 to their owners\' hands.',
+        // It That Betrays; Tergrid, God of Fright.
+        '/^(Whenever an opponent (?:sacrifices|discards) [^,\n]+, (?:you may )?)put that card (?:from a graveyard )?onto (the battlefield under your control\.)$/m' => '$1return that card to $2',
+        // Karai, Future of the Foot: this turn is the turn it entered.
+        '/\. If (?:its|his|her) (sneak cost was paid) this turn, instead (return that card to the battlefield)\./' => '. If CARDNAME\'s $1 and CARDNAME entered this turn, instead $2.',
+        // Cradle of Vitality.
+        '/\bput a \+1\/\+1 counter (on target creature) for each 1 life you gained\./' => 'put X +1/+1 counters $1, where X is the amount of life you gained.',
+        // Archaic's Agony.
+        '/\bExile cards from the top of your library equal to (the excess damage dealt to that creature this way)\./' => 'Exile the top X cards of your library, where X is $1.',
+        // Bloodthorn Flail.
+        '/^Equip—Pay (\{\d+\}) or discard a card\.$/m' => "Equip $1\nEquip—Discard a card.",
+        // Borborygmos and Fblthp.
+        '/\b(you may discard any number of land cards\. When you discard one or more cards this way, CARDNAME deals )twice that much damage (to target creature)\./i' => '$1X damage $2, where X is twice the number of cards discarded this way.',
+        // By Invitation Only.
+        '/^(Choose a number between 0 and \d+\. Each player sacrifices )that many (creatures of their choice)\.$/m' => '$1X $2, where X is the chosen number.',
+        // Cephalid Constable.
+        '/^(Whenever CARDNAME deals combat damage to a player, return up to )that many (target permanents that player controls to their owner)s?(\'s?) hands?\.$/m' => '$1X $2$3 hand, where X is the amount of damage dealt.',
+        // Nicol Bolas, the Arisen.
+        '/\bExile all but the bottom card of target player\'s library\./' => 'Exile the top X cards of target player\'s library, where X is the number of cards in their library minus one.',
+        // Cerebral Eruption.
+        '/\b(CARDNAME deals damage equal to the revealed card\'s mana value to )that player and (each creature that player controls\.)/' => '$1that player. $1$2',
+        // Erdwal Illuminator, Curator of Sun's Creation.
+        '/^(Whenever you investigate for the first time each turn, investigate) an additional time\.$/m' => '$1.',
+        '/^(Whenever you discover, discover) again for the same value\./m' => '$1 X, where X is the same value.',
+        // Egon, God of Death.
+        '/\b(exile two cards from your graveyard\. )If you can\'t, sacrifice CARDNAME and draw a card\./' => '$1If untrue: two or more cards are exiled this way, sacrifice CARDNAME and draw a card.',
+        // Charnel Troll.
+        '/\b(exile a creature card from your graveyard\. )If you do, (put a \+1\/\+1 counter on CARDNAME\. Otherwise, sacrifice )it\./' => '$1If one or more cards are exiled this way, $2CARDNAME.',
         // Surge of Salvation.
         '/^You and permanents you control gain (hexproof until end of turn\.)/m' => 'You gain $1 Permanents you control gain $1',
         // Summon: Choco/Mog: the name of what a chapter does.

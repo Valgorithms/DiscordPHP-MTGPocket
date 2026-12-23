@@ -348,7 +348,12 @@ trait Quantities
             'tallies' => count(array_unique(array_merge([], ...array_map(fn (GameObject $o) => array_map(strval(...), array_keys(array_filter($o->counters))), array_values($this->among('board', 'all', $rest, $controller, $source, $which)))))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
-                fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : ($first === 'did' ? $this->done(...explode(' ', $second, 2), controller: $controller) : $this->among('grave', $first, '{any}', $controller, $source, $which)), fn (GameObject $o) => $o->definition()->is($type)) !== []
+                fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : (match ($first) {
+                    'did' => $this->done(...explode(' ', $second, 2), controller: $controller),
+                    // Of spells cast this turn, wherever those are now.
+                    'cast' => array_map(fn (array $fact) => $this->objects[$fact[2]], array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast' && $fact[1] === $controller)),
+                    default => $this->among('grave', $first, '{any}', $controller, $source, $which),
+                }), fn (GameObject $o) => $o->definition()->is($type)) !== []
             )),
             'doors' => (function () use ($first, $second, $controller, $source, $which): int {
                 $names = array_merge([], ...array_map(
@@ -376,6 +381,8 @@ trait Quantities
             // Of cards in a graveyard: `pips grave B`.
             'pips' => array_sum(array_map(fn (int $id) => self::symbolsOf($this->objects[$id], [$second]), $this->players[$controller]->graveyard)),
             // Domain: a land with more than one of the types counts for each.
+            'ring' => $player->ringBearer === null ? 0 : $this->statistic($rest, $player->ringBearer),
+            'used' => array_sum(array_map(fn (array $fact) => $fact[0] === 'used_energy' && $fact[1] === $controller ? $fact[2] : 0, $this->happened)),
             'domain' => count(array_intersect(
                 ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
                 array_merge([], ...array_map(fn (GameObject $o) => $o->definition()->isLand() ? $o->definition()->subtypes : [], array_values($this->permanents($controller))))
@@ -632,7 +639,7 @@ trait Quantities
             'kinds' => in_array('changeling', $object->definition()->keywords, true) ? 300 : count(self::creatureTypesOf($object)),
             'bushido' => array_sum(array_map(fn (string $word) => preg_match('/^bushido (\d+)$/', $word, $m) ? (int) $m[1] : 0, $object->definition()->keywords)),
             'attacks' => count(array_filter($this->happened, fn (array $fact) => $fact[0] === 'attacked' && $fact[2] === $object->id)),
-            'pips_W' => substr_count((string) $object->definition()->cost, 'W'),
+            'pips_W', 'pips_U', 'pips_B', 'pips_R', 'pips_G' => self::symbolsOf($object, [substr($statistic, 5)]),
             'toxic' => $here ? $this->keywordAmount($object, 'toxic') : 0,
             // `it has dealt 10 or more damage to that player this turn`: there is one that it attacks.
             'hits_out' => array_sum(array_map(fn (array $fact) => $fact[0] === "hits by {$object->id}" && $fact[1] !== $object->controller ? $fact[2] : 0, $this->happened)),
