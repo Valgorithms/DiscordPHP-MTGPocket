@@ -101,6 +101,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
         'dungeon' => ['status' => 'choose a dungeon for', 'select' => 'Venture into…', 'prompt' => 'choose which dungeon to go into.'],
         'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
+        'pile' => ['status' => 'choose one of two piles for', 'select' => 'Choose a pile…', 'prompt' => 'choose one of these piles.'],
         'end' => ['status' => 'choose the top or bottom of their library for', 'select' => 'Top or bottom…', 'prompt' => 'choose whether it goes on the top or the bottom of your library.'],
         'coin' => ['status' => 'choose which coin counts for', 'select' => 'Heads or tails…', 'prompt' => 'choose which of the coins you flipped counts. You win a flip with heads.'],
         'strike' => ['status' => 'choose what is struck by', 'select' => 'Deal its damage to…', 'prompt' => 'choose whether it deals its combat damage to what it attacks, as though it weren\'t blocked, or to what blocks it.'],
@@ -847,7 +848,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $word = $game->choiceAwaiting();
                 $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
                 foreach (array_slice(array_filter($word['options'], fn (string $option) => mb_strlen($option) <= self::OPTION_LENGTH), 0, 25) as $option) {
-                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : (Game::WORDS[$word['why']][$option] ?? $option), $option));
+                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : (Game::WORDS[$word['why']][$option] ?? $option).($word['why'] === 'pile' ? mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…') : ''), $option));
                 }
                 if ($select->getOptions() !== []) {
                     $message->addComponent(ActionRow::new()->addComponent($select));
@@ -1106,6 +1107,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
             'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt']
                 .($game->choiceAwaiting()['why'] === 'share' ? " {$game->choiceAwaiting()['left']} left to divide. How much does **{$game->describeTarget($game->choiceAwaiting()['aim'])}** get? Each target gets at least 1, and the last one gets the rest." : '')
+                .($game->choiceAwaiting()['why'] === 'pile' ? "\n1. {$game->pileSaid($game->choiceAwaiting()['then'], 'one')}\n2. {$game->pileSaid($game->choiceAwaiting()['then'], 'two')}" : '')
                 .($game->choiceAwaiting()['why'] === 'x' ? ' '.str_replace('CARDNAME', $game->choiceAwaiting()['label'], $game->choiceAwaiting()['then']['text'] ?? '').'.' : '')
                 .(isset($game->choiceAwaiting()['seen']) ? "\nTheir hand: ".(implode(', ', $game->choiceAwaiting()['seen']) ?: 'no cards').'.' : ''),
             'sacrifice' => self::sacrificePrompt($game, $choice),
@@ -1168,6 +1170,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         if ($choice['to'] === 'top' && $choice['take'] === count($choice['cards']) && ($act['all'] ?? null) === 'left') {
             return implode("\n", [...$lines, 'Choose them in the order you want to draw them. Those you leave out stay below, as they are.']);
+        }
+        if (isset($act['piles'])) {
+            $lines[0] = 'Separate these into two piles:';
+
+            return implode("\n", [...$lines, 'Choose any of them to put '.Game::FOUND_GOES[$choice['to']].'. The others are the '.($choice['to'] === 'pile' ? 'second' : 'face-down').' pile, and another player chooses one of the two.']);
         }
         $rest = array_values(array_filter($top['acts'], fn (array $act) => $act['rest'] ?? false))[0]['to'] ?? null;
         $goes = $choice['to'] === 'stay' ? 'reveal' : 'put '.($top['by'] === $top['of'] ? Game::FOUND_GOES[$choice['to']] : str_replace('your library', 'that library', Game::FOUND_GOES[$choice['to']]));

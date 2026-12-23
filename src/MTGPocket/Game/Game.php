@@ -86,6 +86,7 @@ final class Game
     use OnStack;
     use OtherAbilities;
     use Searches;
+    use Piles;
     use TopCards;
     use Control;
     use Combat;

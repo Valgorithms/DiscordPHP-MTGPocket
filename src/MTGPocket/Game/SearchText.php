@@ -53,14 +53,14 @@ trait SearchText
      */
     private static function foundCards(string $text): string
     {
-        if (! str_contains($text, 'search') && ! str_contains($text, 'the top')) {
+        if (! str_contains($text, 'search') && ! str_contains($text, 'the top') && ! str_contains($text, 'look at your graveyard')) {
             return $text;
         }
         [$before, $search] = preg_split('/(?=\bsearch(?:es)? )/', $text, 2) + [1 => ''];
 
         $text = $before.preg_replace('/\b(reveals?|puts?|exiles?|attach) (?:it|them|that card|those cards)\b/i', '$1 the card', $search);
         // The top cards of a library, too; see TopText.
-        [$before, $top] = preg_split('/(?=\b(?:look(?:s)? at|reveals?|exiles?) (?:the top|cards from the top|that many cards from the top)\b)/i', $text, 2) + [1 => ''];
+        [$before, $top] = preg_split('/(?=\b(?:look(?:s)? at|reveals?|exiles?) (?:the top|cards from the top|that many cards from the top|your graveyard)\b)/i', $text, 2) + [1 => ''];
 
         return $before.preg_replace(['/\b(reveals?|puts?|exiles?|play|cast) (?:it|them|that card|those cards)\b/i', '/\bif it\'s\b/i', '/\bif (?:it|that card) shares\b/i'], ['$1 the card', 'If the card is', 'If that card shares'], $top);
     }
@@ -448,6 +448,8 @@ trait SearchText
                 (bool) preg_match("/^puts? {$card} into (?:your|their) hand or graveyard/i", $then, $m) => $goes('either'),
                 (bool) preg_match("/^puts? {$card} into (?:your|their|its owner's) (hand|graveyard)/i", $then, $m) => $goes($m[1]),
                 (bool) preg_match('/^puts? one (?:of them )?onto the battlefield tapped and the other into (?:your|their) hand/i', $then, $m) => $goes('split'),
+                // For what is said about them next; see topInWords().
+                $then === 'set them aside, then shuffle' && ($m = [$then]) !== [] => $goes('aside'),
                 (bool) preg_match("/^exiles? {$card}( face down)?/i", $then, $m) => $goes('exile') && (($m[1] ?? '') === '' || ($found['down'] = true)),
                 (bool) preg_match('/^attach it to a creature you control/i', $then, $m) && ($found['to'] ?? null) === 'battlefield' => $found['attach'] = 'creature&you',
                 (bool) preg_match("/^puts? {$card} onto the battlefield( tapped)? if (?:it's an? (.+?) card|its (mana value is \\d+ or less))\\. Otherwise, put {$card} into your hand/i", $then, $m) => self::searchedPlace($m, $found),

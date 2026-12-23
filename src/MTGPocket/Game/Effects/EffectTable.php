@@ -83,6 +83,7 @@ final class EffectTable
         'found' => 'effectFound',
         'top' => 'effectTop',
         'top_cards' => 'effectTopCards',
+        'pile_down' => 'effectPileDown',
         'named_cards' => 'effectNamedCards',
         // In games saved before the two were one.
         'exile_named' => 'effectNamedCards',

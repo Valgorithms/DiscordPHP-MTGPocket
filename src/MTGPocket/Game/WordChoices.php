@@ -43,6 +43,8 @@ trait WordChoices
         // Which door of a Room is locked or unlocked; see Faces.
         // Which dungeon to go into, and which room comes next; see Dungeons.
         'dungeon' => [], 'room' => [],
+        // Which of two piles; see Piles.
+        'pile' => ['one' => 'The first pile', 'two' => 'The second pile'],
         // Where in their library a player puts something.
         'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
         // Which of the coins that were flipped counts; see Chance.
@@ -401,7 +403,7 @@ trait WordChoices
         } elseif ($choice['why'] === 'x') {
             $this->log("{$this->players[$seat]->name} ".($word === 'no' ? 'does not pay' : "chooses X = {$word}")." for {$choice['label']}.");
         } elseif (! in_array($choice['why'], ['name', 'mana'], true)) {
-            $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : $word)." for {$choice['label']}.");
+            $this->log("{$this->players[$seat]->name} chooses ".($choice['why'] === 'color' ? strtolower(self::WORDS['color'][$word]) : ($choice['why'] === 'pile' ? strtolower(self::WORDS['pile'][$word]) : $word))." for {$choice['label']}.");
         }
         $resume = $choice['resume'] ?? null;
         $this->followed = $resume['followed'] ?? [];
@@ -415,7 +417,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room', 'coin'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room', 'coin', 'pile'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);
@@ -449,6 +451,9 @@ trait WordChoices
             || ($choice['why'] === 'ability') !== is_string($choice['oneOf'] ?? null)
             || ($entering ? $choice['why'] === 'mana' || ! in_array($choice['why'], ['share', 'strike'], true) && ($this->pendingEntries[0]['object'] ?? null) !== $choice['object'] : ! is_string($choice['then']['type'] ?? null) || ! is_array($choice['resume'] ?? null))) {
             throw new GameException('Invalid saved choice of a word.');
+        }
+        if ($choice['why'] === 'pile' && ! $this->isSavedPile($choice['then'])) {
+            throw new GameException('Invalid saved choice of a pile.');
         }
         if ($choice['why'] === 'share') {
             $this->assertSavedShare($choice);

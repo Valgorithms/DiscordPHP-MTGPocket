@@ -230,11 +230,15 @@ trait ZoneEffects
             default => $fx->target === null ? [] : [(int) substr($fx->target, 2)],
         };
         foreach ($seats as $seat) {
-            $exiled = $this->players[$seat]->graveyard;
+            $zones = $fx->effect['zones'] ?? ['graveyard'];
+            $exiled = array_merge(...array_map(fn (string $zone) => $this->players[$seat]->{$zone}, $zones));
+            if (isset($fx->effect['kind'])) {
+                $exiled = array_values(array_filter($exiled, fn (int $id) => $this->fitsSearch($this->objects[$id], ['filter' => $fx->effect['kind']])));
+            }
             foreach ($exiled as $id) {
                 $this->moveTo($this->objects[$id], GameObject::EXILE);
             }
-            $this->log("{$this->players[$seat]->name}'s graveyard is exiled (".count($exiled).' '.(count($exiled) === 1 ? 'card' : 'cards').').');
+            $this->log("{$this->players[$seat]->name}'s ".(isset($fx->effect['kind']) ? 'cards of one kind in their ' : '').implode(' and ', $zones).' '.(count($zones) === 1 && ! isset($fx->effect['kind']) ? 'is' : 'are')." exiled (".count($exiled).' '.(count($exiled) === 1 ? 'card' : 'cards').').');
         }
     }
 

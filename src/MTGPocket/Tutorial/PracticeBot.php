@@ -228,6 +228,12 @@ final class PracticeBot
                 $choice = $game->choiceAwaiting();
                 // The best of them that can be taken together: what costs the most when nothing is paid for it.
                 $order = self::worstFirst($game, $choice['eligible']);
+                if (isset($choice['top']['acts'][0]['piles'])) {
+                    // Two piles that are worth about the same: the first and fourth, fifth and eighth of them, and so on.
+                    $game->take($seat, array_values(array_filter($order, fn (int $id, int $at) => in_array($at % 4, [0, 3], true), ARRAY_FILTER_USE_BOTH)));
+
+                    return true;
+                }
                 $order = ($choice['to'] ?? null) === 'battlefield' ? $order : array_reverse($order);
                 $game->take($seat, array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []));
 
@@ -632,10 +638,21 @@ final class PracticeBot
         return match ($choice['why']) {
             'mana' => self::neededColor($game, $seat, $choice['options']),
             'share' => (string) self::share($game, $seat, $choice),
+            'pile' => self::pile($game, $seat, $choice['then']),
             // As much as it can.
             'x' => $choice['options'][count($choice['options']) - 1],
             default => $choice['options'][0] ?? 'Lightning Bolt',
         };
+    }
+
+    /** Which of two piles: the better one if it gets the cards, else the worse one. A card face down counts as an average one. */
+    private static function pile(Game $game, int $seat, array $state): string
+    {
+        $act = $state['acts'][0];
+        [$one, $two] = array_map(fn (array $ids, bool $down) => array_sum(array_map(fn (int $id) => $down ? 4 : 2 + $game->objects[$id]->definition()->cost->manaValue(), $ids)), $act['split'], [false, $act['down'] ?? false]);
+        $gets = $seat === $state['by'] && in_array($state['acts'][1]['to'] ?? null, ['hand', 'battlefield'], true);
+
+        return ($one > $two) === $gets ? 'one' : 'two';
     }
 
     /** How much of what is divided one target gets: what an opponent's creature needs to die, or about half of what is left. */
