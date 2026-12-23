@@ -281,6 +281,7 @@ trait DescribedText
         );
         // `Destroy all Auras attached to target land.`, `Exile target creature and all Equipment attached to it.`: that one is chosen first.
         $line = (string) preg_replace_callback('/\b(D|d)estroy all ((?:Auras|Equipment)(?: and Equipment)?) attached to target (creature|land|permanent)\b([^.]*)(?=\.|$)/', fn (array $m) => ($m[1] === 'D' ? 'Choose' : 'choose')." target {$m[3]}{$m[4]}. Destroy all {$m[2]} attached to that {$m[3]}", $line);
+        $line = (string) preg_replace_callback('/\b(R|r)eturn (another |)target ([^.]*?\b(creature|permanent)(?: you control)?) and (?:all|each) ((?:Aura|Equipment)s?)( you control)? attached to it to their owner(?:\'s hand|s\' hands)(?=\.|$)/', fn (array $m) => ($m[1] === 'R' ? 'Choose' : 'choose')." {$m[2]}target {$m[3]}. Return all ".rtrim($m[5], 's').($m[5] === 'Equipment' ? '' : 's')."".($m[6] ?? '')." attached to that {$m[4]} to their owners' hands. Return that {$m[4]} to its owner's hand", $line);
         $line = (string) preg_replace_callback('/\b(E|e)xile target ([^.]*?\bcreature) and all ((?:Auras|Equipment)(?: and Equipment)?) attached to it(?=\.|$)/', fn (array $m) => ($m[1] === 'E' ? 'Choose' : 'choose')." target {$m[2]}. Exile all {$m[3]} attached to that creature. Exile that creature", $line);
         $line = (string) preg_replace([
             '/\b([Rr]eturn|[Pp]ut) (to the battlefield|onto the battlefield|to your hand) target ([^.]+? cards?) in your graveyard( with [^.]+)?(?=\.|$)/',

@@ -134,6 +134,11 @@ final class ObjectText
         }
         [$parts, $last, $creatures] = $all;
         $plain = $words === 1;
+        // `Skeletons and other Zombies you control`: a Skeleton can be the one that says so.
+        $kind = array_values(array_diff($last, ['creature']));
+        if ($parts === [] && count($kind) === 1 && str_starts_with($kind[0], 'sub:') && preg_match('/^ and other (?=[A-Z])/', $rest, $m) && ($others = self::read(substr($rest, strlen($m[0])), $counts)) !== null && $others['noun'] === '' && preg_match('/^[^&]+(?=(?:&creature)?$)/', $others['selector'], $other)) {
+            return ['selector' => self::write([], ["{$kind[0]}|{$other[0]}", "{$kind[0]}|other"], [], false), 'length' => $length + strlen($m[0]) + $others['length'], 'plain' => false] + $others;
+        }
         // Something it does not know belongs to the last word, or that is an ability word: `Metalcraft — Creatures you control …`.
         if (preg_match('/^(?:[\w\'-]| —)/u', $rest)) {
             return null;

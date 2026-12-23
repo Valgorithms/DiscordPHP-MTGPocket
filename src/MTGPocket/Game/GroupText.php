@@ -25,6 +25,9 @@ namespace MTGPocket\Game;
  */
 trait GroupText
 {
+    /** What can be done to all of a group as it is to one target. */
+    private const string DONE_TO_ALL = 'put|tap|untap|remove|return|exile|destroy|transform';
+
     /** The term for what the player that was chosen controls. */
     private const string AIMED = 'seat_is_AIMED';
 
@@ -69,6 +72,41 @@ trait GroupText
         }
 
         return null;
+    }
+
+    /**
+     * What can be done to a target, done to all of what is described, to one
+     * its controller picks, or to what this is attached to: `Tap all other
+     * creatures.`, `Return another creature you control to its owner's hand.`,
+     * `Put enchanted creature on top of its owner's library.`
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function doneToAll(string $sentence): ?array
+    {
+        if (! preg_match('/^doing (?<does>(?:'.self::DONE_TO_ALL.')(?: [^."]+? (?:on|from))?) (?<how>all|each|an?|another|enchanted|equipped) (?<what>[^."]+?)(?<where> (?:to|on|onto|into) [^."]+)?$/i', $sentence, $m)) {
+            return null;
+        }
+        if (($plain = self::effects(ucfirst(substr($sentence, 6)))) !== null) {
+            return $plain;
+        }
+        $how = strtolower($m['how']);
+        $which = in_array($how, ['enchanted', 'equipped'], true) ? 'any' : self::whichPermanents($m['what']);
+        $where = str_replace(["their owners' hands", "their owners' libraries", 'on them'], ["its owner's hand", "its owner's library", 'on it'], $m['where'] ?? '');
+        $one = $which === null || str_contains($which, '#') ? null : self::sentenceEffects("{$m['does']} target permanent{$where}");
+        if ($one === null || count($one) !== 1 || ($one[0]['target'] ?? null) !== 'permanent') {
+            return null;
+        }
+        $done = array_diff_key($one[0], ['target' => true]);
+
+        return match ($how) {
+            'all', 'each' => [['type' => 'each_done', 'did' => "all {$which}", 'effects' => [['sameTarget' => true] + $done]]],
+            'enchanted', 'equipped' => preg_match('/^\w+$/', $m['what']) ? [$done + ['enchanted' => true]] : null,
+            // Only what is their own: anything else would say so.
+            default => str_contains($which, '&you') ? [$done + ['among' => $which.($how === 'another' ? '&other' : '')]] : null,
+        };
     }
 
     /** An effect with the chosen player's where it says `you` or `opp`. */

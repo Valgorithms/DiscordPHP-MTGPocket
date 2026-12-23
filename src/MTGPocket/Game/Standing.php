@@ -92,7 +92,17 @@ trait Standing
                 || $this->hasKeyword($host, "can't be enchanted by other Auras") && ! str_contains($attached->definition()->text, "can't be enchanted by other Auras");
         }
 
-        return $attached->definition()->isEquipment() && $this->hasKeyword($host, "can't be equipped");
+        if (! $attached->definition()->isEquipment()) {
+            return false;
+        }
+        // `CARDNAME can be attached only to a legendary creature.`
+        foreach (preg_grep('/^attached only to \{/', $attached->definition()->keywords) as $only) {
+            if (! $this->isOfType($host, substr($only, strlen('attached only to ')), $attached)) {
+                return true;
+            }
+        }
+
+        return $this->hasKeyword($host, "can't be equipped");
     }
 
     /** `Untap all permanents you control during each other player's untap step.` */

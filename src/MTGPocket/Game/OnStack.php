@@ -256,6 +256,9 @@ trait OnStack
      */
     private function copyOnStack(array $item, int $controller, string $why, array $how = [], ?GameObject $source = null): ?array
     {
+        if (! self::isAbility($item) && in_array("can't be copied", $this->objects[$item['object']]->printed()->keywords, true)) {
+            return null;
+        }
         $targets = $how['targets'] ?? $item['targets'];
         $observation = $this->prepareWardObservation($targets, $controller);
         $execution = $this->prepareWardExecution($targets, $controller);

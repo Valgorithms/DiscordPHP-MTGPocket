@@ -750,8 +750,18 @@ final class TextParser
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
+                // Its colors are those the card has everywhere already.
+                'CARDNAME is colorless.' => 'devoid',
+                'CARDNAME is all colors.' => 'is all colors',
+                // Read by Game::copyOnStack().
+                "CARDNAME can't be copied." => "can't be copied",
             ];
-            if (isset($statics[$line]) && (! $spell || str_ends_with($statics[$line], ' instead of graveyard'))) {
+            if (! $spell && preg_match('/^CARDNAME can be attached only to an? (.+)\.$/', $line, $m) && ($host = ObjectText::read($m[1])) !== null && $host['rest'] === '' && $host['creatures']) {
+                $result['keywords'][] = "attached only to {{$host['selector']}}";
+
+                continue;
+            }
+            if (isset($statics[$line]) && (! $spell || str_ends_with($statics[$line], ' instead of graveyard') || in_array($statics[$line], ['devoid', 'is all colors', "can't be copied"], true))) {
                 $result['keywords'][] = $statics[$line];
 
                 continue;
@@ -1358,6 +1368,8 @@ final class TextParser
         foreach (self::namesOf($card) as $name) {
             $text = str_replace($name, 'CARDNAME', $text);
         }
+        // Exile and Regenerate are also what the cards of that name do.
+        $text = (string) preg_replace('/(?<=^|\. )CARDNAME (?=target )/m', "{$card->name} ", $text);
         $text = preg_replace('/\b[Tt]his ([Ss]pell|creature|land|artifact|enchantment|card|permanent|[Aa]ura|[Ee]quipment|planeswalker|[Vv]ehicle|[Ss]aga|[Cc]lass|[Ss]pacecraft|[Ss]iege|[Mm]ount|[Bb]attle|[Rr]oom|Case|[Tt]oken|emblem)\b/', 'CARDNAME', $text);
         $text = preg_replace('/^(CARDNAME) (enters tapped) and (doesn\'t untap )/m', "$1 $2.\n$1 $3", $text);
         // `Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered.`: each on its own.
@@ -4559,7 +4571,7 @@ final class TextParser
         $said = self::bonusFirst($sentence);
 
         return ($said === $sentence ? null : self::sentenceEffects(ucfirst($said)))
-            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence);
+            ?? self::countedEffects($sentence) ?? self::conditionalEffects($sentence) ?? self::costedEffects($sentence) ?? self::offered($sentence) ?? self::severalDeeds($sentence) ?? self::joinedEffects($sentence) ?? self::manyTargets($sentence) ?? self::paidX($sentence) ?? self::compoundEffects($sentence) ?? self::ifItsTarget($sentence) ?? self::doneBy($sentence) ?? self::ownDeed($sentence) ?? self::doneToAll($sentence);
     }
 
     /**
@@ -4646,7 +4658,8 @@ final class TextParser
         // `Tap target creature. If that creature is a Zombie, exile it.`
         if (preg_match('/^exile (?:it|that (?:creature|permanent|artifact|land))$/i', $sentence) && ($aimed = array_filter($effects, fn (array $effect) => isset($effect['target']))) !== []
             && ! preg_match('/card|spell|stack|graveyard|^\??(?:player|opponent|any)\b/', (string) end($aimed)['target'])
-            && array_intersect(array_column($effects, 'type'), ['token', 'copy_token', 'find', 'top', 'reanimate', 'exile', 'bounce', 'destroy', 'sacrifice']) === []) {
+            // One is not what was destroyed with all others: `Choose target creature. Exile all Equipment attached to that creature. Exile that creature.`
+            && array_intersect(array_column(array_filter($effects, fn (array $effect) => ! isset($effect['all'])), 'type'), ['token', 'copy_token', 'find', 'top', 'reanimate', 'exile', 'bounce', 'destroy', 'sacrifice']) === []) {
             $effects[] = ['type' => 'exile', 'sameTarget' => true];
 
             return true;
@@ -4654,7 +4667,7 @@ final class TextParser
         // `Choose target creature. … Return it to its owner's hand.`
         if (preg_match("/^return (?:it|that (?:creature|permanent|artifact|land)) to its owner's hand$/i", $sentence) && count($aimed = array_column($effects, 'target')) === 1
             && ! preg_match('/card|spell|stack|graveyard|^\??(?:player|opponent|any)\b/', (string) $aimed[0])
-            && array_diff(array_column($effects, 'type'), ['chosen', 'roll', 'flip', 'tap', 'untap', 'damage', 'pump']) === []) {
+            && array_diff(array_column(array_filter($effects, fn (array $effect) => ! isset($effect['all'])), 'type'), ['chosen', 'roll', 'flip', 'tap', 'untap', 'damage', 'pump']) === []) {
             $effects[] = ['type' => 'bounce', 'sameTarget' => true];
 
             return true;

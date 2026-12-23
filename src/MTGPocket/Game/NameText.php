@@ -212,6 +212,8 @@ final class NameText
         $line = (string) preg_replace("/(?<=with the sacrificed creature) and has (mana value equal to 1 plus) that creature's (?=mana value)/", " with $1 the sacrificed creature's ", $line);
         // `Until end of turn, target creature and each other creature that shares a color with it gain "…".`
         $line = (string) preg_replace('/(?<=^|: |— )Until end of turn, (target \w+ and each other \w+ that shares [^.,"]+ with it) (get|gain) ([^"]+?|"[^"]+")\.?$/', '$1 $2 $3 until end of turn.', $line);
+        // `Destroy target creature an opponent controls. Each other creature that player controls gets -2/-0 until end of turn.`
+        $line = (string) preg_replace('/(?<=target creature an opponent controls)( blocks this turn if able)?(\. (?:Untap that creature\. )?(?:Each|All) other creatures?|\. (?:Untap that creature\. )?Other creatures) that player controls\b/', '$1$2 with the same controller as THE OTHER TARGET', $line);
         // `CARDNAME deals X damage to target creature and 1 damage to each other creature with the same controller.`
         $line = (string) preg_replace("/(?<=^|: |\\. )CARDNAME deals (\\w+) damage to (target [\\w ]+?) and (\\w+) damage to each other ([\\w ]+?){$that}\\./", 'CARDNAME deals $1 damage to $2. CARDNAME deals $3 damage to each $4 with the same controller as THE OTHER TARGET.', $line);
 
