@@ -492,7 +492,7 @@ final class TopTextTest extends GameTestCase
         return [
             'lesser than what' => ['Reveal cards from the top of your library until you reveal a creature card with lesser mana value. Put that card into your hand and the rest into your graveyard.'],
             'a condition nobody knows' => ["Reveal the top card of your library. If it's a lucky card, put it into your hand."],
-            'two things wait' => ["Reveal the top card of your library. If it's a land card, put it into your hand and repeat this process."],
+            'two things wait' => ["Reveal the top card of your library. If it's a land card, put it into your hand and draw a card."],
             'piles' => ['Reveal the top five cards of your library. An opponent separates those cards into three piles. Put one pile into your hand and the other into your graveyard.'],
             'at random' => ['Look at the top eight cards of your library. Exile four of them at random, then put the rest on top of your library in any order.'],
         ];

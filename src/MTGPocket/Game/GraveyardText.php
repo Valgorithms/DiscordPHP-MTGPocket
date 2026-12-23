@@ -28,6 +28,35 @@ trait GraveyardText
     private const array WHOSE_GRAVEYARD = ['your' => 'graveyard&owned', 'a' => 'graveyard', 'an opponent\'s' => 'graveyard&not:owned', 'defending player\'s' => 'graveyard&not:owned'];
 
     /**
+     * A text with what comes back at once from exile, or as something else, in the words that are read.
+     *
+     * @param string $text
+     *
+     * @return string
+     */
+    private static function cameBackInWords(string $text): string
+    {
+        if (! preg_match('/\breturns? [^.]+ to the battlefield\b/i', $text)) {
+            return $text;
+        }
+
+        return (string) preg_replace([
+            // `Exile up to two target creatures you control, then return them to the battlefield under their owner's control.`
+            '/\b(exile (?:up to|any number of|all|two|three) [^."\n]*?)(?:, then|\. Then) return (?:them|those cards) to the battlefield under (?:its|their) owners?\'s? control\b/i',
+            // `Exile target artifact or creature, then return it … with a +1/+1 counter on it.`
+            '/\b(exile (?:another )?target [^."\n]*?), then return (?:it|that card) to the battlefield under its owner\'s control (with an? \S+ counter on) it\b/i',
+            // `return it to the battlefield under its owner's control. It's an enchantment.`: and nothing else.
+            '/(\breturn (?:it|CARDNAME|target [^."\n]*?cards?[^."\n]*?) (?:[^."\n]*? )?to the battlefield\b[^."\n]*\. It\'s an? (?:artifact|enchantment|land))(?: and not a creature)?\./i',
+            '/(\breturn (?:it|CARDNAME) to the battlefield\b[^."\n]*?) and it (loses all abilities\.)/i',
+        ], [
+            '$1. Return all cards exiled this way to the battlefield under their owners\' control',
+            '$1. Return all cards exiled this way to the battlefield under their owners\' control $2 them',
+            '$1 and loses all other card types.',
+            '$1. It $2',
+        ], $text);
+    }
+
+    /**
      * `Return target land card from your graveyard to the battlefield tapped`, `Put target card from a graveyard on the bottom of its owner's library`.
      *
      * @param string $sentence

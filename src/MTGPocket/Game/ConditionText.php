@@ -104,6 +104,7 @@ trait ConditionText
         'your life total is less than half your starting life total' => 'low_life you 1',
         "an opponent's life total is less than half their starting life total" => 'low_life opp 1',
         "a player's life total is less than or equal to half their starting life total" => 'low_life all 0',
+        'defending player has more cards in hand than you' => 'hand_behind',
         'defending player is poisoned' => 'opp_poison 1',
         'an opponent is poisoned' => 'opp_poison 1',
         'you lost life this turn' => 'lost_life',
@@ -373,7 +374,7 @@ trait ConditionText
         if (preg_match('/^(an opponent|you|(?:that|target) player) (?:was|were) unable to$/', $text, $m)) {
             return 'counts 1 did unable'.(['an opponent' => ':opp', 'you' => ':you'][$m[1]] ?? '').' {any}';
         }
-        if (($at = self::wasDoneAtAll($text) ?? self::chanceCondition($text)) !== null) {
+        if (($at = self::wasDoneAtAll($text) ?? self::pairDone($text) ?? self::chanceCondition($text)) !== null) {
             return $at;
         }
         // `If the sacrificed creature was a Human`, `If the discarded card wasn't a land card`: what paid for it.

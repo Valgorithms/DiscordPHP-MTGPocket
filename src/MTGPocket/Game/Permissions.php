@@ -53,14 +53,6 @@ trait Permissions
             $cards = $this->players[$this->opponent($fx->controller)]->hand;
         } elseif ($fx->effect['linked'] ?? false) {
             $cards = array_values(array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $fx->source, $fx->sourceIncarnation)));
-            if (($fx->effect['choose'] ?? false) && count($cards) > 1) {
-                if ($fx->affected === null) {
-                    $this->askForOne($fx->controller, $fx->source, 'exile', $cards, false, $fx->effect);
-
-                    return;
-                }
-                $cards = array_intersect($cards, [$fx->affected->id]);
-            }
         } elseif (isset($fx->effect['graves'])) {
             $cards = array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players));
         } elseif (isset($fx->effect['grave']) || isset($fx->effect['hand']) || isset($fx->effect['theirs'])) {
@@ -68,6 +60,15 @@ trait Permissions
             $cards = isset($fx->effect['hand']) ? $player->hand : $player->graveyard;
         } else {
             $cards = $fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD ? [$fx->affected->id] : [];
+        }
+        // `Choose an exiled card an opponent owns with a void counter on it.`
+        if (($fx->effect['choose'] ?? false) && count($cards) > 1) {
+            if ($fx->affected === null) {
+                $this->askForOne($fx->controller, $fx->source, 'exile', $cards, false, $fx->effect);
+
+                return;
+            }
+            $cards = array_intersect($cards, [$fx->affected->id]);
         }
         $this->permit($cards, $fx->effect, $fx);
     }
@@ -84,6 +85,10 @@ trait Permissions
      */
     private function permit(array $ids, array $rule, EffectContext $fx, ?int $x = null): void
     {
+        if (isset($rule['also'])) {
+            // `You may cast Equipment spells this way without paying their mana costs.`: that way comes first.
+            $this->permit($ids, $rule['also'] + ['lasts' => $rule['lasts']], $fx, $x);
+        }
         $ids = ($rule['copy'] ?? false) ? $this->copiedCards($ids, $fx->controller) : $ids;
         $slot = $this->countedSlot(['filter' => $rule['filter'] ?? 'any'], $fx, $x ?? $fx->x);
         $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) || $rule['lasts'] === 'now')
@@ -101,7 +106,7 @@ trait Permissions
         foreach ($cards as $card) {
             $by = $owner ? $card->owner : $fx->controller;
             $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, $by)
-                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'energyValue' => true, 'items' => true, 'turned' => true, 'as' => true, 'mana' => true]) + $group;
+                + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'energyValue' => true, 'items' => true, 'turned' => true, 'as' => true, 'mana' => true, 'follows' => true, 'tapped' => true]) + $group;
         }
         if ($lasts === 'now') {
             $this->offer($cards, $rule, $fx, $ids);
@@ -405,6 +410,13 @@ trait Permissions
         if ($rule['once'] ?? false) {
             $this->objects[$rule['holder']]->playedWith = $this->turn;
         }
+        if (isset($rule['follows'])) {
+            // `When you play a card this way, …`
+            $this->pendingTriggers[] = [
+                'source' => $rule['source'], 'incarnation' => $rule['incarnation'], 'controller' => $seat, 'effects' => $rule['follows']['effects'], 'kinds' => [],
+                'label' => "{$this->objects[$rule['source']]->name()}'s ability", 'text' => $rule['follows']['text'],
+            ];
+        }
         foreach (($rule['lasts'] ?? null) === 'now' ? $this->stack : [] as $index => $item) {
             if (($item['effects'][0]['type'] ?? null) === 'offered' && in_array($id, array_column($item['effects'][0]['cards'], 0), true)) {
                 $this->stack[$index]['effects'][0]['used'] = true;
@@ -444,7 +456,7 @@ trait Permissions
     {
         foreach ($object->mayPlay as $rule) {
             if (! is_array($rule) || ! isset($this->players[$rule['by'] ?? -1]) || ! is_string($rule['lasts'] ?? null) || ! is_int($rule['source'] ?? null) || ! is_int($rule['incarnation'] ?? null)
-                || ! is_int($rule['until'] ?? 0) || ! is_int($rule['from'] ?? 0) || ! is_int($rule['more'] ?? 0) || isset($rule['group']) && ! is_int($rule['most'] ?? null)) {
+                || ! is_int($rule['until'] ?? 0) || ! is_int($rule['from'] ?? 0) || ! is_int($rule['more'] ?? 0) || isset($rule['follows']) && ! (is_array($rule['follows']['effects'] ?? null) && is_string($rule['follows']['text'] ?? null)) || isset($rule['group']) && ! is_int($rule['most'] ?? null)) {
                 throw new GameException('Invalid saved permission to play a card.');
             }
         }

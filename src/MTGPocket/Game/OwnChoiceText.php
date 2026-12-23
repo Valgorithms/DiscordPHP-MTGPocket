@@ -34,7 +34,7 @@ trait OwnChoiceText
     private const string OWN_CHOICE = '/(?<=player |opponent |controller |owner |, then | and |, )(?:sacrifices|exiles|returns|untaps|taps|puts|chooses|blights) |(?<=\bthey )(?:sacrifice|exile|return|untap|tap|put|blight) /';
 
     /** What is said about them in other words, or of one object: `Each opponent who can't …`, `Its controller sacrifices it.` */
-    private const string OWN_WORDS = '/\bwho can\'t\b|\bplayer can\'t, | sacrifices it\b|\bmay put .+ from their hand onto the battlefield\b/';
+    private const string OWN_WORDS = '/\bwho can\'t\b|\b(?:player|they) can\'t, | at random and (?:sacrific|exil)es it\b| sacrifices it\b|\bmay put .+ from their hand onto the battlefield\b/';
 
     /** The life lost that stands for the first of them. */
     private const int OWN_CHOICES = 80000;
@@ -94,6 +94,12 @@ trait OwnChoiceText
             $line
         );
         // `Each other player may put a creature card from their hand onto the battlefield.`: up to one.
+        // `target opponent chooses a permanent they control at random and sacrifices it`, `Target opponent sacrifices a creature. If they can't, …`
+        $line = (string) preg_replace(
+            ['/\bchooses (an? [^.,"]+?) (?:they|that player) controls? at random and (sacrifices|exiles) it\b/', '/(\bsacrifices [^."]+\. )If they can\'t, (?:they|that player) loses? /'],
+            ['$2 $1 they control at random', '$1If that player was unable to, that player loses '],
+            $line
+        );
         $line = (string) preg_replace_callback(
             '/\b((?:player|opponent|controller|owner)) may put (?:an?|(any number of)) ([^."]+? cards?) from their hand onto the battlefield\b/',
             fn (array $m) => "{$m[1]} puts ".($m[2] !== '' ? $m[2] : 'up to one')." {$m[3]} from their hand onto the battlefield",
@@ -186,6 +192,12 @@ trait OwnChoiceText
     {
         $theirs = preg_match('/ (?:they|that player) controls?\b| of their choice\b/', $words) === 1;
         $text = (string) preg_replace('/ (?:they|that player) controls?\b| of their choice\b/', '', $words);
+        if (str_ends_with($text, ' at random')) {
+            // Nobody chooses these; see OwnChoices::ownChoiceOf().
+            $picked = self::ownChoice($verb, substr($words, 0, -strlen(' at random')));
+
+            return $picked === null || array_diff_key($picked, ['type' => true, 'do' => true, 'kind' => true, 'amount' => true, 'zone' => true]) !== [] ? null : $picked + ['random' => true];
+        }
         if ($verb === 'choose') {
             // `chooses a creature they control and exiles it`
             if (preg_match('/^(.+) and (exile|sacrifice|return)s (?:it|them)( to (?:its|their) owner\'s hand)?$/', $text, $m)) {

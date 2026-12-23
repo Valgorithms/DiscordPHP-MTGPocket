@@ -194,7 +194,7 @@ trait ExileText
         $found = [];
         foreach ($sentences as $sentence) {
             $last = array_key_last($found);
-            if ($last !== null && $found[$last] === 'Choose a card exiled with CARDNAME' && preg_match('/^You may (?:play|cast) that card /', $sentence)) {
+            if ($last !== null && ($found[$last] === 'Choose a card exiled with CARDNAME' || stripos($found[$last], 'Choose an exiled card ') === 0) && preg_match('/^You may (?:play|cast) (?:that card|it) /', $sentence)) {
                 $found[$last] .= '. '.$sentence;
             } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME)$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
                 $found[$last] .= '. '.$sentence;
@@ -217,6 +217,13 @@ trait ExileText
      */
     private static function castCopies(string $sentence): ?array
     {
+        // `Choose an exiled card an opponent owns with a void counter on it. You may play it this turn …`
+        if (preg_match('/^Choose an exiled card (?<whose>an opponent owns|you own)(?: with an? (?<counter>\w+) counter on it)?\. (?<may>.+)$/i', $sentence, $m)) {
+            $rule = self::mayPlay($m['may']);
+
+            return ($rule[1] ?? null) !== strlen($m['may']) ? null
+                : ['type' => 'may_play', 'of' => ($m['whose'] === 'you own' ? 'you' : 'opp').' {'.($m['counter'] === '' ? 'any' : "counter:{$m['counter']}").'}', 'choose' => true] + $rule[0];
+        }
         // `Choose a card exiled with CARDNAME. You may play that card this turn.`
         if (preg_match('/^Choose a card exiled with CARDNAME\. (.+)$/i', $sentence, $m)) {
             $rule = self::mayPlay($m[1]);

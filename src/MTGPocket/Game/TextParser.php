@@ -88,6 +88,7 @@ final class TextParser
     use InGraveyardText;
     use SuspectText;
     use OutcomeText;
+    use RepeatText;
     use TurnText;
     use GroupText;
     use UntapText;
@@ -1377,6 +1378,7 @@ final class TextParser
         $text = preg_replace('/^Radiance — (?=Choose )/mu', '', $text);
         // `If that spell has mana value 5 or greater, …`
         $text = (string) preg_replace('/\b(if that (?:spell|card|creature|permanent)) has mana value (\d+) or (greater|less)\b/i', "$1's mana value is $2 or $3", (string) $text);
+        $text = self::cameBackInWords(self::repeatsInWords($text));
         $text = self::inPiles(self::topInWords(self::copiedInWords(self::handedOver($text))));
         $text = self::eachModeForItsCost($text);
         $text = str_contains($text, ' spent to ') ? self::forEachSpent($text) : $text;

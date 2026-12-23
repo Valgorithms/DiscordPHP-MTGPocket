@@ -120,6 +120,7 @@ trait HappeningText
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
         ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast a spell (?<linked>exiled with CARDNAME)', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
         ['copy a (?:(?<kind>.+) )?spell', 'one:copied'],
@@ -132,6 +133,7 @@ trait HappeningText
         ['sacrifice (?<object>.+)', 'one:sacrificed'],
         ['gain life(?<n> for the first time each turn)?', 'did:gained'],
         ['lose life', 'did:lost'],
+        ['lose exactly (?<exactly>\w+) life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
         ['discard one or more cards', 'did:discarded'],
         ['discard CARDNAME', 'one:discarded', ['is' => 'self']],
@@ -156,6 +158,7 @@ trait HappeningText
         ['gain control of an? (?<kind>.+?) from (?:you|another player|an opponent)', 'one:handed'],
         ['shuffle (?:your|their) library', 'did:shuffled'],
         ['search (?:your|their) library', 'did:searched'],
+        ['play a land (?<linked>exiled with CARDNAME)', 'one:played'],
         ['play a land(?: from (?<from>exile|your graveyard|a graveyard|your library|your hand))?', 'one:played'],
         ['play an? (?<kind>.+)', 'one:played'],
         ['activate a loyalty ability(?: of an? (?<kind>.+))?', 'one:activated', ['how' => ['loyalty']]],
@@ -584,6 +587,12 @@ trait HappeningText
             }
             if (($m['least'] ?? '') !== '' && ! is_int($more['least'] = self::amount($m['least']))) {
                 continue;
+            }
+            if (($m['exactly'] ?? '') !== '' && ! is_int($more['exactly'] = self::amount($m['exactly']))) {
+                continue;
+            }
+            if (($m['linked'] ?? '') !== '') {
+                $how[] = 'linked';
             }
             if (($m['from'] ?? '') !== '') {
                 $how[] = str_starts_with($m['from'], 'anywhere') ? 'away' : "from:{$m['from']}";

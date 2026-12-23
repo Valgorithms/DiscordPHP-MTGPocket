@@ -97,7 +97,9 @@ final class PracticeBot
             // Nor pay life it needs, or be dealt that much damage instead of what an opponent does.
             $life = array_sum(array_column(array_filter($choice['items'] ?? [], fn (array $item) => $item['do'] === 'life'), 'n'))
                 + (isset($choice['payer']) ? array_sum(array_column(array_filter($choice['then'], fn (array $effect) => $effect['type'] === 'damage'), 'amount')) : 0);
-            $accept = $game->canPayOptional($seat, $choice['type']) && ! ($draws && $game->players[$seat]->library === []) && ($life === 0 || $game->players[$seat]->life > $life + 5);
+            // Nor do for nothing, any number of times, what could go on until it has lost.
+            $again = array_column($choice['then'] ?? [], 'type') === ['repeat'] && ($choice['mana'] ?? '') === '' && ($choice['items'] ?? []) === [];
+            $accept = ! $again && $game->canPayOptional($seat, $choice['type']) && ! ($draws && $game->players[$seat]->library === []) && ($life === 0 || $game->players[$seat]->life > $life + 5);
             $game->chooseOptional($seat, $choice['type'], $choice['id'], $accept ? 'accept' : 'decline');
 
             return true;
