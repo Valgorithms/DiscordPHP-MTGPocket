@@ -227,7 +227,7 @@ trait GraveyardText
                 }
             } elseif (preg_match('/^ face down(?: (manifest|cloak)ed)?/', $text, $m)) {
                 $how['down'] = $m[1] ?? 'face down';
-            } elseif (preg_match("/^ under (your|its owner's|their owners') control/", $text, $m)) {
+            } elseif (preg_match("/^ under (your|its owner's|their owner(?:s'|'s)) control/", $text, $m)) {
                 $how['under'] = $m[1] === 'your' ? 'you' : 'owner';
             } elseif (preg_match('/^ (?:with|and) (\w+) (?:additional )?([+-]\d\/[+-]\d|[a-z]+) counters? on (?:it|her|him|them)/', $text, $m)
                 || preg_match('/^ (?:with|and) (\w+) (?:additional )?([+-]\d\/[+-]\d|[a-z]+) counters?(?= and an? [a-z]+ counter on it)/', $text, $m)) {

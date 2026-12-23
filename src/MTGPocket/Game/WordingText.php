@@ -95,6 +95,12 @@ trait WordingText
         // Who does it is you, in any case.
         '/(?<=, |and |then |Then )you (?=(?:'.self::YOURS.')\b)/' => '',
         '/^Shuffle your library, then (?=exile )/m' => 'Shuffle your library. ',
+        // What is done to cards in exile.
+        '/\bput into exile this way\b/' => 'exiled this way',
+        '/\b([Rr]eturn all cards exiled with CARDNAME to their owners\' hands) and you lose that much life\./' => '$1. You lose life equal to the number of cards returned this way.',
+        '/\bReturn CARDNAME and the exiled card to their owner\'s hand\./' => "Return CARDNAME to its owner's hand. Return the exiled card to its owner's hand.",
+        '/^(When CARDNAME dies or is put into exile) while its power is (\d+ or greater), /m' => '$1, if its power was $2, ',
+        '/\b(Each of them) is an? (?=\d+\/\d+ [A-Z][^.\n"]+ in addition to its other types\.)/' => '$1 becomes a ',
     ];
 
     /** A text said in the words that are read. */

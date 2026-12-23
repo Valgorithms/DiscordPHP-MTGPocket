@@ -112,11 +112,18 @@ trait Exiled
             'with' => $with(),
             'them' => $now() ?: $with(),
             'one' => array_slice($now() ?: $with(), -1),
-            default => array_filter($this->exile, fn (int $id) => ($this->objects[$id]->owner === $controller) === ($who === 'you')),
+            'rest' => array_diff($with(), $now()),
+            'all' => $this->exile,
+            default => array_filter($this->exile, fn (int $id) => ctype_digit($who) ? $this->objects[$id]->owner === (int) $who : ($this->objects[$id]->owner === $controller) === ($who === 'you')),
         };
         $selector = Selector::described($kind) ?? 'none';
 
-        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => str_starts_with($term, 'counter:') ? Selector::hasCounters($o->counters, substr($term, 8)) : Selector::cardTerm($o->definition(), $term))));
+        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => match (true) {
+            str_starts_with($term, 'counter:') => Selector::hasCounters($o->counters, substr($term, 8)),
+            $term === 'faceup' => self::isFaceUp($o),
+            $term === 'foretold' => $o->exiledBy === 'foretell',
+            default => Selector::cardTerm($o->definition(), $term),
+        })));
     }
 
     /**
@@ -125,7 +132,8 @@ trait Exiled
      */
     private function effectFromExile(EffectContext $fx): void
     {
-        $cards = array_values(array_filter($this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => $card->zone === GameObject::EXILE
+        $aimed = $fx->effect['of'] === 'aimed';
+        $cards = array_values(array_filter($aimed ? array_filter([$fx->affected]) : $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => ($card->zone === GameObject::EXILE || $aimed && $card->zone === GameObject::GRAVEYARD)
             // Only a permanent card can enter the battlefield (rule 110.4).
             && ($fx->effect['to'] !== 'battlefield' || $card->printed()->isPermanentCard())));
         $pick = $fx->effect['pick'] ?? null;
@@ -157,6 +165,10 @@ trait Exiled
                 case 'graveyard':
                     $this->moveTo($card, GameObject::GRAVEYARD);
                     $this->log("{$card->name()} goes from exile to {$owner}'s graveyard.");
+                    break;
+                case 'shuffled':
+                    $this->shuffleIn([$card]);
+                    $this->log("{$owner} shuffles {$name} into their library.");
                     break;
                 default:
                     $this->backToLibrary($card->id, false);

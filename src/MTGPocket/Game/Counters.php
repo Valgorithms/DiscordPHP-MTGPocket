@@ -233,6 +233,9 @@ trait Counters
                 $this->tookOff($one, $take, $seat);
             }
         }
+        if (isset($taken['time'])) {
+            $this->timeRunsOut($object);
+        }
 
         return $taken;
     }

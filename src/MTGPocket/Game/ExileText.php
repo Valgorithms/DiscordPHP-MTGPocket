@@ -28,7 +28,9 @@ namespace MTGPocket\Game;
  * - `with`: what the permanent has exiled (rule 607);
  * - `them`: the first of those two there is, for `the exiled cards`;
  * - `one`: the last of them, for `the exiled card`;
- * - `you` and `opp`: whoever's cards are in exile, however they came there.
+ * - `rest`: what the permanent exiled before;
+ * - `you`, `opp`, `its:player` and `all`: whoever's cards are in exile, however
+ *   they came there.
  *
  * {@see Exiled} finds them.
  *
@@ -42,6 +44,8 @@ trait ExileText
         '(?:you own )?exiled with (?:CARDNAME|it|him|her)(?:\'s delve ability)?' => 'with',
         'you own in exile' => 'you',
         '(?:your opponents own|an opponent owns) in exile' => 'opp',
+        'that player owns in exile' => 'its:player',
+        'in exile' => 'all',
     ];
 
     /** What a keyword starts with that gives the activated abilities of cards in exile; a selector follows. */
@@ -96,7 +100,13 @@ trait ExileText
             if (! preg_match("/^(?<what>.+?) {$how}(?<with> (?:with|that has|that have) .+)?$/", $text, $m)) {
                 continue;
             }
-            $what = str_replace('and/or', 'or', $m['what'].str_replace([' that has ', ' that have '], ' with ', $m['with'] ?? ''));
+            $what = str_replace('and/or', 'or', str_replace([' that has ', ' that have '], ' with ', $m['what'].($m['with'] ?? '')));
+            // `a card with a silver counter on it`, `face-up card`, `card with an Adventure`.
+            $terms = ! preg_match('/^(?<up>face-up )?(?:foretold )?cards?(?: with (?:an? (?<counter>[a-z]+) counters? on (?:it|them)|an (?<adventure>Adventure)))?$/', $what, $is) ? []
+                : array_filter([($is['up'] ?? '') === '' ? '' : 'faceup', ($is['counter'] ?? '') === '' ? '' : "counter:{$is['counter']}", isset($is['adventure']) ? 'adventure' : '', str_starts_with($what, 'foretold') ? 'foretold' : '']);
+            if ($terms !== []) {
+                return "exile {$who} {".implode('&', $terms).'}';
+            }
             if (preg_match('/^cards?$/', $what)) {
                 return "exile {$who} {any}";
             }
@@ -150,13 +160,17 @@ trait ExileText
     private static function fromExile(string $sentence): ?array
     {
         $sentence = (string) preg_replace('/^choose (an? .*?cards?) at random (exiled with CARDNAME) and put it /i', 'put $1 at random $2 ', $sentence, 1, $random);
-        if (! preg_match('/^(?<may>you may )?(?:return|put) (?<which>.+?) (?<where>(?:to|onto|into|on) .+)$/i', $sentence, $m) || ! str_contains($m['which'], 'exiled')) {
+        // `a card that has an Adventure that player owns from exile`, `a face-up exiled card they own`: the opponent's.
+        $sentence = (string) preg_replace_callback('/\b(an? (?:face-up )?)(?:exiled )?(card.*?) (you|they|that player) owns?( with .+?)?( from exile)?(?= into )/i', fn (array $m) => $m[1].$m[2].($m[3] === 'you' ? ' you own' : ' your opponents own').' in exile'.($m[4] ?? ''), $sentence);
+        if (! preg_match('/^(?<may>you may )?(?:return|put) (?<which>.+?) (?<where>(?:to|onto|into|on the bottom) .+)$/i', $sentence, $m) || ! preg_match('/\bexiled?\b/', $m['which'])) {
             return null;
         }
         $which = str_replace(' at random ', ' ', $m['which']);
         $pick = false;
         if (preg_match('/^the exiled (?:(cards|creatures)|card|creature)$/i', $which, $all)) {
             $of = isset($all[1]) ? 'them {any}' : 'one {any}';
+        } elseif (preg_match('/^(?:each|all) other (.+)$/i', $which, $all) && str_starts_with((string) $of = self::exiledCards($all[1]), 'exile with ')) {
+            $of = 'rest '.substr($of, 11);
         } elseif (preg_match('/^(all|each|the|an?) (.+)$/i', $which, $all) && ($of = self::exiledCards($all[2])) !== null) {
             [$of, $pick] = [substr($of, 6), strtolower($all[1])[0] === 'a' && strtolower($all[1]) !== 'all'];
         } else {
@@ -166,20 +180,32 @@ trait ExileText
         if (! $pick && $m['may'] !== '' || $random > 0 && ! $pick) {
             return null;
         }
+        $to = self::placeFromExile($m['where']);
+
+        return $to === null ? null : ['type' => 'from_exile', 'of' => $of] + $to + ($pick ? ['pick' => $random > 0 ? 'random' : ($m['may'] !== '' ? 'may' : 'one')] : []);
+    }
+
+    /**
+     * Where a card in exile goes, and how it arrives.
+     *
+     * @param string $where `onto the battlefield tapped under your control`, `into its owner's hand`.
+     *
+     * @return array|null
+     */
+    private static function placeFromExile(string $where): ?array
+    {
+        $whose = "(?:your|its owner's|their owners?'s?|their|that player's)";
         $to = match (true) {
-            (bool) preg_match('/^(?:to|onto) the battlefield\b(?<how>.*)$/', $m['where'], $place) => 'battlefield',
-            (bool) preg_match("/^(?:to|into) (?:your|its owner's|their owners?'s?|their owner's) hands?$/", $m['where']) => 'hand',
-            (bool) preg_match("/^into (?:your|its owner's|their owners?'s?|their owner's) graveyards?$/", $m['where']) => 'graveyard',
-            (bool) preg_match("/^on the bottom of (?:your|its owner's|their owners?'s?|their owner's) librar(?:y|ies)(?: in (?:a random|any) order)?$/", $m['where']) => 'bottom',
+            (bool) preg_match('/^(?:to|onto) the battlefield\b(?<how>.*)$/', $where, $place) => 'battlefield',
+            (bool) preg_match("/^(?:to|into) {$whose} hands?$/", $where) => 'hand',
+            (bool) preg_match("/^into {$whose} graveyards?$/", $where) => 'graveyard',
+            (bool) preg_match("/^on the bottom of {$whose} librar(?:y|ies)(?: in (?:a random|any) order)?$/", $where) => 'bottom',
+            (bool) preg_match("/^into {$whose} library$/", $where) => 'shuffled',
             default => null,
         };
         $how = $to === 'battlefield' ? self::howItEnters($place['how']) : [];
-        if ($to === null || $how === null) {
-            return null;
-        }
 
-        return ['type' => 'from_exile', 'of' => $of, 'to' => $to] + ($pick ? ['pick' => $random > 0 ? 'random' : ($m['may'] !== '' ? 'may' : 'one')] : [])
-            + (($how['under'] ?? '') === 'owner' ? ['owner' => true] : []) + array_diff_key($how, ['under' => 0]);
+        return $to === null || $how === null ? null : ['to' => $to] + (($how['under'] ?? '') === 'owner' ? ['owner' => true] : []) + array_diff_key($how, ['under' => 0]);
     }
 
     /**

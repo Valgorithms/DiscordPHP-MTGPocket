@@ -67,7 +67,7 @@ trait CounterEffects
             $fx->affected->addCounters('time', -1);
             if ($fx->affected->counter('time') === 0) {
                 $this->log("The last time counter leaves {$fx->affected->name()}.");
-                $this->moveTo($fx->affected, GameObject::GRAVEYARD);
+                $this->sacrifice($fx->affected);
             }
         }
     }
@@ -231,7 +231,7 @@ trait CounterEffects
     {
         return array_filter(
             isset($effect['all']) ? $this->selected(Selector::group($effect['all']), $fx->controller, $fx->source) : [$fx->affected],
-            fn (?GameObject $object) => $object?->zone === GameObject::BATTLEFIELD
+            fn (?GameObject $object) => $object !== null && ($object->zone === GameObject::BATTLEFIELD || $this->isSuspended($object))
         );
     }
 

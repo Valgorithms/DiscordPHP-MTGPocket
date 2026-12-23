@@ -22,7 +22,8 @@ namespace MTGPocket\Game;
  * Such a line is read as if CARDNAME were where any other ability works, and
  * the ability says where that is with `from`: `graveyard`, or `either` for one
  * that works on the battlefield too. {@see Game::watchers()} are the cards
- * that see an event from there.
+ * that see an event from there. `if CARDNAME is suspended` is the same for a
+ * suspended card, `from` `exile`; what it does is about its time counters.
  *
  * @since 0.8.0
  */
@@ -46,6 +47,9 @@ trait InGraveyardText
         // A cost that takes the card from there says so itself; see activated().
         if (preg_match('/^[^:"]*\bPut CARDNAME from your graveyard on the bottom of your library: /', $line)) {
             return null;
+        }
+        if (! self::$there && ! str_contains($line, '"') && preg_match('/, if CARDNAME is suspended(?=, )| Activate only if CARDNAME is suspended\.$/', $line, $m)) {
+            return [str_replace($m[0], '', $line), 'exile'];
         }
         if (self::$there || str_contains($line, '"') || ! str_contains($line, 'graveyard') || preg_match('/(?:^|— )When(?:ever)? (?:CARDNAME|enchanted|equipped) |^Exile CARDNAME|, Exile CARDNAME/u', $line)) {
             return null;
@@ -98,14 +102,14 @@ trait InGraveyardText
             self::$there = false;
         }
         $new = array_slice($found[$as] ?? [], $before);
-        if (! $read || $new === [] || $from === 'graveyard' && array_filter($new, fn (array $ability) => ! self::canBeDoneThere($ability['effects'])) !== []) {
+        if (! $read || $new === [] || $from !== 'either' && array_filter($new, fn (array $ability) => ! self::canBeDoneThere($ability['effects'], $from)) !== []) {
             return false;
         }
         foreach ($new as $i => $ability) {
             // `you may return CARDNAME …`: its controller may as well leave it there.
             $may = $as === 'triggered' && preg_match('/, you may ((?:return|put) CARDNAME [^.]+)\.$/', $said, $m) && ! in_array($ability['effects'][0]['type'], ['pay', 'optional_cost'], true);
             $found[$as][$before + $i] = ['text' => $line, 'effects' => $may ? [['type' => 'optional_cost', 'text' => 'You may '.str_replace("its owner's", 'your', $m[1]), 'mana' => '', 'items' => [], 'then' => $ability['effects']]] : $ability['effects']]
-                + ($as === 'triggered' ? ['from' => $from] : ['graveyard' => true]) + $ability;
+                + ($as === 'triggered' ? ['from' => $from] : [$from === 'exile' ? 'suspended' : 'graveyard' => true]) + $ability;
         }
         $result = $found;
 
@@ -138,16 +142,17 @@ trait InGraveyardText
     }
 
     /**
-     * Whether all that is done to the card itself can be done while it is in a graveyard.
+     * Whether all that is done to the card itself can be done while it is there.
      *
      * @param array[] $effects
+     * @param string  $from    `graveyard`, or `exile` for a suspended card.
      *
      * @return bool
      */
-    private static function canBeDoneThere(array $effects): bool
+    private static function canBeDoneThere(array $effects, string $from): bool
     {
         foreach ($effects as $effect) {
-            if (($effect['self'] ?? false) && ! in_array($effect['type'] ?? '', self::DONE_THERE, true) && ($effect['cost'] ?? '') !== 'exile self' || ! self::canBeDoneThere($effect['then'] ?? [])) {
+            if (($effect['self'] ?? false) && ! in_array($effect['type'] ?? '', $from === 'exile' ? ['counters', 'remove_counters'] : self::DONE_THERE, true) && ($effect['cost'] ?? '') !== 'exile self' || ! self::canBeDoneThere($effect['then'] ?? [], $from)) {
                 return false;
             }
         }

@@ -415,6 +415,9 @@ trait Costs
                             if ($take > 0) {
                                 $object->addCounters($kind, -$take);
                                 $this->tookOff($kind, $take, $seat);
+                                if ($kind === 'time') {
+                                    $this->timeRunsOut($object);
+                                }
                                 $left -= $take;
                                 $this->log("{$player->name} removes {$take} {$kind} counter".($take === 1 ? '' : 's')." from {$object->name()}.");
                             }

@@ -47,6 +47,12 @@ trait HappeningText
         ['is put into (?:a|your|an opponent\'s) graveyard from (?:a|your|their) library', 'one:binned', ['how' => ['from:library']]],
         ['is put into (?:a|your|an opponent\'s) graveyard from (?:a|your|their) hand', 'one:binned', ['how' => ['from:hand']]],
         ['is put into (?:a|your|an opponent\'s) graveyard from (?:your )?(?:hand or library|library or hand)', 'one:binned', ['how' => ['from:hand|from:library']]],
+        ['is put into exile(?: from anywhere)?', 'one:exiled'],
+        ['is put into exile from (?:your graveyard|graveyards)', 'one:exiled', ['how' => ['from:graveyard']]],
+        ['is put into exile from your library', 'one:exiled', ['how' => ['from:library']]],
+        ['is put into exile from your hand', 'one:exiled', ['how' => ['from:hand']]],
+        ['is put into exile from your library (?:and\/)?or your graveyard', 'one:exiled', ['how' => ['from:library|from:graveyard']]],
+        ['is put into exile from graveyards (?:and\/)?or the battlefield', 'one:exiled', ['how' => ['from:graveyard|from:battlefield']]],
     ];
 
     /** What an object does, or what is done to it: a pattern for the rest of the event, its name, and what else it asks for. */
@@ -69,6 +75,7 @@ trait HappeningText
         ['leaves the battlefield', 'one:left'],
         ['leaves the battlefield without dying', 'one:left', ['how' => ['alive']]],
         ['is (?:exiled|put into exile) from the battlefield', 'one:left', ['how' => ['to:exile']]],
+        ['dies or is put into exile', 'one:left', ['how' => ['to:graveyard|to:exile']]],
         ['is returned to your hand(?: from the battlefield)?', 'one:left', ['how' => ['to:your hand']]],
         ['is returned to (?:its owner\'s |a player\'s |their owners\' |their owner\'s )?hand(?: from the battlefield)?', 'one:left', ['how' => ['to:hand']]],
         ['attacks', 'one:attacked'],
@@ -410,6 +417,8 @@ trait HappeningText
         if ($card && preg_match("/^is put into (your|an opponent's|a) graveyard/", $does, $m)) {
             // Whose graveyard says whose card it is, which is who the event is about.
             $extra += ['your' => ['by' => 'you'], 'a' => []][$m[1]] ?? ['by' => 'opp'];
+        } elseif ($card && preg_match('/^is put into exile from your /', $does)) {
+            $extra += ['by' => 'you'];
         }
         foreach ($card ? self::CARD_DEEDS : self::DEEDS as $row) {
             [$pattern, $event, $more] = $row + [2 => []];

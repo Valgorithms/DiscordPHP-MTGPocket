@@ -115,7 +115,7 @@ trait AmountText
             return 'curses';
         }
         // It is counted when it resolves, or as near to it as makes no difference.
-        $text = (string) preg_replace(['/\bone plus\b/', '/ as (?:this ability resolves|you activate this ability|you cast CARDNAME)$/', '/ attached to (?:him|her|them)$/', '/^(?:his|her) (?=power$|toughness$|mana value$)/'], ['1 plus', '', ' attached to it', 'its '], $text);
+        $text = (string) preg_replace(['/\bone plus\b(?: the total(?= number of ))?/', '/ as (?:this ability resolves|you activate this ability|you cast CARDNAME)$/', '/ attached to (?:him|her|them)$/', '/^(?:his|her) (?=power$|toughness$|mana value$)/'], ['1 plus', '', ' attached to it', 'its '], $text);
         if (($much = self::amountDone($text) ?? self::amountByChance($text)) !== null) {
             return $much;
         }
