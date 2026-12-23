@@ -281,9 +281,9 @@ trait ThisWayText
             return true;
         }
         // `Put a +1/+1 counter on each creature tapped this way.`
-        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed) this way)$/', $sentence, $m)) {
+        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed|exiled) this way)$/', $sentence, $m)) {
             $did = self::quantity("the number of {$m['what']}");
-            $found = $did === null || ! str_starts_with($did, 'did ') ? null : self::doneToOne("{$m['does']} that creature");
+            $found = $did === null || ! preg_match('/^(?:did|exile now) /', $did) ? null : (self::doneToOne("{$m['does']} that creature") ?? self::doneToOne("{$m['does']} it", 'Exile target card from a graveyard'));
             if ($found === null) {
                 return false;
             }
@@ -335,7 +335,7 @@ trait ThisWayText
      */
     private static function severalOf(string $sentence): ?array
     {
-        if (! preg_match("/^(?:you may )?(?<does>tap|untap|sacrifice|exile|return) (?:any number of|up to (?<most>\\w+)) (?!target|other target)(?<what>[^,.\"]+?)(?<to> to their owners?'s? hands?)?(?<until> until CARDNAME leaves the battlefield)?$/i", $sentence, $m)
+        if (! preg_match("/^(?:you may )?(?<does>tap|untap|sacrifice|exile|return) (?:any number of|up to (?<most>\\w+)) (?!target|other target)(?<what>[^,.\"]+?|(?:[a-z]+s, )+(?:and|or) [a-z]+s)(?<to> to their owners?'s? hands?)?(?<until> until CARDNAME leaves the battlefield)?$/i", $sentence, $m)
             || ($m['until'] ?? '') !== '' && strtolower($m['does']) !== 'exile'
             || ((strtolower($m['does']) === 'return') !== (($m['to'] ?? '') !== ''))
             || ($m['most'] ?? '') !== '' && ! is_int($most = self::amount($m['most']))) {

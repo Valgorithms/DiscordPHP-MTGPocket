@@ -707,12 +707,12 @@ trait CostText
         }
         // `Creature spells with flying you cast`: who casts them first.
         $m[3] = (string) preg_replace('/^(.*\bspells?)( with .+?)( you cast| your opponents cast| enchanted player casts)/i', '$1$3$2', $m[3]);
-        if (! preg_match("/^(.*?)( you cast| your opponents cast| enchanted player casts)?( with .+?| that share an? .+?)?(?: from (your graveyard|exile|your graveyard or from exile|anywhere other than your hand))?(?: that(?:'s| are) (.+?))?(?: that targets? (.+))?$/", (string) preg_replace('/^[Ee]ach /', '', $m[3]), $of)) {
+        if (! preg_match("/^(.*?)( you cast| your opponents cast| enchanted player casts)?( with .+?| that share an? .+?)?(?: from (your graveyard|exile|your graveyard or from exile|graveyards or from exile|anywhere other than your hand))?(?: that(?:'s| are) (.+?))?(?: that targets? (.+))?$/", (string) preg_replace('/^[Ee]ach /', '', $m[3]), $of)) {
             return false;
         }
         $of += [2 => '', 3 => '', 4 => '', 5 => '', 6 => ''];
         if ($of[4] !== '') {
-            $change['from'] = ['your graveyard' => ['graveyard'], 'exile' => ['exile'], 'your graveyard or from exile' => ['graveyard', 'exile'], 'anywhere other than your hand' => ['graveyard', 'exile', 'library', 'command']][$of[4]];
+            $change['from'] = ['your graveyard' => ['graveyard'], 'exile' => ['exile'], 'your graveyard or from exile' => ['graveyard', 'exile'], 'graveyards or from exile' => ['graveyard', 'exile'], 'anywhere other than your hand' => ['graveyard', 'exile', 'library', 'command']][$of[4]];
         }
         if ($of[5] !== '') {
             // `Each spell you cast that's red or green`

@@ -173,6 +173,8 @@ trait CopyText
             (bool) preg_match('/^an? (.+ exiled with (?:CARDNAME|it))$/', $words, $m) => ($of = self::exiledCards($m[1])) === null ? null : ['exiled' => substr($of, 6)],
             (bool) preg_match('/^(?:enchanted|equipped) (?:creature|artifact|permanent|enchantment|land)$/', $words) => ['enchanted' => true],
             ($kind = self::TARGETS[strtolower($words)] ?? null) !== null => self::isPermanentTarget($words) || preg_match('/_card_(?:yours|graveyard)/', $kind) ? ['target' => $kind] : null,
+            // `target creature card in exile with a memory counter on it`
+            (bool) preg_match('/^target (.+ card)( you own)? in exile( with .+)?$/', $words, $m) => ($kind = self::inExile("{$m[1]}".($m[2] ?? '').($m[3] ?? '').' from exile')) === null ? null : ['target' => $kind],
             // `a creature you control`, `another creature you control`: chosen, but not targeted.
             (bool) preg_match('/^an?(other)? (.+ (?:you control|an opponent controls|on the battlefield))$/', $words, $m) => ($which = self::oneCopied($m[2])) === null ? null : ['among' => $which.(($m[1] ?? '') === '' ? '' : '&other')],
             default => null,

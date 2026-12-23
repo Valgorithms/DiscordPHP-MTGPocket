@@ -68,10 +68,8 @@ trait PaidActionContinuation
                 return;
             case 'plot':
                 $this->moveTo($object, GameObject::EXILE);
-                $object->exiledBy = 'plot';
-                $object->exiledOn = $this->turn;
                 $this->log("{$this->players[$seat]->name} plots {$object->name()}.", $seat, "plot {$object->name()}");
-                $this->ownTrigger($object, 'one:plotted', $seat, null);
+                $this->plotted($object);
                 $this->settle();
 
                 return;

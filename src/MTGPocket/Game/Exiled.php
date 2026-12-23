@@ -50,6 +50,22 @@ trait Exiled
     }
 
     /**
+     * What an effect is about, when this same resolution has exiled it.
+     *
+     * @param array       $effect
+     * @param string|null $target Its target.
+     *
+     * @return GameObject|null
+     */
+    private function cardJustExiled(array $effect, ?string $target): ?GameObject
+    {
+        $id = (int) ($effect['thatObject'] ?? (preg_match('/^o:(\d+)/', (string) $target, $m) ? $m[1] : -1));
+        $card = in_array($id, $this->exiledNow, true) ? $this->objects[$id] : null;
+
+        return $card?->zone === GameObject::EXILE ? $card : null;
+    }
+
+    /**
      * Which of what happened this turn paid for it: `the discarded card's
      * mana value`, `the revealed card's power`. See {@see Quantities::done()}.
      *

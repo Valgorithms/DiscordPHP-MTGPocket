@@ -481,6 +481,9 @@ final class TextParser
      */
     public static function parse(CardDefinition $card): array
     {
+        if (self::$requoted === null && ($cleaved = self::cleaved($card)) !== null) {
+            return $cleaved;
+        }
         $result = [
             'keywords' => [], 'mana' => null, 'entersTapped' => false, 'counters' => 0, 'effects' => [], 'modes' => [], 'choose' => null,
             'aura' => null, 'equipment' => null, 'triggered' => [], 'activated' => [], 'wardInstances' => [], 'wardLegacyClauses' => [], 'targetingTaxes' => [],
@@ -544,7 +547,8 @@ final class TextParser
                 if (count($bullets) === 2 && self::modes($spell, 'one', $bullets, $result)) {
                     $result['entwine'] = '';
                 } else {
-                    $result['unsupported'][] = $line;
+                    $unread = array_values(array_filter($bullets, fn (string $bullet) => self::effects($bullet) === null));
+                    $result['unsupported'] = [...$result['unsupported'], ...($unread === [] ? [$line] : array_map(fn ($bullet) => "• {$bullet}", $unread))];
                 }
 
                 continue;
@@ -1045,19 +1049,6 @@ final class TextParser
                 continue;
             }
 
-            // Cleave (rule 702.148): the whole text, or without the words in square brackets when cast for its cleave cost (read as kicked; see Game::cast()).
-            if ($spell && isset($result['altCosts']['cleave']) && str_contains($line, '[')
-                && ($whole = self::effects(str_replace(['[', ']'], '', $line))) !== null
-                && ($cleaved = self::effects((string) preg_replace(['/\s*\[[^\]]*\]/', '/\s+([.,])/'], ['', '$1'], $line))) !== null) {
-                foreach ($whole as $effect) {
-                    $result['effects'][] = $effect + ['unkicked' => true];
-                }
-                foreach ($cleaved as $effect) {
-                    $result['effects'][] = $effect + ['kicked' => true];
-                }
-
-                continue;
-            }
             if (self::keywords($line, $result, $spell)
                 || self::makesMana($line, $result)
                 || self::entersTapped($line, $result)
@@ -1098,7 +1089,7 @@ final class TextParser
 
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
             // `When you cycle CARDNAME, …`, `When CARDNAME is put into your graveyard from your library, …`: of an instant or sorcery, too.
-            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME|CARDNAME is put into your graveyard from your library), /', $line) && self::triggered($line, $result)) {
+            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME|CARDNAME is put into your graveyard from your library|a spell or ability an opponent controls causes you to discard CARDNAME), /', $line) && self::triggered($line, $result)) {
                 continue;
             }
             // Punishing Fire: `Whenever an opponent gains life, you may pay {R}. If you do, return CARDNAME from your graveyard to your hand.`
@@ -3793,6 +3784,42 @@ final class TextParser
     }
 
     /**
+     * Cleave (rule 702.148): the card with its whole text, or without the
+     * words in square brackets when it is cast for its cleave cost. Each is
+     * read as a card of its own, and the second is read as kicked; see
+     * {@see Game::cast()}.
+     *
+     * @param CardDefinition $card
+     *
+     * @return array|null What {@see parse()} returns, or null when it is not such a card, or either is not read whole.
+     */
+    private static function cleaved(CardDefinition $card): ?array
+    {
+        if (! str_contains($card->text, '[') || preg_match('/^Cleave \{/m', $card->text) !== 1) {
+            return null;
+        }
+        $ways = [
+            // `… and you gain X life. [X is the number of creatures you control.]`
+            str_replace(['[', ']'], '', (string) preg_replace('/\. \[X is (?=[^\]]+\]$)/m', ', where X is ', $card->text)),
+            (string) preg_replace(['/ *\[[^\]\n]*\]/', '/ +([.,])/'], ['', '$1'], $card->text),
+        ];
+        try {
+            foreach ($ways as $index => $text) {
+                self::$requoted = $text;
+                $ways[$index] = self::parse($card);
+            }
+        } finally {
+            self::$requoted = null;
+        }
+        if ($ways[0]['unsupported'] !== [] || $ways[1]['unsupported'] !== [] || $ways[0]['modes'] !== []) {
+            return null;
+        }
+        $whole = array_map(fn (array $effect) => $effect + ['unkicked' => true], $ways[0]['effects']);
+
+        return ['effects' => [...$whole, ...array_map(fn (array $effect) => $effect + ['kicked' => true], $ways[1]['effects'])]] + $ways[0];
+    }
+
+    /**
      * `Mill four cards. When you do, return target creature card …`: a
      * triggered ability of its own (rule 603.12), whose targets are chosen
      * once the first part is done.
@@ -3853,10 +3880,13 @@ final class TextParser
             return null;
         }
         $first = self::effects("{$m[1]}{$m[2]}.");
-        $then = self::effects("afterwards: {$m[3]}");
         $last = $first === null ? [] : $first[array_key_last($first)];
+        $alone = count($aimed = array_column($first ?? [], 'target')) === 1 && $aimed[0][0] !== '?';
+        // `Return target creature card … to the battlefield. When you do, it fights …`: what the first part was done to.
+        $fighter = $alone && isset($last['target']) && preg_match('/^(?:it|that creature) (?=fights )/', $m[3]) ? self::effects((string) preg_replace('/^(?:it|that creature)/', 'THATONE', $m[3])) : null;
+        $then = $fighter === null ? self::effects("afterwards: {$m[3]}") : [['type' => 'reflexive', 'sameTarget' => true, 'text' => ucfirst($m[3]), 'effects' => array_map(fn (array $effect) => array_diff_key($effect, ['entering' => true]), $fighter)]];
         // With one target, nothing at all happens when that is gone.
-        $does = ['mill', 'token', 'surveil', 'scry', 'amass', 'counters', 'draw', 'sacrifice', 'add_mana', ...count($aimed = array_column($first ?? [], 'target')) === 1 && $aimed[0][0] !== '?' ? ['exile', 'attach', 'attach_to'] : []];
+        $does = ['mill', 'token', 'surveil', 'scry', 'amass', 'counters', 'draw', 'sacrifice', 'add_mana', 'earthbend', ...$alone ? ['exile', 'attach', 'attach_to', 'reanimate'] : []];
         if ($then === null || ! in_array($last['type'] ?? null, $does, true) || isset($last['target']) && in_array($last['type'], ['counters', 'sacrifice'], true)) {
             return null;
         }
@@ -4331,6 +4361,10 @@ final class TextParser
             return [$exiled[0] + ['exile' => true]];
         }
         // `You may play that card this turn.`, `You may cast target instant card from your graveyard without paying its mana cost.`; see PlayText.
+        // `Target Mount you control becomes saddled until end of turn.`: whichever creature could gain a keyword.
+        if (preg_match('/^(?<who>[^,.]+) becomes saddled until end of turn$/i', $sentence, $m) && ($gains = self::sentenceEffects("{$m['who']} gains vigilance until end of turn")) !== null && count($gains) === 1 && $gains[0]['type'] === 'pump') {
+            return [['type' => 'saddled'] + array_diff_key($gains[0], ['power' => true, 'toughness' => true, 'keywords' => true])];
+        }
         // `Draw three cards and reveal them.`
         if (preg_match('/^(draw \w+ cards?) and reveal (?:it|them)$/i', $sentence, $m) && ($draw = self::effects("{$m[1]}.")) !== null) {
             return [['shows' => true] + $draw[0]];
@@ -5509,6 +5543,10 @@ final class TextParser
         }
         if (preg_match('/^(exile|destroy) enchanted (?:creature|permanent|land|artifact|planeswalker)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'enchanted' => true];
+        }
+        // `Whenever CARDNAME becomes blocked by a creature, exile that creature until CARDNAME leaves the battlefield.`
+        if (preg_match('/^exile THATONE until CARDNAME leaves the battlefield$/i', $s)) {
+            return ['type' => 'exile', 'entering' => true, 'until' => true];
         }
         // `Exile all other artifacts until CARDNAME leaves the battlefield.`
         if (preg_match('/^(exile (?:all|each) .+) until CARDNAME leaves the battlefield$/i', $s, $m) && ($all = self::effect($m[1])) !== null && ($all['type'] ?? null) === 'exile' && isset($all['all'])) {

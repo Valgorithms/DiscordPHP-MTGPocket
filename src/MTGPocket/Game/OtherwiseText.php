@@ -131,6 +131,15 @@ trait OtherwiseText
         // `If the amount of mana spent to cast that spell was less than its mana value, …`
         if ($who === 'prior') {
             $text = (string) preg_replace('/(?<=\b[Ii]f )([^,.]*? spent to cast )that spell\b/', '$1PRIOR', $text);
+            // `If that player has more life than you, …`: asked with that player as `you`.
+            $text = (string) preg_replace_callback('/(?<=\b[Ii]f )(?:that player|its controller) (?<does>[^,.]+)(?=, |[.]|$)/', function (array $m): string {
+                $if = self::whoThat($m['does']);
+
+                // What was done `this way`, and who is poisoned, is asked in its own way.
+                return $if === null || preg_match('/[,.]| OR |\bdid |\bpoison /', $if) ? $m[0]
+                    // Nobody has more than themselves: `than you` is about another player.
+                    : 'prior seat is '.str_replace(' AND ', ' AND prior seat ', (str_ends_with($m['does'], ' than you') ? 'apart ' : '').$if);
+            }, $text);
         }
 
         return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|an opponent controls) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($who): string {
@@ -270,6 +279,6 @@ trait OtherwiseText
             return null;
         }
 
-        return array_map(fn (array $effect) => ['ifCondition' => isset($effect['target']) ? str_replace('prior {', 'aimed {', $if) : $if] + $effect, $found);
+        return array_map(fn (array $effect) => ['ifCondition' => isset($effect['target']) ? str_replace(['prior {', 'prior seat '], ['aimed {', 'aimed seat '], $if) : $if] + $effect, $found);
     }
 }

@@ -303,7 +303,6 @@ final class ShuffleTest extends GameTestCase
             'CARDNAME can block an additional creature each combat for each Equipment attached to CARDNAME.',
             'Whenever a creature card is put into a pocket from your library, draw a card.',
             'When CARDNAME enters, its owner shuffles their pockets into their library.',
-            'Whenever one or more land cards are put into your graveyard from your library, put them onto the battlefield tapped.',
         ]);
     }
 }

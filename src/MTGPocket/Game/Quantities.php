@@ -701,6 +701,11 @@ trait Quantities
                 default => (string) $this->statistic($m[1], $one),
             }, $count) : null);
             $effect = array_map(fn ($value) => is_string($value) ? $known($value) : $value, $effect);
+            // `if that player has more life than you`: that player, or who controls that one.
+            if (str_contains($effect['ifCondition'] ?? '', "{$word} seat ")) {
+                [$kind, $id] = explode(':', $one);
+                $effect['ifCondition'] = str_replace("{$word} seat ", 'seat '.($kind === 'p' ? $id : $this->objects[(int) $id]->controller).' ', $effect['ifCondition']);
+            }
             // `if its power is 3 or greater`: which one that is; but `did sacrificed {…}` counts what was done.
             foreach (['ifCondition', 'insteadIf'] as $if) {
                 if (is_string($effect[$if] ?? null)) {

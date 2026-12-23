@@ -165,7 +165,10 @@ trait SuspendText
             return null;
         }
         $words = (string) preg_replace('/ you own\b/', '', $words, 1, $own);
-        $terms = ['inexile', ...($linked > 0 ? ['linked'] : []), ...($open > 0 ? ['faceup'] : []), ...($own > 0 ? ['owned'] : [])];
+        if (preg_match('/^(.+) with an? (\w+) counter on it$/', $words, $marked)) {
+            $words = $marked[1];
+        }
+        $terms = ['inexile', ...($marked === [] ? [] : ["counter:{$marked[2]}"]), ...($linked > 0 ? ['linked'] : []), ...($open > 0 ? ['faceup'] : []), ...($own > 0 ? ['owned'] : [])];
         if (preg_match('/^(.*?)card with (flashback|warp|foretell|suspend|cycling|adventure)$/', $words, $m)) {
             $terms[] = "card:says:{$m[2]}";
             $words = $m[1].'card';

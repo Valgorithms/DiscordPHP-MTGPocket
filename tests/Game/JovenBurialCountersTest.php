@@ -431,7 +431,6 @@ final class JovenBurialCountersTest extends GameTestCase
     public static function unreadWordings(): array
     {
         return [
-            ["Whenever an artifact is put into a graveyard from the battlefield, put a number of +1/+1 counters equal to that artifact's power on Counter Wording Unit Fixture."],
             ["Whenever an artifact is exiled from the battlefield, put a number of +1/+1 counters equal to that artifact's mana value on Counter Wording Unit Fixture."],
             ["Whenever an artifact is put into a graveyard from the battlefield, you may put a number of +1/+1 counters equal to that artifact's mana value on Counter Wording Unit Fixture."],
             ["Whenever an artifact is put into a graveyard from the battlefield, put a number of +1/+1 counters equal to that artifact's mana value on target creature."],

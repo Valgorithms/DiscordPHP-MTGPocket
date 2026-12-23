@@ -79,7 +79,7 @@ trait Later
     private function touch(GameObject $object): void
     {
         if ($object->zone === GameObject::EXILE && $this->exiler !== null) {
-            $object->exiledWith = ['id' => $this->exiler[0], 'incarnation' => $this->exiler[1], 'turn' => $this->turn];
+            $object->exiledWith = ['id' => $this->exiler[0], 'incarnation' => $this->exiler[1], 'turn' => $this->turn, 'by' => $this->objects[$this->exiler[0]]->controller];
         }
         if ($this->paidExile !== null && $object->zone === GameObject::EXILE) {
             $this->paidExile[] = $object->id;
