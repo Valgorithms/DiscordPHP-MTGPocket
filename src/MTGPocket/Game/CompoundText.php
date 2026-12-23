@@ -328,7 +328,40 @@ trait CompoundText
      */
     private static function notTheSame(string $sentence, array $before, array $effects): array
     {
-        return preg_match('/^(.*?)\b(?:another|(?:any )?other) target\b/i', $sentence, $m) === 1 && (str_contains($m[1], 'target') || array_column($before, 'target') !== []) ? self::allDifferent($effects) : $effects;
+        return preg_match('/^(.*?)\b(?:another|(?:any )?other) targets?\b/i', $sentence, $m) === 1 && (str_contains($m[1], 'target') || array_column($before, 'target') !== []) ? self::allDifferent($effects) : $effects;
+    }
+
+    /**
+     * `Create X … tokens. … destroy all other creatures.`, `Choose target
+     * creature, then airbend all other creatures.`: than those of the
+     * sentence before, and not only than the source.
+     *
+     * @param string  $sentence
+     * @param array[] $before   What came before it.
+     * @param array[] $found    What it says.
+     *
+     * @return array[]
+     */
+    private static function sparing(string $sentence, array $before, array $found): array
+    {
+        $last = $before[array_key_last($before) ?? -1] ?? null;
+        if ($last === null || ! isset($last['target']) && ! in_array($last['type'], self::MADE, true) || preg_match('/\b(?:destroy|exile|airbend|tap|return) all other /i', $sentence) !== 1) {
+            return $found;
+        }
+        $kept = Selector::counted('one_is', 'stays');
+
+        return array_map(function (array $effect) use ($kept): array {
+            foreach (['all' => '', 'did' => 'all '] as $key => $prefix) {
+                $which = $effect[$key] ?? '';
+                if ($which === 'all other creatures') {
+                    $effect[$key] = "creature&other&not:{$kept}";
+                } elseif (is_string($which) && preg_match("/^{$prefix}.*&other\\b/", $which)) {
+                    $effect[$key] = "{$which}&not:{$kept}";
+                }
+            }
+
+            return $effect;
+        }, $found);
     }
 
     /**

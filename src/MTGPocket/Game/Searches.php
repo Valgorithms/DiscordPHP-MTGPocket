@@ -185,7 +185,7 @@ trait Searches
             $most += $slot['count'] === 'any' ? 999 : max(0, (int) $slot['count']);
             $effect['slots'][$i] = $slot;
         }
-        $host = $this->foundHost($effect, $fx);
+        [$host, $cursed] = [$this->foundHost($effect, $fx), $this->cursedPlayer($effect, $fx)];
         $waiting = array_column($this->pendingEntries, 'object');
         [$cards, $copies] = [[], []];
         $zones = [...(($effect['library'] ?? true) ? ['library'] : []), ...($effect['from'] ?? [])];
@@ -196,7 +196,8 @@ trait Searches
                 if (in_array($id, $waiting, true) || ($copies[$zone][$card->printed()->name] ?? 0) >= (($effect['different'] ?? false) ? 1 : $most)
                     || array_filter($effect['slots'], fn (array $slot) => $this->fitsSearch($card, $slot)) === []
                     // An Aura that can't be attached there would stay where it is (rule 303.4i).
-                    || ($effect['attached'] ?? false) && $card->printed()->isAura() && ($host === null || ! in_array($host->id, $this->mayEnchant($card->printed(), $seat), true))) {
+                    || ($effect['attached'] ?? false) && $card->printed()->isAura() && ($cursed !== null ? ! $this->mayCurse($card->printed(), $cursed, $seat)
+                        : $host === null || ! in_array($host->id, $this->mayEnchant($card->printed(), $seat), true))) {
                     continue;
                 }
                 $copies[$zone][$card->printed()->name] = ($copies[$zone][$card->printed()->name] ?? 0) + 1;
@@ -244,6 +245,23 @@ trait Searches
         return array_values(array_unique(array_map(fn (int $id) => $this->objects[$id]->name(), $ids)));
     }
 
+    /** Which player the Curse found will be attached to, if it is a player. */
+    private function cursedPlayer(array $effect, EffectContext $fx): ?int
+    {
+        return match (true) {
+            ! ($effect['attached'] ?? false) => null,
+            $effect['wearer'] ?? false => $fx->source->enchantedPlayer,
+            str_starts_with((string) $fx->target, 'p:') => (int) substr((string) $fx->target, 2),
+            default => null,
+        };
+    }
+
+    /** Whether a card can enchant a player. */
+    private function mayCurse(CardDefinition $card, int $player, int $controller): bool
+    {
+        return in_array($enchants = $card->aura['enchant'] ?? null, ['player', 'opponent'], true) && ($enchants === 'player' || $player !== $controller);
+    }
+
     /** What the card found will be attached to. */
     private function foundHost(array $effect, EffectContext $fx): ?GameObject
     {
@@ -283,7 +301,7 @@ trait Searches
 
             return;
         }
-        $host = $this->foundHost($effect, $fx);
+        [$host, $cursed] = [$this->foundHost($effect, $fx), $this->cursedPlayer($effect, $fx)];
         $goes = [];
         foreach ($ids as $i => $id) {
             $card = $this->objects[$id];
@@ -295,7 +313,7 @@ trait Searches
                 default => [$effect['to'], $effect['tapped'] ?? false],
             };
             if ($to === 'battlefield') {
-                $this->putOntoBattlefield($card, $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + $this->arrival(['attached' => false] + $effect, $fx));
+                $this->putOntoBattlefield($card, $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed]) + $this->arrival(['attached' => false] + $effect, $fx));
             } elseif ($to === 'aside') {
                 // `… and reveal them. An opponent chooses two of those cards.`: it stays where it is until then.
                 $this->happens('found', $card->owner, $card);

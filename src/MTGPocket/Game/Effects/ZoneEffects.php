@@ -276,7 +276,7 @@ trait ZoneEffects
     {
         return $this->endStepState($effect, $fx->source, $fx->controller, $fx->sourceIncarnation) + ['counters' => $effect['counters'] ?? [],
             'attacking' => ($effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]
-            + (isset($effect['down']) ? ['down' => $effect['down']] : []) + (($effect['haste'] ?? false) ? ['haste' => true] : []) + (($effect['attached'] ?? false) && $fx->self !== null ? ['attachedTo' => $fx->self->id] : []);
+            + (isset($effect['down']) ? ['down' => $effect['down']] : []) + (($effect['haste'] ?? false) ? ['haste' => true] : []) + (isset($effect['puton']) ? ['puton' => [$effect['puton'], $fx->controller, $fx->source->id]] : []) + (($effect['attached'] ?? false) && $fx->self !== null ? ['attachedTo' => $fx->self->id] : []);
     }
 
     /**

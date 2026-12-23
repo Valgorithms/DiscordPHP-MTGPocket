@@ -5686,6 +5686,7 @@ final class Game
             'storied' => $you->storied,
             // `as long as it hasn't dealt (combat) damage yet`
             'dealt' => $source->dealt !== '' && ($n === 'any' || $source->dealt === $n),
+            'has_ring_bearer' => $you->ringBearer !== null && $this->targetObject($you->ringBearer)?->controller === $controller,
             'ring_bearer' => $you->ringBearer !== null && $this->targetObject($you->ringBearer)?->id === $source->id,
             // `as long as the top card of your library is a creature card`
             'top' => $you->library !== [] && $this->objectFits($this->objects[$you->library[array_key_last($you->library)]], substr($condition, 4), null, $source),
@@ -9110,7 +9111,7 @@ final class Game
             return true;
         }
         foreach ($this->rulers() as $permanent) {
-            if ($this->hasKeyword($permanent, "players can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life"))) {
+            if ($this->hasKeyword($permanent, "players can't gain life") || $permanent->enchantedPlayer === $seat && $this->hasKeyword($permanent, "enchanted player can't gain life") || ($permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't gain life"))) {
                 return true;
             }
         }
@@ -9450,7 +9451,7 @@ final class Game
         $card = $object->printed();
         $faceDown = $faceDown || isset($entryState['down']);
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] || (! $faceDown && ($this->asItEnters($card, $controller, $entryState) !== [] || $card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] || (! $faceDown && ($this->asItEnters($card, $controller, $entryState) !== [] || isset($entryState['puton']) && $card->isEquipment() || $card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -9600,6 +9601,11 @@ final class Game
         }
         if ($entryState['attacking'] ?? false) {
             $this->attackers[$object->id] = true;
+        }
+        // Put there blocking (rule 509.4): no blocker was declared, but what it blocks is blocked from now on.
+        if (isset($entryState['blocking'], $this->attackers[$entryState['blocking']])) {
+            $this->blockers[$object->id] = $entryState['blocking'];
+            $this->blocked[$entryState['blocking']] = true;
         }
         // What else is put on it with them, all at once (rule 614.1c).
         foreach ($object->counters as $kind => $count) {
@@ -9961,7 +9967,7 @@ final class Game
             }
             // An Aura that was not cast: its controller chooses what it enchants, or it stays where it is (rule 303.4f).
             if (! $entry['faceDown'] && ! $entry['transformed'] && self::entersUnattached($object, $card, $entry['entryState'])) {
-                if (($cards = $this->mayEnchant($card, $entry['controller'])) !== []) {
+                if (($cards = $this->mayBePutOn($card, $entry)) !== []) {
                     $this->askForOne($entry['controller'], $object, 'enchant', $cards, false);
 
                     return;
@@ -9970,6 +9976,12 @@ final class Game
                 $this->log("{$object->name()} has nothing to enchant.");
 
                 continue;
+            }
+            // `Return target Equipment card … attached to a creature you control.`: it enters all the same when there is none.
+            if (! $entry['faceDown'] && isset($entry['entryState']['puton']) && ! isset($entry['entryState']['attachedTo']) && $card->isEquipment() && ($cards = $this->mayBePutOn($card, $entry)) !== []) {
+                $this->askForOne($entry['controller'], $object, 'enchant', $cards, false);
+
+                return;
             }
             if (! $entry['faceDown'] && self::asksWord($card, $entry['entryState'])) {
                 $this->askToChoose($entry['controller'], $object, (string) $card->chooses, null);
@@ -11597,23 +11609,25 @@ final class Game
                     $sourceAnthems[$index]['wardObservationOrigin'] = "{$source->id}:{$source->incarnation}:{$index}";
                 }
             }
+            // `As long as it's your turn, creatures your opponents control get -1/-1.`
+            $holds = fn (array $anthem) => ! isset($anthem['if']) || $this->conditionMet($anthem['if'], $source, $source->controller);
             // "Creatures enchanted player controls get -1/-1."
             if ($source->enchantedPlayer === $object->controller) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['enchantedPlayer'] ?? false) && $this->fitsBonus($object, $anthem, $source)));
+                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['enchantedPlayer'] ?? false) && $this->fitsBonus($object, $anthem, $source) && $holds($anthem)));
             }
             // "Creatures your opponents control get -1/-1."
             if ($source->controller !== $object->controller && ! $source->faceDown) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['opponents'] ?? false) && $this->gained($source, $anthem) && $this->fitsBonus($object, $anthem, $source)));
+                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['opponents'] ?? false) && $this->gained($source, $anthem) && $this->fitsBonus($object, $anthem, $source) && $holds($anthem)));
             }
             // The Slivers: `All Sliver creatures get +1/+1.`, whoever controls them.
             if ($source->controller !== $object->controller && ! $source->faceDown) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['everyone'] ?? false) && $this->gained($source, $anthem)
+                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['everyone'] ?? false) && $this->gained($source, $anthem) && $holds($anthem)
                     && (Selector::described($anthem['subtype']) !== null ? $this->isOfType($object, $anthem['subtype'], $source)
                         : in_array($anthem['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true))));
             }
             // `Equipped creature has flying as long as …`: what it is attached to, whoever controls that.
             if ($source->attachedTo === $object->id && ! $source->faceDown) {
-                foreach (array_filter($sourceAnthems, fn (array $anthem) => ($anthem['attached'] ?? false) && (! isset($anthem['if']) || $this->conditionMet($anthem['if'], $source, $source->controller))) as $anthem) {
+                foreach (array_filter($sourceAnthems, fn (array $anthem) => ($anthem['attached'] ?? false) && $holds($anthem)) as $anthem) {
                     if (isset($anthem['each'])) {
                         // Counted for that creature: `… for each other creature you control that shares a creature type with it`, `… for each card in its controller's hand`.
                         $n = $this->quantity($anthem['each'], $object, ($anthem['theirs'] ?? false) ? $object->controller : $source->controller);

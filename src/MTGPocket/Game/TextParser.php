@@ -755,6 +755,7 @@ final class TextParser
                 "Players can't gain life." => "players can't gain life",
                 "Your opponents can't gain life." => "opponents can't gain life",
                 "Each opponent can't gain life." => "opponents can't gain life",
+                "Enchanted player can't gain life." => "enchanted player can't gain life",
                 // Its colors are those the card has everywhere already.
                 'CARDNAME is colorless.' => 'devoid',
                 'CARDNAME is all colors.' => 'is all colors',
@@ -1175,7 +1176,7 @@ final class TextParser
                     if ($effects === null) {
                         $result['unsupported'][] = $sentence.'.';
                     } else {
-                        array_push($result['effects'], ...$effects);
+                        array_push($result['effects'], ...self::sparing($sentence, $before, $effects));
                     }
                 }
                 $pointed = self::pointed(self::notTheSame($sentence, $before, $result['effects']));
@@ -3922,6 +3923,9 @@ final class TextParser
         if (preg_match("/^The creature you control deals damage equal to its power to the creature (?:an opponent controls|you don't control)$/", $sentence)) {
             return [['type' => 'damage', 'amount' => 1, 'with' => 'first', 'sameTarget' => true]];
         }
+        if (preg_match('/^sacrifice the creature you control$/i', $sentence)) {
+            return [['type' => 'sacrifice', 'sameTarget' => true, 'first' => true, 'ifYours' => true]];
+        }
         $found = self::effects('Choose target creature you control. '.ucfirst((string) preg_replace('/\bthe creature you control\b/i', 'that creature', $sentence)).'.');
         if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2 || count(array_column($found, 'target')) > 1) {
             return null;
@@ -3942,10 +3946,10 @@ final class TextParser
     private static function getsToo(string $sentence, array $effects): ?array
     {
         $aimed = array_column($effects, 'target');
-        if (count($aimed) !== 1 || ! in_array(ltrim($aimed[0], '?'), self::CREATURE_KINDS, true) || ! preg_match('/^(?:It|That creature) (gets [+-](?!.*\b(?:it|its|that)\b).+)$/', $sentence, $m)) {
+        if (count($aimed) !== 1 || ! in_array(ltrim($aimed[0], '?'), self::CREATURE_KINDS, true) || ! preg_match('/^(?<until>Until end of turn, )?(?:it|that creature) (?<does>(?:gets [+-]|gains (?!control|life|\w+ life))(?!.*\b(?:it|its|that)\b).+)$/i', $sentence, $m)) {
             return null;
         }
-        $found = self::sentenceEffects("Target creature {$m[1]}");
+        $found = self::sentenceEffects("Target creature {$m['does']}".($m['until'] === '' ? '' : ' until end of turn'));
 
         return $found === null || count($found) !== 1 || $found[0]['type'] !== 'pump' || ($found[0]['target'] ?? null) !== 'creature' ? null : [['sameTarget' => true] + array_diff_key($found[0], ['target' => true])];
     }
@@ -3985,7 +3989,7 @@ final class TextParser
             }
             // In an ability, "it" at the start means the card itself: "When CARDNAME enters, it deals 4 damage …".
             // `CARDNAME deals 2 damage to any target. CARDNAME deals 1 damage to any other target.`: than the first.
-            $reads = array_column($effects, 'target') === [] ? $sentence : (string) preg_replace('/ any other target$/', ' any target', $sentence);
+            $reads = array_column($effects, 'target') === [] ? $sentence : (string) preg_replace(['/ any other target$/', '/ each of up to (\w+) other targets$/'], [' any target', ' each of up to $1 targets'], $sentence);
             $found = self::fights($reads, $effects) ?? self::sentenceEffects(preg_replace('/^it /', 'CARDNAME ', $reads));
             // `You may return target creature card … to the battlefield. It gains haste.`: with more about the target than the choice holds, choosing it is choosing to.
             if (($found === null || $following && self::isFreeChoice($found[0]) && isset($found[0]['target'])) && preg_match('/^you may ((?:return|exile|tap|untap|destroy) (?:up to one )?(?:another )?target .+)$/i', $sentence, $may)) {
@@ -4035,7 +4039,7 @@ final class TextParser
             if (str_starts_with($sentence, 'If you do, ') && isset($effects[array_key_last($effects) ?? -1]['ifCondition'])) {
                 $found = array_map(fn (array $effect) => $effect + ['ifCondition' => $effects[array_key_last($effects)]['ifCondition']], $found);
             }
-            $effects = self::notTheSame($sentence, $effects, [...$effects, ...$found]);
+            $effects = self::notTheSame($sentence, $effects, [...$effects, ...self::sparing($sentence, $effects, $found)]);
         }
 
         foreach ($effects as $index => $effect) {
@@ -4348,6 +4352,9 @@ final class TextParser
         if (preg_match('/^([Aa])irbend (.+)$/', $sentence, $m) && ($found = self::sentenceEffects(($m[1] === 'A' ? 'E' : 'e')."xile {$m[2]}")) !== null
             && count($found) === 1 && $found[0]['type'] === 'exile' && array_keys($found[0]) === ['type', 'target'] && ! preg_match('/card|spell|player|opponent|^\??any$/', $found[0]['target'])) {
             return [['type' => 'airbend'] + $found[0]];
+        }
+        if (preg_match('/^([Aa])irbend all other creatures$/', $sentence)) {
+            return [['type' => 'each_done', 'did' => 'all creature&other', 'effects' => [['type' => 'airbend', 'sameTarget' => true]]]];
         }
         // `It deals 1 damage to each opponent and each creature your opponents control.`: one damage effect for each group.
         if (preg_match('/^(.+ deals? \w+ damage to) (each (?:(?!\band\b).)+) and (each .+)$/', $sentence, $m)

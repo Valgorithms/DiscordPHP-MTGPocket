@@ -346,6 +346,12 @@ trait StackText
         if (preg_match('/^copy CARDNAME( with new targets)?$/i', $sentence, $m)) {
             return ['type' => 'copy_spell', 'own' => true] + (isset($m[1]) ? ['new' => true] : []);
         }
+        // `Counter all spells your opponents control and all abilities your opponents control.`, `Exile all other spells.`
+        if (preg_match('/^(?<does>counter|exile) all (?<what>(?:other )?(?:spells|abilities)(?: [^,.]+?)??)(?: and all (?<more>abilities(?: [^,.]+)?))?$/i', $sentence, $m)) {
+            $kinds = array_map(fn (string $words) => self::onStack((string) preg_replace(['/^other /', '/^spells\b/', '/^abilities\b/'], ['', 'spell', 'ability'], str_replace('your opponents control', 'an opponent controls', $words))), array_filter([$m['what'], $m['more'] ?? '']));
+
+            return in_array(null, $kinds, true) || strtolower($m['does']) === 'exile' && ! str_contains($m['what'], 'spells') ? null : ['type' => 'counter_all', 'of' => array_values($kinds)] + (strtolower($m['does']) === 'exile' ? ['exiled' => true] : []);
+        }
         // `The controller of target instant or sorcery spell copies it.`
         if (preg_match('/^the controller of target ([^,.]+? spell) copies it$/i', $sentence, $m) && ($kind = self::onStack($m[1])) !== null) {
             return ['type' => 'copy_spell', 'target' => $kind, 'by' => 'caster'];

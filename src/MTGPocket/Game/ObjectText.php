@@ -52,7 +52,7 @@ final class ObjectText
     /** Capitalized words that are not subtypes. */
     private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
 
-    private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic|(?:island|swamp|forest|mountain|plains)walk';
+    private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic|decayed|(?:island|swamp|forest|mountain|plains)walk';
 
     /** Keyword abilities that are looked for in the text of a card. */
     private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular|awaken';
@@ -476,6 +476,10 @@ final class ObjectText
         // `Aura attached to a creature you control`, `permanents attached to creatures`
         if (preg_match('/^ attached to (?:a )?(creature|permanent)s?( you control)?(?![\w\'-])/', $text, $m)) {
             return [["stuck:{$m[1]}".(isset($m[2]) ? '+you' : '')], strlen($m[0]), false];
+        }
+        // `Curses attached to you`, `a Curse attached to enchanted player`
+        if (preg_match('/^ attached to (you|enchanted player)(?![\w\'-])/', $text, $m)) {
+            return [['stuck:'.($m[1] === 'you' ? 'you' : 'worn')], strlen($m[0]), false];
         }
         // `creatures with no abilities`, `creatures with abilities`
         if (preg_match('/^ with (no )?abilities(?![\w\'-])/', $text, $m)) {

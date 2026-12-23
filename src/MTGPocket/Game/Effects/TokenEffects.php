@@ -139,6 +139,8 @@ trait TokenEffects
         // How each enters, which a copy of a land that asks for something on entry waits with.
         $attacking = $fx->effect['attacking'] ?? false;
         $entry = (($fx->effect['attach'] ?? false) ? ['attachedTo' => $fx->affected?->id] : [])
+            // `… that's blocking that creature.`: one that attacks its controller, once blockers are declared.
+            + (($fx->effect['blocking'] ?? false) && $fx->affected !== null && isset($this->attackers[$fx->affected->id]) && $fx->affected->controller !== $fx->controller ? ['blocking' => $fx->affected->id] : [])
             + ['haste' => $fx->effect['haste'] ?? false, 'tapped' => $attacking || ($fx->effect['tapped'] ?? false),
                 // `… creature token that's tapped and attacking.`: attacking only once attackers are declared.
                 'attacking' => $attacking && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)]

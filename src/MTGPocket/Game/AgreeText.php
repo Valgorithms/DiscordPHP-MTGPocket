@@ -45,7 +45,7 @@ trait AgreeText
         if (preg_match('/\btarget (?:player|opponent) (?:who|dealt)\b/i', $sentence) === 1) {
             return self::targetPlayerWho($sentence);
         }
-        if (preg_match('/\b(?:mana value|power)\b|\bshares? |\bcontrolled by |\bsame controller\b|\bdifferent names\b/', $sentence) !== 1 || ! str_contains($sentence, 'target ')) {
+        if (preg_match('/\b(?:mana values?|power)\b|\bshares? |\bcontrolled by |\bsame controller\b|\bdifferent names\b/', $sentence) !== 1 || ! str_contains($sentence, 'target ')) {
             return null;
         }
         // `target permanent you control and target permanent an opponent controls that shares a card type with it`

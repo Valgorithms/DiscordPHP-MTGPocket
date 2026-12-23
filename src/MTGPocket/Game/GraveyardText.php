@@ -227,6 +227,9 @@ trait GraveyardText
                 }
             } elseif (preg_match('/^ face down(?: (manifest|cloak)ed)?/', $text, $m)) {
                 $how['down'] = $m[1] ?? 'face down';
+            } elseif (! isset($how['puton']) && preg_match('/^ attached to (an? [^.,]+?)(?= under | with | tapped|$)/', $text, $m) && ($host = self::whichPermanents(substr($m[1], (int) strpos($m[1], ' ') + 1))) !== null) {
+                // `… to the battlefield attached to a creature you control`: its controller chooses which as it enters.
+                $how['puton'] = $host;
             } elseif (preg_match("/^ under (your|its owner's|their owner(?:s'|'s)) control/", $text, $m)) {
                 $how['under'] = $m[1] === 'your' ? 'you' : 'owner';
             } elseif (preg_match('/^ (?:with|and) (\w+) (?:additional )?([+-]\d\/[+-]\d|[a-z]+) counters? on (?:it|her|him|them)/', $text, $m)

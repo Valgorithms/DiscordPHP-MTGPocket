@@ -140,7 +140,8 @@ trait ThoseText
         if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2) {
             return null;
         }
-        $does = array_slice($found, 1);
+        // `Destroy all other creatures and planeswalkers.`: than the one that is chosen.
+        $does = array_map(fn (array $effect) => str_contains((string) ($effect['all'] ?? ''), 'one_is_#stays') ? ['sameTarget' => true] + $effect : $effect, array_slice($found, 1));
 
         return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => $kind.self::whose($m['whose']), 'effects' => $does]];
     }
@@ -196,6 +197,9 @@ trait ThoseText
         }
         if (preg_match('/^(?<does>(?:Put|Remove) .+ counters? (?:on|from)|Tap|Untap|Destroy|Exile|Goad|Suspect|Regenerate) (?:'.self::EACH_OF_THEM.$one.')$/', $sentence, $m)) {
             return "{$m['does']} that creature";
+        }
+        if (preg_match('/^(Unattach all \w+ from) (?:'.self::EACH_OF_THEM.')$/', $sentence, $m)) {
+            return "{$m[1]} that creature";
         }
         if (preg_match('/^(Create an? [^"]+ token attached to) (?:it|that \w+)$/', $sentence, $m)) {
             return "{$m[1]} that creature";

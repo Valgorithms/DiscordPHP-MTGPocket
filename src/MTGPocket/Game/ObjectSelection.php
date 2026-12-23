@@ -78,7 +78,7 @@ trait ObjectSelection
                 'suspected' => $object->suspected,
                 'facedown' => $object->faceDown,
                 'vanilla' => $this->isVanilla($object),
-                'stuck' => $this->isStuckTo($object, $value, $controller),
+                'stuck' => $this->isStuckTo($object, $value, $controller, $source),
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
                 'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
                 'grown' => $this->isCreature($object) && $this->power($object) > $this->basePower($object),
@@ -231,7 +231,7 @@ trait ObjectSelection
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
                 'host' => $object->id === $source?->attachedTo,
                 'kw' => $this->hasKeyword($object, $value),
-                'stuck' => $onField && $this->isStuckTo($object, $value, $controller ?? $object->controller),
+                'stuck' => $onField && $this->isStuckTo($object, $value, $controller ?? $object->controller, $source),
                 'vanilla' => $onField ? $this->isVanilla($object) : Selector::cardTerm($object->printed(), 'vanilla'),
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
@@ -316,8 +316,12 @@ trait ObjectSelection
     }
 
     /** Whether something is attached to a `creature` or a `permanent`, `+you` for one that player controls. */
-    private function isStuckTo(GameObject $object, string $what, int $controller): bool
+    private function isStuckTo(GameObject $object, string $what, int $controller, ?GameObject $source): bool
     {
+        // `Curses attached to you`, `a Curse attached to enchanted player`
+        if ($what === 'you' || $what === 'worn') {
+            return $object->enchantedPlayer !== null && $object->enchantedPlayer === ($what === 'you' ? $controller : $source?->enchantedPlayer);
+        }
         [$kind, $whose] = explode('+', $what) + [1 => ''];
         $host = $object->attachedTo === null ? null : ($this->objects[$object->attachedTo] ?? null);
 

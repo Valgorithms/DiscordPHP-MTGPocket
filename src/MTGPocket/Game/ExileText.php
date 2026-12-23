@@ -110,6 +110,9 @@ trait ExileText
             if (preg_match('/^cards?$/', $what)) {
                 return "exile {$who} {any}";
             }
+            if (preg_match('/^cards? of the chosen (color|type|card type)$/', $what, $is)) {
+                return "exile {$who} {".($is[1] === 'color' ? 'hued' : 'kind').'_is_chosen}';
+            }
             // `a card with flying`: any that has it.
             $read = ObjectText::read((string) preg_replace('/^cards? with (?=[a-z ]+$)/', 'permanent card with ', $what));
             if ($read === null || $read['rest'] !== '' || preg_match(self::MOVING, $read['selector']) || preg_match('/&(?:you|opp)$/', $read['selector']) || $read['noun'] === '' && preg_match(self::LIVE, $read['selector'])) {

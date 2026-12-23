@@ -202,6 +202,21 @@ trait OnStack
         return $object;
     }
 
+    /** `counter_all`: everything of some kinds on the stack but what does it, the last first; or it is exiled, which also takes what can't be countered. */
+    private function effectCounterAll(EffectContext $fx): void
+    {
+        foreach (array_reverse($this->stack) as $item) {
+            if ($item['object'] === $fx->source->id && ! self::isAbility($item) || array_filter($fx->effect['of'], fn (string $kind) => $this->fitsOnStack($item, $kind, $fx->controller, $fx->source)) === []) {
+                continue;
+            }
+            if ($fx->effect['exiled'] ?? false) {
+                $this->fromTheStack("s:{$item['id']}", GameObject::EXILE);
+            } elseif ($this->counterStackItem($item['id'], GameObject::GRAVEYARD, $fx->controller) !== null) {
+                $this->happened[] = ['countered_all', $item['controller'], 1, ''];
+            }
+        }
+    }
+
     /** Another player gains control of a spell: what it does is theirs, and a permanent it becomes too (rule 608.3). */
     private function handSpellTo(int $id, int $seat): void
     {

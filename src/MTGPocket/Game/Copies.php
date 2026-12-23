@@ -161,6 +161,18 @@ trait Copies
         return array_values(array_filter($this->battlefield, fn (int $id) => $this->matchesKind($this->objects[$id], $card->aura['enchant'] ?? 'permanent', $controller)));
     }
 
+    /** Which permanents an Aura or Equipment can be attached to as it enters: only some of them, when what puts it there says so. */
+    private function mayBePutOn(CardDefinition $card, array $entry): array
+    {
+        $hosts = $card->isAura() ? $this->mayEnchant($card, $entry['controller']) : array_values(array_filter($this->battlefield, fn (int $id) => $this->isCreature($this->objects[$id])));
+        if (! isset($entry['entryState']['puton'])) {
+            return $hosts;
+        }
+        [$which, $controller, $source] = $entry['entryState']['puton'];
+
+        return array_values(array_filter($hosts, fn (int $id) => $this->selects($this->objects[$id], Selector::group($which), $controller, $this->objects[$source])));
+    }
+
     /**
      * Has a player choose one of several objects; {@see choosePick()} takes the answer.
      *
