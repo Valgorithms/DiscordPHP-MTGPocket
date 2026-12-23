@@ -5766,6 +5766,14 @@ final class Game
         return count(in_array($what, ['attacked', 'hitter'], true) ? array_unique(array_column($found, 2)) : $found);
     }
 
+    /** What a player is asked about counters, as part of the question: ` The +1/+1 counters of **Bear**.` */
+    public function countersAsked(array $then): string
+    {
+        $ask = $then['asks'][0] ?? null;
+
+        return is_array($ask) ? " The {$ask[1]} counters of **{$this->objects[$ask[0]]->name()}**." : (is_string($ask) ? " It has a {$ask} counter." : '');
+    }
+
     /** How many modes of a triggered ability are chosen, as it triggers: `Choose one. If you have no cards in hand, choose one or more instead.` */
     private function modesNow(array $choose, GameObject $source, int $controller, int $x = 0): array
     {
@@ -5808,7 +5816,7 @@ final class Game
         if ($what === 'hitter' && $whose === 'opp') {
             return array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller && $this->didThisTurn($object, "hitter of {$seat}", $controller)) !== [];
         }
-        $what = strtr($what, ['countered_' => 'countered:']);
+        $what = strtr($what, ['countered_' => 'countered:', 'faced_' => 'faced ']);
         $gone = in_array($what, ['buried', 'binned', 'discarded'], true) ? 'left_graveyard' : 'left';
         // Asked of what it was, once it has left: `If it was dealt damage this turn, …`
         $left = $gone === 'left' && $object->zone !== GameObject::BATTLEFIELD ? 0 : 1;
@@ -8545,6 +8553,13 @@ final class Game
         foreach (array_unique([...array_values($blocks), ...array_merge(...array_values($extra))]) as $id) {
             $this->happens('was_blocked', $this->objects[(int) $id]->controller, $this->objects[(int) $id]);
         }
+        // `that blocked or was blocked by a legendary creature this turn`: what the other one was.
+        foreach ($blocks as $blocker => $attacker) {
+            foreach ([$attacker, ...($extra[$blocker] ?? [])] as $other) {
+                $this->faced($this->objects[(int) $blocker], $this->objects[(int) $other]);
+                $this->faced($this->objects[(int) $other], $this->objects[(int) $blocker]);
+            }
+        }
         // Flanking (rule 702.25): a blocker without flanking gets -1/-1 for each instance.
         foreach ($this->blockers as $blocker => $attacker) {
             if ($this->hasKeyword($this->objects[$attacker], 'flanking') && ! $this->hasKeyword($this->objects[$blocker], 'flanking')) {
@@ -8564,13 +8579,7 @@ final class Game
         }
         // `Whenever this creature becomes blocked`, afflict.
         foreach (array_keys($this->blocked) as $id) {
-            $this->trigger($this->objects[$id], 'blocked', $this->objects[$id]->controller);
-            $this->attachedTrigger($id, 'attached_becomes_blocked');
-            $this->tell('one:stopped', $this->objects[$id]->controller, $this->objects[$id]);
-            // `Whenever a creature you control becomes blocked, …`: "it" is that creature.
-            foreach ($this->watchers($this->objects[$id]->controller) as $permanent) {
-                $this->trigger($permanent, 'creature_becomes_blocked', $permanent->controller, null, $id);
-            }
+            $this->becameBlocked($id);
         }
         $this->tellUnblocked();
         // `Whenever CARDNAME blocks or becomes blocked by a creature, …`: once for each creature, knowing which.
@@ -8797,7 +8806,7 @@ final class Game
             if ($target[0] === 'p') {
                 // Toxic (rule 702.164): poison counters too.
                 if (($toxic = $this->keywordAmount($source, 'toxic')) > 0) {
-                    $this->players[(int) substr($target, 2)]->poison += $this->playerCountersBecome($toxic, 'poison', $source->controller);
+                    $this->players[(int) substr($target, 2)]->poison += $this->playerCountersBecome($toxic, 'poison', $source->controller, (int) substr($target, 2));
                 }
                 $hitPlayer[$source->id] = $source;
                 $this->happens('hit_player', $source->controller, $source);
@@ -8960,7 +8969,7 @@ final class Game
             $this->players[(int) $parts[1]]->damagedOnTurn = $this->turn;
             // Infect (rule 702.90b): poison counters instead of life loss.
             if (in_array('infect', $damageKeywords, true) || $this->isRuled('infected', (int) $parts[1])) {
-                $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller);
+                $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller, (int) $parts[1]);
             } else {
                 $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $this->lifeInstead('lose', (int) $parts[1], $amount));
                 $this->lostLife((int) $parts[1], $lost);
@@ -9395,11 +9404,12 @@ final class Game
                     $this->trigger($permanent, 'opponent_draw', $permanent->controller, null, $seat);
                 }
             }
+            $first = $this->step === Step::Draw && $seat === $this->active && array_filter($this->happened, fn (array $fact) => $fact[0] === 'step_drew' && $fact[1] === $seat) === [];
             if ($this->step === Step::Draw && $seat === $this->active) {
                 // `… except the first one you draw in each of your draw steps`
                 $this->happened[] = ['step_drew', $seat, 1, ''];
             }
-            $this->tell('did:drew', $seat, null, ['nth' => $player->drawn + 1]);
+            $this->tell('did:drew', $seat, null, ['nth' => $player->drawn + 1, 'how' => $first ? [] : ['further']]);
             // Miracle (rule 702.94): revealed as the first card drawn this turn.
             if ($player->drawn === 0 && isset($this->objects[$id]->printed()->altCosts['miracle'])) {
                 $this->objects[$id]->miracle = $this->turn.':'.$this->step->name;

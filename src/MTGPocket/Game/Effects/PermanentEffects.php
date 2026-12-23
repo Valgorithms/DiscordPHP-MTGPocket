@@ -54,6 +54,18 @@ trait PermanentEffects
         }
     }
 
+    /** `stop`: attackers become blocked, though no creature blocks them (rule 509.1h). */
+    private function effectStop(EffectContext $fx): void
+    {
+        foreach (isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : [$fx->affected] as $object) {
+            if ($object !== null && isset($this->attackers[$object->id]) && ! isset($this->blocked[$object->id])) {
+                $this->blocked[$object->id] = true;
+                $this->log("{$object->name()} becomes blocked.");
+                $this->becameBlocked($object->id);
+            }
+        }
+    }
+
     /** `leave_combat`: it stops attacking or blocking (rule 506.4). */
     private function effectLeaveCombat(EffectContext $fx): void
     {

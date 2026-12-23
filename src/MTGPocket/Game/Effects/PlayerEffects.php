@@ -150,7 +150,7 @@ trait PlayerEffects
     private function effectPoison(EffectContext $fx): void
     {
         foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
-            $this->players[$seat]->poison += $got = $this->playerCountersBecome($fx->amount, 'poison', $fx->controller);
+            $this->players[$seat]->poison += $got = $this->playerCountersBecome($fx->amount, 'poison', $fx->controller, $seat);
             $this->log("{$this->players[$seat]->name} gets ".($got === 1 ? 'a poison counter' : "{$got} poison counters").'.');
         }
     }
@@ -276,7 +276,7 @@ trait PlayerEffects
     /** `energy` */
     private function effectEnergy(EffectContext $fx): void
     {
-        $this->players[$fx->controller]->energy += $this->playerCountersBecome($fx->amount, 'energy', $fx->controller);
+        $this->players[$fx->controller]->energy += $this->playerCountersBecome($fx->amount, 'energy', $fx->controller, $fx->controller);
         $this->log("{$this->players[$fx->controller]->name} gets {$fx->amount} energy.");
         if ($fx->amount > 0) {
             $this->announce('you_get_energy', $this->watchers($fx->controller));

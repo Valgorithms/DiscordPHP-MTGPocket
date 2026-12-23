@@ -62,6 +62,10 @@ trait ShuffleText
         if (preg_match('/^(?:(?<who>'.self::SHUFFLERS.') )?shuffles? (?:your|their) library$/i', $sentence, $m)) {
             return [['type' => 'gy_shuffle', 'amount' => null, 'from' => []] + self::whoShuffles($m['who'] ?? '')];
         }
+        // `Target player puts all the cards from their graveyard on the bottom of their library in a random order.`
+        if (preg_match('/^(?:(?<who>'.self::SHUFFLERS.') )?puts? (?:all (?:the )?)?cards from (?:your|their) graveyard on the bottom of (?:your|their) library in a random order$/i', $sentence, $m)) {
+            return [['type' => 'gy_shuffle', 'amount' => null, 'from' => ['graveyard'], 'under' => true] + self::whoShuffles($m['who'] ?? '')];
+        }
         // `When CARDNAME is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.`
         if (preg_match('/^its owner shuffles their graveyard into their library$/i', $sentence)) {
             return [['type' => 'gy_shuffle', 'amount' => null, 'owner' => true]];

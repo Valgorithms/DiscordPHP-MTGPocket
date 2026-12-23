@@ -659,7 +659,7 @@ final class PracticeBot
             'share' => (string) self::share($game, $seat, $choice),
             'pile' => self::pile($game, $seat, $choice['then']),
             // As much as it can.
-            'x' => $choice['options'][count($choice['options']) - 1],
+            'x', 'moved' => $choice['options'][count($choice['options']) - 1],
             default => $choice['options'][0] ?? 'Lightning Bolt',
         };
     }

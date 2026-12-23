@@ -195,27 +195,90 @@ trait CounterEffects
     }
 
     /**
-     * `move_counters`: from the card itself, from a target chosen before, or
-     * those of what died, which are put on another as they were (rule 122.8).
+     * `move_counters`: from the card itself, from a target chosen before, from
+     * its target onto the card (`aimed`), from all of a group, or those of what
+     * died, which are put on another as they were (rule 122.8). How many of
+     * `any` number, or of `some`, its player is asked for each kind on each.
      */
     private function effectMoveCounters(EffectContext $fx): void
     {
+        if (in_array($fx->effect['amount'], ['any', 'some'], true) || str_starts_with((string) $fx->effect['from'], 'all ')) {
+            $this->moveAnyNumber($fx->effect, $fx);
+
+            return;
+        }
+        $onto = $fx->effect['from'] === 'aimed' ? $fx->self : $fx->affected;
         $from = match ($fx->effect['from']) {
+            'aimed' => $fx->affected,
             'self' => $fx->self,
             'chosen' => ($fx->effect['with'] ?? null) === null ? null : $this->targetObject($fx->effect['with']),
             default => $this->objects[(int) $fx->effect['from']] ?? null,
         };
         // Onto itself, or onto nothing: they stay where they are.
-        if ($from === null || $fx->affected === null || $from->id === $fx->affected->id) {
+        if ($from === null || $onto === null || $from->id === $onto->id) {
             return;
         }
         $moved = is_int($fx->effect['from']) && $from->zone !== GameObject::BATTLEFIELD ? $this->countersOf($from)
             : $this->takeCounters($from, $fx->effect['kind'] ?? '+1/+1', $fx->effect['amount'] === 'all' ? null : $fx->amount, $fx->controller);
         foreach ($moved as $kind => $n) {
-            $this->putCounters($fx->affected, (string) $kind, $n, $fx->controller);
+            $this->putCounters($onto, (string) $kind, $n, $fx->controller);
         }
         if ($moved !== []) {
-            $this->log("{$fx->affected->name()} gets ".self::countersListed($moved)." from {$from->name()}.");
+            $this->log("{$onto->name()} gets ".self::countersListed($moved)." from {$from->name()}.");
+        }
+    }
+
+    /** Moves as many counters as their player likes, asked for each kind on each permanent; then all are moved at once. */
+    private function moveAnyNumber(array $effect, EffectContext $fx): void
+    {
+        $from = (string) $effect['from'];
+        $onto = $from === 'aimed' || str_starts_with($from, 'all ') ? $fx->self : $fx->affected;
+        if ($onto === null || $onto->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        if (! isset($effect['asks'])) {
+            $sources = match (true) {
+                str_starts_with($from, 'all ') => $this->selected(Selector::group(substr($from, 4)), $fx->controller, $fx->source),
+                $from === 'aimed' => [$fx->affected],
+                $from === 'self' => [$fx->self],
+                default => [($effect['with'] ?? null) === null ? null : $this->targetObject($effect['with'])],
+            };
+            [$effect['asks'], $effect['moves']] = [[], []];
+            foreach ($sources as $source) {
+                foreach ($source === null || $source->id === $onto->id || $source->zone !== GameObject::BATTLEFIELD ? [] : array_filter($source->counters) as $kind => $n) {
+                    if (in_array($effect['kind'], ['any', (string) $kind], true)) {
+                        $effect['asks'][] = [$source->id, (string) $kind, $n];
+                    }
+                }
+            }
+            if ($effect['amount'] === 'all') {
+                [$effect['moves'], $effect['asks']] = [$effect['asks'], []];
+            }
+        } elseif (isset($effect['said'])) {
+            [$id, $kind] = array_shift($effect['asks']);
+            $effect['moves'][] = [$id, $kind, (int) $effect['said']];
+            unset($effect['said']);
+        }
+        if ($effect['asks'] !== []) {
+            [$id, $kind, $most] = $effect['asks'][0];
+            // `One or more`: the last has to be something, when nothing else was.
+            $least = $effect['amount'] === 'some' && count($effect['asks']) === 1 && array_sum(array_column($effect['moves'], 2)) === 0 ? 1 : 0;
+            $this->askForWord($fx->controller, $fx->source, 'moved', array_map(strval(...), range($least, $most)), $effect);
+            $this->pendingChoice['aim'] = $fx->target;
+
+            return;
+        }
+        $gets = [];
+        foreach ($effect['moves'] as [$id, $kind, $n]) {
+            foreach ($n > 0 && ($source = $this->objects[$id])->zone === GameObject::BATTLEFIELD ? $this->takeCounters($source, $kind, $n, $fx->controller) : [] as $one => $taken) {
+                $gets[$one] = ($gets[$one] ?? 0) + $taken;
+            }
+        }
+        foreach ($gets as $kind => $n) {
+            $this->putCounters($onto, (string) $kind, $n, $fx->controller);
+        }
+        if ($gets !== []) {
+            $this->log("{$onto->name()} gets ".self::countersListed($gets).'.');
         }
     }
 
@@ -300,11 +363,34 @@ trait CounterEffects
             }
         }
         foreach ($opponents as $other) {
-            $this->players[$other]->poison += $this->players[$other]->poison > 0 ? $this->playerCountersBecome(1, 'poison', $seat) : 0;
+            $this->players[$other]->poison += $this->players[$other]->poison > 0 ? $this->playerCountersBecome(1, 'poison', $seat, $other) : 0;
         }
-        $this->players[$seat]->energy += $this->players[$seat]->energy > 0 ? $this->playerCountersBecome(1, 'energy', $seat) : 0;
+        $this->players[$seat]->energy += $this->players[$seat]->energy > 0 ? $this->playerCountersBecome(1, 'energy', $seat, $seat) : 0;
         $this->log("{$this->players[$seat]->name} proliferates.");
         $this->tell('did:proliferated', $seat);
+    }
+
+    /** `tally`: for each kind of counter on something (or for one kind), its player puts another on it or takes one off. */
+    private function effectTally(EffectContext $fx): void
+    {
+        $effect = $fx->effect;
+        if ($fx->affected?->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $effect['asks'] ??= $effect['kind'] === 'any' ? array_map(strval(...), array_keys(array_filter($fx->affected->counters))) : [$effect['kind']];
+        if (isset($effect['said'])) {
+            $kind = array_shift($effect['asks']);
+            if ($effect['said'] === 'more') {
+                $this->putCounters($fx->affected, $kind, 1, $fx->controller);
+            } else {
+                $this->takeCounters($fx->affected, $kind, 1, $fx->controller);
+            }
+            unset($effect['said']);
+        }
+        if ($effect['asks'] !== []) {
+            $this->askForWord($fx->controller, $fx->source, 'tally', ['more', 'less'], $effect);
+            $this->pendingChoice['aim'] = $fx->target;
+        }
     }
 
     /** `more_of_each`: another counter of each kind that a permanent or player has. */
@@ -313,7 +399,7 @@ trait CounterEffects
         if (str_starts_with((string) $fx->target, 'p:')) {
             $player = $this->players[(int) substr((string) $fx->target, 2)];
             foreach (['poison', 'energy'] as $kind) {
-                $player->{$kind} += $player->{$kind} > 0 ? $this->playerCountersBecome(1, $kind, $fx->controller) : 0;
+                $player->{$kind} += $player->{$kind} > 0 ? $this->playerCountersBecome(1, $kind, $fx->controller, $player->seat) : 0;
             }
         } elseif ($fx->affected?->zone === GameObject::BATTLEFIELD) {
             foreach (array_keys(array_filter($fx->affected->counters)) as $kind) {

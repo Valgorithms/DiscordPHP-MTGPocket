@@ -99,6 +99,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
         'share' => ['status' => 'divide what is dealt or put by', 'select' => 'How much…', 'prompt' => 'divide it among its targets.'],
+        'moved' => ['status' => 'choose how many counters to move with', 'select' => 'How many…', 'prompt' => 'choose how many counters to move.'],
+        'tally' => ['status' => 'choose what happens to the counters with', 'select' => 'Put or remove…', 'prompt' => 'choose whether to put another counter of that kind on it or to remove one.'],
         'x' => ['status' => 'choose how much to pay for', 'select' => 'Pay…', 'prompt' => 'choose X, or do not pay.'],
         'dungeon' => ['status' => 'choose a dungeon for', 'select' => 'Venture into…', 'prompt' => 'choose which dungeon to go into.'],
         'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
@@ -1123,6 +1125,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         return match ($decision) {
             'pick' => '**'.$game->choiceAwaiting()['label'].'**: '.self::PICKS[$game->choiceAwaiting()['why']]['prompt'],
             'word' => '**'.$game->choiceAwaiting()['label'].'**: '.self::WORDS[$game->choiceAwaiting()['why']]['prompt']
+                .(in_array($game->choiceAwaiting()['why'], ['moved', 'tally'], true) ? $game->countersAsked($game->choiceAwaiting()['then']) : '')
                 .($game->choiceAwaiting()['why'] === 'share' ? " {$game->choiceAwaiting()['left']} left to divide. How much does **{$game->describeTarget($game->choiceAwaiting()['aim'])}** get? Each target gets at least 1, and the last one gets the rest." : '')
                 .($game->choiceAwaiting()['why'] === 'pile' ? "\n1. {$game->pileSaid($game->choiceAwaiting()['then'], 'one')}\n2. {$game->pileSaid($game->choiceAwaiting()['then'], 'two')}" : '')
                 .($game->choiceAwaiting()['why'] === 'x' ? ' '.str_replace('CARDNAME', $game->choiceAwaiting()['label'], $game->choiceAwaiting()['then']['text'] ?? '').'.' : '')

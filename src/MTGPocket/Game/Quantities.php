@@ -336,6 +336,8 @@ trait Quantities
             'slightest' => min($this->statistics($first, $second, $controller, $source, $which) ?: [0]),
             'total' => array_sum($this->statistics($first, $second, $controller, $source, $which)),
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
+            // How many kinds of counters are on them.
+            'tallies' => count(array_unique(array_merge([], ...array_map(fn (GameObject $o) => array_map(strval(...), array_keys(array_filter($o->counters))), array_values($this->among('board', 'all', $rest, $controller, $source, $which)))))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
                 fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : ($first === 'did' ? $this->done(...explode(' ', $second, 2), controller: $controller) : $this->among('grave', $first, '{any}', $controller, $source, $which)), fn (GameObject $o) => $o->definition()->is($type)) !== []

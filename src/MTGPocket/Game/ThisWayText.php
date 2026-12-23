@@ -330,7 +330,8 @@ trait ThisWayText
      */
     private static function severalOf(string $sentence): ?array
     {
-        if (! preg_match("/^(?:you may )?(?<does>tap|untap|sacrifice|exile|return) (?:any number of|up to (?<most>\\w+)) (?!target|other target)(?<what>[^,.\"]+?)(?<to> to their owners?'s? hands?)?$/i", $sentence, $m)
+        if (! preg_match("/^(?:you may )?(?<does>tap|untap|sacrifice|exile|return) (?:any number of|up to (?<most>\\w+)) (?!target|other target)(?<what>[^,.\"]+?)(?<to> to their owners?'s? hands?)?(?<until> until CARDNAME leaves the battlefield)?$/i", $sentence, $m)
+            || ($m['until'] ?? '') !== '' && strtolower($m['does']) !== 'exile'
             || ((strtolower($m['does']) === 'return') !== (($m['to'] ?? '') !== ''))
             || ($m['most'] ?? '') !== '' && ! is_int($most = self::amount($m['most']))) {
             return null;
@@ -351,7 +352,7 @@ trait ThisWayText
         }
         $type = ['tap' => 'tap', 'untap' => 'untap', 'sacrifice' => 'sacrifice', 'exile' => 'exile', 'return' => 'bounce'][strtolower($m['does'])];
 
-        return [['type' => $type, 'among' => $which.($other ? '&other' : ''), 'several' => $most ?? 'any']];
+        return [['type' => $type, 'among' => $which.($other ? '&other' : ''), 'several' => $most ?? 'any'] + ($type === 'exile' && ($m['until'] ?? '') !== '' ? ['until' => true] : [])];
     }
 
     /**
