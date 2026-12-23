@@ -34,7 +34,8 @@ trait DamageEffects
             $this->log("{$this->players[$fx->controller]->name} pays {$fx->amount} energy.");
         }
         // `Target creature you control deals damage equal to its power to …`: that creature, with `amount` times its power.
-        $dealer = $this->objects[$fx->effect['dealer'] ?? -1] ?? $fx->source;
+        $host = $fx->source->attachedTo === null ? null : $this->objects[$fx->source->attachedTo] ?? null;
+        $dealer = $this->objects[$fx->effect['dealer'] ?? -1] ?? (($fx->effect['dealtBy'] ?? null) === 'worn' && $host !== null ? $host : $fx->source);
         if (is_array($fx->effect['with'] ?? null)) {
             // `They each deal damage equal to their power to target creature.`: all at once.
             $dealers = array_filter(array_map($this->targetObject(...), $fx->effect['with']), fn (?GameObject $one) => $one?->zone === GameObject::BATTLEFIELD && $this->isCreature($one));
@@ -53,6 +54,9 @@ trait DamageEffects
         $hits = isset($fx->effect['all']) ? array_map(fn (GameObject $o) => "o:{$o->id}", $this->selected(Selector::group($fx->effect['all']), $fx->controller, $dealer)) : match ($each) {
             'opponent' => array_map(fn (int $seat) => "p:{$seat}", $fx->opponents),
             'player' => array_map(fn (int $seat) => "p:{$seat}", $this->turnOrderSeats()),
+            // `… deals 2 damage to enchanted artifact's controller.`, `enchanted creature deals 1 damage to its owner`
+            'wearer' => $host === null ? [] : ["p:{$host->controller}"],
+            'wearer_owner' => $host === null ? [] : ["p:{$host->owner}"],
             'creature', 'creature_other', 'creature_without_flying', 'creature_with_flying', 'creature_opponents' => array_map(
                 fn (GameObject $o) => "o:{$o->id}",
                 $this->selected($each === 'creature_other' ? ['and', ['creature', 'other']] : Selector::kind($each), $fx->controller, $dealer),

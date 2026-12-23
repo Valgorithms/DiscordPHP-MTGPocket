@@ -192,9 +192,19 @@ trait ZoneEffects
     private function effectTopSelf(EffectContext $fx): void
     {
         if ($fx->affected !== null) {
+            // `… on your choice of the top or bottom of its owner's library`
+            if (($fx->effect['either'] ?? false) && ! isset($fx->effect['said'])) {
+                $this->askForWord($fx->controller, $fx->source, 'end', ['top', 'bottom'], $fx->effect);
+                $this->pendingChoice['aim'] = $fx->target;
+
+                return;
+            }
             $under = (int) ($fx->effect['under'] ?? 0);
-            $this->log("{$fx->affected->name()} is put ".($under > 0 ? 'into' : 'on top of')." {$this->players[$fx->affected->owner]->name}'s library".($under > 0 ? ", under the top {$under} cards." : '.'));
+            $this->log("{$fx->affected->name()} is put ".($under > 0 ? 'into' : (($fx->effect['said'] ?? null) === 'bottom' ? 'on the bottom of' : 'on top of'))." {$this->players[$fx->affected->owner]->name}'s library".($under > 0 ? ", under the top {$under} cards." : '.'));
             $this->moveTo($fx->affected, GameObject::LIBRARY);
+            if (($fx->effect['said'] ?? null) === 'bottom') {
+                $this->toTheBottom($fx->affected->id);
+            }
             // `third from the top`: under as many of its cards, or at the bottom.
             $library = &$this->players[$fx->affected->owner]->library;
             if ($under > 0 && $fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {

@@ -4276,7 +4276,7 @@ final class TextParser
             return $pile;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|from among|milled this way) |\bexile (?!target|all ).+ from a graveyard$|\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from a graveyard$|\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
@@ -5523,6 +5523,9 @@ final class TextParser
         if (($returned = self::returned($s) ?? self::chooses($s)) !== null) {
             return $returned;
         }
+        if (preg_match("/^put CARDNAME on your choice of the top or bottom of its owner's library$/i", $s)) {
+            return ['type' => 'top_self', 'self' => true, 'either' => true];
+        }
         if (preg_match("/^put CARDNAME on (the bottom|top) of its owner's library$/i", $s, $m)) {
             return ['type' => strtolower($m[1]) === 'top' ? 'top_self' : 'bottom_self', 'self' => true];
         }
@@ -5613,6 +5616,9 @@ final class TextParser
         // Populate (rule 701.32): which token is its controller's choice.
         if (preg_match('/^populate$/i', $s)) {
             return ['type' => 'populate'];
+        }
+        if (($worn = self::dealtToTheWearer($s)) !== null) {
+            return $worn;
         }
         // Justice Strike: `Target creature deals damage to itself equal to its power.`
         if (preg_match("/^({$targets}) deals damage to itself equal to its power$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? '', self::CREATURE_KINDS, true)) {

@@ -201,7 +201,7 @@ trait ThisWayText
         }
         // `If that spell is countered this way, put it into its owner's hand instead of into that player's graveyard.`
         if ($effects[$last]['type'] === 'counter' && ! isset($effects[$last]['counteredTo'])
-            && preg_match("/^If (?:that spell|(?<what>an? .*?spell)) is countered this way, (?:exile it(?: with (?<time>\w+) suspending time counters)?|put it (?:into (?<hand>its owner's hand)|on top of (?<top>its owner's library))) instead of (?:putting it )?into (?:its owner's|that player's) graveyard$/", $sentence, $m)) {
+            && preg_match("/^If (?:that spell|(?<what>an? .*?spell)) is countered this way, (?:exile it(?: with (?<time>\w+) suspending time counters)?|put it (?:into (?<hand>its owner's hand)|on (?:top of|(?<either>your choice of the top or bottom of)) (?<top>its owner's library))) instead of (?:putting it )?into (?:its owner's|that player's) graveyard$/", $sentence, $m)) {
             $what = ($m['what'] ?? '') === '' ? null : self::whatFits((string) preg_replace('/^an? |\s*spell$/', '', $m['what']), false);
             if (($m['what'] ?? '') !== '' && $what === null) {
                 return false;
@@ -211,6 +211,9 @@ trait ThisWayText
                 ($m['top'] ?? '') !== '' => GameObject::LIBRARY,
                 default => GameObject::EXILE,
             };
+            if (($m['either'] ?? '') !== '') {
+                $effects[$last]['either'] = true;
+            }
             if ($what !== null) {
                 $effects[$last]['counteredKind'] = "{{$what}}";
             }

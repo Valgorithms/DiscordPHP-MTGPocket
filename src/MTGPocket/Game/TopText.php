@@ -55,7 +55,7 @@ trait TopText
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|other cards in your graveyard|the milled cards)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))"
+    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|other cards in your graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))"
         .'|'.self::HAND_STARTS.')';
 
     /**
@@ -105,7 +105,7 @@ trait TopText
     private static function graveyardWords(string $sentence, string $before = ''): string
     {
         $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of|all) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
-        $where = '(?:from (?<whose>your|a) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way))';
+        $where = '(?:from (?<whose>your|a) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way)|(?<done>put into (?:a|your) graveyard|discarded) this way)';
         // `exile a card from a graveyard`
         if (preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?exile {$what} from a graveyard\$/is", $sentence, $m) && stripos($m['what'], 'all ') !== 0) {
             return ($m['start'] === 'Then ' ? '' : $m['start']).'look at a graveyard. '.($m['may'] === '' ? 'Exile' : 'You may exile')." {$m['what']} from among them";
@@ -113,7 +113,8 @@ trait TopText
         if (! preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?(?:you )?(?:return|put) {$what} {$where} (?:to|onto|into|on) (?<to>.+)$/is", $sentence, $m)) {
             return $sentence;
         }
-        if (($m['milled'] ?? '') === '' && stripos($m['what'], 'all ') === 0) {
+        $kept = ($m['milled'] ?? '').($m['done'] ?? '');
+        if ($kept === '' && stripos($m['what'], 'all ') === 0) {
             // Read as one effect on all of them; see GraveyardText.
             return $sentence;
         }
@@ -126,7 +127,7 @@ trait TopText
         }
         $to = preg_match('/^(?:your hand|the battlefield)\b/', $m['to'], $goes) ? ($goes[0] === 'your hand' ? 'into ' : 'onto ').$m['to'] : (str_starts_with($m['to'], 'top') || str_starts_with($m['to'], 'the') ? "on {$m['to']}" : null);
 
-        return $to === null ? $sentence : ($m['start'] === 'Then ' ? '' : $m['start']).'look at '.(($m['milled'] ?? '') === '' ? (stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '')."{$m['whose']} graveyard" : 'the milled cards').'. '.($m['may'] === '' ? 'Put' : 'You may put')." ".preg_replace('/^another /', 'a ', $m['what'])." from among them {$to}";
+        return $to === null ? $sentence : ($m['start'] === 'Then ' ? '' : $m['start']).'look at '.($kept === '' ? (stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '')."{$m['whose']} graveyard" : (($m['milled'] ?? '') === '' ? ['put into your graveyard' => 'own cards buried', 'discarded' => 'what was discarded'][strtolower($m['done'])] ?? 'what was buried' : 'the milled cards')).'. '.($m['may'] === '' ? 'Put' : 'You may put')." ".preg_replace('/^another /', 'a ', $m['what'])." from among them {$to}";
     }
 
     /**
@@ -208,10 +209,10 @@ trait TopText
                 return null;
             }
             $top = ['type' => 'top', 'how' => strtolower($m['how']), 'until' => $kind + ['count' => $count]];
-        } elseif (preg_match('/^look at (your graveyard|a graveyard|other cards in your graveyard|the milled cards)(\..+)$/i', $text, $m)) {
+        } elseif (preg_match('/^look at (your graveyard|a graveyard|other cards in your graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)(\..+)$/i', $text, $m)) {
             // See graveyardWords().
-            $m = ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $m[2], 'grave' => explode(' ', strtolower($m[1]))[0]];
-            $top = ['type' => 'top', 'how' => 'grave', 'count' => 0] + ['your' => [], 'a' => ['any' => true], 'the' => ['milled' => true], 'other' => ['other' => true]][$m['grave']];
+            $m = ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $m[2], 'grave' => explode(' ', strtolower($m[1]))[0], 'of' => $m[1]];
+            $top = ['type' => 'top', 'how' => 'grave', 'count' => 0] + ['your' => [], 'a' => ['any' => true], 'the' => ['milled' => true], 'what' => ['done' => str_ends_with(strtolower($m['of'] ?? ''), 'discarded') ? 'discarded' : 'buried', 'any' => true], 'own' => ['done' => 'buried'], 'other' => ['other' => true]][$m['grave']];
         } elseif (($hand = self::handSeen($text)) !== null) {
             [$top, $m] = $hand;
         } elseif (($piles = self::separated($text)) !== null) {

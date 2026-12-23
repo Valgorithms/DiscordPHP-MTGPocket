@@ -126,7 +126,7 @@ trait Searches
     private function searchable(int $seat, int $owner, ?int $causes = null): array
     {
         $library = $this->players[$owner]->library;
-        foreach ($this->permanents() as $permanent) {
+        foreach ($this->rulers() as $permanent) {
             if ($this->hasKeyword($permanent, "players can't search libraries")
                 || ($causes ?? $seat) === $seat && $permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't make themselves search")) {
                 $this->log("{$this->players[$seat]->name} can't search libraries because of {$permanent->name()}.");

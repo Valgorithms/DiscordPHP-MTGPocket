@@ -194,4 +194,24 @@ trait FightText
 
         return array_map(fn (array $one) => array_diff_key($one, ['type' => true, 'amount' => true]), $found);
     }
+
+    /**
+     * `CARDNAME deals 2 damage to enchanted artifact's controller`,
+     * `enchanted creature deals 1 damage to its owner`: one player, whoever
+     * that is once it happens, and who deals it.
+     *
+     * @param string $sentence
+     *
+     * @return array|null
+     */
+    private static function dealtToTheWearer(string $sentence): ?array
+    {
+        $worn = '(?:enchanted|equipped) (?:creature|permanent|artifact|land|enchantment|planeswalker)';
+        if (! preg_match("/^(?:CARDNAME deals (?<own>\\w+) damage to (?:{$worn}'s controller|the controller of {$worn})|{$worn} deals (?<its>\\w+) damage to its (?<who>controller|owner))$/i", $sentence, $m)
+            || ($n = self::amount(($m['its'] ?? '') === '' ? $m['own'] : $m['its'])) === null) {
+            return null;
+        }
+
+        return ['type' => 'damage', 'amount' => $n, 'each' => ($m['who'] ?? '') === 'owner' ? 'wearer_owner' : 'wearer'] + (($m['its'] ?? '') === '' ? [] : ['dealtBy' => 'worn']);
+    }
 }

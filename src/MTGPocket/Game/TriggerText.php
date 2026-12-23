@@ -387,6 +387,52 @@ trait TriggerText
     ];
 
     /**
+     * `Whenever a creature you control attacks, it deals 1 damage to target
+     * player.`: the same trigger with damage of CARDNAME, dealt by the one the
+     * event is about; see `dealer` in Game::trigger().
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function dealtByAnother(string $line, array &$result): bool
+    {
+        if (! preg_match('/^(When(?:ever)? (?:an?|another|equipped|enchanted) (?:(?!CARDNAME)[^.,"])+, (?:you may have )?)(?:it|that [a-z]+|that [A-Z]\w+) (deals? [^"]+)$/', $line, $m)) {
+            return false;
+        }
+        [$found, $before, $hit] = [$result, count($result['triggered'] ?? []), 0];
+        if (! self::triggered($m[1].'CARDNAME '.preg_replace("/\bits (power|controller)\b/", "that creature's $1", $m[2]), $found)) {
+            return false;
+        }
+        $mark = function (array $effects) use (&$mark, &$hit): array {
+            foreach ($effects as $i => $effect) {
+                foreach (array_intersect_key($effect, ['then' => true, 'else' => true, 'does' => true]) as $key => $more) {
+                    $effect[$key] = is_array($more) ? $mark($more) : $more;
+                }
+                if (($effect['type'] ?? null) === 'damage' && ! isset($effect['with'])) {
+                    $hit++;
+                    $effect['dealtBy'] = 'event';
+                } elseif (($effect['type'] ?? null) === 'optional_cost') {
+                    $effect['text'] = str_replace('You may have CARDNAME deal ', 'You may have it deal ', $effect['text']);
+                }
+                $effects[$i] = $effect;
+            }
+
+            return $effects;
+        };
+        for ($i = $before; $i < count($found['triggered']); $i++) {
+            $found['triggered'][$i] = ['text' => $line, 'effects' => $mark($found['triggered'][$i]['effects'])] + $found['triggered'][$i];
+        }
+        if ($hit !== count($found['triggered']) - $before) {
+            return false;
+        }
+        $result = $found;
+
+        return true;
+    }
+
+    /**
      * A triggered ability this engine knows the event of.
      *
      * @param string $line
@@ -411,6 +457,9 @@ trait TriggerText
             $found['triggered'][$last] = ['text' => $line, 'if' => $m[2] === 'your' ? 'your_turn' : 'opponent_turn'] + $found['triggered'][$last];
             $result = $found;
 
+            return true;
+        }
+        if (self::dealtByAnother($line, $result)) {
             return true;
         }
         // `… deals 1 damage to the player or planeswalker it's attacking.`: whichever of them that is; see Battles::attackedInAll().

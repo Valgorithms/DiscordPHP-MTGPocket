@@ -30,7 +30,7 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|permanents can\'t phase in|opponents can\'t gain life)$'
+    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|players can\'t gain life|players can\'t search libraries|permanents can\'t phase in|opponents can\'t gain life)$'
         .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|'.self::STANDS.'|counters \{|tokens times |entering \{|tapping )/';
 
     /**
