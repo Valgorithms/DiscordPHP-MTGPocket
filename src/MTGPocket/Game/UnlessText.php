@@ -95,7 +95,7 @@ trait UnlessText
             if ($else === null || count($else) !== 1 || ! isset($else[0]['target']) || isset($else[0]['distinctTargets']) || self::isAboutPlayer($else[0]['target'])) {
                 return null;
             }
-            // Mana for a counterspell is paid by whoever can, unasked; see SpellEffects::effectCounter().
+            // Mana for a counterspell is asked for as it would counter; see SpellEffects::effectCounter().
             if (! $asked && $else[0]['type'] === 'counter' && count($ways) === 1 && $ways[0]['mana'] !== '' && $ways[0]['items'] === []) {
                 return [$else[0] + ['unless' => $ways[0]['mana']]];
             }

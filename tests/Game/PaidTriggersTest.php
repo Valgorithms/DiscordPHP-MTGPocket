@@ -160,6 +160,74 @@ final class PaidTriggersTest extends CopyTestCase
         $this->assertSame([GameObject::GRAVEYARD, 24], [$this->zone($elf), $this->life(0)]);
     }
 
+    /** Echo, cumulative upkeep and `sacrifice it unless you pay {1}`: saying no is allowed, with the mana at hand. */
+    public function testWhatIsKeptOnlyIfItIsPaidFor(): void
+    {
+        foreach (['Echo {1}', 'Cumulative upkeep {1}', 'At the beginning of your upkeep, sacrifice CARDNAME unless you pay {1}.'] as $at => $text) {
+            $this->setUp();
+            $this->lands(0, 'Forest', 2);
+            [$kept, $gone] = [$this->bear(0, 'Kept', $text), $this->bear(0, 'Gone', $text)];
+            $this->passUntil(Step::Upkeep, 3);
+            for ($i = 0; $i < 6 && $this->game->step === Step::Upkeep; $i++) {
+                $this->settle();
+                if (! $this->isAsked()) {
+                    break;
+                }
+                $this->says($this->game->choiceAwaiting()['object'] === $kept ? 'accept' : 'decline');
+            }
+            $this->assertSame([GameObject::BATTLEFIELD, GameObject::GRAVEYARD], [$this->zone($kept), $this->zone($gone)], $text);
+            $this->assertCount(1, array_filter($this->game->permanents(0), fn (GameObject $o) => $o->definition()->isLand() && $o->tapped), $text);
+        }
+    }
+
+    public function testExtortIsPaidForOrNot(): void
+    {
+        $this->bear(0, 'Priest', 'Extort');
+        $this->lands(0, 'Swamp', 1);
+        foreach (['decline' => [20, 20], 'accept' => [21, 19], 'too poor' => [21, 19]] as $says => $life) {
+            $this->game->cast(0, $this->made(0, 'Artifact', '', [], GameObject::HAND));
+            $this->settle();
+            $this->assertSame($says !== 'too poor', $this->isAsked());
+            if ($this->isAsked()) {
+                $this->says($says);
+            }
+            $this->assertSame($life, [$this->life(0), $this->life(1)], $says);
+        }
+    }
+
+    /** `At the beginning of your first main phase, you may pay {R}. If you do, transform it.` */
+    public function testItsPlayerDecidesWhetherItTransforms(): void
+    {
+        $wolf = $this->bear(0, 'Front', 'At the beginning of your first main phase, you may pay {R}. If you do, transform CARDNAME.', [
+            'layout' => 'transform', 'back' => ['name' => 'Back', 'type' => 'Creature — Wolf', 'text' => '', 'power' => '4', 'toughness' => '4'],
+        ]);
+        $this->lands(0, 'Mountain', 1);
+        foreach ([3 => 'decline', 5 => 'accept'] as $turn => $says) {
+            $this->passUntil(Step::PrecombatMain, $turn);
+            $this->settle();
+            $this->says($says);
+            $this->assertSame($says === 'accept', $this->game->objects[$wolf]->transformed);
+        }
+    }
+
+    /** `Counter target spell unless its controller pays {X}.`, `… {3}. If they don't …`: who is asked is not who counters. */
+    public function testACounterspellAsksForItsOwnX(): void
+    {
+        $this->lands(1, 'Island', 3);
+        $spell = $this->made(1, 'Instant', 'You gain 3 life.', [], GameObject::HAND);
+        $leak = $this->made(0, 'Instant', 'Counter target spell unless its controller pays {X}.', ['manaCost' => '{X}'], GameObject::HAND);
+        $this->lands(0, 'Island', 2);
+        $this->game->pass(0);
+        $this->game->cast(1, $spell);
+        $this->game->pass(1);
+        $this->game->cast(0, $leak, 2, ["s:{$this->game->stack[0]['id']}"]);
+        $this->settle();
+        $this->assertSame([1, '{2}'], [$this->game->choiceAwaiting()['seat'], $this->game->choiceAwaiting()['mana']]);
+        $this->game->chooseOptional(1, 'optional_cost', $this->game->choiceAwaiting()['id'], 'decline');
+        $this->settle();
+        $this->assertSame([20, GameObject::GRAVEYARD], [$this->life(1), $this->zone($spell)]);
+    }
+
     /** The practice bot gives up a token or a small creature, but nothing dear. */
     public function testWhatThePracticeBotSacrifices(): void
     {

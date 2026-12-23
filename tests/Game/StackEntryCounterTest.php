@@ -214,29 +214,36 @@ final class StackEntryCounterTest extends GameTestCase
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($id));
     }
 
-    /** @dataProvider exileOptions */
-    public function testExistingUnlessPaymentPolicyIsUnchanged(bool $canPay): void
+    /** @dataProvider answers */
+    public function testUnlessItsControllerPays(?string $says): void
     {
         $this->newGame();
         $this->lands(0, 'Mountain', 1);
         $id = $this->hand(0, 'Shock');
         $this->game->cast(0, $id, 0, ['p:1']);
-        $extra = $canPay ? $this->lands(0, 'Forest', 1)[0] : null;
-        $source = $this->game->objects[$this->battlefield(1, 'Grizzly Bears')];
-        (new \ReflectionMethod(Game::class, 'applyEffect'))->invoke(
-            $this->game,
-            ['type' => 'counter', 'unless' => '{1}'],
-            $source,
-            null,
-            1,
-            0,
-            's:'.$this->game->stack[0]['id']
-        );
-        $this->assertSame($canPay ? GameObject::STACK : GameObject::GRAVEYARD, $this->zone($id));
-        $this->assertCount($canPay ? 1 : 0, $this->game->stack);
-        if ($canPay) {
-            $this->assertTrue($this->game->objects[$extra]->tapped);
+        $extra = $says === null ? null : $this->lands(0, 'Forest', 1)[0];
+        $this->made(1, 'Artifact', '{0}: Counter target spell unless its controller pays {1}.');
+        $source = array_key_last($this->game->objects);
+        $this->game->pass(0);
+        $this->game->activate(1, $source, 0, ['s:'.$this->game->stack[0]['id']]);
+        $this->resolveOne();
+        $this->restore();
+        $choice = $this->game->choiceAwaiting();
+        if ($says === null) {
+            $this->assertNull($choice, 'What cannot be paid is not asked for.');
+        } else {
+            $this->assertSame(['optional_cost', 0, 'Shock is countered unless you pay {1}'], [$choice['type'], $choice['seat'], $choice['text']]);
+            $this->game->chooseOptional(0, 'optional_cost', $choice['id'], $says);
+            $this->assertSame($says === 'accept', $this->game->objects[$extra]->tapped);
         }
+        $this->assertSame($says === 'accept' ? GameObject::STACK : GameObject::GRAVEYARD, $this->zone($id));
+        $this->assertCount($says === 'accept' ? 1 : 0, $this->game->stack);
+    }
+
+    /** @return array<string, array{0: string|null}> Null when there is nothing to pay with. */
+    public static function answers(): array
+    {
+        return ['pays' => ['accept'], 'does not' => ['decline'], 'cannot' => [null]];
     }
 
     public function testCounteredFlashbackStillUsesTheExistingExileRoute(): void

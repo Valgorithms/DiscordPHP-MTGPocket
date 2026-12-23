@@ -169,11 +169,18 @@ Equip {1}", 'colors' => []],
      *
      * @return void
      */
-    protected function passUntil(Step $step, ?int $turn = null): void
+    protected function passUntil(Step $step, ?int $turn = null, ?string $pays = null): void
     {
         for ($i = 0; $i < 100; $i++) {
             if ($this->game->step === $step && ($turn === null || $this->game->turn === $turn)) {
                 return;
+            }
+            $choice = $this->game->choiceAwaiting();
+            // Whether what is asked for on the way is paid.
+            if ($pays !== null && ($choice['type'] ?? null) === 'optional_cost') {
+                $this->game->chooseOptional($choice['seat'], 'optional_cost', $choice['id'], $pays);
+
+                continue;
             }
             $priority = $this->game->priority;
             // Nobody attacks or blocks on the way.

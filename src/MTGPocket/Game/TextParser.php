@@ -1975,8 +1975,7 @@ final class TextParser
                 // Living weapon (rule 702.92): a 0/0 Germ token to carry it.
                 $found['triggered'][] = ['text' => 'Living weapon', 'event' => 'enters', 'effects' => [['type' => 'living_weapon', 'self' => true]]];
             } elseif ($word === 'extort' && ! $spell) {
-                // Extort (rule 702.101): paid whenever its controller can.
-                $found['triggered'][] = ['text' => 'Extort', 'event' => 'cast_spell', 'effects' => [['type' => 'extort']]];
+                $found['triggered'][] = ['text' => 'Extort', 'event' => 'cast_spell', 'effects' => [self::EXTORT]];
             } elseif (preg_match('/^overload '.self::COST.'$/i', $part, $m) && $spell) {
                 // Overload (rule 702.96): see Game::castOptions().
                 $found['altCosts']['overload'] = $m[1];
@@ -5971,7 +5970,7 @@ final class TextParser
         }
         // Drifter il-Dal: `At the beginning of your upkeep, sacrifice CARDNAME unless you pay {U}.`
         if (preg_match('/^sacrifice (?:CARDNAME|it) unless you pay ((?:\{[0-9WUBRGC]\})+)$/i', $s, $m)) {
-            return ['type' => 'sac_unless', 'cost' => $m[1], 'self' => true];
+            return ['type' => 'optional_cost', 'text' => ucfirst((string) preg_replace('/^(sacrifice) it/i', '$1 CARDNAME', $s)), 'mana' => $m[1], 'items' => [], 'then' => [], 'else' => [['type' => 'sacrifice', 'self' => true]]];
         }
         // `When CARDNAME enters, it endures 2.`
         if (preg_match('/^(?:CARDNAME|it) endures (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {

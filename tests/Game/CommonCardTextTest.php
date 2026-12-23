@@ -97,7 +97,8 @@ final class CommonCardTextTest extends GameTestCase
         $game->pass(0);
         $game->cast(1, $leak, 0, ['s:'.$game->stack[0]['id']]);
         $this->resolve();
-        $this->assertStringContainsString('Alice pays {3}, so Lightning Bolt is not countered.', implode("\n", $game->log));
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
+        $this->assertStringContainsString('Alice pays {3} for Mana Leak.', implode("\n", $game->log));
         $this->resolve();
         $this->assertSame(17, $this->life(1));
 

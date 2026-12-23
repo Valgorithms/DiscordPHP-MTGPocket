@@ -58,6 +58,7 @@ final class AutoPlayer
             'block' => self::block($game, $seat),
             'discard' => self::discard($game, $seat),
             'priority' => self::priority($game, $seat),
+            'optional_cost' => PracticeBot::act($game, $seat),
             default => false,
         };
     }

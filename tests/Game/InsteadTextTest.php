@@ -185,6 +185,10 @@ final class InsteadTextTest extends GameTestCase
             $this->game->priority = 0;
             $this->game->cast(0, $counter, 0, ["s:{$this->game->stack[0]['id']}"]);
             $this->settle();
+            if (! $ferocious) {
+                $this->game->chooseOptional(1, 'optional_cost', $this->game->choiceAwaiting()['id'], 'accept');
+                $this->settle();
+            }
             $this->assertSame(23, $this->life(1), $ferocious ? 'countered' : 'paid for');
         }
     }

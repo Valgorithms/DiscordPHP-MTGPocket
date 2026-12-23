@@ -1575,7 +1575,7 @@ final class ModernCardTextTest extends GameTestCase
         $echo = $this->put(0, 'Echo Lite', GameObject::BATTLEFIELD);
         $doomed = $this->put(0, 'Echo Lite', GameObject::BATTLEFIELD);
         $this->lands(0, 'Forest', 2);
-        $this->passUntil(Step::PrecombatMain, 3);
+        $this->passUntil(Step::PrecombatMain, 3, 'accept');
         $kept = array_values(array_filter([$echo, $doomed], fn (int $id) => $this->zone($id) === GameObject::BATTLEFIELD));
         $this->assertCount(1, $kept, 'Mana for only one echo: the other is sacrificed.');
         $echo = $kept[0];
@@ -1693,7 +1693,7 @@ final class ModernCardTextTest extends GameTestCase
         $elemental = $this->put(0, 'Cumulative Lite', GameObject::BATTLEFIELD);
         $thallid = $this->put(0, 'Thallid', GameObject::BATTLEFIELD);
         $this->lands(0, 'Forest', 1);
-        $this->passUntil(Step::PrecombatMain, 3);
+        $this->passUntil(Step::PrecombatMain, 3, 'accept');
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($elemental), 'Paid {1} for one age counter.');
         $this->passUntil(Step::PrecombatMain, 5);
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($elemental), 'Two age counters: {2} it cannot pay.');
@@ -2128,7 +2128,7 @@ final class ModernCardTextTest extends GameTestCase
         $wolf = $this->put(0, 'Pay Flip Lite // Paid Lite', GameObject::BATTLEFIELD);
         $this->passUntil(Step::Upkeep, 3);
         $this->lands(0, 'Forest', 1);
-        $this->passUntil(Step::BeginCombat, 3);
+        $this->passUntil(Step::BeginCombat, 3, 'accept');
         $this->assertSame([4, 'Paid Lite'], [$game->power($game->objects[$wolf]), $game->objects[$wolf]->name()]);
     }
 
@@ -2957,7 +2957,7 @@ final class ModernCardTextTest extends GameTestCase
         }
         $this->lands(0, 'Plains', 2);
         $game->cast(0, $this->put(0, 'Akrasan Squire', GameObject::HAND), 0, []);
-        $this->resolve(); // Extort, paid with the other Plains.
+        $this->resolveAndPay(); // Extort, paid with the other Plains.
         $this->assertSame(19, $this->life(1));
         $this->assertSame(21, $this->life(0));
         $this->resolve(); // The Squire.
@@ -2999,7 +2999,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->put(0, 'Syndic of Tithes', GameObject::BATTLEFIELD);
         $this->lands(0, 'Plains', 2);
         $game->cast(0, $this->put(0, 'Akrasan Squire', GameObject::HAND), 0, []);
-        $this->resolve(); // Extort.
+        $this->resolveAndPay(); // Extort.
         $this->resolve(); // Pridemate.
         $this->assertSame(1, $game->objects[$pridemate]->counter('+1/+1'));
         $this->resolve(); // The Squire.
@@ -3601,7 +3601,7 @@ final class ModernCardTextTest extends GameTestCase
         $this->assertSame(["o:{$bears}"], $game->targetOptions(0, 'creature_mv_le_3'));
         $this->assertNotContains("o:{$giant}", $game->targetOptions(0, 'creature_mv_le_3'));
 
-        // {X} with X = 2: the controller pays {2} when it can.
+        // {X} with X = 2: the controller is asked for {2}.
         $this->lands(0, 'Mountain', 3);
         $this->lands(1, 'Island', 3);
         $bolt = $this->hand(0, 'Lightning Bolt');
@@ -3609,8 +3609,9 @@ final class ModernCardTextTest extends GameTestCase
         $game->cast(0, $bolt, 0, ['p:1']);
         $game->pass(0);
         $game->cast(1, $leak, 2, ['s:'.$game->stack[0]['id']]);
-        $this->resolve();
-        $this->assertStringContainsString('pays {2}, so Lightning Bolt is not countered.', implode("\n", $game->log));
+        $this->resolveAndPay();
+        $this->assertStringContainsString('Alice pays {2} for X Leak Lite.', implode("\n", $game->log));
+        $this->assertCount(1, $game->stack, 'Lightning Bolt is not countered.');
         $this->resolve();
 
         $this->passUntil(Step::PrecombatMain, 3);
