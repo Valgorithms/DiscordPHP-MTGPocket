@@ -33,6 +33,7 @@ trait DifferenceText
         '(?:an opponent|that player) has more cards in hand than you' => "the number of cards in your opponents' hands minus the number of cards in your hand",
         'they control fewer (\w+) than you' => 'the number of $1 you control minus the number of $1 your opponents control',
         'fewer than (\w+) cards were discarded this way' => '$1 minus the number of cards discarded this way',
+        'you put fewer than (\w+) (lands|creatures) onto the battlefield this way' => '$1 minus the number of $2 put onto the battlefield this way',
         "it had power greater than CARDNAME's power" => self::ASKED."that creature's power minus CARDNAME's power",
     ];
 
@@ -62,7 +63,10 @@ trait DifferenceText
                     return substr($line, 0, -strlen('the difference.')).substr($by, 1).'.';
                 }
 
-                return "{$m['before']}{$m['if']} there is a difference of {$by}{$m['does']}equal to {$by}.";
+                // `proliferate a number of times equal to the difference`
+                $does = (string) preg_replace('/ a number of times $/', ' X times, where X is ', $m['does'], 1, $times);
+
+                return "{$m['before']}{$m['if']} there is a difference of {$by}{$does}".($times > 0 ? '' : 'equal to ')."{$by}.";
             }
         }
 

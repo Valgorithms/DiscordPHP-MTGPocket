@@ -143,6 +143,8 @@ trait XText
             }
             $sentence = $m[1];
         }
+        // `up to twice X target cards from graveyards`
+        $sentence = (string) preg_replace('/\btwice (?=X (?:other )?targets?\b)/', '', $sentence, 1, $twice);
         $two = (string) preg_replace('/\b(up to )?X ((?:other )?targets?\b)/', '$1two $2', $sentence, 1);
         $two = ucfirst($two);
         // What else is X in it was paid too.
@@ -165,7 +167,7 @@ trait XText
                 return null;
             }
             $more = array_slice($effects, $at + 1, $length - 1);
-            array_splice($effects, $at, 2 * $length, [['distinctTargets' => 'X'] + ($more === [] ? [] : ['more' => $more]) + ($count === null ? [] : ['targets' => $count]) + $one]);
+            array_splice($effects, $at, 2 * $length, [['distinctTargets' => 'X'] + ($twice > 0 ? ['twice' => true] : []) + ($more === [] ? [] : ['more' => $more]) + ($count === null ? [] : ['targets' => $count]) + $one]);
 
             return $effects;
         }

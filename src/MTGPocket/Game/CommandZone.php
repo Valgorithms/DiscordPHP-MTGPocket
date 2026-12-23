@@ -116,7 +116,10 @@ trait CommandZone
     {
         $from = $fx->source->definition();
         if (isset($fx->effect['lasts'])) {
-            $this->putInCommand($fx->controller, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn]);
+            // `That player can't gain life this turn.`: whoever that is.
+            foreach (isset($fx->effect['you']) ? [$fx->controller] : $this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+                $this->putInCommand($seat, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn]);
+            }
 
             return;
         }

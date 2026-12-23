@@ -38,7 +38,9 @@ trait TopActsText
 
         return (string) preg_replace([
             // `Search your library for up to four cards with different names and reveal them. Target opponent chooses two of those cards.`
-            '/\b(Search your library(?: and graveyard)? for [^.]+?) and reveal them\. (?=(?:An|Target) opponent chooses )/',
+            '/\b(Search your library(?: and graveyard)? for [^.]+?) and reveal them\. (?=(?:An|Target) opponent chooses |Put one into your hand and the other )/',
+            // `Search your library for two cards. Put one into your hand and the other into your graveyard. Then shuffle.`
+            '/\b(Search your library for \w+ cards)\. (?=Put one into your hand and the other )/',
             '/\b(Search your library for [^.]+?) and exile them\. (?=An opponent chooses )/',
             '/\bShuffle the chosen cards? into your library and /',
             '/\bShuffle that card into your library\. /',
@@ -61,6 +63,7 @@ trait TopActsText
             '/(?<=back on top of your library\. )Exile the rest\./',
         ], [
             '$1, reveal them, set them aside, then shuffle. Take the found cards. ',
+            '$1, set them aside, then shuffle. Take the found cards. ',
             '$1, exile them, then shuffle. Take the exiled cards. ',
             'Shuffle the chosen cards into your library, then ',
             'Shuffle that card into your library. ',

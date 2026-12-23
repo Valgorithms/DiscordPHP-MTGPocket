@@ -126,11 +126,19 @@ trait DamageEffects
         // `it fights target creature`: the source itself.
         $fighter = ($fx->effect['selfFight'] ?? false) ? $fx->source : ($fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']));
         if ($fighter !== null && $fx->affected !== null && $fighter->zone === GameObject::BATTLEFIELD && $fx->affected->zone === GameObject::BATTLEFIELD && $this->isCreature($fighter)) {
-            $damage = [[$fighter, "o:{$fx->affected->id}", $this->power($fighter), false]];
+            // `Each of those creatures deals damage equal to its toughness to the other.`: that is no fight.
+            $stat = $fx->effect['stat'] ?? null;
+            $much = fn (GameObject $one): int => max(0, $stat === 'toughness' ? $this->toughness($one) : $this->power($one));
+            $damage = [[$fighter, "o:{$fx->affected->id}", $much($fighter), false]];
             if ($fx->effect['mutual'] && $this->isCreature($fx->affected)) {
-                $damage[] = [$fx->affected, "o:{$fighter->id}", $this->power($fx->affected), false];
+                $damage[] = [$fx->affected, "o:{$fighter->id}", $much($fx->affected), false];
             }
             $this->startDamageBatch($damage);
+            if ($stat !== null) {
+                $this->log("{$fighter->name()} and {$fx->affected->name()} deal damage equal to their {$stat} to each other.");
+
+                return;
+            }
             $this->log("{$fighter->name()} ".($fx->effect['mutual'] ? 'fights' : 'deals damage equal to its power to')." {$fx->affected->name()}.");
             foreach ($fx->effect['mutual'] && $this->isCreature($fx->affected) ? [$fighter, $fx->affected] : [] as $one) {
                 $this->tell('one:fought', $one->controller, $one);

@@ -247,6 +247,64 @@ trait WordingText
         // Crown of Convergence: the card is revealed all the time.
         '/(?<=^As long as the top card of your library is a creature card, creatures you control that share a color with )that card\b/m' => 'the top card of your library',
         '/(?<=: )Put the top card of your library on the bottom of your library\.(?<=^\{G\}\{W\}: Put the top card of your library on the bottom of your library\.)/m' => 'Reveal the top card of your library. Put that card on the bottom of your library.',
+        // Dawn's Truce.
+        '/(?<=If the gift was promised, permanents you control )also (?=gain )/' => '',
+        // Duel for Dominance.
+        '/(put a \+1\/\+1 counter on the )chosen (creature you control\. Then )the chosen creatures(?= fight each other)/' => '$1$2those creatures',
+        // Embermouth Sentinel.
+        '/(you may search your library for a basic land card, reveal it, then shuffle and put that card on top\. If you control a Dragon, )put that card onto the battlefield tapped instead\./' => '$1instead you may search your library for a basic land card, put it onto the battlefield tapped, then shuffle.',
+        // Epic Experiment.
+        '/\bThen put all cards exiled this way that weren\'t cast into your graveyard\.$/m' => 'Put the rest into your graveyard.',
+        // Erratic Mutation.
+        '/^Choose target creature\. (Reveal cards from the top of your library until you reveal a nonland card\. )That (?=creature gets \+X\/-X )/m' => '$1Target ',
+        // Dakra Mystic.
+        '/(?<=^\{U\}, \{T\}: Each player reveals the top card of their library\. )You may put the revealed cards into their owners\' graveyards\./m' => 'Then you may have each player mill a card.',
+        // Edward Kenway.
+        '/\bfor each tapped ([A-Z]\w+), ([A-Z]\w+), and\/or ([A-Z]\w+) you control\b/' => 'for each tapped permanent you control that\'s an $1, $2, or $3',
+        // Essence Burn.
+        '/\btarget (white|blue|black|red|green) or (white|blue|black|red|green) creature or planeswalker\b/' => 'target creature or planeswalker that\'s $1 or $2',
+        // Dathon, His Heart Open.
+        '/(?<=^Whenever you cast an enchantment spell, draw a card\. If it\'s a Saga) spell(?=,)/m' => '',
+        // Elven Passage: the land that is found is the only one it can be about.
+        '/(?<=: )(Search your library for a basic land card, put it onto the battlefield) tapped(, then shuffle\.) You may behold an Elf\. If you do, untap that land\./' => 'You may behold an Elf. If you do, $1$2 If you don\'t, $1 tapped$2',
+        // Rev, Tithe Extractor.
+        '/(?<=look at the top card of that player\'s library) and (?=exile it face down\.)/' => ', then ',
+        // Dathon, Animation Module, Ichormoon Gauntlet: one kind of counter that it has.
+        '/\bChoose a counter on (target (?:[^.,]+?))\. (?:Put an(?:other| additional) counter of that kind on (?:it|that permanent)|Give that permanent or player another counter of that kind)\./' => 'Put another counter of one kind already on $1 on it.',
+        '/\bchoose a counter on (target (?:[^.,]+?))\. (?:Put an(?:other| additional) counter of that kind on (?:it|that permanent)|Give that permanent or player another counter of that kind)\./' => 'put another counter of one kind already on $1 on it.',
+        // Aven Courier.
+        '/\bchoose a counter on a permanent you control\. Put a counter of that kind on target permanent you control if it doesn\'t have a counter of that kind on it\./' => 'put a counter of a kind among permanents you control that it doesn\'t have on target permanent you control.',
+        // Sulfuric Vortex, Flames of the Blood Hand.
+        '/^If a player would gain life, that player gains no life instead\.$/m' => 'Players can\'t gain life.',
+        '/\bIf that player(?: or that planeswalker\'s controller)? would gain life this turn, that player gains no life instead\./' => 'That player can\'t gain life this turn.',
+        // Explosive Revelation.
+        '/^Choose any target\. (Reveal cards from the top of your library until you reveal a nonland card\. CARDNAME deals damage equal to that card\'s mana value to )that permanent or player\. Put the nonland card /m' => '$1any target. Put that card ',
+        // Fable of the Mirror-Breaker.
+        '/\bYou may discard up to (\w+) cards\. If you do, draw that many cards\./' => 'Discard up to $1 cards, then draw that many cards.',
+        // Garnet, Princess of Alexandria.
+        '/\byou may remove a (\w+) counter from each of any number of (\w+) you control\. /' => 'remove up to one $1 counter from each $2 you control. ',
+        // Evershrike.
+        '/(?<=Return CARDNAME from your graveyard to the battlefield\. You may put an Aura card with mana value X or less from your hand onto the battlefield attached to )it\b/' => 'CARDNAME',
+        // Gaea's Liege.
+        '/(?<=: Target land becomes a Forest )until CARDNAME leaves the battlefield\./' => 'for as long as CARDNAME remains on the battlefield.',
+        // Dawn Evangel.
+        '/\bif an Aura you controlled was attached to it(?=, )/' => 'if it was enchanted by an Aura you control',
+        // Dancing Sword.
+        '/\b(you may have CARDNAME become an? [^.]*?\bartifact creature)( with [^.]+)?\. If you do, it isn\'t an Equipment\./' => "$1 that's no longer an Equipment$2.",
+        // Keranos, God of Storms.
+        '/(?<=\.)(?<! as you draw it\.) (?=Whenever you reveal an? (?:[\w ]+ )?card this way, )/' => "\n",
+        // Judge Unworthy.
+        '/^Choose (target attacking or blocking creature)\. (Scry \d+, then reveal the top card of your library\. CARDNAME deals damage equal to that card\'s mana value to )that creature\.$/m' => '$2$1.',
+        // Kraul Harpooner.
+        '/\bchoose (up to one target creature you don\'t control with flying)\. (CARDNAME gets [^.]+ until end of turn, where X is [^.,]+), then you may have CARDNAME fight that creature\./' => '$2. You may have CARDNAME fight $1.',
+        // Kusari-Gama.
+        '/(?<=deals that much damage to )each other creature defending player controls(?=\.)/' => 'each creature an opponent controls other than that creature',
+        // Invert Polarity.
+        '/^Choose target spell, then flip a coin\. (If you win the flip, gain control of )that spell( and you may choose new targets for it\.)/m' => 'Flip a coin. $1target spell$2',
+        // From Father to Son.
+        '/^Search your library for an? ([\w ]+ card), reveal it, and put it into your hand\. If CARDNAME was cast from a graveyard, put that card onto the battlefield instead\. Then shuffle\.$/m' => 'If CARDNAME was cast from a graveyard, search your library for a $1, put it onto the battlefield, then shuffle. Otherwise, search your library for a $1, reveal it, put it into your hand, then shuffle.',
+        // Flame-Kin War Scout.
+        '/(?<=, sacrifice CARDNAME\. )If a permanent was sacrificed this way, /' => 'If you do, ',
         // Eventide's Shadow.
         '/\bYou draw cards and lose life equal to ([^,.\n]+)\.$/m' => 'You draw cards equal to $1 and you lose life equal to $1.',
         // Surge of Salvation.

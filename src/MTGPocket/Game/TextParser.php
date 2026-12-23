@@ -3991,8 +3991,8 @@ final class TextParser
         $aims = array_column($effects, 'target');
         // `Then those creatures fight each other.`, `Each of those creatures deals damage equal to its power to the other.`
         if (count($aims) === 2 && array_diff($aims, self::CREATURE_KINDS) === [] && array_column($effects, 'type')[0] === 'chosen'
-            && preg_match('/^(?:Then )?(?:(?:those creatures|they) fight each other|each of those creatures deals damage equal to its power to the other)$/i', $sentence)) {
-            return [['type' => 'fight', 'with' => 'first', 'mutual' => true, 'sameTarget' => true]];
+            && preg_match('/^(?:Then )?(?:(?:those creatures|they) fight each other|each of those creatures deals damage equal to its (?<stat>power|toughness) to the other)$/i', $sentence, $m)) {
+            return [['type' => 'fight', 'with' => 'first', 'mutual' => true, 'sameTarget' => true] + (isset($m['stat']) ? ['stat' => $m['stat']] : [])];
         }
         if (count($aims) !== 2 || $aims[0] !== 'creature_you_control' || $aims[1] === $aims[0] || ! preg_match('/\bthe creature you control\b/i', $sentence)) {
             return null;

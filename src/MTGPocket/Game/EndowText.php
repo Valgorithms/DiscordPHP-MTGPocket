@@ -88,7 +88,7 @@ trait EndowText
     private static function sayingItsCost(string $text): string
     {
         return ! str_contains($text, ' cost is equal to ') ? $text : (string) preg_replace(
-            "/ (gains?|has|have) (\\w+)( until end of turn|)\\. (?:The|Its) \\2 cost is equal to (?:its|their|that card's|the card's|that spell's) mana cost( plus exile \\w+ other cards from your graveyard)?\\./",
+            "/ (gains?|has|have) (\\w+)( until end of turn|)\\. (?:The|Its) \\2 cost is equal to (?:its|their|that card's|the card's|that spell's) mana cost( plus exile \\w+ other cards from your graveyard| reduced by \\{\\d\\})?\\./",
             ' $1 $2 equal to its mana cost$4$3.',
             $text
         );
@@ -99,7 +99,7 @@ trait EndowText
      *
      * @param string $said Without its period.
      *
-     * @return array{what: string, lines: string[], in?: string[], first?: bool, next?: bool}|null
+     * @return array{what: string, lines: string[], in?: string[], first?: bool, next?: bool, lacks?: string}|null
      */
     private static function endows(string $said): ?array
     {
@@ -115,8 +115,8 @@ trait EndowText
             }
             $what = self::endowedKinds($m['what'], fn (string $words) => self::spellsNamed($words, $m['limit']));
             $rule += $m['from'] === '' ? [] : ['in' => [['your hand' => 'hand', 'exile' => 'exile', 'your graveyard' => 'graveyard'][strtolower($m['from'])]]];
-        } elseif (preg_match('/^(?:Each )?(?<what>.+?) cards? (?:in your (?<in>hand|graveyard)|you own (?:that isn\'t|that aren\'t) on the battlefield)(?<limit> that(?:\'s| is| are) .+?)? (?<gets>(?:has|have) .+)$/i', $said, $m)) {
-            $rule = ['in' => $m['in'] === '' ? ['hand', 'graveyard', 'exile', 'library', 'command'] : [$m['in']]];
+        } elseif (preg_match('/^(?:Each )?(?<what>.+?) cards? (?:in your (?<in>hand|graveyard)|you own (?:that isn\'t|that aren\'t) on the battlefield)(?<limit> that(?:\'s| is| are) .+?)?(?: without (?<lacks>\w+))? (?<gets>(?:has|have) .+)$/i', $said, $m)) {
+            $rule = ($m['lacks'] === '' ? [] : ['lacks' => $m['lacks']]) + ['in' => $m['in'] === '' ? ['hand', 'graveyard', 'exile', 'library', 'command'] : [$m['in']]];
             // `Artifact cards and red creature cards in your hand`
             $what = self::endowedKinds(preg_replace('/ cards?(?= and )/', '', $m['what']), fn (string $words) => self::whatFits($words, false));
         } else {
@@ -180,6 +180,8 @@ trait EndowText
                 // Read on its own already; see QuotedText.
                 (bool) preg_match('/^'.self::QUOTED.'$/', $one) => "={$one}",
                 (bool) preg_match('/^(\w+) equal to its mana cost(?: plus (exile \w+ other cards from your graveyard))?$/', $one, $m) => ucfirst($m[1]).(isset($m[2]) ? '—#COST, '.ucfirst($m[2]).'.' : ' #COST'),
+                // `foretell equal to its mana cost reduced by {2}`
+                (bool) preg_match('/^(\w+) equal to its mana cost reduced by \{(\d)\}$/', $one, $m) => ucfirst($m[1])." #COST-{$m[2]}",
                 default => ucfirst($one),
             };
             if ($line[0] !== '=' && ! self::couldSay($line)) {
@@ -195,7 +197,7 @@ trait EndowText
     private static function couldSay(string $line): bool
     {
         foreach (['sorcery', 'creature', 'land'] as $type) {
-            if (self::isRead(str_replace('#COST', '{2}', $line), $type)) {
+            if (self::isRead((string) preg_replace('/#COST(?:-\d)?/', '{2}', $line), $type)) {
                 return true;
             }
         }

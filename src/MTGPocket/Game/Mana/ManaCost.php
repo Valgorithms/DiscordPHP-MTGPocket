@@ -246,6 +246,29 @@ final class ManaCost implements \Stringable
     }
 
     /**
+     * The cost with less generic mana, as printed: `{3}{G}` reduced by 2 is `{1}{G}`.
+     *
+     * @param int $by
+     *
+     * @return string
+     */
+    public function reduced(int $by): string
+    {
+        $left = [];
+        foreach ($this->symbols as $symbol) {
+            if (ctype_digit($symbol)) {
+                $less = min($by, (int) $symbol);
+                [$by, $symbol] = [$by - $less, (string) ((int) $symbol - $less)];
+            }
+            if ($symbol !== '0') {
+                $left[] = '{'.$symbol.'}';
+            }
+        }
+
+        return $left === [] ? '{0}' : implode('', $left);
+    }
+
+    /**
      * The cost as printed.
      *
      * @return string

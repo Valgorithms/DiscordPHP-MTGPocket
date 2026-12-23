@@ -70,14 +70,19 @@ trait PaidActionContinuation
                 $this->moveTo($object, GameObject::EXILE);
                 $this->log("{$this->players[$seat]->name} plots {$object->name()}.", $seat, "plot {$object->name()}");
                 $this->plotted($object);
+                $this->tell('did:put_by', $seat, null, ['how' => ['plot']]);
                 $this->settle();
 
                 return;
             case 'foretell':
+                // It keeps a foretell that something gave it, whatever becomes of that.
+                $given = $object->endowed();
                 $this->moveTo($object, GameObject::EXILE);
+                $object->endow($given);
                 $object->exiledBy = 'foretell';
                 $object->exiledOn = $this->turn;
                 $this->log("{$this->players[$seat]->name} foretells a card.", $seat, 'foretell');
+                $this->tell('did:put_by', $seat, null, ['how' => ['foretell']]);
                 $this->settle();
 
                 return;

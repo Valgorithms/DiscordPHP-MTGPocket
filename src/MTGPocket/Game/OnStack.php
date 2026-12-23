@@ -166,6 +166,7 @@ trait OnStack
                 $name === 'aims' => array_filter($this->targetsOf($item), fn (string $target) => $this->isAim($target, $value, $controller, $source)) !== [],
                 $name === 'only' => count($all = array_unique($this->targetsOf($item))) === 1 && $this->isAim(reset($all), $value, $controller, $source),
                 $ability => false,
+                $name === 'within' => $card->cost->manaValue((int) ($item['x'] ?? 0)) <= count($this->players[$item['controller']]->graveyard),
                 (Selector::number($term)[0] ?? null) === 'mv' => Selector::compare($term, $card->cost->manaValue((int) ($item['x'] ?? 0))),
                 default => Selector::cardTerm($card, $term),
             };

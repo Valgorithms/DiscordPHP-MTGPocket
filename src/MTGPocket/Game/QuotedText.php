@@ -118,6 +118,10 @@ trait QuotedText
             };
             // `Return a card named Deathpact Angel from your graveyard to the battlefield.`: any card of that name, whoever says so.
             $quote = str_replace("named {$names[0]}", "named \0", $quote);
+            // `put a loyalty counter on each Garruk you control`: a type here, not the card with that name.
+            foreach ($names as $at => $name) {
+                $quote = str_replace("each {$name} you control", "each \1{$at} you control", $quote);
+            }
             foreach ($emblem ? [] : $names as $name) {
                 if (str_contains($quote, $name)) {
                     // Its own name in an ability it gives itself is itself; in one it gives another, it is still the giver.
@@ -130,6 +134,9 @@ trait QuotedText
                 }
             }
             $quote = str_replace("named \0", "named {$names[0]}", $quote);
+            foreach ($names as $at => $name) {
+                $quote = str_replace("each \1{$at} you control", "each {$name} you control", $quote);
+            }
             $standIn = 'zq'.strtr(substr(md5(($emblem ? 'emblem ' : '').$quote), 0, 12), '0123456789abcdef', 'abcdefghijklmnop');
             self::$quotes[$standIn] ??= ($emblem ? self::isEmblem($quote) : self::isRead($quote, $type)) ? $quote : false;
             if (self::$quotes[$standIn] === false) {

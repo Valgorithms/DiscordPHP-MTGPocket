@@ -99,7 +99,6 @@ final class ThisWayTextTest extends GameTestCase
         return [
             'nothing was dealt damage' => ['Sorcery', "Draw a card. Creatures dealt damage this way can't be regenerated this turn."],
             'not countered' => ['Sorcery', "Draw a card. If that spell is countered this way, exile it instead of putting it into its owner's graveyard."],
-            'the card, not the creature' => ['Instant', "Choose target attacking or blocking creature. Scry 3, then reveal the top card of your library. This spell deals damage equal to that card's mana value to that creature."],
             'whom it is about' => ['Creature', 'At the beginning of your upkeep, this creature deals 1 damage to it.'],
             'what is destroyed' => ['Creature', 'At the beginning of your upkeep, destroy that creature.'],
         ];

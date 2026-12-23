@@ -262,6 +262,10 @@ trait ManaText
 
             return ($kind = $kinds($m['what'])) === null ? null : ['tapping '.($m['you'] === '' ? 'each ' : '')."{$kind} makes {$made}".(($m['amount'] ?? '') === '' ? '' : ' one')];
         }
+        // `If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.`
+        if (preg_match("/^If an? (?<what>.+?) is tapped for two or more mana, it produces \\{(?<made>[WUBRGC])\\} instead of any other type and amount\\.$/", $line, $m)) {
+            return ($kind = $kinds($m['what'])) === null ? null : ["tapping each {$kind} makes {$m['made']} one many"];
+        }
         // `If tapped for mana, Plains produce {R}, Islands produce {G}, … and Forests produce {B} instead of any other type.`
         if (preg_match("/^If tapped for mana, (?<list>(?:(?:, |, and )?\\w+ produce \\{[WUBRG]\\})+) {$instead}\.$/", $line, $m)) {
             preg_match_all('/(\w+?)s? produce \{(\w)\}/', $m['list'], $each, PREG_SET_ORDER);
