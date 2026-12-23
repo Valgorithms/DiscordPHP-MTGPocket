@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\brecruits?\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\brecruits?\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -52,6 +52,7 @@ trait OutcomeText
         94014 => ['repeat this process X times in all', ['type' => 'repeat', 'inAll' => 'X']],
         94015 => ['repeat this process', ['type' => 'repeat']],
         94016 => ['begin this process anew', ['type' => 'round']],
+        94017 => ['get that many poison counters', ['type' => 'poison', 'amount' => '#X', 'xIs' => 'that_many']],
         94020 => ['recruit', ['type' => 'done_by', 'says' => 'Draw a card, then discard a card. If you discarded a nonland card this way, create a 1/1 white Human Soldier creature token.']],
     ];
 

@@ -164,6 +164,6 @@ trait OwnShareText
     /** An amount in which `they` and `that player` are the one it is about: as a count of that player's own. */
     private static function ownQuantity(string $text): ?string
     {
-        return self::quantity((string) preg_replace(['/\b(?:they|that player) controls?\b/', '/\b(?:they|that player) (?:have|has)\b/', '/\b(?:their|that player\'s)\b/'], ['you control', 'you have', 'your'], $text));
+        return self::quantity((string) preg_replace(['/\b(?:they\'ve|that player has) (?=cast|drawn|discarded|sacrificed)/', '/\b(?:they|that player) controls?\b/', '/\b(?:they|that player) (?:have|has)\b/', '/\b(?:their|that player\'s)\b/'], ['you\'ve ', 'you control', 'you have', 'your'], $text));
     }
 }

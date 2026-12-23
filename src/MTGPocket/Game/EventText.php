@@ -34,8 +34,8 @@ trait EventText
         "during each opponent's turn" => 'not_your_turn',
     ];
 
-    /** Events that every ability can wait for, to see whether what it does is read; "it" and "that player" are someone in each. */
-    private const array PLAIN_EVENTS = ['Whenever CARDNAME attacks', 'Whenever another creature you control enters', 'Whenever an opponent draws a card', 'Whenever you cast a spell', 'Whenever CARDNAME crews a Vehicle', 'Whenever enchanted creature attacks'];
+    /** Events that every ability can wait for, to see whether what it does is read; "it", "that card" and "that player" are someone in one of them. */
+    private const array PLAIN_EVENTS = ['Whenever CARDNAME attacks', 'Whenever another creature you control enters', 'Whenever an opponent draws a card', 'Whenever you cast a spell', 'Whenever CARDNAME crews a Vehicle', 'Whenever enchanted creature attacks', 'Whenever a creature you control dies'];
 
     /**
      * A name for an ability that means nothing: `Vivid — When CARDNAME enters, …`.

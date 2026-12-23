@@ -68,6 +68,7 @@ trait ObjectSelection
                 'tapped' => $object->tapped,
                 'attacking' => isset($this->attackers[$object->id]),
                 'attacks' => isset($this->attackers[$object->id]) && ($object->controller !== $controller) === ($value === 'you') && $this->attackedBy($object->id) === null,
+                'lone' => count($this->attackers) === 1,
                 'blocking' => isset($this->blockers[$object->id]),
                 // Once blockers are declared (rule 509.1h).
                 'unblocked' => isset($this->attackers[$object->id]) && ! isset($this->blocked[$object->id]) && in_array($this->step, [Step::DeclareBlockers, Step::FirstStrikeDamage, Step::CombatDamage], true),
@@ -93,6 +94,8 @@ trait ObjectSelection
                 'now' => $this->wasNow($object, $value),
                 'did' => $this->didThisTurn($object, $value, $controller),
                 'victim' => $source !== null && $this->isVictim($object->damagedBy, $value, $source),
+                'struck' => $source !== null && $this->wasStruck($object->controller, $value, $source),
+                'yields' => $object->definition()->isLand() && in_array($value, $this->typesFrom($object), true),
                 // `creature that crewed it this turn`
                 'crewer' => $source !== null && $this->didThisTurn($object, "crew of {$source->id}/{$source->incarnation}", $controller),
                 // `a Vehicle crewed by CARDNAME this turn`
@@ -273,8 +276,20 @@ trait ObjectSelection
         return match ($of) {
             'self' => in_array($source->id, $by, true),
             'host' => $source->attachedTo !== null && in_array($source->attachedTo, $by, true),
-            default => array_filter($by, fn (int $id) => ($this->objects[$id] ?? null)?->controller === $source->controller) !== [],
+            // `you`, or `you+Spider` for one of a kind.
+            default => array_filter($by, fn (int $id) => ($this->objects[$id] ?? null)?->controller === $source->controller
+                && ($of === 'you' || $this->isOfType($this->objects[$id], substr($of, 4), $source))) !== [],
         };
+    }
+
+    /** Whether a player was dealt combat damage this turn by an object (`self`), or by as many of a kind as `3+Pirate` says. */
+    private function wasStruck(int $seat, string $by, GameObject $source): bool
+    {
+        $by === 'self' || [$least, $type] = explode('+', $by);
+        $hitters = array_filter($this->happened, fn (array $fact) => $fact[0] === "hitter of {$seat}" && str_contains((string) $fact[3], 'c')
+            && ($by === 'self' ? $fact[2] === $source->id : $this->isOfType($this->objects[$fact[2]], $type, $source)));
+
+        return count(array_unique(array_column($hitters, 2))) >= (int) ($least ?? 1);
     }
 
     /**

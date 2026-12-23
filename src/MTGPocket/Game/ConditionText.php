@@ -397,7 +397,7 @@ trait ConditionText
             (bool) preg_match('/^CARDNAME has exactly (\w+) ([+-]\d\/[+-]\d|[a-z]+) counters? on it$/', $text, $m) && is_int($n = self::amount($m[1])) => "NOT counts 1 counters self {$m[2]} versus {$n}",
             // `if a Pirate and a Vehicle attacked this combat`: each of them did.
             (bool) preg_match('/^an? ([^,.]+?) and an? ([^,.]+?) attacked this combat$/', $text, $m) && ($one = self::describedKind($m[1])) !== null && ($two = self::describedKind($m[2])) !== null
-                => 'counts 1 board any '.substr($one, 0, -1).'&did:attacked:combat} AND counts 1 board any '.substr($two, 0, -1).'&did:attacked:combat}',
+                => 'counts 1 board all '.substr($one, 0, -1).'&did:attacked:combat} AND counts 1 board all '.substr($two, 0, -1).'&did:attacked:combat}',
             (bool) preg_match('/^(you|an opponent) lost (\w+) or more life this turn$/', $text, $m) => $with($m[1] === 'you' ? 'lost_life you' : 'lost_life opp', $m[2]),
             (bool) preg_match('/^a player lost (\w+) or more life this turn$/', $text, $m) && is_int($n = self::amount($m[1])) => "lost_life you {$n} OR lost_life opp {$n}",
             // Two players: one of them did.
@@ -409,6 +409,12 @@ trait ConditionText
             (bool) preg_match("/^(you|an opponent)(?: was| were| has been| have been|'ve been) dealt noncombat damage (this|last) turn$/", $text, $m) => ($m[2] === 'last' ? 'before ' : '').'fact '.($m[1] === 'you' ? 'you' : 'opp').' burned',
             (bool) preg_match("/^you(?:'ve)? (scried|surveilled)( or surveilled)? this turn$/", $text, $m) => "fact you {$m[1]}".(isset($m[2]) ? ' OR fact you surveilled' : ''),
             $text === 'CARDNAME is attached to a creature' => 'worn {creature}',
+            $text === "you've activated a loyalty ability this turn" => 'happened you loyal - 1 {any}',
+            (bool) preg_match("/^you've paid or lost (\\w+) or more \\{E\\} this turn$/", $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} used you",
+            // `if an Assassin crewed it this turn`
+            (bool) preg_match('/^an? (.+) (crewed|saddled) (?:it|CARDNAME) this turn$/', $text, $m) => ($what = self::whatFits($m[1])) === null ? null : "counts 1 board all {crewer:self&{$what}}",
+            $text === "you've played a land or cast a spell this turn from anywhere other than your hand"
+                => 'counts 1 happened you cast - {any} less happened you cast_hand - {any} OR happened you played_graveyard - 1 {any} OR happened you played_exile - 1 {any} OR happened you played_library - 1 {any}',
             (bool) preg_match('/^CARDNAME is an? (creature|artifact|enchantment|land)$/', $text, $m) => "self {{$m[1]}}",
             (bool) preg_match("/^CARDNAME's (power|toughness) is (\d+) or (greater|less)$/", $text, $m) => 'self {'.substr($m[1], 0, 3).'_'.($m[3] === 'greater' ? 'ge' : 'le')."_{$m[2]}}",
             (bool) preg_match('/^CARDNAME (has|doesn\'t have) an? ([+-]\d\/[+-]\d|[a-z]+) counter on it$/', $text, $m) => ($m[1] === 'has' ? '' : 'NOT ')."counters {$m[2]} 1",

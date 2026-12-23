@@ -139,6 +139,7 @@ trait SpellEffects
         foreach ($missed as $id) {
             array_unshift($player->library, $id);
         }
+        $this->tell('did:discovered', $fx->controller, null, ['amount' => $fx->amount]);
         if ($hit === null) {
             $this->log("{$player->name} discovers nothing.");
 

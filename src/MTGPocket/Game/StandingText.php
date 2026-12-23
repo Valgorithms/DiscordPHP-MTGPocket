@@ -26,6 +26,7 @@ namespace MTGPocket\Game;
  * - `ward sleeps {selector}`, `withers any`, `infected you`: ward that doesn't trigger, damage dealt as though with wither or infect;
  * - `equips free you`, `equips at once you`, `way free cycling you`: what is paid with {0}, or done at any time;
  * - `way less plot 2`, `foretells always you`: `Plotting cards from your hand costs {2} less.`;
+ * - `boasts twice you`, `damage stays {selector}`: boasting, and what cleanup steps leave as it is;
  * - `hand size you is 10`, `hand size opp less 2`: `Each opponent's maximum hand size is reduced by two.`
  *
  * @since 0.8.0
@@ -33,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always ';
+    private const string STANDS = 'has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always ';
 
     /**
      * A line that is such a rule.
@@ -67,6 +68,14 @@ trait StandingText
         // Of a line that says both, WordingText makes two.
         if (preg_match('/^Spells and abilities your opponents control can\'t cause you to (sacrifice permanents|discard cards)$/', $line, $m)) {
             return 'spared '.strtok($m[1], ' ').' you';
+        }
+        if ($line === 'Creatures you control can boast twice during each of your turns rather than once') {
+            return 'boasts twice you';
+        }
+        if (preg_match('/^Damage isn\'t removed from (?:(?<self>CARDNAME)|(?<which>.+)) during cleanup steps$/', $line, $m)) {
+            $which = $m['self'] !== '' ? 'not:other' : self::whichPermanents($m['which']);
+
+            return $which === null ? null : "damage stays {{$which}}";
         }
         $whose = ['you' => 'you', 'players' => 'any', 'each player' => 'any', 'each opponent' => 'opp', 'your opponents' => 'opp'];
         if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?<what>upkeep|draw|untap) steps?$/i', $line, $m)) {

@@ -63,6 +63,7 @@ trait AmountText
         'the amount of mana spent to cast THAT' => 'that spent',
         // What a trigger is about; see aboutEvent().
         'the amount of damage dealt' => 'that_many',
+        'the same value' => 'that_many',
         'THAT MANY' => 'that_many',
         'THAT EXCESS' => 'that_excess',
         "the amassed Army's power" => 'most power did amassed {any}',
@@ -163,6 +164,13 @@ trait AmountText
         // `the number of black mana symbols in the mana costs of cards in your graveyard`
         if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in the mana costs of cards in your graveyard$/', $text, $m)) {
             return 'pips grave '.self::colorLetter($m[1]);
+        }
+        // `the number of blue mana symbols in that spell's mana cost`
+        if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in (CARDNAME|THAT|that spell|the sacrificed \w+)\'s mana cost$/', $text, $m)) {
+            return (['CARDNAME' => 'self', 'THAT' => 'that', 'that spell' => 'its:spell'][$m[2]] ?? 'sacrificed').' pips_'.self::colorLetter($m[1]);
+        }
+        if (preg_match('/^your Ring-bearer\'s (power|toughness)$/', $text, $m)) {
+            return 'ring '.self::STATS[$m[1]];
         }
         if (preg_match('/^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?$/', $text, $m)) {
             return 'devotion '.implode('', array_map(self::colorLetter(...), array_slice($m, 1)));
@@ -283,6 +291,13 @@ trait AmountText
         }
         if (preg_match('/^card types? among (.*\bpermanents? you control)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "cardtypes {$among}";
+        }
+        if (preg_match("/^card types? among spells you've cast this turn$/", $text)) {
+            return 'cardtypes cast you';
+        }
+        // `the number of card types the discarded card has`
+        if (preg_match('/^card types? the (discarded|revealed|milled|sacrificed) card has$/', $text, $m)) {
+            return 'cardtypes did '.self::DEEDS_DONE[$m[1]].' {any}';
         }
         // `card type among cards discarded this way`
         if (preg_match('/^card types? among (?:the )?((?:milled |discarded )?cards?(?: .+ this way)?)$/', $text, $m) && ($done = self::countOfDone((string) preg_replace('/^(milled|discarded) (cards?)$/', '$2 $1 this way', $m[1]))) !== null) {
@@ -802,6 +817,7 @@ trait AmountText
         }
         if (preg_match(self::ABOUT_SPELL, $event) && ! str_contains($text, 'target spell')) {
             $text = (string) preg_replace(["/(?<!\w)((?:mana|\{[WUBRGCS]\})(?: (?:from|of) [a-z ]+?)?(?: (?:was|were|wasn't))? spent to cast )(?:that spell|it)\b/i", '/\b(the amount of mana spent to cast )(?:that spell|it)( (?:was|is) (?:less|greater) than )/'], ['$1THAT', '$1THAT$2'], $text);
+            $text = (string) preg_replace("/\\b(mana symbols in )that spell's(?= mana cost\\b)/", "$1THAT's", $text);
             // `If eight or more mana was spent to cast that spell, … it deals that much damage to each opponent.`
             $text = (string) preg_replace('/(\bIf \w+ or more mana was spent to cast THAT, [^.]*\bdeals )that much damage( to [^.,]+)/', '$1damage$2 equal to the amount of mana spent to cast THAT', $text);
             // `…, if no mana was spent to cast it, counter that spell`: asked as it resolves, of what cannot change.
@@ -827,13 +843,13 @@ trait AmountText
     }
 
     /** Events whose context is another object; see Game::trigger(). */
-    private const string ABOUT_ONE = '/^(?:one:(?!cast|activated)\w+|creature_(?:enters_other|attacks|attacks_other|attacks_alone|blocks|becomes_blocked|combat_damage|combat_damage_other|dies_other|dies_any|becomes_tapped)|any_creature_attacks|attached_\w+|permanent_(?:becomes_untapped|enters_yours|enters_any|enters_opponent|turned_face_up|leaves_yours|to_graveyard_yours|to_graveyard_any)|any_creature_enters|opponent_creature_enters|opponent_creature_attacks|subtype_enters|attached_\w+|enchanted_dies|damaged_dies|counters?_put|(?:you|opponent|player)_sacrifices?|artifact_to_graveyard(?:_any)?)$/';
+    private const string ABOUT_ONE = '/^(?:one:(?!cast|activated)\w+|yours_targeted_by_opponent|creature_(?:enters_other|attacks|attacks_other|attacks_alone|blocks|becomes_blocked|combat_damage|combat_damage_other|dies_other|dies_any|becomes_tapped)|any_creature_attacks|attached_\w+|permanent_(?:becomes_untapped|enters_yours|enters_any|enters_opponent|turned_face_up|leaves_yours|to_graveyard_yours|to_graveyard_any)|any_creature_enters|opponent_creature_enters|opponent_creature_attacks|subtype_enters|attached_\w+|enchanted_dies|damaged_dies|counters?_put|(?:you|opponent|player)_sacrifices?|artifact_to_graveyard(?:_any)?)$/';
 
     /** Events that are the casting of a spell. */
     private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
-    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
+    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:discovered', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
         'dealt_damage', 'deals_damage', 'opponent_dealt_damage', 'opponent_dealt_noncombat_damage', 'your_source_noncombat_damages_opponent', 'you_dealt_damage', 'combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'];
 
     /**

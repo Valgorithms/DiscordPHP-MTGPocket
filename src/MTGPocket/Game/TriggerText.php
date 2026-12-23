@@ -328,7 +328,7 @@ trait TriggerText
         // A token goes to a graveyard only from the battlefield.
         ['/^Whenever (an?|another) (Treasure|Food|Clue|Blood) you control is put into a graveyard, (.+)$/', 'permanent_to_graveyard_yours', ['not' => 'it|its|that (?:card|permanent|land|enchantment)', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
         ['/^Whenever (an?|another) (?!Creature |Artifact )(enchantment|land|nontoken permanent|[A-Z][a-z]+) is put into a graveyard from the battlefield, (.+)$/', 'permanent_to_graveyard_any', ['not' => 'it|its|that (?:card|permanent|land|enchantment|player)|its controller|its owner', 'extra' => ['objectKind' => '$2', 'other' => '$1=another']]],
-        ['/^Whenever (you sacrifice|a player sacrifices|an opponent sacrifices) (an?|another) (permanent|creature|artifact|enchantment|land|token|nontoken creature|nontoken permanent|[A-Z][a-z]+), (.+)$/', [1, ['you sacrifice' => 'you_sacrifice', 'a player sacrifices' => 'player_sacrifices', 'an opponent sacrifices' => 'opponent_sacrifices']], ['not' => 'it|its|that (?:permanent|creature|artifact|enchantment|land|token|player)', 'extra' => ['objectKind' => '$3', 'other' => '$2=another']]],
+        ['/^Whenever (you sacrifice|a player sacrifices|an opponent sacrifices) (an?|another) (permanent|creature|artifact|enchantment|land|token|nontoken creature|nontoken permanent|[A-Z][a-z]+), (.+)$/', [1, ['you sacrifice' => 'you_sacrifice', 'a player sacrifices' => 'player_sacrifices', 'an opponent sacrifices' => 'opponent_sacrifices']], ['not' => 'it|its|that (?:permanent|creature|artifact|enchantment|land|token|player|card)', 'extra' => ['objectKind' => '$3', 'other' => '$2=another']]],
         ['/^Whenever (?:an?|another) (?:nontoken )?(?!Creature |Artifact )[A-Z][a-z]+ you control dies, (.+)$/', 'readSubtypeDies'],
         // Once for another creature dying, and once for itself when it is a creature (a card, so never a token).
         ['/^Whenever a (nontoken )?creature you control dies, (.+)$/', '', ['whole' => ['creature_dies_other'], 'itself' => true, 'extra' => ['nontoken' => '?$1']]],
@@ -1316,7 +1316,7 @@ trait TriggerText
             $text = self::foundCards($text);
         }
         // `Whenever a creature you control dies, return that card to its owner's hand.`
-        if ($entering && preg_match('/^one:(?:died|buried|left|binned)$/', $event)) {
+        if ($entering && preg_match('/^one:(?:died|buried|left|binned|sacrificed|discarded)$/', $event)) {
             $text = (string) preg_replace('/\b(return|exile) that card\b/', '$1 it', $text);
         }
         // `… you may return that card to the battlefield if CARDNAME is still on the battlefield.`: the rest is about the other one.
@@ -1356,7 +1356,7 @@ trait TriggerText
             // `… put a +1/+1 counter on that creature. Otherwise, put a +1/+1 counter on CARDNAME.`
         } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
-            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
+            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/(?<!other than )\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
             // `… draw a card for each counter on it.`: on that one, too.
             if ($effects !== null && ! str_contains($text, 'CARDNAME')) {
@@ -1430,7 +1430,7 @@ trait TriggerText
             $effects = array_map(fn (array $effect) => ($effect['self'] ?? false) && in_array($effect['type'], ['return_self', 'bounce', 'exile'], true) ? ['entering' => true] + array_diff_key($effect, ['self' => true]) : $effect, $effects);
         }
         // Returning itself, or the one that died, to the battlefield only makes sense from the graveyard (see Game::trigger()).
-        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard', 'to_graveyard_from_library'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! ((in_array($event, ['one:died', 'one:buried', 'one:binned'], true) || $event === 'one:left' && in_array($extra['how'] ?? null, [['to:graveyard|to:exile'], ['to:exile']], true)) && (($effect['entering'] ?? false) || ($extra['is'] ?? null) === 'attached' && str_contains($line, 'CARDNAME')))) !== []) {
+        if (! self::$there && ! in_array($event, ['dies', 'to_graveyard', 'to_graveyard_from_library'], true) && ! ($event === 'attached_dies' && str_contains($line, 'CARDNAME') && ! preg_match('/\b(?:return|exile) (?:it|that)\b/', $line)) && array_filter($effects, fn (array $effect) => $effect['type'] === 'return_self' && ! ((in_array($event, ['one:died', 'one:buried', 'one:binned', 'one:sacrificed', 'one:discarded'], true) || $event === 'one:left' && in_array($extra['how'] ?? null, [['to:graveyard|to:exile'], ['to:exile']], true)) && (($effect['entering'] ?? false) || ($extra['is'] ?? null) === 'attached' && str_contains($line, 'CARDNAME')))) !== []) {
             return false;
         }
         $result['triggered'][] = ['text' => $line, 'event' => $event, 'effects' => $effects] + ($kicked ? ['kicked' => true] : []) + ($if !== null ? ['if' => $if] : []) + array_diff_key($extra, ['anyController' => true]);
