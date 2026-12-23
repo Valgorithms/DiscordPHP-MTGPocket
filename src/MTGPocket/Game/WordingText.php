@@ -130,6 +130,75 @@ trait WordingText
         '/\b(Target player returns )a creature( they control to its owner\'s hand, then) repeats this process for an artifact, an enchantment, and a land\./' => '$1a creature$2 returns an artifact$2 returns an enchantment$2 returns a land they control to its owner\'s hand.',
         // Zenith Chronicler: each player's trigger is of the other one, of two players.
         '/^Whenever a player casts their first (\w+) spell each turn, each other player draws a card\.$/m' => "Whenever you cast your first $1 spell each turn, each opponent draws a card.\nWhenever an opponent casts their first $1 spell each turn, you draw a card.",
+        // Kaito, Dancing Shadow; Zurgo and Ojutai; Twilight Diviner: one of those the trigger is about, see Game::crowded().
+        '/^(Whenever one or more [^\n]*? you control (?:deal combat damage|enter)\b[^\n]*?[Yy]ou may return )one of (?:them|those \w+) (to its owner\'s hand)/m' => '$1a permanent of that crowd you control $2',
+        '/^(Whenever one or more [^\n]*? you control enter\b[^\n]*? create a token that\'s a copy of )one of them\./m' => '$1a permanent of that crowd you control.',
+        '/\b(If you do, you may activate loyalty abilities of )CARDNAME( twice this turn rather than only once\.)(?=\n\[?\+1\]?: Up to one target creature can\'t attack or block)/' => '$1planeswalkers you control named Kaito, Dancing Shadow$2',
+        '/^(Whenever one or more [^\n,]*? enter, if )(?:they entered or were|one or more of them entered from exile or was) (?=cast from )/m' => '$1it entered or was ',
+        // Orvar, the All-Form; Storm, Windrider; Dack Fayden: what the spell targets.
+        '/^(Whenever you cast an instant or sorcery spell), if it (targets one or more other permanents you control, create a token that\'s a copy of )one of those permanents\./m' => '$1 that $2another permanent of that crowd you control.',
+        '/\b([Ww]henever you cast a spell that targets one or more creatures, )those creatures (?=gain )/' => '$1creatures of that crowd ',
+        '/\b([Ww]henever you cast a spell that targets one or more permanents, gain control of )those permanents\./' => '$1all permanents of that crowd.',
+        // Aerith Rescue Mission.
+        '/\b([Tt]ap up to three target creatures\. Put a stun counter on )one of them\./' => '$1a creature of those just now.',
+        // Ambitious Augmenter.
+        '/(, then put CARDNAME\'s counters on )that token\./' => '$1a creature of those just now.',
+        // Counterbalance.
+        '/\b(you may reveal the top card of your library\. If you do, )counter that spell if it has the same mana value as the revealed card\./' => '$1if the revealed card\'s mana value is equal to that spell\'s mana value, counter that spell.',
+        // Doomsday Excruciator.
+        '/\beach player exiles all but the bottom (\w+) cards of their library face down\./' => 'each player exiles the top X cards of their library face down, where X is the number of cards in their library minus $1.',
+        // Etali, Primal Sickness.
+        '/^(Whenever CARDNAME deals combat damage to a player, )they get that many poison counters\./m' => '$1that player gets that many poison counters.',
+        // Emergent Sequence.
+        '/\b(for each land )you had enter the battlefield (under your control this turn)\./' => '$1that entered the battlefield $2.',
+        // Cosmium Confluence.
+        '/\bPut three \+1\/\+1 counters on a Cave you control\. (?=It becomes a 0\/0 )/' => 'Choose a Cave you control. Put three +1/+1 counters on it. ',
+        // Devouring Tendrils.
+        '/^(Target creature you control deals damage equal to its power to target creature or planeswalker you don\'t control\. When )the permanent you don\'t control( dies this turn, )/m' => '$1that permanent$2',
+        // Haakon, Stromgald Scourge.
+        '/^(You may cast CARDNAME from your graveyard), but not from anywhere else\.$/m' => "$1.\nYou can't cast CARDNAME from anywhere other than your graveyard.",
+        // Imminent Doom.
+        '/^(Whenever you cast a spell with mana value equal to the number of doom counters on CARDNAME, CARDNAME deals )that much damage to any target\./m' => '$1damage to any target equal to that spell\'s mana value.',
+        // Liliana, the Necromancer.
+        '/^(\[−\d+\]: Destroy up to two target creatures)\. Put up to two creature cards from graveyards /m' => '$1, then put up to two creature cards from graveyards ',
+        // Oriq Loremage.
+        '/(earch your library for a card, put it into your graveyard, then shuffle\.) If it\'s an instant or sorcery card, /' => '$1 If an instant or sorcery card is put into your graveyard this way, ',
+        // Nezumi Shortfang.
+        '/\bthat player loses 1 life for each card fewer than three in their hand\./' => 'that player loses X life, where X is three minus the number of cards in their hand.',
+        // Neko-Te.
+        '/, tap that creature\. That creature (doesn\'t untap during its controller\'s untap step for as long as )/' => ', tap that creature. It $1',
+        // Quarantine Field.
+        '/^(When CARDNAME enters, )for each (\w+ counter)s? on it, exile up to one target nonland permanent an opponent controls until CARDNAME leaves the battlefield\.$/m' => '$1exile up to X target nonland permanents your opponents control until CARDNAME leaves the battlefield, where X is the number of $2s on CARDNAME.',
+        // Sun-Blessed Guardian.
+        '/\bPut a (\+1\/\+1 counter) on that token for each \1 on CARDNAME\./' => 'Put X $1s on that token, where X is the number of $1s on CARDNAME.',
+        // Thunderkin Awakener.
+        '/\bchoose (target \w+ creature card) in your graveyard with toughness less than CARDNAME\'s toughness\. Return that card to the battlefield tapped and attacking\./' => 'return $1 with lesser toughness from your graveyard to the battlefield tapped and attacking.',
+        // Thunderous Velocipede.
+        '/^(Each other Vehicle and creature you control )(enters with an additional \+1\/\+1 counter on it) if its mana value is 4 or less\. Otherwise, it (enters with three additional \+1\/\+1 counters on it\.)$/m' => "$1with mana value 4 or less $2.\n$1with mana value 5 or greater $3",
+        // Vaan, Street Thief.
+        '/^Whenever one or more (\w+, \w+, )and (\w+ you control deal )/m' => 'Whenever one or more $1and/or $2',
+        // Vortex Elemental.
+        '/\bPut (CARDNAME and each creature blocking or blocked by it) on top of their owners\' libraries, then those players shuffle\./' => 'Shuffle $1 into their owners\' libraries.',
+        // Xathrid Demon.
+        '/\bsacrifice a creature other than CARDNAME, then (each opponent loses life equal to the sacrificed creature\'s power)\. If you can\'t sacrifice a creature, /' => 'sacrifice another creature. If you do, $1. If you can\'t, ',
+        // Vesuvan Duplimancy.
+        '/^(Whenever you cast a spell that targets only a single artifact or creature you control, create a token that\'s a copy of )that artifact or creature(, except it)\'s not (legendary\.)$/m' => '$1a permanent of that crowd you control$2 isn\'t $3',
+        // Turtle Van.
+        '/\bThen if (that creature is an? \w+), (\w+), or (\w+), /' => 'Then if $1 or $2 or $3, ',
+        // Rakshasa Vizier.
+        '/^(Whenever one or more cards are put into exile from your graveyard, put )that many (\S+ counters on CARDNAME)\.$/m' => '$1X $2, where X is the size of that crowd.',
+        // The Skullspore Nexus.
+        '/^(Whenever one or more nontoken creatures you control die, create )an? ([^\n]*?creature token) with base power and toughness each equal to the total power of those creatures\./m' => '$1an X/X $2, where X is the total power of that crowd.',
+        // Quartzwood Crasher.
+        '/^(Whenever one or more creatures you control with trample deal combat damage to a player, [^\n]*? where X is the )amount of damage those creatures dealt to that player\./m' => '$1damage of that crowd.',
+        // The Millennium Calendar.
+        '/^Whenever you untap one or more permanents during your untap step, put that many (time counters on CARDNAME)\.$/m' => 'Whenever one or more permanents you control become untapped during your untap step, put X $1, where X is the size of that crowd.',
+        // Vraska the Unseen.
+        '/\b(whenever a creature deals combat damage to CARDNAME, destroy )that creature\./i' => '$1it.',
+        // Tatsumasa, the Dragon's Fang.
+        '/(?<=\. )Return (CARDNAME to the battlefield under its owner\'s control) when that token dies\./' => 'When that token dies, return $1.',
+        // Tizerus Charger.
+        '/^CARDNAME escapes (with your choice of an? \S+ counter or an? \S+ counter on it)\.$/m' => 'If CARDNAME escaped, CARDNAME enters $1.',
         // Surge of Salvation.
         '/^You and permanents you control gain (hexproof until end of turn\.)/m' => 'You gain $1 Permanents you control gain $1',
         // Summon: Choco/Mog: the name of what a chapter does.

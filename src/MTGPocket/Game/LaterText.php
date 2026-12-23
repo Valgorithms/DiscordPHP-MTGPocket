@@ -59,7 +59,7 @@ trait LaterText
      */
     private static function laterEffects(string $text): ?array
     {
-        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |until (?:end of turn|your next turn|the end of your next turn), when)/i', $text)) {
+        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |until (?:end of turn|your next turn|the end of your next turn), when|when that (?:token|creature) (?:dies|leaves the battlefield), )/i', $text)) {
             return null;
         }
         $sentences = self::sentences($text);
@@ -326,8 +326,12 @@ trait LaterText
         }
         for ($at = strpos($m['rest'], ', '); $at !== false; $at = strpos($m['rest'], ', ', $at + 1)) {
             [$event, $does] = [substr($m['rest'], 0, $at), substr($m['rest'], $at + 2)];
+            // `Create a 5/5 token. When that token dies, …`: whenever that will be.
             if ($m['until'] === '' && ! str_ends_with($event, ' this turn')) {
-                continue;
+                if (! preg_match('/^that (?:token|creature) (?:dies|leaves the battlefield)$/', $event)) {
+                    continue;
+                }
+                $lasts = 'always';
             }
             $event = (string) preg_replace('/ this turn$/', '', $event);
             $once = strcasecmp($m['when'], 'when') === 0;

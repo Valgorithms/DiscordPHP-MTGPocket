@@ -544,6 +544,9 @@ trait ManaText
         if (preg_match('/^(?:a spell|spells) from anywhere other than your hand$/', $what)) {
             return ['cast elsewhere'];
         }
+        if (preg_match('/^spells with flashback from a graveyard$/', $what)) {
+            return ['cast graveyard {says:flashback}'];
+        }
         if (($kind = self::manaKind((string) preg_replace('/^an? /', '', $what))) !== null) {
             return ["cast {$kind}"];
         }

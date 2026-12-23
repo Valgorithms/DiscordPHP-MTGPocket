@@ -221,7 +221,7 @@ final class QuotesAndZonesTest extends CopyTestCase
         $this->passUntil(Step::DeclareAttackers, 3);
         $this->game->declareAttackers(0, [$olivia]);
         if ($this->game->triggerAwaitingTargets() !== null) {
-            $this->game->chooseTargets(0, ["o:{$bear}"]);
+            $this->game->chooseTriggerTargets(0, ["o:{$bear}"]);
         }
         $this->settle();
         $this->assertSame(GameObject::BATTLEFIELD, $this->zone($bear));

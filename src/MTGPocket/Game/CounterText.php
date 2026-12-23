@@ -124,7 +124,7 @@ trait CounterText
 
             return $from === null || $to === null ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $from, $moves + $to];
         }
-        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m) && ($where = $on($m[1])) !== null && (isset($where['target']) || isset($where['self']))) {
+        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m) && ($where = $on($m[1])) !== null && (isset($where['target']) || isset($where['self']) || isset($where['among']))) {
             return [['type' => 'move_counters', 'amount' => 'all', 'kind' => 'any', 'from' => 'that'] + $where];
         }
 

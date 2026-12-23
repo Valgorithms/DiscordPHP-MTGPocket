@@ -515,7 +515,9 @@ trait TriggerText
                 return false;
             }
             for ($i = $before; $i < count($found['triggered']); $i++) {
-                $effects = $found['triggered'][$i]['effects'];
+                // `you may discard a card. If you do, draw a card`: asked like any other payment, so that it can be counted.
+                $effects = array_map(fn (array $effect) => $effect !== ['type' => 'discard', 'amount' => 1, 'may' => true, 'draw' => 1] ? $effect : ['type' => 'optional_cost', 'text' => 'You may discard a card. If you do, draw a card', 'mana' => '',
+                    'items' => [['do' => 'discard', 'n' => 1, 'text' => 'discard a card']], 'then' => [['type' => 'draw', 'amount' => 1]]], $found['triggered'][$i]['effects']);
                 $asks = array_keys(array_filter($effects, fn (array $effect) => (in_array($effect['type'], ['optional_cost', 'pay'], true) || $effect['type'] === 'may_play' && $effect['lasts'] === 'now') && ! isset($effect['ifCondition'])));
                 if (count($asks) !== 1) {
                     return false;
@@ -1455,7 +1457,7 @@ trait TriggerText
     private static function ifItIs(string $line, string $event, string $text, array $extra): array
     {
         $itself = (bool) preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME (?!or |and )/u', $line);
-        if (! $itself && (! str_starts_with($event, 'one:') || isset($extra['batch']) || isset($extra['crowd']) || isset($extra['about']) || isset($extra['either']))) {
+        if (! $itself && (! str_starts_with($event, 'one:') || isset($extra['batch']) && ! preg_match('/^if it entered or was cast from /', $text) || isset($extra['crowd']) || isset($extra['about']) || isset($extra['either']))) {
             return [$text, null];
         }
         for ($at = strpos($text, ', '); $at !== false; $at = strpos($text, ', ', $at + 1)) {

@@ -210,8 +210,8 @@ final class Game
     /** Players who have passed in succession with nothing happening since. */
     public int $passes = 0;
 
-    /** Conditions about the source of an ability, which may have left or changed since: asked only as it triggers. */
-    private const string ABOUT_SOURCE = '/\b(?:self|counters|tapped|untapped|attacking|has_counter|enchanted|equipped|renowned|monstrous|entered_self|cast_it|cast_as|was_kicked|worn|cast_hand|spent|spent_none|unprepared|self_attacked)\b(?![^{]*\})/';
+    /** Conditions about the source of an ability, which may have left or changed since: asked only as it triggers. So is the untap step, which nothing resolves in. */
+    private const string ABOUT_SOURCE = '/\b(?:self|counters|tapped|untapped|attacking|has_counter|enchanted|equipped|renowned|monstrous|entered_self|cast_it|cast_as|was_kicked|worn|cast_hand|spent|spent_none|unprepared|self_attacked|your_untap)\b(?![^{]*\})/';
 
     /** What both players do with the card they revealed as they clashed. */
     private const array AFTER_CLASH = ['type' => 'done_by', 'each' => 'player', 'does' => [
@@ -373,6 +373,9 @@ final class Game
 
     /** What the event being announced is about, for `that many`: life gained or lost, cards discarded, … */
     private int $eventAmount = 0;
+
+    /** @var int[] What an event is about that happens once for all of them; see crowded(). */
+    private array $crowd = [];
 
     /** What was just sacrificed as an additional cost, as it was then. */
     private ?string $sacrificedOne = null;
@@ -869,6 +872,9 @@ final class Game
      */
     private function enterStep(Step $step): void
     {
+        if ($this->step === Step::Untap && $step === Step::Upkeep) {
+            $this->tellTapped();
+        }
         $this->step = $step;
         $this->passes = 0;
         $this->priority = null;
@@ -5703,6 +5709,7 @@ final class Game
             'in_end_step' => $this->step === Step::End,
             'opponent_turn' => $this->active !== $controller,
             'your_upkeep' => $this->active === $controller && $this->step === Step::Upkeep,
+            'your_untap' => $this->active === $controller && $this->step === Step::Untap,
             'upkeep' => $this->step === Step::Upkeep,
             // `step attackers blockers`: any of them.
             'step' => in_array($this->step->value, explode(' ', $condition), true),
@@ -6087,6 +6094,8 @@ final class Game
                         + (isset($effect['target']) ? ['target' => $about(['type' => '', 'target' => $effect['target']])['target']] : [])
                         // `When CARDNAME dies, you may exile it. If you do, …`
                         + (in_array(GameObject::GRAVEYARD, array_column($effect['items'], 'self'), true) && $source->zone === GameObject::GRAVEYARD ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
+                    // `reveal the top card of your library. If …, counter that spell.`: so is what is done about the cards.
+                    $effect['type'] === 'top' && ! isset($effect['said']) => $about(['said' => true, 'acts' => array_map(fn (array $act) => (isset($act['do']) ? ['do' => array_map($about, $act['do'])] : []) + $act, $effect['acts'])] + $effect),
                     // `that player loses 5 life unless they discard a card`: what happens is about the event, too.
                     $effect['type'] === 'unless' && ! isset($effect['said']) => $about(['said' => true, 'else' => array_map($about, $effect['else'])]
                         + (isset($effect['paid']) ? ['paid' => array_map($about, $effect['paid'])] : [])
@@ -6225,6 +6234,14 @@ final class Game
             if ($source->echoPaid && ($ability['effects'][0]['type'] ?? '') === 'echo') {
                 continue;
             }
+            // `Whenever one or more other creatures you control die, …`: once for those dying together, while it waits to go on the stack; also when it triggers only once each turn.
+            $same = ($ability['batch'] ?? false) ? array_filter($this->pendingTriggers, fn (array $pending) => $pending['source'] === $source->id && $pending['text'] === str_replace('CARDNAME', $definition->name, $ability['text'])) : [];
+            foreach (array_keys($same) as $at) {
+                $this->pendingTriggers[$at]['effects'] = $this->crowded($this->pendingTriggers[$at]['effects'], $context);
+            }
+            if ($same !== []) {
+                continue;
+            }
             // Valiant: `… for the first time each turn, …`; recorded with the activated-ability uses, under a negative key.
             if ($ability['oncePerTurn'] ?? false) {
                 $key = -2 - (crc32($ability['text']) % 1000000000);
@@ -6238,11 +6255,7 @@ final class Game
                     $source->activations[$key] = $times + 1;
                 }
             }
-            // `Whenever one or more other creatures you control die, …`: once for those dying together, while it waits to go on the stack.
-            if (($ability['batch'] ?? false) && array_filter($this->pendingTriggers, fn (array $pending) => $pending['source'] === $source->id
-                && $pending['text'] === str_replace('CARDNAME', $definition->name, $ability['text'])) !== []) {
-                continue;
-            }
+            $ability['effects'] = $this->crowded($ability['effects'], $context);
             if ($this->neverTriggers($source, $event, $controller, $subject, $contextCharacteristics)) {
                 continue;
             }
@@ -6264,6 +6277,31 @@ final class Game
             // `… triggers an additional time.`
             array_push($this->pendingTriggers, ...array_fill(0, 1 + $this->timesMore($source, $event, $controller, $subject, $contextCharacteristics), $pending));
         }
+    }
+
+    /**
+     * Writes into effects about `one of those creatures` one more of them:
+     * what the event is about, or what the spell that is cast targets, and
+     * the combat damage it dealt.
+     *
+     * @param array[] $effects
+     * @param int     $id
+     *
+     * @return array[]
+     */
+    private function crowded(array $effects, int $id): array
+    {
+        array_walk_recursive($effects, function (mixed &$value) use ($id): void {
+            if (is_string($value) && str_contains($value, '#harm')) {
+                $value = str_replace('#harm', ($this->combatDealt[$id] ?? 0).'+#harm', $value);
+            } elseif (is_string($value) && preg_match('/one_is_|\bcrowd /', $value) && str_contains($value, '#crowd')) {
+                $cast = array_filter($this->stack, fn (array $item) => ! self::isAbility($item) && $item['object'] === $id);
+                $ids = $cast === [] ? ($this->crowd ?: [$id]) : array_map(fn (string $target) => (int) substr($target, 2), array_filter(array_merge(...array_column($cast, 'targets')), fn ($target) => str_starts_with((string) $target, 'o:')));
+                $value = str_replace('#crowd', implode('+', [...$ids, '#crowd']), $value);
+            }
+        });
+
+        return $effects;
     }
 
     /**
@@ -7733,7 +7771,7 @@ final class Game
         foreach ($this->battlefield as $id) {
             $options[] = "o:{$id}";
         }
-        $zones = array_map(fn (string $one) => self::zoneOf(Selector::kind($one)), preg_match('/^oneof\{(.+) \/\/ (.+)\}$/', $kind, $m) ? [$m[1], $m[2]] : [ltrim($kind, '?')]);
+        $zones = array_map(fn (string $one) => self::zoneOf(Selector::kind($one)), preg_match('/^\??oneof\{(.+) \/\/ (.+)\}$/', $kind, $m) ? [$m[1], $m[2]] : [ltrim($kind, '?')]);
         foreach (in_array(GameObject::GRAVEYARD, $zones, true) ? $this->players : [] as $player) {
             foreach ($player->graveyard as $id) {
                 $options[] = "o:{$id}";
@@ -8968,9 +9006,11 @@ final class Game
         }
         // `Whenever one or more creatures you control deal combat damage to a player, …`: once.
         foreach (array_unique(array_map(fn (GameObject $source) => $source->controller, $hitPlayer)) as $seat) {
+            $this->crowd = array_values(array_unique(array_map(fn (GameObject $source) => $source->id, array_filter($hitPlayer, fn (GameObject $source) => $source->controller === $seat))));
             foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'you_combat_damage_batch', $seat);
             }
+            $this->crowd = [];
         }
         $told = array_unique(array_map(fn (GameObject $source) => $source->controller, $hitPlayer));
         foreach ($hitOther as [$source, $hurt]) {
@@ -10733,17 +10773,13 @@ final class Game
     }
 
     /**
-     * Rule 704: checks state-based actions until none apply, then ends the
-     * game if a player has lost.
+     * Tells of what became tapped or untapped since the last time: before the
+     * untap step is over, and with every check of state-based actions.
      *
      * @return void
      */
-    private function checkStateBasedActions(): void
+    private function tellTapped(): void
     {
-        $this->updateSpeed();
-        $this->endEffects();
-        $this->giveAbilities();
-        $this->keepPrepareSpells();
         // `Whenever CARDNAME (a creature you control) becomes tapped, …`: compared with the last check, wherever it was tapped.
         $tapped = [];
         foreach ($this->permanents() as $object) {
@@ -10770,6 +10806,21 @@ final class Game
             }
         }
         [$this->seenTapped, $this->tappers] = [$tapped, []];
+    }
+
+    /**
+     * Rule 704: checks state-based actions until none apply, then ends the
+     * game if a player has lost.
+     *
+     * @return void
+     */
+    private function checkStateBasedActions(): void
+    {
+        $this->updateSpeed();
+        $this->endEffects();
+        $this->giveAbilities();
+        $this->keepPrepareSpells();
+        $this->tellTapped();
         // Storied: three or more artifacts, legendary permanents and Sagas, and one with storied.
         foreach ($this->players as $seat => $player) {
             if (! $player->storied && array_filter($this->permanents($seat), fn (GameObject $o) => in_array('storied', $o->definition()->keywords, true)) !== []

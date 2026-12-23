@@ -46,7 +46,8 @@ trait OtherwiseText
             return "{$m['before']}{$m['first']}. If you don't, {$m['else']}";
         }
         if (preg_match('/^If you win, /i', $m['first'])) {
-            return "{$m['before']}{$m['first']}. If you don't win, {$m['else']}";
+            // Pulling Teeth: `target player discards two cards. Otherwise, that player discards a card.`
+            return "{$m['before']}{$m['first']}. ".(str_starts_with($m['else'], 'that player ') ? 'If untrue: you win' : "If you don't win").", {$m['else']}";
         }
         if (preg_match('/^If you win the flip, /i', $m['first'])) {
             return "{$m['before']}{$m['first']}. If you lose the flip, {$m['else']}";
@@ -100,7 +101,10 @@ trait OtherwiseText
         $if = (string) preg_replace('/^(CARDNAME has .+ counters?) on CARDNAME$/', '$1 on it', $if);
         $else = (string) preg_replace('/^it (?=\w)/', "{$who} ", $m['else']);
 
-        return self::staticCondition($if) === null ? [$line] : ["{$who} {$m['does']} as long as {$if}.", ucfirst($else)." as long as untrue: {$if}."];
+        // `Otherwise, prevent all damage that would be dealt by enchanted creature.`
+        $other = str_starts_with($else, 'prevent ') ? "As long as untrue: {$if}, {$else}." : ucfirst($else)." as long as untrue: {$if}.";
+
+        return self::staticCondition($if) === null ? [$line] : ["{$who} {$m['does']} as long as {$if}.", $other];
     }
 
     /**

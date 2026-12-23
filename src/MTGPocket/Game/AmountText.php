@@ -66,6 +66,10 @@ trait AmountText
         'the same value' => 'that_many',
         'THAT MANY' => 'that_many',
         'THAT EXCESS' => 'that_excess',
+        // Of a trigger about several at once; see Game::crowded().
+        'the size of that crowd' => 'crowd many #crowd',
+        'the total power of that crowd' => 'crowd power #crowd',
+        'the damage of that crowd' => 'crowd harm #harm',
         "the amassed Army's power" => 'most power did amassed {any}',
         "the amassed Army's toughness" => 'most toughness did amassed {any}',
         'the greatest number of creatures you control that have a creature type in common' => 'alike you {creature}',

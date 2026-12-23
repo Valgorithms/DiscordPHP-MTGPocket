@@ -148,7 +148,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| of (?:that crowd|those just now)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -367,8 +367,9 @@ final class ObjectText
                 // `basic Swamp, Forest, or Island`: each of them basic.
                 $shared[] = 'basic';
                 array_shift($alternatives[0]['terms']);
-            } elseif ($shared === [] && in_array($alternatives[0]['terms'][0], ['attacking', 'blocking'], true) && self::every($alternatives, fn (array $a) => str_ends_with(end($a['terms']), '|changeling') && count($a['terms']) === ($a === $alternatives[0] ? 2 : 1))) {
-                // `attacking Wolf or Werewolf`: creatures alike, and both attack.
+            } elseif ($shared === [] && in_array($alternatives[0]['terms'][0], ['attacking', 'blocking', 'tapped', 'not:tapped'], true)
+                && self::every($alternatives, fn (array $a) => str_ends_with(($kinds = array_values(array_diff($a['terms'], $a === end($alternatives) ? ['creature'] : [])))[count($kinds) - 1] ?? '', '|changeling') && count($kinds) === ($a === $alternatives[0] ? 2 : 1))) {
+                // `attacking Wolf or Werewolf`, `tapped Merfolk or Kithkin creature`: creatures alike, and it is so of both.
                 $shared[] = array_shift($alternatives[0]['terms']);
             } elseif ($shared !== [] || $adjective($alternatives[0]) && ! self::every($alternatives, fn (array $a) => $adjective($a))) {
                 // `tapped artifact or creature`: a reader cannot tell whether both are tapped.
@@ -420,7 +421,7 @@ final class ObjectText
             return $counted;
         }
         // `a creature that entered or was cast from a graveyard`: asked as it enters, or right after.
-        if (preg_match('/^ that (?:entered or was cast from (?<whose>a|your) (?<zone>graveyard|exile))(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ that (?:entered or was cast from (?:(?<whose>a|your) )?(?<zone>graveyard|exile))(?![\w\'-])/', $text, $m)) {
             return [["did:entered_{$m['zone']}".($m['whose'] === 'your' ? ':you' : '')], strlen($m[0]), false];
         }
         // `a creature dealt damage this turn by a source you controlled`
@@ -579,6 +580,14 @@ final class ObjectText
         if (preg_match('/^ with (?:an )?(odd|even) mana values?(?![\w\'-])/', $text, $m)) {
             return [[$m[1] === 'even' ? 'even' : 'not:even'], strlen($m[0]), false];
         }
+        // `one of those creatures`, of a trigger about one or more of them: which they are is told as it triggers; see Game::crowded().
+        if (preg_match('/^ of that crowd(?![\w-])/', $text, $m)) {
+            return [['one_is_#crowd'], strlen($m[0]), false];
+        }
+        // `Tap up to three target creatures. Put a stun counter on one of them.`: of what the step before was done to.
+        if (preg_match('/^ of those just now(?![\w-])/', $text, $m)) {
+            return [['one_is_#those'], strlen($m[0]), false];
+        }
         // `creatures not chosen this way`; see ChosenText.
         if (preg_match('/^ (not )?chosen this way(?![\w-])/', $text, $m)) {
             return [[(($m[1] ?? '') === '' ? '' : 'not:').'now:chosen'], strlen($m[0]), false];
@@ -587,8 +596,8 @@ final class ObjectText
         if (preg_match('/^ with mana cost \{(\w)\}(?: or \{(\w)\})?(?![\w{])/', $text, $m)) {
             return [[implode('|', array_map(fn (string $one) => "costs:{$one}", array_slice($m, 1)))], strlen($m[0]), false];
         }
-        if (preg_match('/^ with \{X\} in (?:its|their) mana costs?(?![\w\'-])/', $text, $m)) {
-            return [['x_cost'], strlen($m[0]), false];
+        if (preg_match('/^ with(out)? \{X\} in (?:its|their) mana costs?(?![\w\'-])/', $text, $m)) {
+            return [[(($m[1] ?? '') === '' ? '' : 'not:').'x_cost'], strlen($m[0]), false];
         }
         if (preg_match('/^ with power (\d+) and toughness (\d+)(?![\w\'-])/', $text, $m)) {
             return [["pow_ge_{$m[1]}", "pow_le_{$m[1]}", "tou_ge_{$m[2]}", "tou_le_{$m[2]}"], strlen($m[0]), true];
@@ -602,7 +611,7 @@ final class ObjectText
             return [[implode('|', array_map(fn (string $name) => $name.'_'.($m[3] === 'less' ? 'le' : 'ge')."_{$m[2]}", $names))], strlen($m[0]), $m[1] !== 'mana value'];
         }
         // `creatures you control that are enchanted by Auras you control`
-        if (preg_match('/^ (?:that (?:is|are) )?enchanted by (?:an Aura|Auras) you control(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ (?:that(?: is| are|\'s) )?enchanted by (?:an Aura|Auras) you control(?![\w\'-])/', $text, $m)) {
             return [['wears:Aura+yours'], strlen($m[0]), true];
         }
         // `creature you control with a legendary Equipment attached to it`, `creature with another Aura attached to it`

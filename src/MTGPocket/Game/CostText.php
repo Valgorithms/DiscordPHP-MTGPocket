@@ -189,7 +189,7 @@ trait CostText
             $item = ['do' => 'exile_library', 'n' => isset($m[1]) ? $count($m[1]) : 1];
         } elseif (preg_match("/^mill ({$number}) cards?$/", $text, $m)) {
             $item = ['do' => 'mill', 'n' => $count($m[1])];
-        } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from (CARDNAME|(?:an?|among|another) (.+))$/", $text, $m) && ($m[2] ?? '') !== 'loyalty'
+        } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from (CARDNAME|(?:an?|among|another) (.+))$/", $text, $m) && (($m[2] ?? '') !== 'loyalty' || $m[3] !== 'CARDNAME')
             && ($m[3] === 'CARDNAME' || ($what = self::costKind($m[4], ' you control')) !== null)) {
             $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ($m[3] === 'CARDNAME' ? [] : ['what' => $what] + (str_starts_with($m[3], 'another') ? ['other' => true] : []));
         } elseif (preg_match("/^remove an? ([+-]\d\/[+-]\d|[a-z]+) counter from each of (two|three|four) (.+) you control$/", $text, $m) && ($what = self::costKind($m[3])) !== null) {

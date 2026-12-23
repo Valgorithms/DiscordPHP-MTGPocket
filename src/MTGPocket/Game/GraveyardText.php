@@ -246,4 +246,47 @@ trait GraveyardText
 
         return $how;
     }
+
+    /**
+     * `Exile up to three other target creatures from the battlefield and/or
+     * creature cards from graveyards.`: read as said of those on the
+     * battlefield, with targets of either kind.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function fromEitherPlace(string $sentence): ?array
+    {
+        if (! preg_match('/^(?<before>.*\bup to \w+ (?<other>other )?target creature)(?<many>s)? (?:from|on) the battlefield (?:and\/or|or) creature cards? (?:from|in) (?:a graveyard|graveyards)(?<after>[^.]*)$/i', $sentence, $m)) {
+            return null;
+        }
+        $effects = self::sentenceEffects($m['before'].$m['many'].$m['after']);
+        if ($effects === null || array_filter($effects, fn (array $effect) => ! in_array($effect['target'] ?? null, ['?creature', '?creature_other'], true)) !== []) {
+            return null;
+        }
+        $kind = '?oneof{creature'.($m['other'] !== '' ? '&other' : '').' // graveyard&card:creature}';
+
+        return array_map(fn (array $effect) => ['target' => $kind] + $effect, $effects);
+    }
+
+    /**
+     * `… to target planeswalker that player controls or battle you control`:
+     * read as said of each of the two, for a target of either kind.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function ofEitherSide(string $sentence): ?array
+    {
+        if (! preg_match('/^(?<before>.*\btarget )(?<one>[^.,{]+? (?:an opponent controls|you control)|[^.,{]+? that player controls) or (?<two>[^.,{]+? (?:an opponent controls|you control))(?<after>[^.]*)$/i', $sentence, $m)) {
+            return null;
+        }
+        $kinds = array_map(fn (string $kind) => self::whichPermanents(str_replace(' that player controls', ' an opponent controls', $kind)), [$m['one'], $m['two']]);
+        $effects = self::sentenceEffects("{$m['before']}creature{$m['after']}");
+
+        return in_array(null, $kinds, true) || $effects === null || array_column($effects, 'target') !== ['creature'] || ! isset($effects[0]['target']) ? null
+            : [['target' => 'oneof{'.implode(' // ', $kinds).'}'] + $effects[0], ...array_slice($effects, 1)];
+    }
 }

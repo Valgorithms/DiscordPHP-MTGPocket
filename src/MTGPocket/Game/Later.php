@@ -151,7 +151,12 @@ trait Later
         if (isset($fx->effect['ability'])) {
             $about = $fx->effect['those'] ?? false;
             if (! $about || $objects !== []) {
-                $this->later[] = $entry + ['ability' => $this->withNameChosen($fx->effect['ability'], $fx->source) + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
+                $ability = $this->withNameChosen($fx->effect['ability'], $fx->source);
+                if ($fx->source->zone === GameObject::EXILE) {
+                    // `When that token dies, return CARDNAME to the battlefield.`: the card that was exiled as a cost.
+                    $ability['effects'] = array_map(fn (array $effect) => $effect['type'] === 'return_self' && ($effect['self'] ?? false) ? ['graveyardSelf' => $fx->source->incarnation] + $effect : $effect, $ability['effects']);
+                }
+                $this->later[] = $entry + ['ability' => $ability + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
             }
 
             return;

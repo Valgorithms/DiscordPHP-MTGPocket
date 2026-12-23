@@ -260,7 +260,7 @@ trait HappeningText
     {
         [$event, $extra] = [$said['event'], $said['extra']];
         // Which ones they were is not remembered.
-        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', (string) preg_replace('/\b(?:look at|reveal) the top \w+ cards of your library\. [^"]*$/i', '', str_replace("CARDNAME to the battlefield transformed under its owner's control", 'CARDNAME', $does))) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
+        if (($extra['batch'] ?? false) && preg_match('/\b(?:'.self::THEM.')\b/', (string) preg_replace('/\b(?:look at|reveal) the top \w+ cards of your library\. [^"]*$/i', '', str_replace(["CARDNAME to the battlefield transformed under its owner's control", 'if it entered or was cast from '], ['CARDNAME', ''], $does))) || isset($extra['either']) && preg_match('/\bthat (?:creature|permanent)\b/', $does)) {
             return false;
         }
         unset($extra['either']);

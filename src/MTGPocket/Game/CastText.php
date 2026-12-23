@@ -149,6 +149,10 @@ trait CastText
     private static function ownLimit(string $line): ?string
     {
         // `You can't cast CARDNAME during your first, second, or third turns of the game.`
+        // Haakon, Stromgald Scourge.
+        if ($line === "You can't cast CARDNAME from anywhere other than your graveyard.") {
+            return self::FORBIDS.json_encode(['who' => 'own', 'deed' => 'cast', 'what' => '{any}', 'from' => [GameObject::HAND, GameObject::EXILE, GameObject::LIBRARY, GameObject::COMMAND]]);
+        }
         $line = (string) preg_replace("/^You can't cast CARDNAME during (your first, second, or third) turns of the game\\.$/", "You can't cast CARDNAME unless untrue: it's $1 turn of the game.", $line);
         if (! preg_match("/^(?:(?:".self::ABILITY_WORDS.') — )?(?:(?<not>You can\'t cast CARDNAME unless)|Cast CARDNAME only) (?<then>[^.]+)\.$/u', $line, $m)) {
             return null;

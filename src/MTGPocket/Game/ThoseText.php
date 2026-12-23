@@ -70,6 +70,12 @@ trait ThoseText
         if ($did === null || ! preg_match('/\b(?:[Tt]hose|[Tt]hey|them|[Ii]t|[Tt]hat (?:creature|token|permanent))\b/', $sentence) || str_contains($sentence, 'CARDNAME')) {
             return null;
         }
+        // `For each of those permanents, its controller creates a 3/3 white Angel creature token with flying.`
+        if (preg_match('/^For each of (?:them|those \w+), (?<does>its controller [^.]+)$/', $sentence, $m)) {
+            $found = self::doneToOne(ucfirst($m['does']), 'Destroy target permanent');
+
+            return $found === null ? null : [['type' => 'each_done', 'did' => "{$did} wherever", 'effects' => $found]];
+        }
         // `Exile those creatures and all Auras attached to them.`
         if (preg_match('/^Exile (?:them|those \w+) and all (Auras|Equipment) attached to them$/', $sentence, $m)) {
             $found = self::alone("Exile target creature and all {$m[1]} attached to it.", 'sorcery')->effects;

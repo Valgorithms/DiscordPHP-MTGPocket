@@ -220,7 +220,7 @@ trait BecomeText
         }
         $one = ! $bare && preg_match(self::ONE, $who) === 1 && ! str_ends_with($who, ' each') && ! preg_match('/^(?:up to )?(?:two|three|X|any number of)\b/i', $who);
         $verb = $effect ? ($one ? 'gains' : 'gain') : ($one ? 'has' : 'have');
-        $write = fn (string $rule) => "{$who} ".($gets === null ? '' : ($one ? 'gets' : 'get')." {$gets} and ")."{$verb} {$rule}".($effect ? ' until end of turn' : rtrim($depends));
+        $write = fn (string $rule) => "{$who} ".($gets === null ? '' : ($one ? 'gets' : 'get')." {$gets} and ")."{$verb} {$rule}".($effect ? ' until end of turn' : rtrim($depends)).(isset($found['where']) ? ", where X is {$found['where']}" : '');
 
         return self::swapRule($keywords, $write, $said.$after);
     }
@@ -261,8 +261,10 @@ trait BecomeText
     {
         $found = ['change' => [], 'keywords' => [], 'gets' => null, 'happens' => false, 'gains' => false, 'is' => false];
         foreach ((array) preg_split('/(?:,? and |, )(?='.self::CHANGE_VERBS.' )/', $text) as $clause) {
-            if (preg_match('/^gets? ([+-]\d+\/[+-]\d+)$/', $clause, $m) && $found['gets'] === null) {
+            if (preg_match('/^gets? ([+-](?:\d+|X)\/[+-](?:\d+|X))$/', $clause, $m) && $found['gets'] === null && ($where !== null || ! str_contains($m[1], 'X'))) {
                 $found['gets'] = $m[1];
+                // `gets -X/-0 until your next turn, where X is …`: said again after it.
+                $found['where'] = str_contains($m[1], 'X') ? $where : null;
             } elseif (preg_match('/^loses? all (?:other )?abilities$/', $clause)) {
                 $found['change']['loses'] = true;
             } elseif (preg_match('/^loses? all other (?:card types|creature types|colors)(?:,? and (?:card types|creature types|colors))*( and abilities)?$/', $clause, $m) && isset($found['change']['types'])) {
