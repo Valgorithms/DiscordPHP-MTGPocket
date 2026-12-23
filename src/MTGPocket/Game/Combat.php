@@ -243,6 +243,28 @@ trait Combat
         return $first ? ($firstStrike || $double) : ($double || ! isset($this->struckFirst[$object->id]));
     }
 
+    /** Tells what waits for it that an attacker became blocked, by a creature or by an effect (rule 509.1h). */
+    private function becameBlocked(int $id): void
+    {
+        $attacker = $this->objects[$id];
+        $this->trigger($attacker, 'blocked', $attacker->controller);
+        $this->attachedTrigger($id, 'attached_becomes_blocked');
+        $this->tell('one:stopped', $attacker->controller, $attacker);
+        // `Whenever a creature you control becomes blocked, …`: "it" is that creature.
+        foreach ($this->watchers($attacker->controller) as $permanent) {
+            $this->trigger($permanent, 'creature_becomes_blocked', $permanent->controller, null, $id);
+        }
+    }
+
+    /** Writes down what a creature blocked or was blocked by: each word of its type. */
+    private function faced(GameObject $creature, GameObject $other): void
+    {
+        $card = $other->definition();
+        foreach ([...$card->supertypes, ...$card->subtypes] as $word) {
+            $this->happens("faced {$word}", $creature->controller, $creature);
+        }
+    }
+
     /**
      * Deals combat damage, once the attacking player has said of each blocked
      * creature that may assign it `as though it weren't blocked` whether it does.

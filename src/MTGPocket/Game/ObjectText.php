@@ -31,7 +31,7 @@ final class ObjectText
     /** Words that only qualify a noun. */
     private const array ADJECTIVES = [
         'white' => 'color:W', 'blue' => 'color:U', 'black' => 'color:B', 'red' => 'color:R', 'green' => 'color:G',
-        'colorless' => 'colorless', 'colored' => 'not:colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'historic' => 'historic',
+        'colorless' => 'colorless', 'colored' => 'not:colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'two-color' => 'hues:2', 'three-color' => 'hues:3', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified', 'renowned' => 'renowned',
         'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'blocked' => 'blocked', 'attached' => 'stuck:creature', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
         'face-down' => 'facedown', 'face-up' => 'not:facedown', 'double-faced' => 'twofaced',
@@ -55,7 +55,7 @@ final class ObjectText
     private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|infect|shadow|horsemanship|fear|intimidate|wither|toxic|decayed|(?:island|swamp|forest|mountain|plains)walk';
 
     /** Keyword abilities that are looked for in the text of a card. */
-    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular|awaken';
+    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular|awaken|level up';
 
     /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
     private const array THIS_TURN = [
@@ -74,6 +74,7 @@ final class ObjectText
         'buried' => 'did:buried',
         'binned' => 'did:binned',
         'that you discarded' => 'did:discarded',
+        'that you\'ve put one or more \+1\/\+1 counters on' => 'did:countered_+1/+1:you',
         'dealt damage by CARDNAME' => 'victim:self',
         'that (?:crewed|saddled) (?:it|CARDNAME)' => 'crewer:self',
         'dealt damage by (?:enchanted|equipped) creature' => 'victim:host',
@@ -442,6 +443,10 @@ final class ObjectText
         }
         if (($facing = TextParser::facing($text)) !== null) {
             return $facing;
+        }
+        // `that blocked or was blocked by a legendary creature this turn`; see Combat::faced().
+        if (preg_match("/^ that blocked or (?:was|were) blocked by an? (?:(?<how>legendary) creature|(?<type>[A-Z][a-z]+)) this turn(?![\\w'-])/", $text, $m)) {
+            return [['did:faced_'.($m['type'] ?? ucfirst($m['how']))], strlen($m[0]), false];
         }
         foreach (self::THIS_TURN as $words => $did) {
             if (preg_match("/^ {$words} this turn(?![\\w'-])/", $text, $m)) {

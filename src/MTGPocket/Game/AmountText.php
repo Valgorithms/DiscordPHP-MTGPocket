@@ -266,6 +266,11 @@ trait AmountText
         if (preg_match('/^(white|blue|black|red|green) mana symbols? in the mana costs? of permanents you control$/', $text, $m)) {
             return 'devotion '.self::colorLetter($m[1]);
         }
+        if (preg_match('/^(?:different )?kinds? of counters? (?:among|on) (.+)$/', $text, $m)) {
+            $on = $m[1] === 'CARDNAME' ? 'not:other' : self::whichPermanents($m[1]);
+
+            return $on === null ? null : "tallies {{$on}}";
+        }
         if (preg_match('/^card types? among cards in (your graveyard|all graveyards|your opponents\' graveyards)$/', $text, $m)) {
             return 'cardtypes '.(['your graveyard' => 'you', 'all graveyards' => 'all'][$m[1]] ?? 'opp');
         }

@@ -499,6 +499,11 @@ trait WordingText
         '/\bIf (a permanent you controlled) or (a token) was destroyed this way,/' => 'If $1 was destroyed this way or $2 was destroyed this way,',
         '/^CARDNAME gets \+X\/\+Y, where X is the exiled creature card\'s power and Y is its toughness\.$/m' => "CARDNAME gets +X/+0, where X is the exiled card's power.\nCARDNAME gets +0/+X, where X is the exiled card's toughness.",
         '/\b(CARDNAME deals \w+ damage to any target) and (\w+ damage to each of up to \w+ other targets)\./' => '$1. CARDNAME deals $2.',
+        '/\b([Pp])ut (?:your choice of )?an? ([^\s,"]+), ([^\s,"]+), or ([^\s,"]+) counter on\b/' => '$1ut your choice of a $2 counter, a $3 counter, or a $4 counter on',
+        '/^(When CARDNAME (?:leaves the battlefield|dies), put) its \+1\/\+1 counters on (target [^,.]+)\./m' => '$1 a number of +1/+1 counters on $2 equal to the number of +1/+1 counters on CARDNAME.',
+        '/\ban? (spell|card) that\'s exactly (two|three) colors\b/' => 'a $2-color $1',
+        '/\bspells with exactly (two|three) colors\b/' => '$1-color spells',
+        '/^(When CARDNAME enters, (?:you may )?exile any number of [^.]+ until )it leaves the battlefield\.$/m' => '$1CARDNAME leaves the battlefield.',
         // A game has two players.
         '/^Each opponent who cast a spell this turn can\'t attack with creatures\./m' => 'As long as an opponent cast a spell this turn, creatures your opponents control can\'t attack.',
         '/^(\w+ creatures you control) and (\w+ spells you control) have (\w+)\./m' => "$1 have $3.\n$2 have $3.",

@@ -237,6 +237,16 @@ trait LibraryEffects
             $from = $fx->effect['from'] ?? (($fx->effect['hand'] ?? false) ? ['hand', 'graveyard'] : ['graveyard']);
             $kind = $fx->effect['kind'] ?? null;
             foreach ($seats as $seat) {
+                if ($fx->effect['under'] ?? false) {
+                    // In a random order, and the rest of the library stays as it is.
+                    foreach ($this->random()->shuffleArray($this->players[$seat]->graveyard) as $id) {
+                        $this->moveTo($this->objects[$id], GameObject::LIBRARY);
+                        $this->toTheBottom($id);
+                    }
+                    $this->log("{$this->players[$seat]->name} puts their graveyard on the bottom of their library.");
+
+                    continue;
+                }
                 $objects = array_merge([], ...array_map(fn (string $zone) => match ($zone) {
                     'battlefield' => array_values(array_filter($this->permanents(), fn (GameObject $o) => $o->owner === $seat)),
                     default => array_map(fn (int $id) => $this->objects[$id], $this->players[$seat]->{$zone}),

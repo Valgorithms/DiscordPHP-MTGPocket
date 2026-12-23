@@ -182,7 +182,7 @@ trait OtherwiseText
         if ($last === null || self::isFreeChoice($last) || ($last['may'] ?? false) || in_array($last['type'], ['exile', 'bounce'], true) && isset($last['target']) && $last['target'][0] !== '?' || ! preg_match("/^If (?:you|(?<they>they)) (?<not>do|don't), (?<does>.+)$/s", $sentence, $m) || $m['they'] !== '' && $last['type'] !== 'control') {
             return null;
         }
-        $deed = ['control' => 'taken', 'exchange' => 'taken', 'sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'exile_transformed' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
+        $deed = ['control' => 'taken', 'exchange' => 'taken', 'sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'exile_transformed' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'move_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
         // `Discard a card. If you do, CARDNAME deals damage equal to that card's mana value to …`
         $m['does'] = $deed === 'discarded' ? (string) preg_replace("/\bthat card's (?=mana value\b|power\b)/", "the discarded card's ", $m['does']) : $m['does'];
         if ($m['not'] === 'do') {

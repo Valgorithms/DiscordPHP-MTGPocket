@@ -4140,7 +4140,14 @@ final class TextParser
     {
         $sentence = (string) preg_replace('/\b([Dd]iscards?) all the cards in (your|their) hand\b/', '$1 $2 hand', $sentence);
         $sentence = self::sayingWhatIsPaid($sentence);
-        if (str_contains($sentence, 'huffle') && ($shuffled = self::shufflesIn((string) preg_replace('/^[Tt]hen /', '', $sentence))) !== null) {
+        // `Target unblocked attacking creature becomes blocked.`, `Attacking creatures become blocked.`
+        if (preg_match('/^(?<who>(?:up to one )?target .+) becomes blocked$/i', $sentence, $m) && isset(self::TARGETS[strtolower($m['who'])])) {
+            return [['type' => 'stop', 'target' => self::TARGETS[strtolower($m['who'])]]];
+        }
+        if (preg_match('/^(?<who>[^,.]*\battacking creatures) become blocked$/i', $sentence, $m) && ! str_contains($m['who'], 'target') && ($group = self::whichPermanents(lcfirst($m['who']))) !== null) {
+            return [['type' => 'stop', 'all' => $group]];
+        }
+        if ((str_contains($sentence, 'huffle') || str_contains($sentence, 'on the bottom of')) && ($shuffled = self::shufflesIn((string) preg_replace('/^[Tt]hen /', '', $sentence))) !== null) {
             return $shuffled;
         }
         // `Draw a card and you gain 2 life unless …`: neither of them, then.

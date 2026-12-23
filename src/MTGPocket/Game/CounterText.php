@@ -90,17 +90,37 @@ trait CounterText
 
             return $n === null ? null : [['type' => 'remove_counters', 'amount' => $n, 'kind' => $m[3] === '' ? 'any' : $m[3]] + $where];
         }
+        // `For each kind of counter on target permanent, put another counter of that kind on it or remove one from it.`
+        if (preg_match('/^for each kind of counter on (target .+), put another counter of that kind on it or remove one from it$/i', $sentence, $m) && ($where = $on($m[1])) !== null) {
+            return [['type' => 'tally', 'kind' => 'any'] + $where];
+        }
+        if (preg_match("/^put an? {$kinds}counter on (target .+) or remove one from it$/i", $sentence, $m) && $m[1] !== '' && ($where = $on($m[2])) !== null) {
+            return [['type' => 'tally', 'kind' => $m[1]] + $where];
+        }
         if (preg_match('/^double the number of (each kind of counter|([+-]\d\/[+-]\d|[a-z]+) counters) on (.+)$/i', $sentence, $m) && ($where = $on($m[3])) !== null) {
             return [['type' => 'double_counters'] + ($m[2] === '+1/+1' ? [] : ['kind' => $m[2] === '' ? 'any' : $m[2]]) + $where];
         }
         // `Move a counter from target permanent you control onto a second target permanent.`: two targets, that must differ.
-        if (preg_match("/^move (all|\\w+) {$kinds}counters? from (CARDNAME|target .+?) onto (.+)$/i", $sentence, $m) && ($n = $m[1] === 'all' ? 'all' : self::amount($m[1])) !== null) {
+        if (preg_match("/^move (all|any number of|one or more|\\w+) {$kinds}counters? from (CARDNAME|target .+?|(?:among |all )?[^.,]+?) onto (.+)$/i", $sentence, $m)
+            && ($n = ['all' => 'all', 'any number of' => 'any', 'one or more' => 'some'][strtolower($m[1])] ?? self::amount($m[1])) !== null) {
             $moves = ['type' => 'move_counters', 'amount' => $n, 'kind' => $m[2] === '' ? 'any' : $m[2], 'from' => $m[3] === 'CARDNAME' ? 'self' : 'chosen'];
+            // `… from target creature onto CARDNAME`, `… from other permanents you control onto CARDNAME`
+            if ($m[3] !== 'CARDNAME' && preg_match('/^(?:CARDNAME|it)$/', $m[4])) {
+                if (str_starts_with($m[3], 'target ')) {
+                    return ($from = $on($m[3])) === null ? null : [['from' => 'aimed'] + $moves + $from];
+                }
+                $group = is_int($n) ? null : self::whichPermanents((string) preg_replace('/^(?:among|all) /', '', $m[3]));
+
+                return $group === null ? null : [['from' => "all {$group}", 'self' => true] + $moves];
+            }
+            if ($m[3] !== 'CARDNAME' && ! str_starts_with($m[3], 'target ')) {
+                return null;
+            }
             if ($m[3] === 'CARDNAME') {
                 return ($where = $on($m[4])) === null || ! isset($where['target']) ? null : [$moves + $where];
             }
             $from = $on($m[3]);
-            $to = preg_match('/^(?:an)?other target |^a second target /', $m[4]) ? $on((string) preg_replace('/^(?:another|a second) /', '', $m[4])) : null;
+            $to = preg_match('/^(?:an)?other target |^a second target |^target /', $m[4]) ? $on((string) preg_replace('/^(?:another|a second) /', '', $m[4])) : null;
 
             return $from === null || $to === null ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $from, $moves + $to];
         }
@@ -145,6 +165,9 @@ trait CounterText
         if ($line === 'If you would get one or more {E}, you get that many plus one {E} instead.') {
             return 'counters {any} energy plus 1 you players';
         }
+        if ($line === 'If you would get one or more counters, you get that many plus one of each of those kinds of counters instead.') {
+            return 'counters {any} any plus 1 got players';
+        }
         if ($line === 'If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.') {
             return 'counters {any} any half 2 opp players';
         }
@@ -184,7 +207,7 @@ trait CounterText
      */
     private static function readCountersPut(string $line, array $m, array &$result): ?bool
     {
-        preg_match('/^Whenever (?:(you) put (one or more|an?)|(one or more|an?)) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:(?:are|is) put )?on (.+?)(?<!plus), (.+)$/', $line, $w);
+        preg_match('/^Whenever (?:(you) put (one or more|an?)|(one or more|an?)) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? (?:(?:are|is) put )?on (an? [A-Z]\w+, [A-Z]\w+, or [A-Z][^,]+|.+?)(?<!plus), (.+)$/', $line, $w);
         if ($w === []) {
             return null;
         }

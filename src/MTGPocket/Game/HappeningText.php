@@ -136,6 +136,7 @@ trait HappeningText
         ['tap CARDNAME for mana', 'one:produced', ['is' => 'self']],
         ['tap (?<object>.+) for mana', 'one:produced'],
         ['draw a card', 'did:drew'],
+        ['draw a card except the first one (?:you|they) draw in each of (?:your|their) draw steps', 'did:drew', ['how' => ['further']]],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
         ['discard an? (?<kind>.*\bcard .+)', 'one:discarded'],

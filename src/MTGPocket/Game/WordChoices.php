@@ -40,6 +40,10 @@ trait WordChoices
         'word' => [], 'number' => [], 'ability' => [],
         // How much of what is divided one target gets; see Dividing.
         'share' => [],
+        // How many counters of one kind are moved from one permanent; see CounterEffects::effectMoveCounters().
+        'moved' => [],
+        // Whether one more counter is put on it, or one is taken off; see CounterEffects::effectTally().
+        'tally' => ['more' => 'Put another one on it', 'less' => 'Remove one from it'],
         // The X of a cost that may be paid, or `no`; see ChosenX.
         'x' => [],
         // Which door of a Room is locked or unlocked; see Faces.
@@ -466,7 +470,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);

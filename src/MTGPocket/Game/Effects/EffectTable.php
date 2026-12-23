@@ -172,6 +172,8 @@ final class EffectTable
         'reflexive' => 'effectReflexive',
         'each_done' => 'effectEachDone',
         'move_counters' => 'effectMoveCounters',
+        'stop' => 'effectStop',
+        'tally' => 'effectTally',
         'remove_counters' => 'effectRemoveCounters',
 
         // {@see ZoneEffects}
