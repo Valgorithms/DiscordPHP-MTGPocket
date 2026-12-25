@@ -10,7 +10,7 @@
 
 ## Local SHA-256 Checkpoints (`JsonStateBackup`)
 
-`DiscordPHP-MTGPocket` depends on `valgorithms/rigmesh-client-php` (`^0.1 || dev-master`), which requires PHP `^8.2`. This integrates cleanly with the repository's current PHP `^8.3` requirement (tested on PHP 8.3–8.5 in CI) without forcing an upgrade to PHP `^8.6`.
+`DiscordPHP-MTGPocket` requires PHP `^8.6` (matching `discord-php-extended/discordphp-mtg`) with `ext-pdo_sqlite`, `ext-sodium`, and `ext-zlib` enabled, and is tested on PHP 8.6 in CI. It depends on `valgorithms/rigmesh-client-php` (`^0.1 || dev-master`) for local SHA-256 checkpoints and loopback IPC replication.
 
 `MTGPocket\Storage\CollectionBackup` wraps `Valgorithms\Rigmesh\Client\Backup\JsonStateBackup` to provide:
 
@@ -30,6 +30,6 @@ Both `JsonStore` and `CollectionBackup` refuse path traversal (`..`, slashes, le
 - When no state directory is configured, `<stateDir>/ipc.json` is absent, or the loopback endpoint is unreachable, `replicateCheckpoint()` resolves with `['ok' => false, 'skipped' => true, ...]` without throwing or blocking bot operation.
 - Offline unit tests verify replication strictly via an injected mock transport and temporary directories. Live two-PC replication remains **`untested`**.
 
-## Upgrade Path to `CheckpointSyncService` (PHP `^8.6`)
+## Upgrade Path to `CheckpointSyncService`
 
-When `DiscordPHP-MTGPocket` later raises its platform constraint to PHP `^8.6`, full peer-to-peer checkpoint synchronization can replace the client-side `storage-write` upload hook by integrating `Valgorithms\Rigmesh\Storage\CheckpointSyncService` from the core `rigmesh` runtime package (which registers chunked local IPC and scoped R3 network sync ops on the node). Until then, `valgorithms/rigmesh-client-php` provides zero-coupling PHP 8.2+ backups and loopback IPC replication.
+Now that `DiscordPHP-MTGPocket` targets PHP `^8.6`, full peer-to-peer checkpoint synchronization can later replace the client-side `storage-write` upload hook by integrating `Valgorithms\Rigmesh\Storage\CheckpointSyncService` from the core `rigmesh` runtime package (which registers chunked local IPC and scoped R3 network sync ops on the node). Until then, `valgorithms/rigmesh-client-php` provides low-coupling backups and loopback IPC replication.
