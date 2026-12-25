@@ -36,6 +36,7 @@ use MTGPocket\Repository\PlayerRepository;
 use MTGPocket\Repository\RentalRepository;
 use MTGPocket\Rentals\Rentals;
 use MTGPocket\Repository\TradeRepository;
+use MTGPocket\Storage\CollectionBackup;
 use MTGPocket\Storage\JsonStore;
 use MTGPocket\Trades\TradeService;
 
@@ -80,6 +81,7 @@ class Pocket
     public readonly Shop $shop;
     public readonly TradeService $trades;
     public readonly DraftService $drafts;
+    public readonly ?CollectionBackup $backups;
 
     /**
      * @param string                 $dataDirectory Where the JSON files are kept, e.g. `var/data`.
@@ -91,11 +93,13 @@ class Pocket
      * @param MatchRewards|null      $rewards       Match points and rental limits; defaults to `config/economy.php`.
      * @param QuestBook|null         $questBook     Daily and weekly quests; defaults to `config/quests.php`.
      * @param DraftRules|null        $draftRules    Booster drafts; defaults to `config/drafts.php`.
+     * @param CollectionBackup|null  $backups       Optional SHA-256 backup and Rigmesh IPC replication helper.
      */
-    public function __construct(string $dataDirectory, ?PackGenerator $generator = null, ?\Closure $clock = null, ?\Closure $random = null, ?PriceList $prices = null, ?GameModes $modes = null, ?MatchRewards $rewards = null, ?QuestBook $questBook = null, ?DraftRules $draftRules = null)
+    public function __construct(string $dataDirectory, ?PackGenerator $generator = null, ?\Closure $clock = null, ?\Closure $random = null, ?PriceList $prices = null, ?GameModes $modes = null, ?MatchRewards $rewards = null, ?QuestBook $questBook = null, ?DraftRules $draftRules = null, ?CollectionBackup $backups = null)
     {
         $generator ??= new PackGenerator();
         $this->store = new JsonStore($dataDirectory);
+        $this->backups = $backups;
         $this->players = new PlayerRepository($this->store);
         $this->inventories = new InventoryRepository($this->store);
         $this->decks = new DeckRepository($this->store);

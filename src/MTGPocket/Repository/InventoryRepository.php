@@ -25,7 +25,7 @@ class InventoryRepository
 {
     public const COLLECTION = 'inventories';
 
-    public function __construct(protected JsonStore $store)
+    public function __construct(protected JsonStore $store, protected ?\Closure $afterSave = null)
     {
     }
 
@@ -61,7 +61,10 @@ class InventoryRepository
             return json_decode(json_encode($inventory, JSON_THROW_ON_ERROR), true);
         });
 
-        return Inventory::fromArray($data);
+        $inventory = Inventory::fromArray($data);
+        $this->notifySaved($playerId, $inventory);
+
+        return $inventory;
     }
 
     /**
@@ -87,5 +90,19 @@ class InventoryRepository
     public function save(Inventory $inventory): void
     {
         $this->store->put(self::COLLECTION, $inventory->playerId, json_decode(json_encode($inventory, JSON_THROW_ON_ERROR), true));
+        $this->notifySaved($inventory->playerId, $inventory);
+    }
+
+    /**
+     * Invokes the optional post-save hook outside the document lock.
+     *
+     * @param string    $playerId
+     * @param Inventory $inventory
+     */
+    protected function notifySaved(string $playerId, Inventory $inventory): void
+    {
+        if ($this->afterSave !== null) {
+            ($this->afterSave)($playerId, $inventory);
+        }
     }
 }

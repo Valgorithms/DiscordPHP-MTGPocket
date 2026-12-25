@@ -37,6 +37,7 @@ use MTGPocket\Economy\PriceList;
 use MTGPocket\Modes\GameModes;
 use MTGPocket\Pocket;
 use MTGPocket\Quests\QuestBook;
+use MTGPocket\Storage\CollectionBackup;
 
 use function React\Promise\set_rejection_handler;
 
@@ -71,6 +72,18 @@ $pocket = new Pocket(
     draftRules: DraftRules::fromFile(getenv('MTGPOCKET_DRAFTS') ?: DraftRules::DEFAULT_FILE),
 );
 
+$backupDir = getenv('MTGPOCKET_BACKUP_DIR') ?: '';
+$rigmeshStateDir = getenv('RIGMESH_STATE_DIR') ?: '';
+$backupShare = getenv('RIGMESH_BACKUP_SHARE') ?: CollectionBackup::DEFAULT_SHARE;
+$backups = $backupDir !== ''
+    ? new CollectionBackup(
+        $pocket->store,
+        $backupDir,
+        $rigmeshStateDir !== '' ? $rigmeshStateDir : null,
+        defaultShare: $backupShare,
+    )
+    : null;
+
 $mtg = new MTG([
     'logger' => $logger,
     'token' => getenv('TOKEN'),
@@ -99,12 +112,25 @@ $mtg
     ->addModule(new Help())
     ->addModule(new About());
 
-$mtg->once('init', function (MTG $mtg) use ($pocket, $logger): void {
+$mtg->once('init', function (MTG $mtg) use ($pocket, $backups, $logger): void {
     $pools = $pocket->pools->setCodes();
     if ($pools === []) {
         $logger->warning('No card pools imported yet; run `composer import-cards`.');
     } else {
         $logger->info(sprintf('%d card pools loaded from %s', count($pools), $pocket->store->getDirectory()));
+    }
+    if ($backups !== null) {
+        $ipcReady = false;
+        try {
+            $ipcReady = $backups->discoverIpcClient() !== null;
+        } catch (\Throwable $e) {
+            $logger->warning('Rigmesh IPC discovery skipped: '.$e->getMessage());
+        }
+        $logger->info(sprintf(
+            'Collection backups enabled at %s (rigmesh IPC: %s)',
+            $backups->getBackupDirectory(),
+            $ipcReady ? 'discovered' : 'absent',
+        ));
     }
     $mtg->updatePresence(new Activity($mtg, ['name' => 'Magic: The Gathering', 'type' => Activity::TYPE_PLAYING]));
 });
