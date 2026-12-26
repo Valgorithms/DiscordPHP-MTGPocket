@@ -64,6 +64,8 @@ trait Permissions
         } else {
             $cards = $fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD ? [$fx->affected->id] : [];
         }
+        // `cards you own exiled this way`
+        $cards = ($fx->effect['owned'] ?? false) ? array_values(array_filter($cards, fn (int $id) => $this->objects[$id]->owner === $fx->controller)) : $cards;
         // `Choose an exiled card an opponent owns with a void counter on it.`
         if (($fx->effect['choose'] ?? false) && count($cards) > 1) {
             if ($fx->affected === null) {
@@ -313,7 +315,7 @@ trait Permissions
             'kept' => $card->zone === GameObject::EXILE && $card->counter($rule['counter']) > 0 && (! isset($rule['owned']) || ($card->owner === $seat) === $rule['owned'])
                 && (! ($rule['mine'] ?? false) || ($card->exiledWith['by'] ?? null) === $seat),
             'outside' => $card->zone === GameObject::OUTSIDE && $card->owner === $seat,
-            'linked' => $this->isLinked($card, $holder) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
+            'linked' => $this->isLinked($card, $holder) && (! ($rule['owned'] ?? false) || $card->owner === $seat) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
             default => false,
         }) !== [];
         if (! $there || ($rule['yours'] ?? false) && $this->active !== $seat || ($rule['once'] ?? false) && $holder->playedWith === $this->turn || isset($rule['if']) && ! $this->conditionMet($rule['if'], $holder, $seat)) {

@@ -122,6 +122,7 @@ trait ZoneEffects
             $object->exiledBy = 'airbend';
             $object->exiledOn = $this->turn;
             $this->log("{$object->name()} is airbent.");
+            $this->bends('air', $fx->controller);
         }
     }
 

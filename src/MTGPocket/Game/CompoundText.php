@@ -221,7 +221,7 @@ trait CompoundText
             // `Put target creature card from an opponent's graveyard onto the battlefield under your control. Then that player …`
             preg_match("/\\btarget [^.]*\\bcard[^.]* from an opponent's graveyard\\b/", $before) === 1 && strtolower($m['who']) !== 'they' => 'owner',
             // `Return target permanent to its owner's hand. That player …`
-            preg_match("/\\bits owner's\\b/", $before) === 1 && strtolower($m['who']) !== 'they' => 'owner',
+            preg_match("/\\bits owner's\\b|\\bthe owner of target /i", $before) === 1 && strtolower($m['who']) !== 'they' => 'owner',
             default => null,
         };
         $does = strtolower($m['who']) === 'they' ? (string) preg_replace('/^(draw|discard|lose|gain|mill|sacrifice|create|shuffle|reveal|scry|get)(?= )/', '$1s', $m['does']) : $m['does'];

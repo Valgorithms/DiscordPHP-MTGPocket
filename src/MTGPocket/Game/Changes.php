@@ -182,6 +182,7 @@ trait Changes
     private function lastingEffect(array $effect, GameObject $object, EffectContext $context): ?array
     {
         $effect['keywords'] = $this->settledChanges($effect['keywords'], $context->source, $context->controller, $context->x, $context->sourceIncarnation);
+        $effect['keywords'] = str_replace('attacks THISONE ', "attacks o{$context->source->id} ", $effect['keywords']);
         foreach ($effect['keywords'] as $index => $keyword) {
             if (str_starts_with($keyword, TextParser::LASTS)) {
                 unset($effect['keywords'][$index]);

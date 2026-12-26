@@ -137,6 +137,7 @@ trait Exiled
         return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => match (true) {
             str_starts_with($term, 'counter:') => Selector::hasCounters($o->counters, substr($term, 8)),
             $term === 'faceup' => self::isFaceUp($o),
+            $term === 'owned' => $o->owner === $controller,
             $term === 'foretold' => $o->exiledBy === 'foretell',
             default => Selector::cardTerm($o->definition(), $term),
         })));
@@ -181,6 +182,10 @@ trait Exiled
                 case 'graveyard':
                     $this->moveTo($card, GameObject::GRAVEYARD);
                     $this->log("{$card->name()} goes from exile to {$owner}'s graveyard.");
+                    break;
+                case 'up':
+                    $card->exiledBy = $card->exiledBy === 'face down' ? null : $card->exiledBy;
+                    $this->log("{$card->name()} is turned face up in exile.");
                     break;
                 case 'shuffled':
                     $this->shuffleIn([$card]);

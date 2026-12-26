@@ -213,8 +213,10 @@ trait OnStack
     /** `counter_all`: everything of some kinds on the stack but what does it, the last first; or it is exiled, which also takes what can't be countered. */
     private function effectCounterAll(EffectContext $fx): void
     {
+        // `spells with the same name as a card exiled with CARDNAME`: also once that is gone.
+        $of = array_map(fn (string $kind) => $this->countedOut($kind, $fx->source, $fx->controller, null, $fx->sourceIncarnation), $fx->effect['of']);
         foreach (array_reverse($this->stack) as $item) {
-            if ($item['object'] === $fx->source->id && ! self::isAbility($item) || array_filter($fx->effect['of'], fn (string $kind) => $this->fitsOnStack($item, $kind, $fx->controller, $fx->source)) === []) {
+            if ($item['object'] === $fx->source->id && ! self::isAbility($item) || array_filter($of, fn (string $kind) => $this->fitsOnStack($item, $kind, $fx->controller, $fx->source)) === []) {
                 continue;
             }
             if ($fx->effect['exiled'] ?? false) {

@@ -93,14 +93,16 @@ trait HappeningText
         ['blocks or becomes blocked by (?<to>.+)', 'one:pairs', ['about' => 'to']],
         ['deals (?<how>combat |noncombat )?damage', 'one:hit'],
         ['deals (?<least>\w+) or more damage', 'one:hit'],
+        ['deals (?<how>combat |noncombat )?damage to (?<to>an? .+) equal to that creature\'s toughness', 'one:hit', ['about' => 'to', 'how' => ['exact']]],
         ['deals (?<how>combat |noncombat )?damage to (?<to>.+)', 'one:hit', ['about' => 'to']],
         ['deals (?<least>\w+) or more damage to (?<to>.+)', 'one:hit', ['about' => 'to']],
         ['is dealt (?<least>\w+) or more damage', 'one:hurt'],
         ['is dealt (?<how>combat |noncombat |excess |excess noncombat )?damage', 'one:hurt'],
         ['becomes tapped', 'one:tapped'],
+        ['becomes tapped without being declared as an attacker', 'one:tapped', ['how' => ['undeclared']]],
         ['becomes untapped', 'one:untapped'],
         ['is tapped for mana', 'one:produced'],
-        ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls)?', 'one:targeted'],
+        ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls| of a land you control named [A-Z][^,.]+)?', 'one:targeted'],
         ['has an ability activated(?: that isn\'t a mana ability)?', 'one:activated'],
         ['is turned face up', 'one:shown'],
         ['transforms', 'one:turned'],
@@ -133,6 +135,8 @@ trait HappeningText
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
         ['copy a (?:(?<kind>.+) )?spell', 'one:copied'],
+        ['waterbend, earthbend, firebend, or airbend', 'did:bent'],
+        ['choose to put one or more cards on the bottom of (?:your|their) library while scrying', 'did:sank'],
         ['copy an (?<kind>.+) spell', 'one:copied'],
         ['tap CARDNAME for mana', 'one:produced', ['is' => 'self']],
         ['tap (?<object>.+) for mana', 'one:produced'],
@@ -198,6 +202,8 @@ trait HappeningText
         ['attack with (?<crowd>.+)', 'did:attacked'],
         ['attack a player(?: or planeswalker)? with (?<crowd>.+)', 'did:attacked'],
         ['become the target of (?<what>a spell or ability|a spell|an ability)(?<whose> you control| an opponent controls)?', 'did:targeted'],
+        // Once, however many of them are targeted at once.
+        ['with all you control become the target of (?<what>a spell or ability)(?<whose> an opponent controls)', 'did:aimed'],
         ['(?:are|is) dealt (?<how>combat |noncombat )?damage', 'did:hurt'],
         ['(?:are|is) dealt (?<least>\w+) or more damage(?: by a single source)?', 'did:hurt'],
     ];
@@ -306,7 +312,7 @@ trait HappeningText
         }
         $told = $said['player'];
         // `Whenever CARDNAME becomes the target of a spell, that spell's controller loses 5 life.`
-        if (in_array($event, ['one:targeted', 'did:targeted'], true)) {
+        if (in_array($event, ['one:targeted', 'did:targeted', 'did:aimed'], true)) {
             $does = (string) preg_replace("/\\bthat (?:spell|ability|spell or ability)'s controller\\b/", 'that player', $does);
         }
         // `Whenever a creature dies, its controller loses 1 life.`
@@ -686,7 +692,7 @@ trait HappeningText
             // However many deal it to them at once.
             $extra += $event === 'did:hurt' && ! isset($more['least']) ? ['once' => true] : [];
 
-            return ['event' => $event, 'extra' => array_filter(['how' => $how] + $more + $extra, fn (mixed $value) => $value !== []), 'player' => $event === 'did:targeted' ? null : ($by === 'enchanted' ? 'any' : $by ?? 'any')];
+            return ['event' => $event, 'extra' => array_filter(['how' => $how] + $more + $extra, fn (mixed $value) => $value !== []), 'player' => in_array($event, ['did:targeted', 'did:aimed'], true) ? null : ($by === 'enchanted' ? 'any' : $by ?? 'any')];
         }
 
         return null;
@@ -700,6 +706,10 @@ trait HappeningText
             'an ability' => ['ability'],
             'an instant or sorcery spell' => ['instant|sorcery'],
             'an Aura spell' => ['aura'],
+            default => [],
+        }, ...match (true) {
+            // `an ability of a land you control named Labyrinth of Skophos`
+            str_contains($whose, ' named ') => ['yours', 'of '.explode(' named ', $whose)[1]],
             default => [],
         }, ...match ($whose) {
             ' you control' => ['yours'],

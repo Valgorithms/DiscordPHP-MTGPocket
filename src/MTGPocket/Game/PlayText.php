@@ -65,9 +65,9 @@ trait PlayText
     ];
 
     /** Which cards, when it is all of those there are. */
-    private const string PLAY_THEM = '(?:it|them|CARDNAME|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?cards exiled this way|(?:that|the) card exiled this way|the discarded card)';
+    private const string PLAY_THEM = '(?:it|them|CARDNAME|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?cards (?:you own )?exiled this way|(?:that|the) card exiled this way|the discarded card)';
 
-    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>cards you own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
+    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:you own )?(?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>cards you own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
 
     /** Where cards may be cast from that nothing was done to before. */
     private const array PLAY_ZONES = ['grave' => true, 'hand' => true, 'theirs' => true, 'graves' => true, 'of' => true];
@@ -197,7 +197,7 @@ trait PlayText
 
         // A card that comes to the graveyard later could be cast from there too, until the turn ends.
         return $rule === null || $rule[1] !== strlen(rtrim($sentence, '.')) || array_intersect_key($rule[0], self::PLAY_ZONES) !== [] && $rule[0]['lasts'] !== 'now' ? null
-            : [['type' => 'may_play'] + (array_intersect_key($rule[0], self::PLAY_ZONES) !== [] || isset($rule[0]['linked']) ? [] : [preg_match('/ may (?:cast|play) CARDNAME /', $sentence) ? 'itself' : 'exiled' => preg_match('/\bcards? exiled this way\b/', $sentence) === 1 ? 'said' : true]) + $rule[0]];
+            : [['type' => 'may_play'] + (preg_match('/\bcards you own exiled (?:this way|with (?:CARDNAME|it))/', $sentence) ? ['owned' => true] : []) + (array_intersect_key($rule[0], self::PLAY_ZONES) !== [] || isset($rule[0]['linked']) ? [] : [preg_match('/ may (?:cast|play) CARDNAME /', $sentence) ? 'itself' : 'exiled' => preg_match('/\bcards? (?:you own )?exiled this way\b/', $sentence) === 1 ? 'said' : true]) + $rule[0]];
     }
 
     /**
@@ -516,6 +516,7 @@ trait PlayText
             return null;
         }
         $rule += ['from' => ['outside the game or from your graveyard' => 'outside graveyard', 'your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? (($m['counter'] ?? '') === '' ? 'linked' : 'kept')]
+            + (str_contains($m['from'], ' you own exiled with ') ? ['owned' => true] : [])
             + (($m['counter'] ?? '') === '' ? [] : ['counter' => $m['counter']] + ([' you own' => ['owned' => true], '' => []][$m['whose']] ?? ['owned' => false]));
         $m += ['new' => '', 'free' => '', 'more' => '', 'else' => ''];
         // Playing it from there needs no leave.

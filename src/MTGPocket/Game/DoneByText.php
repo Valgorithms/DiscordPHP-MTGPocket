@@ -39,7 +39,7 @@ trait DoneByText
     ];
 
     /** Whom a line can name for it; see waysOfDoing(). */
-    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its controller|that (?:creature|spell or ability|spell|permanent)\'s controller|enchanted (?:creature|permanent|land)\'s controller|enchanted player|the attacking player|CARDNAME\'s owner';
+    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its (?:controller|owner)|that (?:creature|spell or ability|spell|permanent)\'s (?:controller|owner)|enchanted (?:creature|permanent|land)\'s controller|enchanted player|the attacking player|CARDNAME\'s owner';
 
     /** What you can do to something of your own. */
     private const string OWN_DEEDS = 'turn|sacrifice|exile|return|put|tap|untap|transform|choose|discard|reveal';

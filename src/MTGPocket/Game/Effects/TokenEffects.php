@@ -83,9 +83,17 @@ trait TokenEffects
     /** `token` */
     private function effectToken(EffectContext $fx): void
     {
+        $fx->effect = self::withTokensChosen($fx->effect);
         if (isset($fx->effect['each'])) {
             // `Each player creates …`: in turn order.
-            foreach (array_filter($this->turnOrderSeats(), fn (int $seat) => $fx->effect['each'] === 'player' || in_array($seat, $fx->opponents, true)) as $seat) {
+            $seats = array_filter($this->turnOrderSeats(), fn (int $seat) => $fx->effect['each'] === 'player' || in_array($seat, $fx->opponents, true));
+            if (array_filter($seats, fn (int $seat) => array_filter($this->replacements('create', $seat), fn (array $found) => isset($found[1]['may'])) !== []) !== []) {
+                // One by one, as each of them may be asked something.
+                array_unshift($this->nextSteps, ...array_map(fn (int $seat) => [array_diff_key($fx->effect, ['each' => true]), "p:{$seat}"], array_values($seats)));
+
+                return;
+            }
+            foreach ($seats as $seat) {
                 $this->createTokens($seat, $fx);
                 $this->hasInvestigated($seat, $fx);
             }
@@ -101,6 +109,9 @@ trait TokenEffects
             isset($fx->effect['toController']) && $fx->target !== null && str_starts_with($fx->target, 'o:') => ($this->objects[(int) explode(':', $fx->target)[1]] ?? null)?->controller ?? $fx->controller,
             default => $fx->controller,
         };
+        if ($this->asksOtherTokens($for, $fx)) {
+            return;
+        }
         $this->createTokens($for, $fx);
         $this->hasInvestigated($for, $fx);
     }
@@ -128,7 +139,7 @@ trait TokenEffects
     {
         $card = $copy ?? (array) $fx->effect['token'];
         $asked = $card;
-        $made = $this->tokensInstead($for, $card, $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount);
+        $made = $this->tokensInstead($for, $card, $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount, $fx->effect['tokensAs'] ?? []);
         $count = array_sum(array_column($made, 1));
         // Copies that copy themselves double every turn, and all matches share one process.
         $room = max(0, self::MOST_TOKENS - count(array_filter($this->permanents($for), fn (GameObject $permanent) => $permanent->definition()->isToken())));
@@ -241,10 +252,14 @@ trait TokenEffects
     /** `copy_token` */
     private function effectCopyToken(EffectContext $fx): void
     {
+        $fx->effect = self::withTokensChosen($fx->effect);
         // `For each token you control, create a token that's a copy of it.`
         $all = isset($fx->effect['of'])
             ? (str_starts_with($fx->effect['of'], 'exile ') ? $this->exiledCards(substr($fx->effect['of'], 6), $fx->source, $fx->controller, $fx->sourceIncarnation)
                 : $this->selected(Selector::group($fx->effect['of']), $fx->controller, $fx->source)) : $this->oneCopied($fx->effect, $fx);
+        if ($all !== [] && $this->asksOtherTokens($fx->controller, $fx)) {
+            return;
+        }
         foreach ($all as $of) {
             // An unmerged transforming copy keeps both faces and enters on the same face.
             $transformed = ! $of->faceDown && $of->mutations === [] && $of->transformed && ($of->printed()->card['layout'] ?? null) === 'transform';

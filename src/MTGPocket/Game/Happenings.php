@@ -43,6 +43,9 @@ trait Happenings
     /** @var array<int, int|null> Who tapped what is tapped since the last check, when a spell or ability did. */
     private array $tappers = [];
 
+    /** @var int[] What was tapped as it was declared as an attacker, since the last check. */
+    private array $sentOut = [];
+
     /** @var array<int|string> What has dealt damage already in the damage being dealt at once, and `p:SEAT` or `o:ID` for what has been dealt some. */
     private array $hitters = [];
 
@@ -313,5 +316,23 @@ trait Happenings
             $which === true && is_int($this->told['to'] ?? null) => $this->told['to'],
             default => $this->told['seat'],
         };
+    }
+
+    /**
+     * A player bends an element: pays for waterbending, earthbends, has an
+     * ability of firebending resolve, or airbends, once however many are exiled.
+     *
+     * @param string $element `water`, `earth`, `fire` or `air`.
+     * @param int    $seat
+     *
+     * @return void
+     */
+    private function bends(string $element, int $seat): void
+    {
+        $again = $element === 'air' && $this->muchDone('bent_air', 'any', $seat) > 0;
+        $this->happened[] = ["bent_{$element}", $seat, 1, ''];
+        if (! $again) {
+            $this->tell('did:bent', $seat, null, ['how' => [$element]]);
+        }
     }
 }

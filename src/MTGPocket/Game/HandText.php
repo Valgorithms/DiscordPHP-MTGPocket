@@ -36,7 +36,7 @@ trait HandText
     /** How such an effect starts. */
     private const string HAND_STARTS = "(?:you may look at that player's hand|look at (?:target opponent's|target player's|that player's|an opponent's|its controller's|their) hand"
         ."|(?:(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|they|you) )?reveals? (?:their|your) hand"
-        ."|(?:target opponent|target player|that player|defending player|its controller|they) reveals? (?:an?|\\w+|a number of|that many) cards? (?:at random )?from their hand)\\b";
+        ."|(?:target opponent|target player|that player|defending player|its controller|they) reveals? (?:an?|\\w+|a number of|that many) cards? (?:at random )?from their hand|reveal a card at random from your hand)\\b";
 
     /**
      * Whose hand is seen, by whom, and what is said about it then.
@@ -63,7 +63,10 @@ trait HandText
                 'defending player' => "an opponent's",
                 default => "{$who}'s",
             }];
-        } elseif (preg_match('/^(?<who>target opponent|target player|that player|defending player|its controller|they) reveals? (?:(?<n>an?|\w+|that many) cards?|a number of cards) (?<random>at random )?from their hand(?<random2> at random)?(?: equal to (?<equal>[^.]+?)|, where X is (?<x>[^.]+?))?(?<then>(?:\. | and (?=you ))(?:.+))$/is', $text, $m)) {
+        } elseif (preg_match('/^(?:(?<who>target opponent|target player|that player|defending player|its controller|they) )?reveals? (?:(?<n>an?|\w+|that many) cards?|a number of cards) (?<random>at random )?from (?<hand>their|your) hand(?<random2> at random)?(?: equal to (?<equal>[^.]+?)|, where X is (?<x>[^.]+?))?(?<then>(?:\. | and (?=you ))(?:.+))$/is', $text, $m)) {
+            if (($m['hand'] === 'your') !== ($m['who'] === '')) {
+                return null;
+            }
             $n = $m['n'] === '' ? 'X' : (in_array($m['n'], ['a', 'an'], true) ? 1 : ($m['n'] === 'that many' ? ['xIs' => 'that_many'] : self::amount($m['n'])));
             if (($amount = $m['equal'].$m['x']) !== '') {
                 $x = $n === 'X' && ($x = self::quantity($amount)) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
@@ -75,7 +78,7 @@ trait HandText
             $top['count'] = $n;
             $first = ['to' => 'stay', 'slots' => [['filter' => 'any', 'count' => is_array($n) ? 'X' : $n]], 'by' => 'owner', 'narrows' => true, 'reveal' => true] + ($m['random'].$m['random2'] === '' ? [] : ['random' => true]);
             $who = strtolower($m['who']);
-            $said = ['who' => '', 'whose' => ['they' => "that player's", 'defending player' => "an opponent's"][$who] ?? "{$who}'s"];
+            $said = ['who' => '', 'whose' => ['they' => "that player's", 'defending player' => "an opponent's", '' => 'your'][$who] ?? "{$who}'s"];
         } else {
             return null;
         }

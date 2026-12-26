@@ -227,12 +227,12 @@ trait LaterText
     private static function laterBody(string $does): ?array
     {
         // `return that card to the battlefield if CARDNAME is still on the battlefield`: asked then, of the one with the ability.
-        if (preg_match('/^(?:If (?:CARDNAME|THATONE) is (?:still )?on the battlefield, (?<then>.+)|(?<does>.+) if (?:CARDNAME|this one) is still on the battlefield)$/', $does, $m)) {
+        if (preg_match('/^(?:If (?:CARDNAME|THATONE) (?:is (?:still )?on the battlefield|(?<ring>isn\'t your Ring-bearer)), (?<then>.+)|(?<does>.+) if (?:CARDNAME|this one) is still on the battlefield)$/', $does, $m)) {
             $found = self::laterBody(ucfirst(($m['does'] ?? '').$m['then']));
             if ($found === null || array_column($found['effects'], 'ifCondition') !== []) {
                 return null;
             }
-            $found['effects'] = array_map(fn (array $effect) => $effect + ['ifCondition' => 'still there'], $found['effects']);
+            $found['effects'] = array_map(fn (array $effect) => $effect + ['ifCondition' => ($m['ring'] ?? '') === '' ? 'still there' : 'NOT ring_bearer'], $found['effects']);
 
             return $found;
         }
@@ -360,6 +360,9 @@ trait LaterText
             if (preg_match('/^(?:it|that (?:creature|permanent|token)|an? creature dealt damage this way) (.+)$/', $event, $it)) {
                 [$about, $event] = [true, "enchanted creature {$it[1]}"];
             }
+            // `Whenever a creature dealt damage by that creature dies this turn, …`: whatever became of the one that hurt it.
+            $hurt = str_replace('dealt damage by that creature', 'dealt damage by enchanted creature this turn', $event, $byIt);
+            $event = $byIt === 0 ? $event : $hurt;
             // Until the turn is over, only its player's creatures attack.
             $event = $lasts === null ? (string) preg_replace('/^(one or more (?:nontoken )?creatures) attack$/', '$1 you control attack', $event) : $event;
             // `… create that many 1/1 white Soldier creature tokens that are tapped and attacking`: as many as attack.
@@ -386,6 +389,12 @@ trait LaterText
                     return null;
                 }
                 $ability['is'] = 'those';
+            }
+            if ($byIt > 0) {
+                if ($about || ! str_contains((string) ($ability['kind'] ?? ''), 'victim:host')) {
+                    return null;
+                }
+                [$about, $ability['kind']] = [true, str_replace('victim:host', 'victim:=those', $ability['kind'])];
             }
 
             return [...$aimed, ['type' => 'later', 'when' => 'waiting', 'text' => $ability['text'], 'ability' => $ability] + ($lasts === null ? [] : ['lasts' => $lasts]) + ($once ? ['once' => true] : []) + ($about ? ['those' => true] : [])];

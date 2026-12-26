@@ -54,7 +54,10 @@ trait OwnChoices
             'others' => [$this->opponent($seat)],
             default => [$seat],
         };
-        $this->advanceOwnChoices(array_merge(...array_map(fn (int $seat) => array_map(fn (?int $of) => $this->ownChoiceOf($seat, $effect, $fx, $of), $whose($seat)), $seats)), $does);
+        // `Return half the creatures they control … of your choice`: theirs, and someone else says which.
+        $chooser = ($effect['chooser'] ?? null) === 'you' ? $fx->controller : null;
+        $chosenBy = fn (int $seat): array => $chooser === null || $chooser === $seat ? [] : ['seat' => $chooser, 'of' => $seat];
+        $this->advanceOwnChoices(array_merge(...array_map(fn (int $seat) => array_map(fn (?int $of) => $chosenBy($seat) + $this->ownChoiceOf($seat, $effect, $fx, $of), $whose($seat)), $seats)), $does);
     }
 
     /** What one player chooses among, and how many. */
@@ -236,7 +239,8 @@ trait OwnChoices
             $cards = $group['cards'] ?? null;
             $count = $group['count'] ?? null;
             $least = $group['least'] ?? $count;
-            if (! is_int($seat) || ! isset($this->players[$seat]) || isset($seats[$seat]) && ! $free || ! is_array($cards) || ! array_is_list($cards) || ! is_array($group['incarnations'] ?? null)
+            $owner = is_array($group) ? $group['of'] ?? $seat : null;
+            if (! is_int($seat) || ! isset($this->players[$seat]) || ! is_int($owner) || ! isset($this->players[$owner]) || isset($seats[$seat]) && ! $free || ! is_array($cards) || ! array_is_list($cards) || ! is_array($group['incarnations'] ?? null)
                 || ! is_int($count) || $count < 0 || $count > count($cards) || ! is_int($least) || $least < 0 || $least > $count || ! array_key_exists('selected', $group)
                 || ! is_int($group['total'] ?? 0) || ($group['unlike'] ?? true) !== true || ! self::areIds($group['pool'] ?? []) || ! is_array($group['kinds'] ?? []) || array_filter($group['kinds'] ?? [], fn (mixed $kind) => ! self::areIds($kind)) !== []
                 || isset($group['few']) !== isset($group['free']) || isset($group['few']) && (! self::areLimits($group['few']) || ! self::areIds($group['free']))
@@ -246,7 +250,7 @@ trait OwnChoices
             $seats[$seat] = true;
             foreach ($cards as $id) {
                 $object = is_int($id) ? ($this->objects[$id] ?? null) : null;
-                if ($object === null || isset($seen[$id]) && ! $free || $object->zone !== $zone || ! $free && ($zone === GameObject::BATTLEFIELD ? $object->controller : $object->owner) !== $seat
+                if ($object === null || isset($seen[$id]) && ! $free || $object->zone !== $zone || ! $free && ($zone === GameObject::BATTLEFIELD ? $object->controller : $object->owner) !== $owner
                     || $object->incarnation !== ($group['incarnations'][$id] ?? null)) {
                     throw new GameException('That sacrifice selection is no longer legal.');
                 }
@@ -299,7 +303,7 @@ trait OwnChoices
                 $this->log("{$name($o)} exiles ".($down ? 'a card' : $o->name()).$from.($down ? ' face down.' : '.'));
                 $this->moveTo($o, GameObject::EXILE);
                 if ($down) {
-                    $o->exiledBy = 'face down';
+                    $this->exiledFaceDown($o, $down === 'seen' ? $o->owner : null);
                 }
             },
             'hand' => function (GameObject $o) use ($name, $from): void {

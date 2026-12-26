@@ -48,15 +48,16 @@ trait ReplaceText
         if (! str_contains($line, ' would ')) {
             return false;
         }
-        $holds = null;
+        [$holds, $first] = [null, false];
         if (preg_match('/^As long as ([^,]+), if (.+)$/', $line, $m)) {
             [$holds, $said] = [$m[1], $m[2]];
-        } elseif (preg_match('/^If (.+)$/', $line, $m)) {
-            $said = $m[1];
+        } elseif (preg_match('/^(?:If|(The first time|As long as CARDNAME is attached to a creature, the first time)) (.+)$/', $line, $m)) {
+            $said = $m[2];
+            $first = $m[1] !== '';
         } else {
             return false;
         }
-        $rule = self::insteadOfDrawing($said, $holds) ?? self::insteadOfLife($said, $holds) ?? self::insteadOfTokens($said) ?? self::insteadOfEntering($said) ?? self::insteadOfLosing($said);
+        $rule = $first ? self::insteadOfTheFirstTokens($said) : self::insteadOfDrawing($said, $holds) ?? self::insteadOfLife($said, $holds) ?? self::insteadOfTokens($said) ?? self::insteadOfEntering($said) ?? self::insteadOfLosing($said);
         if ($rule === null) {
             return false;
         }
@@ -155,7 +156,7 @@ trait ReplaceText
     private static function insteadOfTokens(string $said): ?array
     {
         if (! preg_match('/^(?:one or more (?<kind>[\w ]+? )?tokens would be created under your control|you would create (?:one or more (?<kind2>[\w ]+? )?tokens|an? (?<list>[\w, ]+?) token)), (?<does>.+)$/', $said, $m, PREG_UNMATCHED_AS_NULL)
-            || ($does = self::saysInstead(rtrim($m['does'], '.'))) === null) {
+            || ($does = self::saysInstead((string) preg_replace('/^you may (?=instead create that many )/', '', rtrim($m['does'], '.'), 1, $may))) === null) {
             return null;
         }
         $made = function (string $what): ?array {
@@ -164,6 +165,12 @@ trait ReplaceText
             return $effects === null || count($effects) !== 1 || $effects[0]['type'] !== 'token' || ($effects[0]['amount'] ?? null) !== 1 || array_diff_key($effects[0], ['type' => 1, 'amount' => 1, 'token' => 1]) !== [] ? null : $effects[0]['token'];
         };
         $rule = ['would' => 'create', 'who' => 'you'];
+        // `you may instead create that many … tokens or that many … tokens`: asked as they would be created; see Replacing::asksOtherTokens().
+        if ($may > 0) {
+            $what = array_map(fn (string $what) => $made('a '.str_replace(' tokens', ' token', $what)), preg_split('/(?:^create| or) that many /', $does, -1, PREG_SPLIT_NO_EMPTY));
+
+            return $m['kind'] !== null || $m['kind2'] !== null || $m['list'] !== null || in_array(null, $what, true) ? null : $rule + ['may' => $what];
+        }
         if ($m['list'] !== null) {
             // `a Clue, Food, or Treasure token`
             $names = preg_split('/, or |, | or /', $m['list']);
@@ -198,6 +205,19 @@ trait ReplaceText
         }
 
         return null;
+    }
+
+    /**
+     * `you would create one or more tokens each turn, you may instead create that many tokens that are copies of enchanted permanent.`
+     *
+     * @param string $said Without `The first time`.
+     *
+     * @return array|null
+     */
+    private static function insteadOfTheFirstTokens(string $said): ?array
+    {
+        return preg_match('/^you would create one or more tokens each turn, you may instead create that many tokens that are copies of (?:enchanted|equipped) \w+\.$/', $said) !== 1 ? null
+            : ['would' => 'create', 'who' => 'you', 'first' => true, 'may' => ['host']];
     }
 
     /**

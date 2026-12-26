@@ -8041,10 +8041,11 @@ final class ModernCardTextTest extends GameTestCase
     {
         $game = $this->newGame();
         $this->assertSame([], self::read('Bender Lite')->unsupported);
-        $this->lands(0, 'Forest', 2);
+        $forests = $this->lands(0, 'Forest', 2);
         $this->lands(0, 'Mountain', 1);
         $game->cast(0, $this->put(0, 'Bender Lite', GameObject::HAND));
         $this->resolve();
+        $game->chooseTriggerTargets(0, ["o:{$forests[0]}"]);
         $this->resolve();
         $land = array_values(array_filter($game->permanents(0), fn (GameObject $o) => $o->earthbent))[0];
         $this->assertSame([true, 2, 2], [$game->isCreature($land), $game->power($land), $game->toughness($land)]);

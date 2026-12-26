@@ -108,6 +108,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
         'pile' => ['status' => 'choose one of two piles for', 'select' => 'Choose a pile…', 'prompt' => 'choose one of these piles.'],
         'end' => ['status' => 'choose the top or bottom of their library for', 'select' => 'Top or bottom…', 'prompt' => 'choose whether it goes on the top or the bottom of your library.'],
+        'tokens' => ['status' => 'choose which tokens to create with', 'select' => 'Create…', 'prompt' => 'choose which tokens are created: those that would be, or as many of another kind.'],
         'player' => ['status' => 'choose a player for', 'select' => 'Choose a player…', 'prompt' => 'choose the player it is attached to.'],
         'riot' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter or haste.'],
         'unleash' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter. With one, it can\'t block.'],
@@ -695,6 +696,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $hand[] = '-# 🂠 '.$game->players[$object->controller]->name."'s face-down creature is {$object->printed()->name}.";
             }
         }
+        if (($seen = $game->seenInExile($seat)) !== []) {
+            $hand[] = '-# 🂠 Exiled face down, that you may look at: '.implode(', ', array_map(fn (GameObject $card) => $card->printed()->name, $seen)).'.';
+        }
         // `You may look at the top card of your library any time.`
         $top = end($player->library);
         if ($top !== false && array_filter($game->permanents($seat), fn (GameObject $o) => in_array('look at top any time', $o->definition()->keywords, true)) !== []) {
@@ -879,7 +883,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $word = $game->choiceAwaiting();
                 $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
                 foreach (array_slice(array_filter($word['options'], fn (string $option) => mb_strlen($option) <= self::OPTION_LENGTH), 0, 25) as $option) {
-                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : (Game::WORDS[$word['why']][$option] ?? $option).($word['why'] === 'pile' ? mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…') : ''), $option));
+                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : ($word['why'] === 'tokens' && $option === 'those' ? 'Those that would be created' : Game::WORDS[$word['why']][$option] ?? $option).($word['why'] === 'pile' ? mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…') : ''), $option));
                 }
                 if ($select->getOptions() !== []) {
                     $message->addComponent(ActionRow::new()->addComponent($select));

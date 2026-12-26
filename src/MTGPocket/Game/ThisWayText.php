@@ -58,6 +58,10 @@ trait ThisWayText
         if (! str_ends_with($text, ' this way')) {
             return null;
         }
+        // While scrying or surveilling: what was left on top.
+        if (preg_match('/^cards? you put on top of your library this way$/', $text)) {
+            return 'way topped you';
+        }
         if ($text === '{E} paid this way') {
             return 'way energy you';
         }

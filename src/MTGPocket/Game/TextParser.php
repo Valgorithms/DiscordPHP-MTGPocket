@@ -720,6 +720,13 @@ final class TextParser
                 // Asked by Game::maySeeUnder().
                 "You may look at face-down creatures you don't control any time." => 'look at face-down any time',
                 'You may look at face-down creatures your opponents control any time.' => 'look at face-down any time',
+                // Asked by Game::effectScry().
+                'You may look at an additional two cards each time you surveil.' => 'surveils two more',
+                // Asked by Game::umbraArmor().
+                'If enchanted land would be destroyed, instead sacrifice CARDNAME and that land gains indestructible until end of turn.' => 'dies for its host',
+                'If another creature you control with a +1/+1 counter on it would be destroyed, instead remove all +1/+1 counters from it and all damage already dealt to it is healed.' => 'counters for its life',
+                // Asked by FaceDown::seenInExile().
+                'You may look at cards exiled with CARDNAME.' => 'look at exiled with',
                 // Shown on the board; see MatchMessageBuilder::side().
                 'Play with the top card of your library revealed.' => 'top revealed',
                 'Your opponents play with the top card of their libraries revealed.' => 'opponents top revealed',
@@ -2111,7 +2118,7 @@ final class TextParser
                 $found['triggered'][] = ['text' => $part, 'event' => 'attacks', 'effects' => [['type' => 'mobilize', 'amount' => (int) $m[1]]]];
             } elseif (preg_match('/^firebending (\d+)$/i', $part, $m) && ! $spell) {
                 // Firebending (rule 702.188): {R} for each, when it attacks.
-                $found['triggered'][] = ['text' => $part, 'event' => 'attacks', 'effects' => [['type' => 'add_mana', 'color' => 'R', 'amount' => (int) $m[1]]]];
+                $found['triggered'][] = ['text' => $part, 'event' => 'attacks', 'effects' => [['type' => 'add_mana', 'color' => 'R', 'amount' => (int) $m[1], 'bends' => true]]];
             } elseif (preg_match('/^graft (\d+)$/i', $part, $m) && ! $spell) {
                 // Graft (rule 702.58): its counters move, one at a time, to your creatures as they enter.
                 $found['counters'] = (int) $found['counters'] + (int) $m[1];
@@ -4443,7 +4450,7 @@ final class TextParser
             return $pile;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe top |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from a graveyard$|\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe (?:top|bottom) |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from a graveyard$|\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
@@ -5859,7 +5866,7 @@ final class TextParser
         }
         // Earthbend (TLA): see Game's `earthbend` effect.
         if (preg_match('/^earthbend (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1])) && $n > 0) {
-            return ['type' => 'earthbend', 'amount' => $n];
+            return ['type' => 'earthbend', 'amount' => $n, 'target' => self::TARGETS['target land you control']];
         }
         if (preg_match('/^incubate (\w+)(?: (twice|\w+ times))?$/i', $s, $m) && is_int($n = self::amount($m[1]))
             && is_int($times = ['' => 1, 'twice' => 2][$m[2] ?? ''] ?? self::amount(explode(' ', $m[2])[0]))) {
@@ -6231,6 +6238,10 @@ final class TextParser
                 'onto the battlefield tapped' => 'tapped',
                 default => 'battlefield',
             }];
+        }
+        // Whoever has the Equipment has it sacrificed only if it is theirs.
+        if (preg_match('/^sacrifice (?:enchanted|equipped) creature$/i', $s)) {
+            return ['type' => 'sacrifice', 'enchanted' => true, 'ifYours' => true];
         }
         if (preg_match('/^sacrifice (?:it|CARDNAME) at end of combat$/i', $s)) {
             return ['type' => 'sacrifice_end_combat', 'self' => true];
