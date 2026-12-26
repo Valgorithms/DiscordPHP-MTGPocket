@@ -280,6 +280,10 @@ trait Quantities
         if (preg_match('/^(\d+) \* (.+)$/', $count, $m)) {
             return (int) $m[1] * $of($m[2]);
         }
+        // `2ˣ`
+        if (preg_match('/^2 \^ (.+)$/', $count, $m)) {
+            return 2 ** min(20, max(0, $of($m[1])));
+        }
         if (preg_match('/^(half|third)_(up|down) (.+)$/', $count, $m)) {
             $share = $of($m[3]) / ($m[1] === 'half' ? 2 : 3);
 
@@ -296,7 +300,7 @@ trait Quantities
             'self' => "o:{$source->id}:".($incarnation ?? $source->incarnation),
             'host' => $source->attachedTo === null ? null : "o:{$source->attachedTo}",
             'target' => $target,
-            default => $one,
+            default => str_starts_with($word, 'o:') ? $word : $one,
         };
         [$word, $rest] = explode(' ', $count, 2) + [1 => ''];
         if (in_array($word, ['self', 'host', 'target', 'prior', 'that', 'sacrificed'], true)) {
@@ -350,6 +354,9 @@ trait Quantities
             'raiders' => count(array_filter(array_slice($this->happened, (array_key_last(array_filter($this->happened, fn (array $fact) => $fact[0] === 'combat')) ?? -1) + 1), fn (array $fact) => $fact[0] === 'attacked' && $fact[1] === $controller)),
             'countered' => array_sum(array_map(fn (GameObject $o) => $this->countersOn("o:{$o->id}", $first), $this->among('board', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which))),
             'alike' => $this->mostAlike($this->among('board', $first, $second, $controller, $source, $which)),
+            'namesakes' => max([0, ...array_count_values(array_filter(array_map(fn (GameObject $o) => $o->definition()->name, $this->among('board', $first, $second, $controller, $source, $which)), fn (string $name) => $name !== ''))]),
+            // As the spell that says so was cast; see Game::hadAsCast().
+            'as_cast' => preg_match('/(?<= |^)count:'.crc32($count).'=(\d+)/', $source->castAs, $m) ? (int) $m[1] : 0,
             'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
             'named' => count(array_filter(
                 $second === 'grave' ? $this->among('grave', $first, '{any}', $controller, $source, $which) : $this->among('board', $first, $second, $controller, $source, $which),

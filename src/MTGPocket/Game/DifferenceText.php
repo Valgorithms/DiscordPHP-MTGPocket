@@ -31,6 +31,7 @@ trait DifferenceText
     private const array DIFFERENCES = [
         'you have fewer than (\w+) cards in hand' => '$1 minus the number of cards in your hand',
         '(?:an opponent|that player) has more cards in hand than you' => "the number of cards in your opponents' hands minus the number of cards in your hand",
+        'an opponent lost less than (\w+) life this turn' => '$1 minus the amount of life your opponents lost this turn',
         'they control fewer (\w+) than you' => 'the number of $1 you control minus the number of $1 your opponents control',
         'fewer than (\w+) cards were discarded this way' => '$1 minus the number of cards discarded this way',
         'you put fewer than (\w+) (lands|creatures) onto the battlefield this way' => '$1 minus the number of $2 put onto the battlefield this way',

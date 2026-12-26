@@ -41,7 +41,7 @@ final class CardDefinition
         'vigilance', 'haste', 'defender', 'menace', 'indestructible', 'hexproof', 'shroud', 'flash', 'prowess',
         'fear', 'intimidate', 'shadow', 'horsemanship', 'skulk', 'infect', 'wither', 'devoid', 'changeling',
         'look at face-down any time', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'phasing', 'can\'t phase out', 'permanents can\'t phase in', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
-        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'opponents top revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
+        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'split second if kicked', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'opponents top revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
     ];
 
     /**
@@ -405,7 +405,9 @@ final class CardDefinition
                 $is['supertypes'] = array_values(array_unique([...array_diff($is['supertypes'], ['Snow']), ...$change['snow'] ? ['Snow'] : []]));
             }
             if (isset($change['sheds'])) {
-                $is['subtypes'] = array_values(array_diff($is['subtypes'], [$change['sheds']]));
+                // `Equipped permanent isn't a planeswalker and is a creature in addition to its other types.`
+                $is['types'] = array_values(array_diff($is['types'], [$change['sheds']]));
+                $is['subtypes'] = array_values(array_filter($is['subtypes'], fn (string $subtype) => $subtype !== $change['sheds'] && self::typeOf($subtype) !== $change['sheds']));
             }
             if (isset($change['landTypes'])) {
                 $is['subtypes'] = array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Land'));
@@ -853,11 +855,14 @@ final class CardDefinition
         // `You may choose the same mode more than once.`: every multiset of that size, modes in order.
         if ($choose['repeat'] ?? false) {
             $choices = [[]];
+            // `Choose up to four.`: those of fewer too.
+            $fewer = $choose['min'] === 0 ? [[]] : [];
             for ($size = 0; $size < $choose['max']; $size++) {
                 $choices = array_merge(...array_map(fn (array $choice) => array_map(fn (int $mode) => [...$choice, $mode], range($choice === [] ? 0 : end($choice), $count - 1)), $choices));
+                array_push($fewer, ...$size + 1 < $choose['max'] && $size + 1 >= $choose['min'] ? $choices : []);
             }
 
-            return $choices;
+            return [...$fewer, ...$choices];
         }
         $choices = [[]];
         for ($mode = 0; $mode < $count; $mode++) {

@@ -110,6 +110,16 @@ trait Counters
         if ($n > 0 && ($this->isRuled('counters none', $who) || $kind === 'poison' && $this->isRuled('counters poison', $who))) {
             return 0;
         }
+        // Melira, the Living Cure: `… instead you get one poison counter and you can't get additional poison counters this turn.`
+        if ($n > 0 && $kind === 'poison') {
+            if (array_filter($this->happened, fn (array $fact) => $fact[0] === 'poisoned once' && $fact[1] === $who) !== []) {
+                return 0;
+            }
+            if ($this->isRuled('counters poison_once', $who)) {
+                $this->happened[] = ['poisoned once', $who, 0, ''];
+                $n = 1;
+            }
+        }
         foreach ($n > 0 ? $this->rulers() : [] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
                 if (preg_match('/^counters \{.+\} (\w+) (times|half|plus) (\d) (you|opp|got)(?: effect)? players$/', $word, $m) && in_array($m[1], ['any', $kind], true) && ($m[4] === 'got' ? $permanent->controller === $who : ($permanent->controller === $by) === ($m[4] === 'you'))) {

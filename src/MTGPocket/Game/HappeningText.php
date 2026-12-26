@@ -189,6 +189,8 @@ trait HappeningText
         ['activate an ability(?: of an? (?<kind>.+?))?(?<how> that isn\'t a mana ability)', 'one:activated'],
         ['activate an ability of an? (?<kind>.+)', 'one:activated'],
         ['activate an? (?<stack>(?:.+ )?ability(?: .+)?)', 'one:activated'],
+        // With two players they are those of the other one.
+        ['attack one or more planeswalkers you control', 'did:besieged'],
         ['attack with (?<crowd>.+)', 'did:attacked'],
         ['attack a player(?: or planeswalker)? with (?<crowd>.+)', 'did:attacked'],
         ['become the target of (?<what>a spell or ability|a spell|an ability)(?<whose> you control| an opponent controls)?', 'did:targeted'],

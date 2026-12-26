@@ -32,6 +32,9 @@ trait BecomeText
     /** What a keyword that changes what its permanent is starts with; the change follows, as JSON. */
     public const string BECOMES = 'becomes: ';
 
+    /** What a card says that is an Aura only once it has entered, such as Lightform. */
+    public const string BECOMES_AN_AURA = 'it becomes an Aura with enchant creature';
+
     /** What a keyword that takes others starts with, with a `|` between them: those it had by then, and those it can't have. */
     public const string LOSES = 'loses: ';
 
@@ -289,6 +292,9 @@ trait BecomeText
                 if (! self::hadToo($m[1], $found, $where)) {
                     return null;
                 }
+            } elseif (preg_match('/^isn\'t an (artifact|enchantment)$/', $clause, $m) && $found['happens'] && ! isset($found['change']['sheds'])) {
+                // `becomes blue and isn't an artifact`
+                $found['change']['sheds'] = ucfirst($m[1]);
             } elseif (preg_match('/^(?:is|are)(n\'t| not)? (snow|legendary)$/', $clause, $m) && ($m[1] !== '' || $m[2] === 'snow')) {
                 $found['is'] = true;
                 $found['change'][$m[2]] = $m[1] === '';
@@ -401,8 +407,14 @@ trait BecomeText
         if (preg_match('/^(.*?) (?:that\'s|that is|that are) still (?:an? )?(?:lands?|artifacts?|planeswalkers?|enchantments?)(.*)$/', $text, $m)) {
             [$still, $text] = [true, $m[1].$m[2]];
         }
+        // `it becomes an Aura with enchant creature`: what it enchants is read from its own text; see TextParser::parse().
+        if ($text === 'an Aura with enchant creature') {
+            $change += ['adds' => true, 'subtypes' => ['Aura']];
+
+            return true;
+        }
         // `a 4/4 Spirit artifact creature that's no longer an Equipment`
-        if (preg_match('/^(.+?) that\'s no longer an (Equipment)(.*)$/', $text, $m)) {
+        if (preg_match('/^(.+?) that\'s no longer an? (Equipment|Planeswalker)(.*)$/', $text, $m)) {
             [$text, $change['sheds']] = [$m[1].$m[3], $m[2]];
         }
         if (preg_match('/^(.+?) named ([A-Z][\w\' -]+)$/', $text, $m)) {

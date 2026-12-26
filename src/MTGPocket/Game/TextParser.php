@@ -142,6 +142,8 @@ final class TextParser
         'any target' => 'any',
         'target creature or player' => 'any',
         'any other target' => 'any_other',
+        // `any target that was dealt damage this turn`; see WordingText.
+        'any wounded target' => 'oneof{creature|planeswalker|battle&did:hurt // player{you_damaged}}',
         'target creature' => 'creature',
         // Not the source itself; see Game::trigger().
         'another target creature' => 'creature_other',
@@ -560,14 +562,14 @@ final class TextParser
                 continue;
             }
             // Mystic Confluence: `Choose three. You may choose the same mode more than once.`; see CardDefinition::choices().
-            if ($spell && preg_match('/^Choose (two|three|four|five)\. You may choose the same mode more than once\.$/', $line, $match)) {
+            if ($spell && preg_match('/^Choose (up to )?(two|three|four|five)\. You may choose the same mode more than once\.$/', $line, $match)) {
                 $bullets = [];
                 while (isset($lines[$i + 1]) && str_starts_with($lines[$i + 1], '•')) {
                     $bullets[] = trim(mb_substr($lines[++$i], 1));
                 }
                 if (self::modes($spell, 'one', $bullets, $result)) {
-                    $n = self::amount($match[1]);
-                    $result['choose'] = ['min' => $n, 'max' => $n, 'repeat' => true];
+                    $n = self::amount($match[2]);
+                    $result['choose'] = ['min' => $match[1] === '' ? $n : 0, 'max' => $n, 'repeat' => true];
                 } else {
                     $unread = array_values(array_filter($bullets, fn (string $bullet) => self::effects($bullet) === null));
                     $result['unsupported'] = [...$result['unsupported'], ...($unread === [] ? [$line] : array_map(fn ($bullet) => "• {$bullet}", $unread))];
@@ -1076,9 +1078,9 @@ final class TextParser
                 || (! $spell && self::restriction($line, $result))
                 || (! $spell && self::anthem($line, $result))
                 || self::additionalCost($line, $result)
-                || (($card->isAura() || $result['bestow'] !== null) && self::aura($line, $result))
+                || (($card->isAura() || $result['bestow'] !== null || str_contains($card->text, self::BECOMES_AN_AURA)) && self::aura($line, $result))
                 || ($card->isEquipment() && self::equipment($line, $result))
-                || ($card->isPlaneswalker() && self::loyalty($line, $result))
+                || (($card->isPlaneswalker() || $card->loyalty !== null) && self::loyalty($line, $result))
                 || (in_array('Saga', $card->subtypes, true) && self::chapter($line, $result))
                 || ((! $spell || preg_match('/^(?:[A-Z][\w ]* — )?When you cast CARDNAME\b/u', $line)) && self::triggered($line, $result))
                 || ((! $spell || str_contains($line, 'Discard CARDNAME:') || preg_match('/^[^".]*Exile CARDNAME from your graveyard: /', $line) || preg_match('/^(?:Reinforce |Forecast — )/u', $line)) && self::activated($line, $result))) {
@@ -1203,6 +1205,10 @@ final class TextParser
 
         self::chooseMore($modesToo, $result);
         $result = self::withModes($result, $modal);
+        if (str_contains($card->text, self::BECOMES_AN_AURA)) {
+            // Cloudform: it enchants a creature once it has become one, and is cast without a target.
+            $result['aura'] = $card->isAura() ? $result['aura'] ?? ['enchant' => 'creature', 'power' => 0, 'toughness' => 0, 'keywords' => []] : null;
+        }
         if ($card->isAura() && $result['aura'] === null) {
             $result['unsupported'][] = 'Enchant …';
         }
@@ -2616,7 +2622,7 @@ final class TextParser
             return true;
         }
         // `CARDNAME has protection from the chosen color.`: see ChoiceText.
-        if (preg_match('/^CARDNAME has ([^.]+ the chosen [^.]+)\.$/', $line, $m) && ($keywords = self::keywordList($m[1])) !== null) {
+        if (preg_match('/^CARDNAME has ([^.]+ the chosen [^.]+|protection from each of the exiled card\'s card types)\.$/', $line, $m) && ($keywords = self::keywordList($m[1])) !== null) {
             $result['anthem'][] = ['power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'other' => false, 'self' => true, 'if' => 'always'];
 
             return true;
@@ -3055,6 +3061,9 @@ final class TextParser
         if (preg_match('/^assigns? combat damage as though unblocked$/', $text)) {
             return [...$found, 'assigns as unblocked'];
         }
+        if ($text === 'assigns combat damage as though its power were positive') {
+            return [...$found, 'assigns below'];
+        }
         // `can attack as though it didn't have defender`, `assigns combat damage equal to its toughness rather than its power`; see Combat.
         if (preg_match("/^(?:(can attack as though (?:it|they) didn't have defender)|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power)$/", $text, $match)) {
             return [...$found, isset($match[1]) ? 'attacks with defender' : 'assigns toughness'];
@@ -3429,6 +3438,8 @@ final class TextParser
     private static function loyalty(string $line, array &$result): bool
     {
         // Printed as `+1: …` or, in newer card text, `[+1]: …`.
+        // Each mode of one is an ability of its own; see ModesText::eachModeForItsCost().
+        $line = self::withoutMark($line);
         if (! preg_match('/^\[?([+−-]?)(\d+|X)\]?: (.+)$/u', $line, $match) || ($effects = self::effects($match[3])) === null
             || $match[2] === 'X' && ($match[1] === '+' || $match[1] === '' || ! self::saysX($effects))) {
             return false;
@@ -3993,6 +4004,10 @@ final class TextParser
         if (count($aims) === 2 && array_diff($aims, self::CREATURE_KINDS) === [] && array_column($effects, 'type')[0] === 'chosen'
             && preg_match('/^(?:Then )?(?:(?:those creatures|they) fight each other|each of those creatures deals damage equal to its (?<stat>power|toughness) to the other)$/i', $sentence, $m)) {
             return [['type' => 'fight', 'with' => 'first', 'mutual' => true, 'sameTarget' => true] + (isset($m['stat']) ? ['stat' => $m['stat']] : [])];
+        }
+        // `Put a +1/+1 counter on the creature you control if the gift was promised.`
+        if (preg_match('/^(.+) if the gift was promised$/', $sentence, $m)) {
+            return ($found = self::aboutTheFirst($m[1], $effects)) === null ? null : array_map(fn (array $effect) => $effect + ['kicked' => true], $found);
         }
         if (count($aims) !== 2 || $aims[0] !== 'creature_you_control' || $aims[1] === $aims[0] || ! preg_match('/\bthe creature you control\b/i', $sentence)) {
             return null;
@@ -5020,6 +5035,12 @@ final class TextParser
 
             return true;
         }
+        if ($effects[$last]['type'] === 'named_cards' && preg_match('/^(?:Then )?that player shuffles, then creates (an? .+ token) for each card exiled from their hand this way$/i', $sentence, $m)
+            && count($tokens = self::createdTokens("create {$m[1]}") ?? []) === 1 && array_diff_key($tokens[0], ['type' => 1, 'amount' => 1, 'token' => 1]) === []) {
+            $effects[$last]['makes'] = $tokens[0]['token'];
+
+            return true;
+        }
         // `Return target creature card from your graveyard to the battlefield. It gains haste.`
         if ($effects[$last]['type'] === 'reanimate' && preg_match('/^(?:It|That creature) gains haste$/', $sentence)) {
             $effects[] = ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => ['haste'], 'sameTarget' => true];
@@ -5371,7 +5392,7 @@ final class TextParser
     }
 
     /** Keywords that are abilities of their own, not something the engine asks a permanent for. */
-    private const string ABILITY_KEYWORDS = '/^(annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+| (?:\{[\w\/]+\})+)?$/';
+    private const string ABILITY_KEYWORDS = '/^(vanishing|annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+| (?:\{[\w\/]+\})+)?$/';
 
     /**
      * `flying and first strike` => keywords, or null when one is not a keyword.
@@ -5524,7 +5545,7 @@ final class TextParser
             return ['type' => 'damage', 'amount' => $n, 'you' => true];
         }
         // Explore (the sorcery): `You may play an additional land this turn.`
-        if (preg_match('/^you may play (?:an|up to (\w+)) additional lands? this turn$/i', $s, $m) && is_int($n = self::amount($m[1] ?? 'one'))) {
+        if (preg_match('/^you may play (?:an|(?:up to )?(\w+)) additional lands? this turn$/i', $s, $m) && (is_int($n = self::amount($m[1] ?? 'one')) || $n === 'X')) {
             return ['type' => 'extra_land'] + ($n === 1 ? [] : ['amount' => $n]);
         }
         // `When CARDNAME enters, it fights up to one target creature you don't control.` / `… you may have it fight target creature …`: choosing no target declines.

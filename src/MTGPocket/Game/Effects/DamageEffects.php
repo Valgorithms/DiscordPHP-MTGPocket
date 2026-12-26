@@ -34,7 +34,9 @@ trait DamageEffects
         if (is_array($fx->effect['with'] ?? null)) {
             // `They each deal damage equal to their power to target creature.`: all at once.
             $dealers = array_filter(array_map($this->targetObject(...), $fx->effect['with']), fn (?GameObject $one) => $one?->zone === GameObject::BATTLEFIELD && $this->isCreature($one));
-            $this->startDamageBatch($fx->target === null ? [] : array_map(fn (GameObject $one) => [$one, $fx->target, $fx->effect['amount'] * max(0, $this->power($one)), false], array_values($dealers)));
+            // `Each of those creatures deals damage equal to its power to CARDNAME.`
+            $hit = $fx->target ?? (isset($fx->effect['toSource']) && $fx->source->zone === GameObject::BATTLEFIELD ? "o:{$fx->source->id}" : null);
+            $this->startDamageBatch($hit === null ? [] : array_map(fn (GameObject $one) => [$one, $hit, $fx->effect['amount'] * max(0, $this->power($one)), false], array_values($dealers)));
 
             return;
         }

@@ -370,6 +370,12 @@ trait ThisWayText
      */
     private static function sacrificesOwn(string $sentence): ?array
     {
+        // `Sacrifice X lands.`
+        if (preg_match('/^(?:you )?sacrifice X (?<what>(?!target)[^,."]+)$/i', $sentence, $m)) {
+            $found = ObjectText::read($m['what']);
+
+            return $found === null || $found['rest'] !== '' || $found['noun'] !== '' || ! $found['plural'] ? null : [['type' => 'edict', 'amount' => 'X', 'kind' => $found['selector'], 'you' => true]];
+        }
         if (! preg_match('/^(?:you )?sacrifice (?<many>an?|another|two|three|four) (?<what>(?!target)[^,."]+?)(?<other> other than CARDNAME)?(?: of your choice)?(?: you control)?$/i', $sentence, $m)) {
             return null;
         }

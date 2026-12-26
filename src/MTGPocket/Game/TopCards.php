@@ -381,7 +381,7 @@ trait TopCards
             }
             match ($to) {
                 'stay' => null,
-                'top', 'bottom' => $this->backToLibrary($id, $to === 'top'),
+                'top', 'bottom' => $this->backToLibrary($id, $to === 'top', $act['under'] ?? 0),
                 'battlefield' => $this->putOntoBattlefield($card, isset($act['under']) ? $fx->controller : $state['by'], tapped: $act['tapped'] ?? false, entryState: $this->arrival(isset($act['more']) && $this->fitsSearch($card, ['filter' => $act['more']['fits']]) ? ['counters' => $act['more']['counters']] + $act : $act, $fx)),
                 default => $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]),
             };
@@ -404,7 +404,7 @@ trait TopCards
     }
 
     /** Puts a card on top or on the bottom of its owner's library, where it may be already. */
-    private function backToLibrary(int $id, bool $top): void
+    private function backToLibrary(int $id, bool $top, int $under = 0): void
     {
         $card = $this->objects[$id];
         $this->removeFromZone($card);
@@ -412,7 +412,8 @@ trait TopCards
             $card->moveTo(GameObject::LIBRARY);
         }
         $library = &$this->players[$card->owner]->library;
-        $library = $top ? [...$library, $id] : [$id, ...$library];
+        // `third from the top`: under two of its cards, or at the bottom.
+        array_splice($library, $top ? max(0, count($library) - $under) : 0, 0, [$id]);
     }
 
     /**

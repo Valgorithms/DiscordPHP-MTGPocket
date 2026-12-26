@@ -489,12 +489,13 @@ trait PreventText
         }
         foreach ($roles as $role => $words) {
             // `a source of your choice`, `a red source of your choice`, `a source of your choice of the chosen color`
-            if ($role === 'by' && preg_match('/^an? (?:(.+) )?source of your choice( of the chosen color)?$/', $words, $m)) {
+            if ($role === 'by' && preg_match('/^an? (?:(.+) )?source of your choice( of the chosen color| that shares an? \w+(?: type)? with the exiled card)?$/', $words, $m)) {
                 $kind = ($m[1] ?? '') === '' ? 'any' : self::sourceKind($m[1]);
                 if ($kind === null) {
                     return null;
                 }
-                $found['choose'] = $kind.(isset($m[2]) ? '&hued_is_chosen' : '');
+                $alike = isset($m[2]) && str_starts_with($m[2], ' that ') ? AlikeText::limit($m[2]) : null;
+                $found['choose'] = $kind.(isset($m[2]) ? '&'.implode('&', $alike[0] ?? ['hued_is_chosen']) : '');
                 $found['rule']['by'] = ['chosen'];
 
                 continue;

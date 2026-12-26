@@ -263,6 +263,8 @@ trait ChoiceText
                 in_array($one, ['the chosen color', 'that color'], true) => 'hued_is_chosen',
                 in_array($one, ['the chosen type', 'the chosen card type'], true) => 'kind_is_chosen',
                 in_array($one, ['the chosen name', 'the chosen card name'], true) => Selector::counted('called_is', 'names chosen'),
+                // Mirror Golem: `each of the exiled card's card types`
+                $one === "each of the exiled card's card types" => implode('&', AlikeText::limit(' that shares a card type with the exiled card')[0]),
                 $one === 'creatures of the chosen type' => 'creature&kind_is_chosen',
                 $one === 'each mana value of the chosen quality' => 'parity_is_chosen',
                 (bool) preg_match('/^mana value (\d+) or (greater|less)$/', $one, $m) => 'mv_'.($m[2] === 'greater' ? 'ge' : 'le')."_{$m[1]}",

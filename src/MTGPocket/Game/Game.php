@@ -3512,7 +3512,7 @@ final class Game
     private function splitSecond(): ?string
     {
         foreach ($this->stack as $item) {
-            if (! self::isAbility($item) && in_array('split second', $this->objects[$item['object']]->definition()->keywords, true)) {
+            if (! self::isAbility($item) && array_intersect(['split second', ...($item['kicked'] ?? false) ? ['split second if kicked'] : []], $this->objects[$item['object']]->definition()->keywords) !== []) {
                 return $this->objects[$item['object']]->name();
             }
         }
@@ -4416,9 +4416,18 @@ final class Game
      */
     private function hadAsCast(int $seat, GameObject $spell): array
     {
-        preg_match_all('/cast_had \{([^}]*)\}/', (string) json_encode($spell->printed()->effects, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $found, PREG_SET_ORDER);
+        preg_match_all('/(cast_had|as_cast) \{([^}]*)\}/', (string) json_encode($spell->printed()->effects, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $found, PREG_SET_ORDER);
 
-        return array_values(array_unique(array_map(fn (array $had) => $this->selected(Selector::parse("{$had[1]}&you"), $seat, $spell) === [] ? '' : 'had:'.crc32($had[0]), $found)));
+        return array_values(array_unique(array_map(function (array $had) use ($seat, $spell): string {
+            $n = count($this->selected(Selector::parse("{$had[2]}&you"), $seat, $spell));
+
+            return match (true) {
+                $n === 0 => '',
+                // `for each modified creature you controlled as you cast CARDNAME`
+                $had[1] === 'as_cast' => 'count:'.crc32($had[0])."={$n}",
+                default => 'had:'.crc32($had[0]),
+            };
+        }, $found)));
     }
 
     /** An effect whose own target its condition is about, as `aimed {selector}`; see InsteadText. */
@@ -4582,6 +4591,10 @@ final class Game
             }
             // `… if it has ten or more point counters on it, remove them all and draw a card`: asked once for all of it.
             $asked = isset($effect['ifCondition']) ? self::knowingX($effect['ifCondition'], (int) $item['x']) : null;
+            // `Exile CARDNAME: … If it had seven or more verse counters on it, …`: as it left.
+            if ($asked !== null && $source->incarnation !== $item['incarnation'] && self::isAbility($item)) {
+                $asked = str_replace('counters self ', "counters o:{$source->id}:{$item['incarnation']} ", $asked);
+            }
             // There was no target to ask it of.
             if ($asked !== null && preg_match('/\b(?:prior|aimed) (?:\{|mv|spent|seat)/', $asked) === 1) {
                 continue;
@@ -5811,6 +5824,8 @@ final class Game
             'opp_hand_le' => $anyone($opponents, fn (GamePlayer $player) => count($player->hand) <= (int) $n),
             'names' => preg_match('/^names (\d+) \{(.+)\}$/', $condition, $m) === 1 && count(array_unique(array_map(fn (GameObject $o) => $o->definition()->name, $this->selected(Selector::parse("{$m[2]}&you"), $controller, $source)))) >= (int) $m[1],
             'opp_poison' => $anyone($opponents, fn (GamePlayer $player) => $player->poison >= (int) $n),
+            'began_empty' => array_filter($this->happened, fn (array $fact) => $fact[0] === 'began empty' && $fact[1] === $controller) !== [],
+            'you_damaged' => $this->players[$controller]->damagedOnTurn === $this->turn,
             'opp_damaged' => $anyone($opponents, fn (GamePlayer $player) => $player->damagedOnTurn === $this->turn),
             'greatest' => $this->hasGreatest((string) $n, $controller),
             'entered_self' => array_filter($this->happened, fn (array $fact) => $fact[0] === 'entered' && $fact[2] === $source->id) !== [],
@@ -5837,7 +5852,9 @@ final class Game
      */
     private function happens(string $what, int $seat, GameObject $object): void
     {
-        $this->happened[] = [$what, $seat, $object->id, ($this->isCreature($object) ? 'c' : '').($object->faceDown ? 'd' : '').($object->transformed ? 't' : '').($object->suspected ? 's' : '')];
+        $this->happened[] = [$what, $seat, $object->id, ($this->isCreature($object) ? 'c' : '').($object->faceDown ? 'd' : '').($object->transformed ? 't' : '').($object->suspected ? 's' : '')
+            // Counters, Equipment and Auras are gone by the time anyone asks.
+            .($what === 'sacrificed' && $this->selects($object, 'modified', $object->controller, $object) ? 'm' : '')];
     }
 
     /**
@@ -5961,6 +5978,7 @@ final class Game
         return Selector::fits(Selector::described($kind) ?? '', fn (string $term) => match (true) {
             $term === 'facedown' => str_contains($was, 'd'),
             $term === 'suspected' => str_contains($was, 's'),
+            $term === 'modified' => str_contains($was, 'm'),
             $term === 'creature' && ! in_array($fact[0], ['milled', 'binned', 'discarded', 'revealed', 'back'], true) => str_contains($was, 'c'),
             default => Selector::cardTerm($card, $term),
         });
@@ -8214,6 +8232,10 @@ final class Game
         if ($ids !== []) {
             $this->tell('did:attacked', $seat, null, ['ids' => $ids]);
         }
+        // `Whenever an opponent attacks one or more planeswalkers you control, …`
+        if (array_filter($ids, fn (int $id) => ($at = $this->attackedBy($id)) instanceof GameObject && $at->definition()->isPlaneswalker()) !== []) {
+            $this->tell('did:besieged', $seat);
+        }
         // `Whenever you attack, …`
         // `Whenever one or more creatures you control with power 4 or greater attack, …`: once, with the strongest attacker; see trigger()'s minPower.
         $strongest = null;
@@ -9774,6 +9796,13 @@ final class Game
         $there = array_filter(array_map(fn (int $id) => $this->objects[$id], array_merge(...array_column($this->players, 'graveyard'))), fn (GameObject $card) => str_contains(implode("\n", $card->printed()->keywords), 'there entering {'));
         foreach ([...array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $object->id), $object, ...$there] as $permanent) {
             foreach ($permanent->zone === GameObject::GRAVEYARD ? array_map(fn (string $word) => str_starts_with($word, 'there ') ? substr($word, 6) : '', $permanent->printed()->keywords) : $this->keywords($permanent) as $word) {
+                // `… as a Mutant in addition to its other types`: from then on, whatever becomes of the one that says so.
+                if (preg_match('/^entering \{(.+?)\} is (\w+)$/', $word, $m) && $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent)) {
+                    $object->untilEndOfTurn[] = [
+                        'power' => 0, 'toughness' => 0, 'keywords' => [TextParser::BECOMES.json_encode(['adds' => true, 'subtypes' => [$m[2]]], JSON_THROW_ON_ERROR)],
+                        'lasts' => ['until' => 'always', 'seat' => $permanent->controller, 'by' => $permanent->id, 'incarnation' => $permanent->incarnation],
+                    ];
+                }
                 if (preg_match('/^entering \{(.+?)\} gets (\d+) (\S+(?: \S+)?)(?: for each (.+?))?(?: if (.+))?$/', $word, $m) && $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent)
                     && (! isset($m[5]) || $this->conditionMet($m[5], $permanent, $permanent->controller))) {
                     $object->addCounters($m[3], (int) $m[2] * (($m[4] ?? '') === '' ? 1 : max(0, str_starts_with($m[4], 'new ') ? GameObject::manaSpent($object->spent, substr($m[4], 4)) : $this->quantity($m[4], $permanent, $permanent->controller))));
@@ -10610,6 +10639,9 @@ final class Game
         // `When CARDNAME leaves the battlefield, …`
         if ($leaves) {
             $this->trigger($object, 'leaves', $controller, $incarnation, sourceDefinition: $departingDefinition);
+            if ($this->crafting && $zone === GameObject::EXILE) {
+                $this->trigger($object, 'crafted', $controller, $incarnation, sourceDefinition: $departingDefinition);
+            }
             // `Whenever a creature you control leaves the battlefield, …`: itself included.
             foreach ([$object, ...$this->watchers($controller, $object->id)] as $permanent) {
                 $this->trigger($permanent, 'permanent_leaves_yours', $controller, null, $object->id, $departingCharacteristics, $permanent === $object ? $departingDefinition : null);

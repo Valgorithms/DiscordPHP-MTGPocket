@@ -248,6 +248,7 @@ trait Combat
     {
         return match (true) {
             $this->hasKeyword($creature, 'assigns nothing') => 0,
+            $this->hasKeyword($creature, 'assigns below') => abs($this->power($creature)),
             $this->hasKeyword($creature, 'assigns toughness') => $this->toughness($creature),
             default => $this->power($creature),
         };

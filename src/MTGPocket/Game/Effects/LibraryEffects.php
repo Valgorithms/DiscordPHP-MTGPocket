@@ -425,6 +425,10 @@ trait LibraryEffects
         if (($effect['draws'] ?? false) && $inHand > 0) {
             $this->draw($seat, $inHand);
         }
+        // Necromentia: `… creates a 2/2 black Zombie creature token for each card exiled from their hand this way.`
+        if (isset($effect['makes']) && $inHand > 0) {
+            $this->applyEffect(['type' => 'token', 'amount' => $inHand, 'token' => $effect['makes']], $fx->source, null, $seat, 0, null, $fx->sourceIncarnation);
+        }
     }
 
     /** `shuffle` */
