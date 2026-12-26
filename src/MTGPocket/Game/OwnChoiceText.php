@@ -317,7 +317,7 @@ trait OwnChoiceText
             return 'any';
         }
         // `a permanent of their choice that shares a card type with the sacrificed permanent`
-        $read = ObjectText::read($text, str_contains($text, ' that shares '));
+        $read = ObjectText::read($text, str_contains($text, ' that shares ') || str_contains($text, ' with {X} '));
         // Who `it` is, nothing here can say.
         if ($read === null || ($read['noun'] === 'card') !== $cards || $read['noun'] === 'spell' || str_contains($read['selector'], '#event')) {
             return null;

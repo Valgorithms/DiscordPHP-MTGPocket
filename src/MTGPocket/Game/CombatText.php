@@ -52,6 +52,8 @@ trait CombatText
             (bool) preg_match("/^(?: that(?:'s| is|'re| are| was| were))? (?<how>attached) to (?:that (?:land|permanent|artifact)|{$who})(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             (bool) preg_match("/^ that (?<how>convoked) {$who}(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             (bool) preg_match("/^ (?<how>paired) with {$who}(?![\\w'-])/", $text, $m) => [$m['how'], $m],
+            // `each creature wearing that Equipment`: what that is attached to.
+            (bool) preg_match("/^ (?<how>wearing) (?:(?<host>enchanted)|that) Equipment(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             // `each creature it blocked this combat`
             (bool) preg_match("/^ {$who} blocked {$when}/", $text, $m) => ['blocked by', $m],
             default => ['', []],
@@ -59,7 +61,7 @@ trait CombatText
         if ($how === '') {
             return null;
         }
-        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : (in_array($how, ['attached', 'convoked', 'paired'], true) ? $how : 'blocking'));
+        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : (in_array($how, ['attached', 'convoked', 'paired', 'wearing'], true) ? $how : 'blocking'));
         $who = ($m['host'] ?? '') !== '' ? 'host' : ['CARDNAME' => 'self', 'it' => 'it'][$m['who'] ?? ''] ?? 'event';
 
         return [[Selector::counted('one_is', "{$who} foes {$how} ".($m['when'] ?? 'now'))], strlen($m[0]), $how !== 'attached'];

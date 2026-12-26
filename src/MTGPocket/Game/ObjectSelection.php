@@ -254,6 +254,8 @@ trait ObjectSelection
                 'now' => $this->wasNow($object, $value),
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'crewed_by' => $source !== null && $this->didThisTurn($source, "crew of {$object->id}/{$object->incarnation}", $source->controller),
+                // `if it exploited that creature`
+                'exploited' => $source !== null && array_filter($this->happened, fn (array $fact) => $fact[0] === "exploited by {$source->id}/{$source->incarnation}" && $fact[2] === $object->id) !== [],
                 'card' => Selector::cardTerm($object->printed(), $value),
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
                 'host' => $object->id === $source?->attachedTo,

@@ -498,6 +498,10 @@ trait PlayText
     private static function standingPlay(string $line): ?string
     {
         $text = rtrim((string) preg_replace('/^(?:'.self::ABILITY_WORDS.') — /u', '', $line), '.');
+        // Weftwalking: whoever's turn it is, from their own hand.
+        if ($text === 'The first spell each player casts during each of their turns may be cast without paying its mana cost') {
+            return self::MAY_PLAY.json_encode(['text' => $text, 'from' => 'hand', 'free' => true, 'cast' => true, 'yours' => true, 'each' => true, 'if' => 'NOT happened you cast - 1 {any}']);
+        }
         // As Foretold and Charred Foyer: `Once each turn, you may pay {0} rather than pay the mana cost for a spell you cast from exile.`, one that may be cast anyway.
         $free = '/^(Once each turn, you may) pay \{0\} rather than pay the mana cost for (an? (?:\w+ )?spell) you cast/i';
         if (preg_match($free, $text) === 1) {

@@ -142,6 +142,7 @@ trait Exiled
 
         return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => match (true) {
             str_starts_with($term, 'counter:') => Selector::hasCounters($o->counters, substr($term, 8)),
+            str_starts_with($term, 'one_is_') => $o->id === (int) substr($term, 7),
             $term === 'faceup' => self::isFaceUp($o),
             $term === 'owned' => $o->owner === $controller,
             $term === 'foretold' => $o->exiledBy === 'foretell',

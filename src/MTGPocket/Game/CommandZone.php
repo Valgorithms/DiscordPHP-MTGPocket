@@ -71,7 +71,7 @@ trait CommandZone
         [$id, $incarnation] = $emblem->card['with'] ?? [null, null];
         $with = $this->objects[$id ?? 0] ?? null;
 
-        return $id === null || $with !== null && $with->zone === GameObject::BATTLEFIELD && $with->incarnation === $incarnation && $with->controller === $emblem->controller;
+        return $id === null || $with !== null && $with->zone === GameObject::BATTLEFIELD && $with->incarnation === $incarnation && ($with->controller === $emblem->controller || $emblem->card['lasts'] === 'stays');
     }
 
     /** How much life damage takes from a player: `Damage that would reduce your life total to less than 1 reduces it to 1 instead.` */
@@ -153,7 +153,7 @@ trait CommandZone
                 'turn' => $ends === 'turn',
                 'next turn' => $ends === 'next turn' && $this->active === $emblem->controller,
                 'end of next turn' => $ends === 'turn' && $this->active === $emblem->controller && $this->turn > $emblem->card['since'],
-                'controlled' => ! $this->isInForce($emblem),
+                'controlled', 'stays' => ! $this->isInForce($emblem),
                 default => false,
             };
             if ($over) {

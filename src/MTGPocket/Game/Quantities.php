@@ -391,6 +391,7 @@ trait Quantities
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
                 fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : (match ($first) {
                     'did' => $this->done(...explode(' ', $second, 2), controller: $controller),
+                    'both' => [...$this->among('board', 'you', '{permanent}', $controller, $source, $which), ...$this->among('grave', 'you', '{any}', $controller, $source, $which)],
                     // Of spells cast this turn, wherever those are now.
                     'cast' => array_map(fn (array $fact) => $this->objects[$fact[2]], array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast' && $fact[1] === $controller)),
                     default => $this->among('grave', $first, '{any}', $controller, $source, $which),
@@ -494,6 +495,10 @@ trait Quantities
     {
         if ($where === 'did') {
             return $this->done($who, $kind, $controller);
+        }
+        // Spells cast this turn, wherever those are now.
+        if ($where === 'cast') {
+            return array_map(fn (array $fact) => $this->objects[$fact[2]], array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast' && ($who === 'any' || ($fact[1] === $controller) === ($who === 'you'))));
         }
         if ($where === 'exile') {
             // `cards that player owns in exile`
@@ -774,7 +779,7 @@ trait Quantities
             if (! is_array($effect)) {
                 continue;
             }
-            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], match (true) {
+            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} \\w/", $count) ? (string) preg_replace_callback("/\\b{$word} (\\w+)/", fn (array $m) => match (true) {
                 $m[1] === 'foes' => explode(':', $one)[1].' foes',
                 in_array($m[1], AlikeText::SHARED, true) => $this->alikeTo($m[1], $one),
                 default => (string) $this->statistic($m[1], $one),

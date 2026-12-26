@@ -75,6 +75,8 @@ final class ObjectText
         'that entered(?: the battlefield)? under your control' => 'did:entered:you',
         'buried' => 'did:buried',
         'binned' => 'did:binned',
+        // `that wasn't put there this combat`: Storrev, Devkarin Lich.
+        'unbinned' => 'not:did:binned:combat',
         'that you discarded' => 'did:discarded',
         'that you\'ve put one or more \+1\/\+1 counters on' => 'did:countered_+1/+1:you',
         'dealt damage by CARDNAME' => 'victim:self',
@@ -112,7 +114,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | of a type chosen this way\b| (?:buried|binned|that you discarded) this turn\b| with (?:mana value|\{H\}|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | of a type chosen this way\b| (?:buried|(?:un)?binned|that you discarded) this turn\b| with (?:mana value|\{[HX]\}|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -158,7 +160,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?(?:chosen this way|picked with CARDNAME)\b.*| of (?:that crowd|that pair just now|those just now|a type chosen this way)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent|a battle)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that entered since your last turn ended| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to|paired with) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?(?:chosen this way|picked with CARDNAME)\b.*| of (?:that crowd|that pair just now|those just now|a type chosen this way)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent|a battle)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that entered since your last turn ended| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to|paired with) .+| wearing (?:enchanted|that) Equipment\b.*| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|(?:un)?binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -548,6 +550,10 @@ final class ObjectText
         // `target land that is snow or could produce {C}`, `each land your opponents control that could produce {C}`
         if (preg_match('/^ that (is snow or )?could produce \{([WUBRGC])\}(?![\w\'-])/', $text, $m)) {
             return [[($m[1] === '' ? '' : 'snow|')."yields:{$m[2]}"], strlen($m[0]), false];
+        }
+        // Wild Pair.
+        if (preg_match('/^ with the same total power and toughness(?![\w\'-])/', $text, $m)) {
+            return [[Selector::counted('size_ge', 'event power + event toughness'), Selector::counted('size_le', 'event power + event toughness')], strlen($m[0]), false];
         }
         // `each nonland permanent whose controller was dealt combat damage by CARDNAME this turn`
         if (preg_match('/^ whose controller was dealt combat damage by CARDNAME this turn(?![\w\'-])/', $text, $m)) {

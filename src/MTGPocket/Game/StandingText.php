@@ -166,6 +166,14 @@ trait StandingText
         if (preg_match('/^If you would get one or more poison counters, instead you get one poison counter and you can\'t get additional poison counters this turn$/', $line)) {
             return 'counters poison_once you';
         }
+        // Thran Portal, of itself; see ManaSources::readyWays().
+        if (preg_match('/^Mana abilities of CARDNAME cost an additional (\d+) life to activate$/', $line, $m)) {
+            return "mana abilities take {$m[1]} life";
+        }
+        // Of the permanent itself; see Game::declareAttackers().
+        if ($line === 'No more than one creature can attack CARDNAME each combat') {
+            return 'attacked by one';
+        }
         // `No more than two creatures can attack you each combat.`
         if (preg_match('/^No more than (?<n>\w+) creatures? can (?<what>attack|block)(?<you> you)? each combat$/', $line, $m) && is_int($n = self::amount($m['n'])) && ($m['what'] === 'attack' || ! isset($m['you']))) {
             return "most {$m['what']}ers ".(isset($m['you']) ? 'you' : 'any')." {$n}";

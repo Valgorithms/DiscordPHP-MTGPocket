@@ -156,6 +156,9 @@ final class NameText
         if (preg_match('/^the card you discarded(?![\w\'-])/', $text, $m)) {
             return [[$called('names did discarded:you {any}')], strlen($m[0])];
         }
+        if (preg_match('/^a spell (?:that was )?cast this turn(?![\w\'-])/', $text, $m)) {
+            return [[$called('names cast any {any}')], strlen($m[0])];
+        }
         // Crown of Convergence.
         if (preg_match('/^the top card of your library(?![\w\'-])/', $text, $m)) {
             return [[$called('names top you {any}')], strlen($m[0])];

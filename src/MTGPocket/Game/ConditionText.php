@@ -154,6 +154,10 @@ trait ConditionText
         'you have a full party' => 'full_party',
         "you're the defending player" => 'not_your_turn',
         'no mana was spent to cast CARDNAME' => 'spent_none',
+        // Silumgar Scavenger.
+        'CARDNAME exploited that creature' => 'that {exploited}',
+        // Satoru, the Infiltrator: of what the event is about, together.
+        'no mana was spent to cast that crowd' => 'NOT counts 1 crowd spent #crowd',
         'a nonland permanent left the battlefield this turn or a spell was warped this turn' => 'void',
         "an opponent didn't cast a creature spell this turn" => 'NOT happened opp cast - 1 {creature}',
         "CARDNAME wasn't cast" => 'NOT cast_it',
@@ -300,7 +304,7 @@ trait ConditionText
             (bool) preg_match('/^(?:that player|target player|an opponent) had another land enter the battlefield under their control this turn$/', $text) => 'happened opp entered - 2 {land}',
             // A Case, see TextParser::parse().
             $text === 'CARDNAME is solved' => 'counters class 2',
-            (bool) preg_match('/^there are (\w+) (colors among .+|basic land types among lands you control)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($count = self::quantity("the number of {$m[2]}")) !== null => "counts {$n} {$count}",
+            (bool) preg_match('/^there are (\w+) ((?:or more )?(?:card types|colors) among .+|basic land types among lands you control)$/', $text, $m) && is_int($n = self::amount($m[1])) && ($count = self::quantity('the number of '.str_replace('or more ', '', $m[2]))) !== null => "counts {$n} {$count}",
             (bool) preg_match('/^you have (\w+) or more cards in hand$/', $text, $m) => $with('hand_ge', $m[1]),
             (bool) preg_match('/^you have exactly (\w+) cards? in (?:your )?hand$/', $text, $m) && is_int($n = self::amount($m[1])) => "hand_ge {$n} AND hand_le {$n}",
             (bool) preg_match('/^you have (\w+) or more cards in your library$/', $text, $m) && is_int($n = self::amount($m[1])) => 'NOT library_le '.($n - 1),
@@ -315,6 +319,8 @@ trait ConditionText
                 => ($count = self::quantity("the number of {$m['what']} cards in your hand")) === null ? null : self::counted(fn (int $n) => "counts {$n} {$count}", $many),
             $text === 'you own a card named CARDNAME in exile, in your hand, in your graveyard, and on the battlefield'
                 => implode(' AND ', array_map(fn (string $where) => "counts 1 {$where} {called_is_#self,named".($where === 'board all' ? '&owned' : '').'}', ['exile you', 'held you', 'grave you', 'board all'])),
+            // Etrata, the Silencer.
+            (bool) preg_match('/^an opponent owns (\w+) or more exiled cards with (\w+) counters on them$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} exile opp {counter:{$m[2]}}",
             // `you own a card in exile that has an Adventure`
             (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''), true)) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
             // `if you control three or more creatures that share a creature type`

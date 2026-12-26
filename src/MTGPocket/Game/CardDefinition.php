@@ -1009,7 +1009,7 @@ final class CardDefinition
             'manaCost' => null,
             'power' => '2',
             'toughness' => '2',
-            'text' => implode("\n", [...array_map(fn (string $cost) => "{$cost}: Turn this permanent face up.", array_unique($costs)), ...$ward ? ['Ward {2}'] : []]),
+            'text' => implode("\n", [...array_map(fn (string $cost) => "{$cost}: Turn this permanent face up.".(isset($this->morph['less']) && $cost === $this->morph['cost'] ? " This ability costs {1} less to activate for each {$this->morph['less']}." : ''), array_unique($costs)), ...$ward ? ['Ward {2}'] : []]),
         ];
     }
 }

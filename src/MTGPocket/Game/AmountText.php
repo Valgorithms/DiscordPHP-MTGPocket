@@ -310,6 +310,10 @@ trait AmountText
         if (preg_match('/^card types? among cards in (your graveyard|all graveyards|your opponents\' graveyards)$/', $text, $m)) {
             return 'cardtypes '.(['your graveyard' => 'you', 'all graveyards' => 'all'][$m[1]] ?? 'opp');
         }
+        // Happily Ever After: on the battlefield and in the graveyard together.
+        if ($text === 'card types among permanents you control and/or cards in your graveyard') {
+            return 'cardtypes both {any}';
+        }
         if (preg_match('/^card types? among (.*\bpermanents? you control)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "cardtypes {$among}";
         }

@@ -6210,7 +6210,7 @@ final class Game
         // X is what it was for the spell the event is about, or for the source as it enters (rule 107.3m).
         $x = str_contains($event, 'cast') && ($cast = $this->castSpell ?? ($event === 'one:cast' ? $context : null)) !== null ? $this->objects[$cast]->castX : match ($event) {
             // Or for cycling it.
-            'enters', 'cycled' => $source->castX,
+            'enters', 'cycled', 'turned_face_up' => $source->castX,
             // `When CARDNAME becomes monstrous, …`: X is how monstrous.
             'monstrous' => $context,
             default => 0,
@@ -7023,6 +7023,10 @@ final class Game
     public function abilityKinds(int $seat, int $id, int $index, ?int $x = null): array
     {
         $ability = $this->objects[$id]->definition()->activated[$index];
+        // `any target chosen at random`: nobody is asked for one.
+        if (array_column($ability['effects'], 'atRandom') !== []) {
+            return [];
+        }
         if (! self::leavesX($ability['cost'])) {
             return self::targetKindsOf($ability['effects']);
         }
@@ -7241,7 +7245,7 @@ final class Game
             return 'You have no '.($cost['bounce'][1] ? 'untapped ' : '').explode(' ', $cost['bounce'][0], 2)[1].' to return.';
         }
         if (isset($cost['removeAny']) && $this->counterHost($seat, $object, $cost['removeAny']) === null) {
-            return "You control no {$cost['removeAny'][2]} with {$cost['removeAny'][1]} {$cost['removeAny'][0]} counters.";
+            return 'You control no '.strtok($cost['removeAny'][2], ' ')." with {$cost['removeAny'][1]} {$cost['removeAny'][0]} counters.";
         }
         if (($cost['mill'] ?? 0) > count($this->players[$seat]->library)) {
             return 'Your library is too small to mill.';
@@ -7460,7 +7464,9 @@ final class Game
     private function counterHost(int $seat, GameObject $source, array $remove): ?GameObject
     {
         [$kind, $count, $type, $another] = $remove;
-        $hosts = array_filter($this->permanents($seat), fn (GameObject $o) => $o->counter($kind) >= $count && ($type === 'permanent' || ($type === 'creature' ? $this->isCreature($o) : $this->objectFits($o, $type))) && ! ($another && $o->id === $source->id));
+        // `a permanent you control or suspended card you own`
+        $more = $type !== 'permanent or suspended' ? [] : array_filter(array_map(fn (int $id) => $this->objects[$id], $this->exile), fn (GameObject $o) => $o->owner === $seat && $this->isSuspended($o));
+        $hosts = array_filter([...$this->permanents($seat), ...$more], fn (GameObject $o) => $o->counter($kind) >= $count && (str_starts_with($type, 'permanent') || ($type === 'creature' ? $this->isCreature($o) : $this->objectFits($o, $type))) && ! ($another && $o->id === $source->id));
         usort($hosts, fn (GameObject $a, GameObject $b) => $b->counter($kind) <=> $a->counter($kind));
 
         return $hosts[0] ?? null;
@@ -7574,7 +7580,7 @@ final class Game
             return $this->payFor($seat, $mana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor), true, true);
         }
 
-        return $this->payFor($seat, $mana.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor));
+        return $this->payFor($seat, $mana.$wardMana, ($ability['cost']['life'] ?? 0) + $wardLife, $exclude, 0, self::flooredTax($mana, $tax, $floor), ($ability['cost']['convoke'] ?? false) && $wardMana === '');
     }
 
     /**
@@ -7611,6 +7617,12 @@ final class Game
         $ability = self::abilityWithX($object->definition()->activated[$index], $x);
         $kinds = self::kindsForX(self::targetKindsOf($ability['effects']), $x);
         $label = "{$object->name()}'s ability";
+        if (array_column($ability['effects'], 'atRandom') !== []) {
+            if ($targets !== []) {
+                throw new GameException("The targets of {$label} are chosen at random.");
+            }
+            $targets = array_merge(...$this->optionsAtRandom(array_map(fn (string $kind) => $this->targetOptions($seat, $kind, null, $id), $kinds), $ability['effects']));
+        }
         $this->checkTargets($kinds, $targets, $seat, $label, $object, $ability['effects']);
         $frozenTargets = $this->freezeChosenTargets($targets);
         $observation = $this->prepareWardObservation($frozenTargets, $seat);
@@ -7678,8 +7690,8 @@ final class Game
             $this->moveTo($bounced, GameObject::HAND);
         }
         if (isset($cost['removeAny']) && ($host = $this->counterHost($seat, $object, $cost['removeAny'])) !== null) {
-            $this->takeOff($host, $cost['removeAny'][0], $cost['removeAny'][1]);
-            $this->tookOff($cost['removeAny'][0], $cost['removeAny'][1], $seat);
+            // The last time counter of a suspended card: see timeRunsOut().
+            $this->takeCounters($host, $cost['removeAny'][0], $cost['removeAny'][1], $seat);
             $this->log("{$player->name} removes {$cost['removeAny'][1]} {$cost['removeAny'][0]} counter".($cost['removeAny'][1] === 1 ? '' : 's')." from {$host->name()}.");
         }
         if (($cost['mill'] ?? 0) > 0) {
@@ -7756,6 +7768,7 @@ final class Game
                 $this->turnLock($object, $ability['effects'][0]['door'], $seat);
             } else {
                 // The first of its costs is the one it is turned up for by morph; see CardDefinition::faceDownCard().
+                $object->castX = $x;
                 $this->turnFaceUp($object, ($object->printed()->morph['kind'] ?? null) === 'megamorph' && $index === 0);
             }
             $this->settle();
@@ -8320,6 +8333,12 @@ final class Game
             throw new GameException("No more than {$most} ".($most === 1 ? 'creature' : 'creatures').' can attack.');
         }
         $attacks = $this->attacksAt($ids, $at);
+        // Tomik, Orzhov Lawmage: `No more than one creature can attack CARDNAME each combat.`
+        foreach (array_filter(array_unique(array_filter($attacks, is_string(...))), fn (string $one) => $this->hasKeyword($this->objects[(int) explode(':', $one)[1]], 'attacked by one')) as $one) {
+            if (count(array_keys($attacks, $one, true)) > 1) {
+                throw new GameException('No more than one creature can attack '.$this->objects[(int) explode(':', $one)[1]]->name().'.');
+            }
+        }
         // Creatures that attack each combat if able always join (rule 508.1d), unless that costs something.
         foreach ($candidates as $id) {
             if (($whom = $this->hasToAttack($this->objects[$id], $at[$id] ?? true)) === null) {

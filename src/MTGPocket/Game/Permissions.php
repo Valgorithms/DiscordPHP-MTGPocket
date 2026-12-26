@@ -117,7 +117,7 @@ trait Permissions
         $owner = $rule['owner'] ?? false;
         foreach ($cards as $card) {
             $by = $owner ? $card->owner : $fx->controller;
-            $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, $lasts === 'end step' ? $fx->controller : $by)
+            $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, in_array($lasts, ['end step', 'before your turn'], true) ? $fx->controller : $by)
                 + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'energyValue' => true, 'items' => true, 'turned' => true, 'as' => true, 'mana' => true, 'follows' => true, 'tapped' => true, 'hasty' => true]) + $group;
             $dearer = $by === $fx->controller ? 0 : $rule['moreForOthers'] ?? 0;
             if ($dearer > 0) {
@@ -322,9 +322,9 @@ trait Permissions
     {
         return $this->asItIs(function () use ($seat): array {
             $rules = [];
-            foreach ($this->rulers($seat) as $permanent) {
+            foreach ($this->rulers() as $permanent) {
                 foreach (self::playRules($this->keywords($permanent)) as $rule) {
-                    if (! ($rule['self'] ?? false)) {
+                    if (! ($rule['self'] ?? false) && ($permanent->controller === $seat || ($rule['each'] ?? false))) {
                         $rules[] = [$rule, $permanent];
                     }
                 }

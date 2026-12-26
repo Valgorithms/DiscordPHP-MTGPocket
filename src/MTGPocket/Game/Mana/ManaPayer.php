@@ -34,7 +34,7 @@ final class ManaPayer
      * @param ManaPool                                                 $pool
      * @param array<int, array{count: int, colors: string[], fixed?: string[][], same?: bool, snow?: bool, own?: int}> $sources Untapped mana sources by object id: each makes `count` mana of one of `colors` (all the same one when `same`), or one mana of each of `fixed`. With `snow` it can pay for {S}, or only the first `own` of it.
      *
-     * @return array{pool: array<string, int>, snow: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, count: int}|null What to take from the pool, how much of that must be from snow sources, which sources to tap, the mana they make beyond the cost (it stays in the pool), the type each tapped source made and how much mana is spent. Null when it cannot be paid.
+     * @return array{pool: array<string, int>, snow: array<string, int>, symbols: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, count: int}|null What to take from the pool, how much of that must be from snow sources, how much of it is not for generic mana, which sources to tap, the mana they make beyond the cost (it stays in the pool), the type each tapped source made and how much mana is spent. Null when it cannot be paid.
      */
     public static function plan(array $payment, ManaPool $pool, array $sources): ?array
     {
@@ -51,18 +51,26 @@ final class ManaPayer
                 return null;
             }
         }
+        // `This mana can't be spent to pay generic mana costs.`: first without it, so that nothing else is short of it.
+        $strict = array_filter($sources, fn (array $source) => in_array('symbols', $source['only'] ?? [], true));
+        if ($strict !== []) {
+            $plan = self::plan($payment, $pool, array_diff_key($sources, $strict));
+            if ($plan !== null) {
+                return $plan;
+            }
+        }
         // Every mana that could be spent, floating mana first.
         $units = [];
         foreach (ManaCost::TYPES as $type) {
             for ($i = 0; $i < $pool->get($type); $i++) {
-                $units[] = ['source' => null, 'colors' => [$type], 'snow' => $i < $pool->snow($type)];
+                $units[] = ['source' => null, 'colors' => [$type], 'snow' => $i < $pool->snow($type), 'strict' => $i < $pool->strict($type)];
             }
         }
-        uasort($sources, fn (array $a, array $b) => count($a['colors']) <=> count($b['colors']));
+        uasort($sources, fn (array $a, array $b) => [! in_array('symbols', $a['only'] ?? [], true), count($a['colors'])] <=> [! in_array('symbols', $b['only'] ?? [], true), count($b['colors'])]);
         foreach ($sources as $id => $source) {
             // A bounce land's `{W}{U}`: one mana of each, fixed.
             foreach (array_values($source['fixed'] ?? array_fill(0, $source['count'], $source['colors'])) as $nth => $colors) {
-                $units[] = ['source' => $id, 'colors' => $colors, 'snow' => ($source['snow'] ?? false) && $nth < ($source['own'] ?? PHP_INT_MAX)];
+                $units[] = ['source' => $id, 'colors' => $colors, 'snow' => ($source['snow'] ?? false) && $nth < ($source['own'] ?? PHP_INT_MAX), 'strict' => isset($strict[$id])];
             }
         }
 
@@ -103,7 +111,7 @@ final class ManaPayer
                     break 2;
                 }
                 $free = $data['source'] === null || isset($tapped[$data['source']]);
-                if (! isset($used[$unit]) && (! $firstPass || $free)) {
+                if (! isset($used[$unit]) && ! $data['strict'] && (! $firstPass || $free)) {
                     $used[$unit] = $data['colors'][0];
                     if ($data['source'] !== null) {
                         $tapped[$data['source']] = true;
@@ -116,7 +124,7 @@ final class ManaPayer
             return null;
         }
 
-        $fromPool = $snow = [];
+        $fromPool = $snow = $symbols = [];
         $tap = [];
         $made = [];
         // The type of each mana spent; convoked creatures pay without making mana.
@@ -127,6 +135,7 @@ final class ManaPayer
             $from[] = $units[$unit]['source'];
             if ($units[$unit]['source'] === null) {
                 $fromPool[$type] = ($fromPool[$type] ?? 0) + 1;
+                $symbols[$type] = ($symbols[$type] ?? 0) + (isset($owner[$unit]) ? 1 : 0);
                 if (isset($owner[$unit]) && $pips[$owner[$unit]] === ManaCost::SNOW) {
                     $snow[$type] = ($snow[$type] ?? 0) + 1;
                 }
@@ -149,7 +158,7 @@ final class ManaPayer
             }
         }
 
-        return ['pool' => $fromPool, 'snow' => $snow, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'from' => array_values(array_filter($from, is_int(...))), 'count' => strlen($spent)];
+        return ['pool' => $fromPool, 'snow' => $snow, 'symbols' => $symbols, 'tap' => array_keys($tap), 'float' => $float, 'left' => $left, 'made' => $made, 'spent' => $spent, 'from' => array_values(array_filter($from, is_int(...))), 'count' => strlen($spent)];
     }
 
     /**

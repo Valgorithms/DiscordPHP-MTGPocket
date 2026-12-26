@@ -173,8 +173,13 @@ trait Later
 
             return;
         }
+        // `… for each of those cards that are still exiled`: those that were exiled now, of what is in exile then.
+        $still = implode('|', array_map(fn (int $id) => "one_is_{$id}", $this->exiledNow ?: $this->exiledBefore)) ?: 'none';
         $effects = [];
         foreach ($fx->effect['effects'] as $effect) {
+            array_walk_recursive($effect, function (mixed &$value) use ($still): void {
+                $value = is_string($value) ? (string) preg_replace('/\bexile now \{([^{}]*)\}/', "exile all {\$1&{$still}}", $value) : $value;
+            });
             if (isset($effect['sacrificed'])) {
                 // Only the card it became, and no token.
                 $card = $this->objects[(int) substr($effect['sacrificed'], strlen('one_is_'))] ?? null;

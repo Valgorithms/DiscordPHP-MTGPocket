@@ -114,6 +114,10 @@ trait Combat
 
             return $worn;
         }
+        // The other way around: what it is attached to.
+        if ($how === 'wearing') {
+            return array_filter([$this->objects[$id]->attachedTo ?? null]);
+        }
         if ($how === 'paired') {
             return isset($this->objects[$id]) && ($partner = $this->partner($this->objects[$id])) !== null ? [$partner->id] : [];
         }

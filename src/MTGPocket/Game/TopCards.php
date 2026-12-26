@@ -37,6 +37,7 @@ trait TopCards
         $target = $this->targetOwner($fx->target);
         $players = fn (string $which) => array_values(array_filter($this->turnOrderSeats(), fn (int $seat) => $which === 'player' || in_array($seat, $fx->opponents, true)));
         $pairs = $effect['pairs'] ?? match (true) {
+            ($effect['who'] ?? null) === 'owner' => [[$fx->source->owner, $fx->source->owner]],
             isset($effect['who']) => array_map(fn (?int $seat) => [$seat, $seat], $effect['who'] === 'target' ? [$target] : $players($effect['who'])),
             isset($effect['whose']) => array_map(fn (?int $owner) => [$fx->controller, $owner], $effect['whose'] === 'target' ? [$target] : $players($effect['whose'])),
             default => [[$fx->controller, $fx->controller]],
@@ -85,15 +86,16 @@ trait TopCards
         };
         $hits = [];
         if (isset($effect['until'])) {
+            $most = ($effect['until']['most'] ?? null) === 'X' ? $fx->x : $effect['until']['most'] ?? null;
             $cards = [];
-            foreach ($count > 0 ? $library : [] as $id) {
+            foreach ($count > 0 && $most !== 0 ? $library : [] as $id) {
                 $cards[] = $id;
                 if ($this->fitsSearch($this->objects[$id], $this->countedSlot($effect['until'], $fx, $x))) {
                     $hits[] = $id;
                 }
                 // `until you exile cards with total mana value 4 or greater`: all of them are what it is about.
                 $so = ($effect['until']['total'] ?? false) ? array_sum(array_map(fn (int $one) => $this->objects[$one]->printed()->cost->manaValue(), $hits)) : count($hits);
-                if ($so >= $count) {
+                if ($so >= $count || count($cards) >= ($most ?? PHP_INT_MAX)) {
                     break;
                 }
             }
@@ -190,6 +192,8 @@ trait TopCards
         if (isset($act['play'])) {
             // See Permissions. They stay where they are, and are none of `the rest`.
             $playable = array_values(array_intersect($act['all'] === 'left' ? $left : $state[$act['all']], $state['seen']));
+            // One of them may be in a hand by now: `Put one of them into your hand. You may cast the other …`
+            $playable = array_values(array_filter($playable, fn (int $id) => ! in_array($id, $state['took'], true) || $this->objects[$id]->zone !== GameObject::HAND));
             array_unshift($this->nextSteps, [['cards' => array_values(array_diff($left, $playable))] + $next, $fx->target]);
             $this->permit($playable, $act['play'], $fx, $state['x']);
 

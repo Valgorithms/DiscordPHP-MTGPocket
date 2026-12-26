@@ -341,7 +341,8 @@ trait ManaText
     /**
      * With what mana alone a spell can be cast: `Spend only mana produced by
      * creatures to cast CARDNAME.` as `paid by {creature}`, `You can't spend
-     * mana to cast CARDNAME.` as `paid by {none}`, and `Spend only black mana
+     * mana to cast CARDNAME.` as `paid by {none}`, `… to cast CARDNAME this way.`,
+     * for its other cost, as `instead paid by {sub:Treasure}`, and `Spend only black mana
      * on X.` as `x paid {B}`.
      *
      * @param string $line
@@ -350,10 +351,10 @@ trait ManaText
      */
     private static function ownMana(string $line): ?string
     {
-        if (preg_match('/^Spend only mana produced by ([^."]+) to cast CARDNAME\.$/', $line, $m)) {
+        if (preg_match('/^Spend only mana produced by ([^."]+) to cast CARDNAME( this way)?\.$/', $line, $m)) {
             $read = ObjectText::read($m[1], true);
 
-            return $read === null || $read['rest'] !== '' ? null : "paid by {{$read['selector']}}";
+            return $read === null || $read['rest'] !== '' ? null : (isset($m[2]) ? 'instead ' : '')."paid by {{$read['selector']}}";
         }
         if ($line === "You can't spend mana to cast CARDNAME.") {
             return 'paid by {none}';
@@ -417,6 +418,8 @@ trait ManaText
             $made['only'] = $limit;
         } elseif (preg_match('/^This mana can\'t be spent to cast (?:a )?non(\w+) spells?$/', $sentence, $m) && ! isset($made['only']) && ($kind = self::manaKind($m[1])) !== null) {
             $made['only'] = ["cast {$kind}", 'activate', 'other'];
+        } elseif ($sentence === "This mana can't be spent to pay generic mana costs" && ! isset($made['only'])) {
+            $made['only'] = ['symbols'];
         } elseif ($sentence === "This mana can't be spent to cast spells from your hand" && ! isset($made['only'])) {
             $made['only'] = ['cast elsewhere', 'activate', 'other'];
         } elseif (preg_match('/^(?:If|When) (?:that mana|any of that mana|this mana) is spent (?:on|to cast) (.+?), (.+)$/', $sentence, $m)) {
@@ -484,7 +487,7 @@ trait ManaText
     /**
      * What mana can be spent on: any of `cast` with who is cast and how, `activate`
      * with whose ability, `x` and `c` for a cost with such a symbol in it,
-     * `face up`, and `other` for what is neither. See {@see ManaSources::maySpend()}.
+     * `face up`, `other` for what is neither, and `symbols` for anything but generic mana. See {@see ManaSources::maySpend()}.
      *
      * @param string $text  What follows `Spend this mana only`.
      * @param array  $made
