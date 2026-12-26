@@ -218,6 +218,9 @@ final class GameObject
     /** The creature type, color or card name chosen as it entered, or by its last ability that has its player choose one. */
     public ?string $chosen = null;
 
+    /** The object chosen as it entered (`the chosen creature`), as `id:incarnation`. */
+    public ?string $picked = null;
+
     /** Cast for its bestow cost: an Aura while attached (rule 702.103). */
     public bool $bestowed = false;
 
@@ -659,6 +662,7 @@ final class GameObject
         }
         $this->bestowed = false;
         $this->chosen = null;
+        $this->picked = null;
         $this->enchantedPlayer = null;
         $this->give([]);
         $this->endow([]);
@@ -753,6 +757,7 @@ final class GameObject
             'copying' => $this->copying,
             'bestowed' => $this->bestowed,
             'chosen' => $this->chosen,
+            'picked' => $this->picked,
             'given' => $this->given,
             'changes' => $this->changes,
         ];
@@ -921,6 +926,7 @@ final class GameObject
         $object->copying = $copying;
         $object->bestowed = (bool) ($data['bestowed'] ?? false);
         $object->chosen = isset($data['chosen']) ? (string) $data['chosen'] : null;
+        $object->picked = is_string($data['picked'] ?? null) && preg_match('/^\d+:\d+$/', $data['picked']) ? $data['picked'] : null;
         $object->enchantedPlayer = isset($data['enchantedPlayer']) ? (int) $data['enchantedPlayer'] : null;
         self::loadControls($object, $data);
         foreach ((array) ($data['used'] ?? []) as $index => $turn) {

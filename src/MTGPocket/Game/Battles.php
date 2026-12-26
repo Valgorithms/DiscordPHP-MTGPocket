@@ -142,7 +142,7 @@ trait Battles
     {
         return ! $this->isRuled('attack once', $this->active) ? [] : array_values(array_filter(
             $this->attackCandidates(),
-            fn (int $id) => $this->combatCost([$id], 'attack') === ''
+            fn (int $id) => $this->combatPrice([$id], 'attack') === ''
                 && array_intersect(["can't attack or block alone", "can't attack alone", "can't attack unless a creature with greater power also attacks"], $this->keywords($this->objects[$id])) === []
         ));
     }

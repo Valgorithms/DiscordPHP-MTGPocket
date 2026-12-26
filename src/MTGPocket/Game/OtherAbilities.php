@@ -208,7 +208,7 @@ trait OtherAbilities
                 'top' => $cards(array_slice($this->players[$object->controller]->library, -1)),
                 'yours' => $cards($this->players[$object->controller]->graveyard),
                 'graves' => $cards(array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, array_values($this->players)))),
-                default => array_filter($this->permanents(), fn (GameObject $one) => $one->id !== $object->id && $this->selects($one, Selector::parse(substr($rule['of'], 1, -1)), $object->controller, $object)
+                default => array_filter($this->permanents(), fn (GameObject $one) => $one->id !== $object->id && $this->objectFits($one, $rule['of'], null, $object)
                     && (! ($rule['unnamed'] ?? false) || $one->name() !== $object->name())),
             };
             foreach ($from as $one) {

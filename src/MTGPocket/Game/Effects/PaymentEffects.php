@@ -62,7 +62,9 @@ trait PaymentEffects
         $this->putCounters($fx->affected, 'age', 1, $fx->controller);
         $age = $fx->affected->counter('age');
         // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
-        $items = array_map(fn (array $item) => ['n' => $item['n'] * $age] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);
+        $items = $fx->affected->definition()->costItems['cumulative'] ?? [];
+        // `Put two cards from a single graveyard …`: each time from one, not always the same.
+        $items = array_filter($items, fn (array $item) => isset($item['alike'])) !== [] ? array_merge(...array_fill(0, $age, $items)) : array_map(fn (array $item) => ['n' => $item['n'] * $age] + $item, $items);
         $this->askToPay("CARDNAME is sacrificed unless you pay its cumulative upkeep of :cost ({$age} times)", str_repeat($fx->affected->definition()->altCosts['cumulative'], $age), $items, [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:upkept']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
     }
 
@@ -70,7 +72,7 @@ trait PaymentEffects
     private function effectUpkeepPaid(EffectContext $fx): void
     {
         if ($fx->affected?->zone === GameObject::BATTLEFIELD) {
-            $this->ownTrigger($fx->affected, $fx->effect['event'], $fx->controller, null);
+            $this->ownTrigger($fx->affected, $fx->effect['event'], $fx->controller, null, ['spent' => $this->spentOnThis]);
         }
     }
 

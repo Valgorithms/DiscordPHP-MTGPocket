@@ -507,6 +507,15 @@ trait PlayText
         );
         $text = str_replace(' BY YOU', '', $text, $mine);
         $rule += $mine === 1 ? ['mine' => true] : [];
+        // `You may cast CARDNAME from your graveyard if you pay {1} more to cast it for each other creature card in your graveyard.`
+        if (preg_match('/^(you may cast CARDNAME from your graveyard) if you pay \{(\d+)\} more to cast it(?: for each (.+))?$/i', $text, $m)) {
+            $each = isset($m[3]) ? self::countOf($m[3]) : null;
+            if (isset($m[3]) && $each === null) {
+                return null;
+            }
+            $text = $m[1];
+            $rule += ['more' => (int) $m[2]] + ($each === null ? [] : ['moreEach' => $each]);
+        }
         if (preg_match('/^As long as |^If | if | as long as /', $text)) {
             [$text, $if] = self::underCondition($text, self::condition(...), 'as long as|if') ?? [null, null];
             if ($text === null) {

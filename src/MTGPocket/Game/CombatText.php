@@ -33,7 +33,7 @@ trait CombatText
     private const string RULED = 'zr[a-p]{12}';
 
     /** What a keyword about combat starts with; none of them changes what a description asks for. */
-    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|untargetable |can\'t (?:attack|block|be blocked|be equipped|be enchanted|be sacrificed|become (?:untapped|suspected)|transform|have)\b|blockable only|can block |can only attack alone$|attacks |blocks |(?:attack|block) costs |must be blocked|all creatures able to block|assigns toughness|assigns nothing$|assigns as unblocked)/';
+    public const string COMBAT_RULE = '/^(?:zr[a-p]{12}$|doesn\'t untap$|untargetable |can\'t (?:attack|block|be blocked|be equipped|be enchanted|be sacrificed|become (?:untapped|suspected)|transform|have)\b|blockable only|can block |can only attack alone$|attacks |blocks |(?:attack|block) (?:costs|takes) |must be blocked|all creatures able to block|assigns toughness|assigns nothing$|assigns as unblocked)/';
 
     /**
      * ` blocking or blocked by CARDNAME`, ` that blocked it this turn`, ` it blocked this combat`: which creatures
@@ -434,6 +434,10 @@ trait CombatText
             }
 
             return array_map(fn (string $what) => "{$what} costs {$m[2]}", explode(' or ', $m[1]));
+        }
+        // Leviathan: `can't attack unless you sacrifice two Islands`
+        if (preg_match("/^can't (attack|block|attack or block) unless you (?!pay \{)([a-z]+ .+)$/", $text, $m) && ($paid = self::costOf($m[2])) !== null && $paid['mana'] === '' && ! isset($paid['waterbend'])) {
+            return array_map(fn (string $what) => "{$what} takes ".json_encode($paid['items']), explode(' or ', $m[1]));
         }
 
         return match ($text) {

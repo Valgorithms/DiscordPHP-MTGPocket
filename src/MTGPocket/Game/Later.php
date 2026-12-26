@@ -161,6 +161,8 @@ trait Later
                     // `When that token dies, return CARDNAME to the battlefield.`: the card that was exiled as a cost.
                     $ability['effects'] = array_map(fn (array $effect) => $effect['type'] === 'return_self' && ($effect['self'] ?? false) ? ['graveyardSelf' => $fx->source->incarnation] + $effect : $effect, $ability['effects']);
                 }
+                $ability['effects'] = array_map(fn (array $effect) => ($effect['ofThose'] ?? false)
+                    ? ['thatObject' => $objects[0]->id, 'thatIncarnation' => $objects[0]->incarnation] + array_diff_key($effect, ['ofThose' => true]) : $effect, $ability['effects'] ?? []);
                 if ($about && isset($ability['kind'])) {
                     $ability['kind'] = str_replace('victim:=those', 'victim:='.$objects[0]->id, $ability['kind']);
                 }
@@ -171,6 +173,19 @@ trait Later
         }
         $effects = [];
         foreach ($fx->effect['effects'] as $effect) {
+            if (isset($effect['sacrificed'])) {
+                // Only the card it became, and no token.
+                $card = $this->objects[(int) substr($effect['sacrificed'], strlen('one_is_'))] ?? null;
+                if ($card?->zone === GameObject::GRAVEYARD) {
+                    $effects[] = ['thatObject' => $card->id, 'thatCard' => $card->incarnation] + array_diff_key($effect, ['sacrificed' => true]);
+                }
+
+                continue;
+            }
+            if (($effect['attachTo'] ?? null) === 'those') {
+                $host = $this->objects[end($this->handled) ?: -1] ?? null;
+                $effect['attachTo'] = $host === null ? '' : "o:{$host->id}:{$host->incarnation}";
+            }
             // `You may return it …`, `sacrifice it unless you pay …`: asked then, about each of them.
             $asks = $effect['type'] === 'optional_cost' ? $effect : null;
             $way = ($asks['then'] ?? []) === [] ? 'else' : 'then';
@@ -223,6 +238,15 @@ trait Later
             ];
         }
         $this->later = array_values($this->later);
+    }
+
+    /** The declare attackers step has begun: whether anything waited for that, so that there is one also with no attackers. */
+    private function attackersDeclared(): bool
+    {
+        $before = count($this->pendingTriggers);
+        $this->nowIs('declare attackers');
+
+        return count($this->pendingTriggers) > $before;
     }
 
     /** Tells what waits only this turn that something happened; see {@see Happenings::tell()}. */

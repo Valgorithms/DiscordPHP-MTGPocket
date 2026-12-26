@@ -254,6 +254,8 @@ trait StackText
     private static function whatItAims(string $words): ?string
     {
         $aims = [];
+        // `a creature you control with power 7 or greater`
+        $words = (string) preg_replace("/^(.+?)( you control| an opponent controls| you don't control)( with .+)$/", '$1$3$2', $words);
         foreach (preg_split('/ or (?=an? |you\b|player$)/', $words) as $one) {
             $one = (string) preg_replace('/^an? (?!opponent$)/', '', $one);
             $aim = ['CARDNAME' => 'self', 'it' => 'self', 'you' => 'player.you', 'player' => 'player.any', 'opponent' => 'player.opp', 'an opponent' => 'player.opp'][$one] ?? null;

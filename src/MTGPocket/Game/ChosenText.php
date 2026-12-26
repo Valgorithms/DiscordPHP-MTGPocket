@@ -218,6 +218,9 @@ trait ChosenText
             return $read === null || $read['rest'] !== '' || ($m['does'] === 'Return') !== isset($m['to']) ? null
                 : [['type' => $m['does'] === 'Return' ? 'bounce' : strtolower($m['does']), 'all' => $read['selector']]];
         }
+        if (preg_match('/^(?:CARDNAME remembers it$|Other creatures not picked with CARDNAME )/', $said)) {
+            return $said === 'CARDNAME remembers it' ? [['type' => 'keep_chosen']] : self::effects("{$said}.");
+        }
         if (preg_match('/\bother\b/i', $said)) {
             return null;
         }

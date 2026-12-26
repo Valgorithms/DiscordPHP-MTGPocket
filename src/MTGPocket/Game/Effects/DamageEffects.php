@@ -86,6 +86,9 @@ trait DamageEffects
         // `Each creature you control deals damage equal to its power to target creature.`: all at once.
         if (isset($fx->effect['dealers'])) {
             $dealers = $this->selected(Selector::described($fx->effect['dealers']) ?? '', $fx->controller, $fx->source);
+            if ($fx->effect['spares'] ?? false) {
+                $dealers = array_filter($dealers, fn (GameObject $one) => $one !== $fx->affected);
+            }
             $deals = fn (GameObject $one, string $hit) => [$one, $hit, ($fx->effect['byPower'] ?? false) ? max(0, $this->power($one)) : $fx->amount, false];
             $damage = $each === 'itself' ? array_map(fn (GameObject $one) => $deals($one, "o:{$one->id}"), array_values($dealers))
                 : array_merge(...array_map(fn (string $hit) => array_map(fn (GameObject $one) => $deals($one, $hit), array_values($dealers)), array_map('strval', array_column($damage, 1))));

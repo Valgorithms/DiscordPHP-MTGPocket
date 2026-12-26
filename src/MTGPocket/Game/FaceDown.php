@@ -93,13 +93,14 @@ trait FaceDown
         }
     }
 
-    /** `look_under`: its controller looks at face-down creatures, one or `all` of a kind, and knows them from then on. */
+    /** `look_under`: its controller looks at face-down creatures, one or `all` of a kind, and knows them from then on, or `shows` them to everyone. */
     private function effectLookUnder(EffectContext $fx): void
     {
         $looked = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : [$fx->affected];
         foreach (array_filter($looked, fn (?GameObject $o) => $o?->faceDown ?? false) as $object) {
-            $object->seenBy = array_values(array_unique([...$object->seenBy, $fx->controller]));
-            $this->log("{$this->players[$fx->controller]->name} looks at a face-down creature.");
+            $shows = $fx->effect['shows'] ?? false;
+            $object->seenBy = array_values(array_unique([...$object->seenBy, ...$shows ? array_keys($this->players) : [$fx->controller]]));
+            $this->log($this->players[$fx->controller]->name.($shows ? " reveals a face-down permanent: it is {$object->printed()->name}." : ' looks at a face-down creature.'));
         }
     }
 

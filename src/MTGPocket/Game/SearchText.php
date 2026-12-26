@@ -115,6 +115,14 @@ trait SearchText
     {
         $last = array_key_last($effects);
         $find = self::asFind($effects[$last]);
+        // `If it has mana value less than …, scry 2.`: asked of the one that was found.
+        if ($find['type'] === 'find' && in_array($find['to'], ['battlefield', 'hand'], true) && array_column($find['slots'], 'count') === [1]
+            && preg_match('/^If (?<if>(?:it|that (?:card|permanent)) [^,]+), (?<does>[^."]+)$/', rtrim($sentence, '.'), $m) && ($what = self::aboutIt($m['if'])) !== null
+            && ($does = self::sentenceEffects(ucfirst($m['does']))) !== null && array_filter($does, fn (array $effect) => array_intersect_key($effect, ['target' => 1, 'ifCondition' => 1, 'sameTarget' => 1]) !== []) === []) {
+            $effects[$last] = ['then' => [...$find['then'] ?? [], ...array_map(fn (array $effect) => $effect + ['ifCondition' => "aimed {$what}"], $does)]] + $find;
+
+            return true;
+        }
         if ($find['type'] !== 'find' || $find['to'] !== 'battlefield') {
             return false;
         }

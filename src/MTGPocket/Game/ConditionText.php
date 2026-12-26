@@ -425,7 +425,12 @@ trait ConditionText
             str_ends_with($text, ' last turn') && ($then = self::turnCondition(substr($text, 0, -10).' this turn') ?? ['you lost life last turn' => 'lost_life you 1', 'an opponent lost life last turn' => 'lost_life opp 1'][$text] ?? null) !== null && ! str_contains($then, ' AND ') => "before {$then}",
             $text === "CARDNAME isn't a token" => 'nontoken',
             $text === 'you chose a creature other than CARDNAME as your Ring-bearer' => 'ring_bearer_other',
-            (bool) preg_match("/^(you|an opponent)(?: was| were| has been| have been|'ve been) dealt noncombat damage (this|last) turn$/", $text, $m) => ($m[2] === 'last' ? 'before ' : '').'fact '.($m[1] === 'you' ? 'you' : 'opp').' burned',
+            (bool) preg_match("/^(you|an opponent)(?: was| were| has been| have been|'ve been) dealt (non)?combat damage (this|last) turn$/", $text, $m) => ($m[3] === 'last' ? 'before ' : '').'fact '.($m[1] === 'you' ? 'you' : 'opp').($m[2] === '' ? ' combat_hurt' : ' burned'),
+            // Two players: the turn before was the opponent's.
+            $text === "you haven't been dealt combat damage since your last turn" => 'NOT before fact you combat_hurt AND NOT fact you combat_hurt',
+            // Of the player it is asked about.
+            $text === 'you are enchanted player' => 'cursed',
+            $text === "you aren't enchanted player" => 'NOT cursed',
             (bool) preg_match("/^you(?:'ve)? (scried|surveilled)( or surveilled)? this turn$/", $text, $m) => "fact you {$m[1]}".(isset($m[2]) ? ' OR fact you surveilled' : ''),
             // Bent all four elements; see Happenings::bends().
             $text === "you've done all four this turn" => 'fact you bent_water AND fact you bent_earth AND fact you bent_fire AND fact you bent_air',
@@ -719,6 +724,7 @@ trait ConditionText
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) entered the battlefield under (?<who>your|an opponent\'s) control this turn$/', $text, $m) => [$m['who'] === 'your' ? 'you' : 'opp', 'entered'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) left the battlefield under your control this turn$/', $text, $m) => ['you', 'left'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) died under your control this turn$/', $text, $m) => ['you', 'buried'],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) under your control was destroyed this turn by a spell or ability an opponent controlled$/', $text, $m) => ['you', 'ravaged'],
             (bool) preg_match('/^'.self::MANY.'(?<what>.+) (?:died|was put into a graveyard from the battlefield|were put into graveyards from the battlefield) this turn$/', $text, $m) => ['any', 'buried'],
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? left your graveyard this turn$/', $text, $m) => ['you', 'left_graveyard'],
             (bool) preg_match('/^'.self::MANY.'(?:(?<what>.+) )?cards? (?:was|were) put into exile this turn$/', $text, $m) => ['any', 'exiled'],

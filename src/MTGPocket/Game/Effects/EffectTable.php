@@ -164,6 +164,7 @@ final class EffectTable
         'exchange' => 'effectExchange',
         'transform' => 'effectTransform',
         'enter' => 'effectEnter', 'as_enters' => 'effectAsEnters', 'riot' => 'effectRiot', 'unleash' => 'effectUnleash',
+        'keep_chosen' => 'effectKeepChosen',
         'day_night' => 'effectDayNight',
         'meld' => 'effectMeld',
         'prepare' => 'effectPrepare',

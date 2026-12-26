@@ -53,6 +53,10 @@ trait AttachText
         if (! preg_match('/^attach (?<what>.+?) to (?<to>CARDNAME|THATONE|(?:up to one )?(?:another )?target .+|an? .+|another .+)$/i', $sentence, $m)) {
             return null;
         }
+        // Glamer Spinners
+        if (preg_match('/^attach all (?<gear>'.self::GEAR.')s? (?:enchanting|attached to) target (?<from>\w+) to another \k<from> with the same controller$/i', $sentence, $all) && ($onto = self::oneThing("another {$all['from']}")) !== null) {
+            return [['type' => 'attach', 'with' => 'that', 'gear' => 'sub:'.$all['gear'], 'target' => $all['from'], 'among' => $all['from'], 'apart' => 'theirs']];
+        }
         // `Attach target Aura attached to a creature to another creature.`: than the one it is attached to.
         if (str_starts_with($m['what'], 'target ') && preg_match('/^an(other .+?)(?<same> with the same controller)?$/', $m['to'], $other)) {
             [$gear, $onto] = [self::oneThing($m['what']), self::oneThing('a '.substr($other[1], 6))];

@@ -37,15 +37,16 @@ trait FaceDownText
      */
     private static function turnedOver(string $sentence, string $targets): ?array
     {
-        if (preg_match("/^turn (?:(?<one>{$targets})|(?<it>it|CARDNAME)|(?<own>a permanent you control)) face (?<way>up|down)$/i", $sentence, $m)) {
+        if (preg_match("/^turn (?:(?<one>{$targets})|(?<it>it|CARDNAME)|(?<that>that permanent)|(?<own>a permanent you control)) face (?<way>up|down)$/i", $sentence, $m)) {
             return ['type' => 'turn_face', 'up' => strtolower($m['way']) === 'up'] + match (true) {
                 $m['one'] !== '' => ['target' => self::TARGETS[strtolower($m['one'])]],
                 $m['it'] !== '' => ['self' => true],
+                $m['that'] !== '' => ['sameTarget' => true],
                 default => ['among' => $m['way'] === 'up' ? 'facedown&you' : 'not:facedown&you'],
             };
         }
-        if (preg_match("/^look at ({$targets})$/i", $sentence, $m) && self::isPermanentTarget($m[1])) {
-            return ['type' => 'look_under', 'target' => self::TARGETS[strtolower($m[1])]];
+        if (preg_match("/^(look at|reveal) ({$targets})$/i", $sentence, $m) && self::isPermanentTarget($m[2])) {
+            return ['type' => 'look_under', 'target' => self::TARGETS[strtolower($m[2])]] + (strcasecmp($m[1], 'reveal') === 0 ? ['shows' => true] : []);
         }
 
         return preg_match("/^you may look at each face-down creature that's attacking or blocking$/i", $sentence) ? ['type' => 'look_under', 'all' => 'creature&facedown&attacking|creature&facedown&blocking'] : null;

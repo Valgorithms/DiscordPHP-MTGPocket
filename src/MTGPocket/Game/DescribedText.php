@@ -488,7 +488,7 @@ trait DescribedText
         if ($key === 'all' && preg_match("/^((?:other )?\\{)(sub:{$name}\\|changeling(?:&(?:you|opp))?)(\\})$/", $value, $m)) {
             return $m[1].self::inSelector($m[2], $name, $selector, $live).$m[3];
         }
-        if ($key === 'all' || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
+        if (in_array($key, ['all', 'among'], true) || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
             return self::inSelector($value, $name, $selector, $live);
         }
         if (in_array($key, ['subtype', 'objectKind', 'spellTargets'], true)) {

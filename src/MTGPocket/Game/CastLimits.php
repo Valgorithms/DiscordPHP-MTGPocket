@@ -139,7 +139,7 @@ trait CastLimits
      *
      * @return int|null Null when they may not.
      */
-    private function flashFor(int $seat, GameObject $object): ?int
+    private function flashFor(int $seat, GameObject $object, bool $costly = true): ?int
     {
         foreach ($this->rulers() as $ruler) {
             if (! $ruler->definition()->letsCastAtOnce()) {
@@ -156,12 +156,32 @@ trait CastLimits
         foreach (preg_grep('/^flash own /', $object->printed()->keywords) as $word) {
             if (preg_match('/^flash own pays (\d+)$/', $word, $m)) {
                 $costs[] = (int) $m[1];
+            } elseif (preg_match('/^flash own costs (.+)$/', $word, $m)) {
+                array_push($costs, ...($costly && $this->costPlan($seat, $object, json_decode($m[1], true)) !== null ? [0] : []));
             } elseif ($this->conditionMet(substr($word, 13), $object, $seat)) {
                 $costs[] = 0;
             }
         }
 
         return $costs === [] ? null : min($costs);
+    }
+
+    /**
+     * What a card asks for besides mana to be cast as though it had flash,
+     * when it has to be and nothing else lets its player do so.
+     *
+     * @param int        $seat
+     * @param GameObject $spell
+     * @param array      $options See {@see castOptions()}.
+     *
+     * @return array[]
+     */
+    private function itemsForFlash(int $seat, GameObject $spell, array $options): array
+    {
+        $words = array_values(preg_grep('/^flash own costs /', $spell->printed()->keywords));
+
+        return $words === [] || $options['faceDown'] || $options['exiled'] !== '' || $options['rebound'] || $this->sorcerySpeed($seat) || $this->flashFor($seat, $spell, false) !== null
+            ? [] : json_decode(substr($words[0], 16), true);
     }
 
     /**

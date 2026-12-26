@@ -276,13 +276,15 @@ trait CounterEffects
             'aimed' => $fx->affected,
             'self' => $fx->self,
             'chosen' => ($fx->effect['with'] ?? null) === null ? null : $this->targetObject($fx->effect['with']),
+            // `Sacrifice CARDNAME: Put CARDNAME's counters on …`: itself, where no trigger says which one.
+            'that' => $fx->source,
             default => $this->objects[(int) $fx->effect['from']] ?? null,
         };
         // Onto itself, or onto nothing: they stay where they are.
         if ($from === null || $onto === null || $from->id === $onto->id) {
             return;
         }
-        $moved = is_int($fx->effect['from']) && $from->zone !== GameObject::BATTLEFIELD ? $this->countersOf($from)
+        $moved = (is_int($fx->effect['from']) || $fx->effect['from'] === 'that') && $from->zone !== GameObject::BATTLEFIELD ? $this->countersOf($from)
             : $this->takeCounters($from, $fx->effect['kind'] ?? '+1/+1', $fx->effect['amount'] === 'all' ? null : $fx->amount, $fx->controller);
         foreach ($moved as $kind => $n) {
             $this->putCounters($onto, (string) $kind, $n, $fx->controller);

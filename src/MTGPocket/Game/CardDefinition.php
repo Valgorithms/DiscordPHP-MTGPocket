@@ -417,6 +417,9 @@ final class CardDefinition
                 $is['subtypes'] = $change['creatureTypes'] ? $is['subtypes'] : array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Creature'));
                 $is['text'] = trim(($change['creatureTypes'] ? "Changeling\n" : '').preg_replace('/^Changeling(?: \([^)]*\))?\n?/m', '', $is['text']));
             }
+            if (isset($change['words'])) {
+                [$is['text'], $is['subtypes']] = $this->withWords($change['words'], $is['text'], $is['subtypes']);
+            }
             if ($change['loses'] ?? false) {
                 // Blood Sun: `… except mana abilities`, which are activated and add mana.
                 $is['text'] = $change['loses'] === 'but mana' ? implode("\n", preg_grep('/^[^:"•]+: (?!.*\btarget\b).*\bAdd /', explode("\n", $is['text'])) ?: []) : '';
@@ -431,6 +434,37 @@ final class CardDefinition
         $is['type'] = trim(implode(' ', [...$is['supertypes'], ...$is['types']]).($is['subtypes'] === [] ? '' : ' — '.implode(' ', $is['subtypes'])));
 
         return self::of($is + $size + $this->card);
+    }
+
+    /**
+     * The text and subtypes with one word replaced wherever it stands (rule
+     * 612.2): not in a name or a mana symbol, but in `islandwalk` and `nonred`.
+     *
+     * @param array{0: string, 1: string} $words
+     * @param string                      $text
+     * @param string[]                    $subtypes
+     *
+     * @return array{0: string, 1: string[]}
+     */
+    private function withWords(array $words, string $text, array $subtypes): array
+    {
+        [$from, $to] = $words;
+        // `Plains` is one and many.
+        $many = fn (string $word) => $word === 'Plains' ? $word : "{$word}s";
+        $said = [$from => $to, $many($from) => $many($to), lcfirst($from) => lcfirst($to)];
+        $words = implode('|', array_map(preg_quote(...), array_keys($said)));
+        $parts = preg_split('/('.preg_quote($this->name, '/').'|\{[^}]+\})/', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+        foreach ($parts as $index => $part) {
+            $parts[$index] = $index % 2 === 1 ? $part : preg_replace_callback("/(?<![A-Za-z])((?:non-?|Non-?)?)({$words})(?=walk\b|\b)/", fn (array $m) => $m[1].$said[$m[2]], $part);
+        }
+        $text = implode('', $parts);
+        if (in_array($from, $subtypes, true)) {
+            // Its mana ability is that of the type it has now (rule 305.6).
+            $subtypes = array_values(array_unique(array_map(fn (string $subtype) => $subtype === $from ? $to : $subtype, $subtypes)));
+            $text = trim((string) preg_replace('/^\(?\{T\}: Add \{[WUBRG]\}(?: or \{[WUBRG]\})?\.\)?\n?/m', '', $text));
+        }
+
+        return [$text, $subtypes];
     }
 
     /** Whether something on the battlefield may have an ability, or be something else, because of it. */

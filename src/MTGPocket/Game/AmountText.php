@@ -133,7 +133,7 @@ trait AmountText
     public static function quantity(string $text): ?string
     {
         // `the number of Curses attached to them`: to the player it enchants.
-        if ($text === 'the number of Curses attached to them') {
+        if (in_array($text, ['the number of Curses attached to them', 'the number of Curses attached to enchanted player'], true)) {
             return 'curses';
         }
         // It is counted when it resolves, or as near to it as makes no difference.
@@ -147,7 +147,7 @@ trait AmountText
         if (isset(self::QUANTITIES[$text])) {
             return self::QUANTITIES[$text];
         }
-        if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
+        if (preg_match('/ spent (?:to|this way)\b/', $text) && ($spent = self::spentAmount($text)) !== null) {
             return $spent;
         }
         if (preg_match('/^(.+) minus (\w+)$/', $text, $m) && is_int($n = self::amount($m[2]))) {
@@ -261,7 +261,7 @@ trait AmountText
     /** What follows `the number of` or `for each`. */
     private static function numberOf(string $text): ?string
     {
-        if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
+        if (preg_match('/ spent (?:to|this way)\b/', $text) && ($spent = self::spentAmount($text)) !== null) {
             return $spent;
         }
         foreach (self::COUNTS as $words => $count) {
@@ -488,10 +488,11 @@ trait AmountText
         if (preg_match('/^(.+) cards? in your hand$/', $text, $m)) {
             return ($what = self::whatFits(str_replace('and/or', 'or', $m[1]), false)) === null ? null : "held you {{$what}}";
         }
-        if (preg_match("/^(?:(.+) )?cards? in (your|its controller's|their|that player's|your opponents'|all|each) graveyards?$/", $text, $m)) {
-            $what = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);
+        if (preg_match("/^(other )?(?:(.+?) )?cards? in (your|its controller's|their|that player's|your opponents'|all|each) graveyards?$/", $text, $m)) {
+            $what = $m[2] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[2]), false);
+            $what = $what === null || $m[1] === '' ? $what : ($what === 'any' ? 'other' : "{$what}&other");
 
-            return $what === null ? null : 'grave '.(['your' => 'you', 'all' => 'all', 'each' => 'all', "your opponents'" => 'opp', "its controller's" => 'its:'][$m[2]] ?? 'its:player')." {{$what}}";
+            return $what === null ? null : 'grave '.(['your' => 'you', 'all' => 'all', 'each' => 'all', "your opponents'" => 'opp', "its controller's" => 'its:'][$m[3]] ?? 'its:player')." {{$what}}";
         }
         // `for each creature that crewed it this turn`
         if (preg_match('/^creatures? that (?:crewed|saddled) (?:it|CARDNAME) this turn$/', $text)) {
