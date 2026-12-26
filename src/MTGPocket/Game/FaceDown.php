@@ -103,6 +103,28 @@ trait FaceDown
         }
     }
 
+    /** A card just exiled is face down, and one player may look at it as long as it is there. */
+    private function exiledFaceDown(GameObject $card, ?int $seat): void
+    {
+        $card->exiledBy = 'face down';
+        $card->seenBy = $seat === null ? [] : [$seat];
+    }
+
+    /**
+     * The cards exiled face down that a player may look at.
+     *
+     * @param int $seat
+     *
+     * @return GameObject[]
+     */
+    public function seenInExile(int $seat): array
+    {
+        $looks = array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'look at exiled with'));
+
+        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $this->exile), fn (GameObject $card) => $card->exiledBy === 'face down'
+            && (in_array($seat, $card->seenBy, true) || array_filter($looks, fn (GameObject $o) => $this->isLinked($card, $o)) !== [])));
+    }
+
     /**
      * Whether a player may see what a face-down permanent is.
      *

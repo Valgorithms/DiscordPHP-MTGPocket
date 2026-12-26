@@ -27,7 +27,7 @@ trait Quantities
         if (is_string($of)) {
             return (string) preg_replace('/(?<![\w#,:{])x(?![\w}])/', (string) $x, $of);
         }
-        foreach (['xIs', 'times'] as $key) {
+        foreach (['xIs', 'yIs', 'times'] as $key) {
             if (is_string($of[$key] ?? null)) {
                 $of[$key] = self::knowingX($of[$key], $x);
             }
@@ -87,6 +87,11 @@ trait Quantities
             $x = max(0, $this->quantity($effect['xIs'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
             unset($effect['xIs']);
             $effect = self::filledIn($effect, $x);
+        }
+        // `an X/Y token, where X is … and Y is …`
+        if (isset($effect['yIs'])) {
+            $effect['token']['toughness'] = (string) max(0, $this->quantity($effect['yIs'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
+            unset($effect['yIs']);
         }
         if (isset($effect['times'])) {
             // `Target attacking creature gets +1/+1 for each other attacking creature`: other than that one.
@@ -174,7 +179,7 @@ trait Quantities
                 return implode('+', array_unique([...$this->handledLast(), ...(str_starts_with((string) $target, 'o:') ? [explode(':', (string) $target)[1]] : [])])) ?: '0';
             }
             // `Put a stun counter on one of them.`: what the step before was done to.
-            if ($count === 'those') {
+            if (in_array($count, ['those', 'either'], true)) {
                 return implode('+', $this->handledLast()) ?: '0';
             }
             // `that shares a color with it`, `… with a creature you control`; see AlikeText.
@@ -761,7 +766,7 @@ trait Quantities
                     }
                 }
             }
-            foreach (['xIs', 'times'] as $count) {
+            foreach (['xIs', 'yIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.
                     $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|kicked|spent[\\w#.]*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);

@@ -55,7 +55,7 @@ trait TopText
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))"
+    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the (?:top|bottom) |that many cards from the (?:top|bottom) )|(?:reveals?|exiles?) cards from the top of ))"
         .'|'.self::HAND_STARTS.')';
 
     /**
@@ -184,8 +184,8 @@ trait TopText
             return null;
         }
         $who = "(?<may>you may )?(?:(?<who>target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?";
-        $text = (string) preg_replace('/\bthat many cards from the top of /i', 'the top that_many cards of ', $text);
-        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the top (?:card|(?<n>X plus one|twice X|\\w+) cards) of (?<whose>your|their|that player's|an opponent's|target opponent's|target player's|each player's|that|its (?:owner|controller)'s) library(?<down> face down)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
+        $text = (string) preg_replace('/\bthat many cards from the (top|bottom) of /i', 'the $1 that_many cards of ', $text);
+        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the (?<end>top|bottom) (?:card|(?<n>X plus one|twice X|\\w+) cards) of (?<whose>your|their|that player's|an opponent's|target opponent's|target player's|each player's|that|its (?:owner|controller)'s) library(?<down> face down(?: SEEN)?)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
             if ($m['down'] !== '' && stripos($m['how'], 'exile') !== 0) {
                 return null;
             }
@@ -203,7 +203,7 @@ trait TopText
             if ($count === null || $count === 0) {
                 return null;
             }
-            $top = ($count === '#X' ? ['xIs' => $m['n'] === 'twice X' ? '2 * x' : 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => true]);
+            $top = ($count === '#X' ? ['xIs' => $m['n'] === 'twice X' ? '2 * x' : 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => str_ends_with($m['down'], 'SEEN') ? 'seen' : true]) + (strtolower($m['end']) === 'bottom' ? ['bottom' => true] : []);
         } elseif (preg_match("/^{$who}(?<how>exile)s? cards from the top of (?<whose>your|their|that player's) library until (?:you|they|that player) (?:exiles?|have exiled|has exiled) cards with total mana value (?<total>\\d+) or (?:greater|more)(?: this way)?(?<then>(?:[.,].*)?)\$/i", $text, $m)) {
             $top = ['type' => 'top', 'how' => 'exile', 'until' => ['filter' => 'any', 'count' => (int) $m['total'], 'total' => true]];
         } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+)\$/i", $text, $m)) {
@@ -345,6 +345,8 @@ trait TopText
             $those = match (true) {
                 $held && (($waits['when'] ?? null) === 'held' || ($waits['when'] ?? null) === 'none' && ! $one) => 'held',
                 $last !== null && in_array($acts[$last]['to'], ['stay', 'exile'], true) => 'took',
+                // `Put it into your graveyard. If it's a creature card, put it onto the battlefield.`
+                $last !== null && $acts[$last] === ['to' => 'graveyard', 'all' => 'left'] => 'buried',
                 isset($top['until']) => 'hits',
                 default => 'left',
             };

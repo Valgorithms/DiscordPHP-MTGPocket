@@ -47,6 +47,10 @@ trait FightText
 
             return $found === null || count($found) !== 1 || $found[0]['type'] !== 'tap' ? null : [['type' => 'leave_combat'] + $found[0]];
         }
+        // `Whenever a creature an opponent controls enters, CARDNAME fights that creature.`: the one the event is about.
+        if (preg_match('/^CARDNAME fights THATONE$/', $sentence)) {
+            return [['type' => 'fight', 'mutual' => true, 'selfFight' => true, 'entering' => true]];
+        }
         if (($blocks = self::madeToBlock($sentence, $before)) !== null) {
             return $blocks;
         }

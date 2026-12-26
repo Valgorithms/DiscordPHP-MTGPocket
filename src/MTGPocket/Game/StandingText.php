@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
+    private const string STANDS = 'devoted$|attack (?:all|once) |loyal on \{|contraptions two |scries first there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
 
     /**
      * A line that is such a rule.
@@ -72,6 +72,23 @@ trait StandingText
             };
 
             return $which === null ? null : "no legend rule {{$which}}";
+        }
+        if ($line === 'If a creature an opponent controls attacks, all creatures that opponent controls attack if able') {
+            return 'attack all opp';
+        }
+        // A battle its attacker protects doesn't count, but only a creature told to attack one does.
+        if ($line === 'Each opponent must attack you or a planeswalker you control with at least one creature each combat if able') {
+            return 'attack once opp';
+        }
+        if (preg_match('/^(?<which>.+?) aren\'t put into their owners\' graveyards for having 0 loyalty$/', $line, $m)) {
+            return ($which = self::whichPermanents(lcfirst($m['which']))) === null ? null : "loyal on {{$which}}";
+        }
+        if ($line === 'If a creature you control would explore, instead you scry 1, then that creature explores') {
+            return 'scries first you';
+        }
+        // No card a deck can hold assembles a Contraption, so nothing asks this.
+        if ($line === 'If a Rigger you control would assemble a Contraption, it assembles two Contraptions instead') {
+            return 'contraptions two you';
         }
         // Altar of the Pantheon; see Game::devotion().
         if ($line === 'Your devotion to each color and each combination of colors is increased by one') {

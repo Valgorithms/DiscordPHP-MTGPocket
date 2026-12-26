@@ -81,7 +81,7 @@ trait Later
     /** Remembers what a step exiles or puts onto the battlefield. */
     private function touch(GameObject $object): void
     {
-        if ($object->zone === GameObject::EXILE && $this->exiler !== null) {
+        if ($object->zone === GameObject::EXILE && $this->exiler !== null && $this->exiler[0] !== $object->id) {
             $object->exiledWith = ['id' => $this->exiler[0], 'incarnation' => $this->exiler[1], 'turn' => $this->turn, 'by' => $this->objects[$this->exiler[0]]->controller];
         }
         if ($this->paidExile !== null && $object->zone === GameObject::EXILE) {
@@ -158,6 +158,9 @@ trait Later
                 if ($fx->source->zone === GameObject::EXILE) {
                     // `When that token dies, return CARDNAME to the battlefield.`: the card that was exiled as a cost.
                     $ability['effects'] = array_map(fn (array $effect) => $effect['type'] === 'return_self' && ($effect['self'] ?? false) ? ['graveyardSelf' => $fx->source->incarnation] + $effect : $effect, $ability['effects']);
+                }
+                if ($about && isset($ability['kind'])) {
+                    $ability['kind'] = str_replace('victim:=those', 'victim:='.$objects[0]->id, $ability['kind']);
                 }
                 $this->later[] = $entry + ['ability' => $ability + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
             }

@@ -77,6 +77,7 @@ trait ConditionText
         "CARDNAME hasn't dealt damage yet" => 'NOT dealt any',
         "CARDNAME hasn't dealt combat damage yet" => 'NOT dealt combat',
         'enchanted creature is attacking alone' => 'worn {attacking} AND NOT counts 2 board all {attacking}',
+        'equipped creature didn\'t deal combat damage to a creature this turn' => 'NOT worn {did:mauler}',
         'equipped creature is attacking alone' => 'worn {attacking} AND NOT counts 2 board all {attacking}',
         'you have max speed' => 'speed 4',
         "you're the monarch" => 'monarch you',
@@ -418,7 +419,16 @@ trait ConditionText
             $text === 'you chose a creature other than CARDNAME as your Ring-bearer' => 'ring_bearer_other',
             (bool) preg_match("/^(you|an opponent)(?: was| were| has been| have been|'ve been) dealt noncombat damage (this|last) turn$/", $text, $m) => ($m[2] === 'last' ? 'before ' : '').'fact '.($m[1] === 'you' ? 'you' : 'opp').' burned',
             (bool) preg_match("/^you(?:'ve)? (scried|surveilled)( or surveilled)? this turn$/", $text, $m) => "fact you {$m[1]}".(isset($m[2]) ? ' OR fact you surveilled' : ''),
+            // Bent all four elements; see Happenings::bends().
+            $text === "you've done all four this turn" => 'fact you bent_water AND fact you bent_earth AND fact you bent_fire AND fact you bent_air',
             $text === 'CARDNAME is attached to a creature' => 'worn {creature}',
+            $text === 'CARDNAME is attached to a creature you control' => 'worn {creature&you}',
+            $text === "CARDNAME isn't your Ring-bearer" => 'NOT ring_bearer',
+            $text === 'you have no cards in your library' => 'library_le 0',
+            $text === 'you have exactly zero or seven cards in hand' => 'hand_le 0 OR hand_ge 7 AND hand_le 7',
+            // Two players: one of them does.
+            (bool) preg_match('/^a player controls no (.+)$/', $text, $m) && ($kind = self::describedKind($m[1])) !== null => "NOT controls {$kind} OR NOT opp_controls {$kind}",
+            (bool) preg_match('/^you control an? ([^,.]+?) other than that creature or CARDNAME$/', $text, $m) && ($kind = self::describedKind($m[1])) !== null => 'controls_other '.substr($kind, 0, -1).'&not:one_is_#those}',
             $text === "you've activated a loyalty ability this turn" => 'happened you loyal - 1 {any}',
             // `if the Ring has tempted you four or more times this game`
             (bool) preg_match('/^the Ring has tempted you (\w+) or more times this game$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} tempted",
@@ -577,7 +587,7 @@ trait ConditionText
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|renowned|enchanted|equipped|basic|nonbasic|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|renowned|enchanted|equipped|basic|nonbasic|multicolored|colorless|white|blue|black|red|green)$/", $text, $m) => ["{$m[1]} permanent", true],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
-            (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (attacking a battle)$/", $text, $m) => ["permanent {$m[1]}", false],
+            (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (attacking a battle|paired with a creature(?: with soulbond)?)$/", $text, $m) => ["permanent {$m[1]}", false],
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt (?:noncombat )?damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
             (bool) preg_match("/^{$it} was (enchanted by an Aura you control)$/", $text, $m) => ["permanent that is {$m[1]}", false],

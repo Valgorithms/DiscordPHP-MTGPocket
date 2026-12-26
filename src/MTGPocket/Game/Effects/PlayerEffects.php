@@ -160,6 +160,9 @@ trait PlayerEffects
     private function effectAddMana(EffectContext $fx): void
     {
         $this->addsMana(array_fill(0, max(0, $fx->amount), (string) $fx->effect['color']), $fx);
+        if ($fx->effect['bends'] ?? false) {
+            $this->bends('fire', $fx->controller);
+        }
     }
 
     /**

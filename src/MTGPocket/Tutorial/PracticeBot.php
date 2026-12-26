@@ -516,6 +516,10 @@ final class PracticeBot
     private static function attack(Game $game, int $seat): bool
     {
         $ids = $game->asItIs(fn (): array => self::attackers($game, $seat));
+        if ($ids === [] && ($must = $game->oneMustAttack()) !== []) {
+            usort($must, fn (int $a, int $b) => $game->toughness($game->objects[$b]) <=> $game->toughness($game->objects[$a]));
+            $ids = [$must[0]];
+        }
         $game->declareAttackers($seat, $ids, $game->asItIs(fn (): array => self::attacksAt($game, $seat, $ids)));
 
         return true;

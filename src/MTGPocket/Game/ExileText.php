@@ -41,7 +41,7 @@ trait ExileText
     /** How a card in exile came there, or whose it is. */
     private const array EXILED_HOW = [
         'exiled this way' => 'now',
-        '(?:you own )?exiled with (?:CARDNAME|it|him|her)(?:\'s delve ability)?' => 'with',
+        'exiled with (?:CARDNAME|it|him|her)(?:\'s delve ability)?' => 'with',
         'you own in exile' => 'you',
         '(?:your opponents own|an opponent owns) in exile' => 'opp',
         'that player owns in exile' => 'its:player',
@@ -116,6 +116,9 @@ trait ExileText
      */
     private static function exiledCards(string $text): ?string
     {
+        if (preg_match('/^(.+?) you own (exiled with .+)$/', $text, $m)) {
+            return ($read = self::exiledCards("{$m[1]} {$m[2]}")) === null ? null : substr($read, 0, -1).'&owned}';
+        }
         foreach (self::EXILED_HOW as $how => $who) {
             // What else is said of them stands before or after that.
             if (! preg_match("/^(?<what>.+?) {$how}(?<with> (?:with|that has|that have) .+)?$/", $text, $m)) {
@@ -191,6 +194,10 @@ trait ExileText
      */
     private static function fromExile(string $sentence): ?array
     {
+        // `Turn the exiled card face up.`: whatever was put there face down.
+        if (preg_match('/^turn (?:the exiled card|all cards exiled with CARDNAME) face up$/i', $sentence)) {
+            return ['type' => 'from_exile', 'of' => 'with {any}', 'to' => 'up'];
+        }
         $sentence = (string) preg_replace('/^choose (an? .*?cards?) at random (exiled with CARDNAME) and put it /i', 'put $1 at random $2 ', $sentence, 1, $random);
         // `a card that has an Adventure that player owns from exile`, `a face-up exiled card they own`: the opponent's.
         $sentence = (string) preg_replace_callback('/\b(an? (?:face-up )?)(?:exiled )?(card.*?) (you|they|that player) owns?( with .+?)?( from exile)?(?= into )/i', fn (array $m) => $m[1].$m[2].($m[3] === 'you' ? ' you own' : ' your opponents own').' in exile'.($m[4] ?? ''), $sentence);

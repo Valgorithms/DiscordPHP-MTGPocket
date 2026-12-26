@@ -154,7 +154,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| of (?:that crowd|those just now)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent|a battle)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| of (?:that crowd|that pair just now|those just now)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent|a battle)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to|paired with) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -499,6 +499,10 @@ final class ObjectText
         if (preg_match('/^ with power equal to its toughness(?![\w\'-])/', $text, $m)) {
             return [['square'], strlen($m[0]), false];
         }
+        // Soulbond (702.95): `paired with a creature with soulbond`
+        if (preg_match('/^(?: that\'s| that is)? paired with a creature( with soulbond)?(?![\w\'-])/', $text, $m)) {
+            return [[isset($m[1]) ? 'paired:soulbond' : 'paired'], strlen($m[0]), false];
+        }
         // `Aura attached to a creature you control`, `permanents attached to creatures`
         if (preg_match('/^ attached to (?:a )?(creature|permanent)s?( you control)?(?![\w\'-])/', $text, $m)) {
             return [["stuck:{$m[1]}".(isset($m[2]) ? '+you' : '')], strlen($m[0]), false];
@@ -605,6 +609,10 @@ final class ObjectText
         // `Tap up to three target creatures. Put a stun counter on one of them.`: of what the step before was done to.
         if (preg_match('/^ of those just now(?![\w-])/', $text, $m)) {
             return [['one_is_#those'], strlen($m[0]), false];
+        }
+        // `Put a stun counter on either of them. Then put a stun counter on either of them.`: both can be chosen each time.
+        if (preg_match('/^ of that pair just now(?![\w-])/', $text, $m)) {
+            return [['one_is_#either'], strlen($m[0]), false];
         }
         // `creatures not chosen this way`; see ChosenText.
         if (preg_match('/^ (not )?chosen this way(?![\w-])/', $text, $m)) {

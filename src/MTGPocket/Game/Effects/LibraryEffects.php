@@ -71,6 +71,12 @@ trait LibraryEffects
             array_unshift($this->nextSteps, [['amount' => $times - 1] + array_diff_key($fx->effect, ['xIs' => true]), $fx->target]);
         }
         $seat = $fx->affected->controller ?? $fx->controller;
+        // `If a creature you control would explore, instead you scry 1, then that creature explores.`: once for each that says so.
+        if (! ($fx->effect['scried'] ?? false) && ($scries = count(array_filter($this->standing('scries first'), fn (array $rule) => $rule[0]->controller === $seat))) > 0) {
+            array_unshift($this->nextSteps, ...array_fill(0, $scries, [['type' => 'scry', 'amount' => 1], null]), ...[[['scried' => true] + array_diff_key($fx->effect, ['amount' => true, 'xIs' => true]), $fx->target]]);
+
+            return;
+        }
         $top = end($this->players[$seat]->library);
         $land = $top !== false && $this->objects[$top]->definition()->isLand();
         // A land goes to hand; otherwise a +1/+1 counter, and its controller may put the card into their graveyard.
@@ -317,7 +323,8 @@ trait LibraryEffects
     /** `scry`, `surveil` */
     private function effectScry(EffectContext $fx): void
     {
-        $cards = array_reverse(array_slice($this->players[$fx->controller]->library, -$fx->amount));
+        $wider = $fx->effect['type'] === 'surveil' && $fx->amount > 0 ? 2 * count(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->hasKeyword($o, 'surveils two more'))) : 0;
+        $cards = array_reverse(array_slice($this->players[$fx->controller]->library, -$fx->amount - $wider));
         // `for each card looked at while scrying this way`
         $this->eventAmount = count($cards);
         // `Whenever you scry, …`, `Whenever you surveil, …` (rule 701.22b: not for scry 0).

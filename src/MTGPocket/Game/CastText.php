@@ -208,6 +208,9 @@ trait CastText
         if (preg_match("/^Permanents (?<who>your opponents|you) control can't be turned face up(?<when> during your turn)?$/", $text, $m)) {
             return ['rules' => [['who' => self::FORBIDDEN[$m['who']], 'deed' => 'unmask', 'what' => '{any}'] + (isset($m['when']) ? ['when' => 'your turn'] : [])], 'who' => 'all', 'whom' => '', 'lasts' => null];
         }
+        if ($text === "Enchanted creature can't be turned face up") {
+            return ['rules' => [['who' => 'all', 'deed' => 'unmask', 'what' => '{host}']], 'who' => 'all', 'whom' => '', 'lasts' => null];
+        }
         // `You can cast only one more spell this turn`
         if ($text === 'You can cast only one more spell this turn') {
             return ['rules' => [['who' => 'you', 'deed' => 'cast', 'what' => '{any}', 'further' => 1]], 'who' => 'you', 'whom' => 'you', 'lasts' => 'turn'];

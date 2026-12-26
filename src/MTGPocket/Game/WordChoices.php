@@ -55,6 +55,8 @@ trait WordChoices
         'pile' => ['one' => 'The first pile', 'two' => 'The second pile'],
         // Where in their library a player puts something.
         'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
+        // Those that would be created, or which others instead; see Replacing::asksOtherTokens().
+        'tokens' => [],
         // Which player an Aura is attached to; see Transforming.
         'player' => ['opponent' => 'Your opponent', 'you' => 'You'],
         // What something enters with because of riot or unleash; see Entering.
@@ -472,8 +474,12 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash', 'tokens'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
+            }
+            if ($choice['why'] === 'mana') {
+                // `Add one mana of any color. CARDNAME becomes that color until end of turn.`
+                $resume['steps'] = self::withWord($resume['steps'], 'color', $word);
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);
         }

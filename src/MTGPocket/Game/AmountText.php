@@ -642,6 +642,16 @@ trait AmountText
         };
         // `Counter target spell unless its controller pays {1} for each card in your hand.`
         $sentence = (string) preg_replace('/pays? \K\{1\} for each (.+)$/', '{X}, where X is the number of $1', $sentence);
+        // `Create an X/Y black Zombie creature token, where X is that card's power and Y is that card's toughness.`
+        if (preg_match('/^(.+ )X\/Y (.+ tokens?\b[^,]*, where X is )(.+) and Y is (.+)$/', $sentence, $m)) {
+            [$one, $two] = array_map(fn (string $count) => self::countedEffects("{$m[1]}X/X {$m[2]}{$count}"), [$m[3], $m[4]]);
+            if (($one[0]['token']['toughness'] ?? null) !== '$X' || ! is_string($two[0]['xIs'] ?? null)) {
+                return null;
+            }
+            $one[0]['token']['toughness'] = '$Y';
+
+            return [['yIs' => $two[0]['xIs']] + $one[0], ...array_slice($one, 1)];
+        }
         if (preg_match('/^(.+?),? where X is (.+)$/', $sentence, $m)) {
             return ($found = self::amountUpTo($m[2], self::quantity(...))) === null ? null : self::withStandIn($m[1].$found[1], $subject($found[0]));
         }
@@ -761,7 +771,7 @@ trait AmountText
         $finds = false;
         foreach ($effects as &$effect) {
             $own = $effect['target'] ?? null;
-            foreach (['xIs', 'times'] as $key) {
+            foreach (['xIs', 'yIs', 'times'] as $key) {
                 if (! isset($effect[$key]) || ! preg_match('/\b(?:its|(earlier)):(\w*)/', $effect[$key], $m)) {
                     continue;
                 }

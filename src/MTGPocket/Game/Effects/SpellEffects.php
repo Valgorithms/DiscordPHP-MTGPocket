@@ -137,7 +137,7 @@ trait SpellEffects
                 $missed[] = $id;
             }
         }
-        shuffle($missed);
+        $missed = $this->random()->shuffleArray($missed);
         foreach ($missed as $id) {
             array_unshift($player->library, $id);
         }

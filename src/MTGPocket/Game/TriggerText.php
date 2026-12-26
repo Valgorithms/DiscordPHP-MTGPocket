@@ -1362,6 +1362,7 @@ trait TriggerText
         // `Whenever another creature you control enters, that creature fights …`; see FightText.
         if ($entering) {
             $text = (string) preg_replace('/\b(remove )(?:that creature|it)(?= from combat\b)/', '$1THATONE', $text);
+            $text = (string) preg_replace('/\b(CARDNAME fights? )(?:that creature|it)(?=[.,]|$)/', '$1THATONE', $text);
             $text = (string) preg_replace(['/(\btarget creature[^.,]*? blocks? )(?:it|that creature)(?= this (?:turn|combat) if able)/', '/(^| and )that creature fights /', '/(^| and )that creature (deals (?:twice )?damage equal to )(?:its|THAT\'s) power to /'], ['$1THATONE', '$1THATONE fights ', '$1THATONE $2its power to '], $text);
         }
         // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`

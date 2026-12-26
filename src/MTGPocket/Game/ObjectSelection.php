@@ -83,6 +83,7 @@ trait ObjectSelection
                 'cast' => in_array((string) $value, explode(' ', $object->castAs), true),
                 'within' => $object->battlefieldManaValue() <= count($this->players[$object->controller]->graveyard),
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
+                'paired' => ($partner = $this->partner($object)) !== null && ($value === '' || $this->hasKeyword($partner, $value)),
                 'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
                 'grown' => $this->isCreature($object) && $this->power($object) > $this->basePower($object),
                 'commander' => $this->isCommander($object),
@@ -260,6 +261,7 @@ trait ObjectSelection
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
                 'grown' => $creature && $onField && $this->selects($object, $name, $object->controller, $source),
+                'paired' => $onField && $this->selects($object, $term, $object->controller, $source),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'unblocked', 'blocked', 'enchanted', 'equipped', 'modified', 'renowned', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
@@ -284,15 +286,17 @@ trait ObjectSelection
     }
 
     /**
-     * Whether something was dealt damage this turn by a source (`self`), by what that is attached to (`host`), or by any its controller has (`you`).
+     * Whether something was dealt damage this turn by a source (`self`), by what that is attached to (`host`),
+     * by one an effect was about (`=ID`), or by any its controller has (`you`).
      *
      * @param int[] $by
      */
     private function isVictim(array $by, string $of, GameObject $source): bool
     {
-        return match ($of) {
-            'self' => in_array($source->id, $by, true),
-            'host' => $source->attachedTo !== null && in_array($source->attachedTo, $by, true),
+        return match (true) {
+            $of === 'self' => in_array($source->id, $by, true),
+            $of[0] === '=' => in_array((int) substr($of, 1), $by, true),
+            $of === 'host' => $source->attachedTo !== null && in_array($source->attachedTo, $by, true),
             // `you`, or `you+Spider` for one of a kind.
             default => array_filter($by, fn (int $id) => ($this->objects[$id] ?? null)?->controller === $source->controller
                 && ($of === 'you' || $this->isOfType($this->objects[$id], substr($of, 4), $source))) !== [],

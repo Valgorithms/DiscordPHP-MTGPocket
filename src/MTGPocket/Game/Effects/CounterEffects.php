@@ -509,9 +509,13 @@ trait CounterEffects
     private function effectEarthbend(EffectContext $fx): void
     {
         // Earthbend (TLA): awaken, and `When it dies or is exiled, return it to the battlefield tapped.`
-        if (($land = $this->awaken($fx->controller, $fx->amount)) !== null) {
-            $land->earthbent = true;
+        if (($land = $fx->affected) === null || $land->zone !== GameObject::BATTLEFIELD) {
+            return;
         }
+        $land->awakened = $land->earthbent = true;
+        $this->putCounters($land, '+1/+1', $fx->amount, $fx->controller);
+        $this->log("{$this->players[$fx->controller]->name} earthbends {$fx->amount}: {$land->name()} becomes a 0/0 creature with haste that is still a land.");
+        $this->bends('earth', $fx->controller);
     }
 
     /** `bolster` */

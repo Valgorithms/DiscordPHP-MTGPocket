@@ -751,6 +751,9 @@ trait Costs
         foreach ($this->permanents() as $permanent) {
             foreach ($permanent->definition()->abilityCosts as $change) {
                 if ($this->gained($permanent, $change) && (! isset($change['sort']) || $sort($change['sort'])) && ! (($change['other'] ?? false) && $permanent->id === $object->id) && match (true) {
+                    isset($change['there']) && $change['there'] !== $object->zone => false,
+                    // Of those this player activates, also for mana.
+                    ($change['first'] ?? false) && ($permanent->controller !== $seat || $this->timesHappened('activated', 'you', $change['of'], null, $seat) + $this->timesHappened('activated for mana', 'you', $change['of'], null, $seat) > 0) => false,
                     isset($change['of']) => $this->selects($object, Selector::described($change['of']), $permanent->controller, $permanent),
                     $change['own'] ?? false => $object === $permanent,
                     default => $permanent->controller === $seat,

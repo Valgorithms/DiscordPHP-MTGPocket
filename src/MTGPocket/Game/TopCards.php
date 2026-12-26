@@ -96,19 +96,21 @@ trait TopCards
                 }
             }
         } else {
-            $cards = $grave ?? array_slice($library, 0, $count);
+            // The bottom card of a library is the first there is of it.
+            $cards = $grave ?? array_slice(($effect['bottom'] ?? false) ? array_reverse($library) : $library, 0, $count);
         }
         // `… until you reveal a nonland card. … that card's mana value`: that one's; else the first there is.
         $about = isset($effect['until']) ? $hits : $cards;
         $names = implode(', ', array_map(fn (int $id) => $this->objects[$id]->printed()->name, $cards));
         $whose = $seat === $owner ? 'their library' : "{$this->players[$owner]->name}'s library";
         if ($cards !== [] && $grave === null) {
-            $many = count($cards) === 1 ? 'the top card' : 'the top '.count($cards).' cards';
+            $end = ($effect['bottom'] ?? false) ? 'bottom' : 'top';
+            $many = count($cards) === 1 ? "the {$end} card" : "the {$end} ".count($cards).' cards';
             $this->log(match ($effect['how']) {
                 'look' => "{$this->players[$seat]->name} looks at {$many} of {$whose}.",
-                'exile' => "{$this->players[$seat]->name} exiles ".(($effect['down'] ?? false) ? "{$many} of {$whose} face down." : "{$names} from the top of {$whose}."),
-                default => count($cards) > 5 ? "{$this->players[$seat]->name} reveals {$many} of {$whose}".($hits === [] ? '.' : ', down to '.$this->objects[end($hits)]->printed()->name.'.') : "{$this->players[$seat]->name} reveals {$names} from the top of {$whose}.",
-            }, $seat, null, $effect['how'] === 'look' || ($effect['down'] ?? false) ? null : "{$this->players[$seat]->name} {$effect['how']}s {$names} from the top of {$whose}.");
+                'exile' => "{$this->players[$seat]->name} exiles ".(($effect['down'] ?? false) ? "{$many} of {$whose} face down." : "{$names} from the {$end} of {$whose}."),
+                default => count($cards) > 5 ? "{$this->players[$seat]->name} reveals {$many} of {$whose}".($hits === [] ? '.' : ', down to '.$this->objects[end($hits)]->printed()->name.'.') : "{$this->players[$seat]->name} reveals {$names} from the {$end} of {$whose}.",
+            }, $seat, null, $effect['how'] === 'look' || ($effect['down'] ?? false) ? null : "{$this->players[$seat]->name} {$effect['how']}s {$names} from the {$end} of {$whose}.");
         }
         // A few cards of a hand are chosen first; see goesTo().
         $handSeen = $effect['how'] === 'hand' && ! ($effect['acts'][0]['narrows'] ?? false);
@@ -119,7 +121,7 @@ trait TopCards
         foreach ($effect['how'] === 'exile' ? $cards : [] as $id) {
             $this->moveTo($this->objects[$id], GameObject::EXILE);
             if ($effect['down'] ?? false) {
-                $this->objects[$id]->exiledBy = 'face down';
+                $this->exiledFaceDown($this->objects[$id], $effect['down'] === 'seen' ? $seat : null);
             }
         }
         foreach ($effect['how'] === 'reveal' || $handSeen && ! ($effect['private'] ?? false) ? $cards : [] as $id) {
@@ -202,7 +204,12 @@ trait TopCards
                     return;
                 }
             } else {
-                $picked = array_values(array_filter($act['all'] === 'left' ? $left : array_intersect($state[$act['all']] ?? [], $left), fn (int $id) => $this->mayGo($id, $act['to'], $act)));
+                $picked = array_values(array_filter(match ($act['all']) {
+                    'left' => $left,
+                    // `Put it into your graveyard. If it's a creature card, put it onto the battlefield.`
+                    'buried' => array_filter($state['took'], fn (int $id) => $this->objects[$id]->zone === GameObject::GRAVEYARD),
+                    default => array_intersect($state[$act['all']] ?? [], $left),
+                }, fn (int $id) => $this->mayGo($id, $act['to'], $act)));
                 if ($orders && count($picked) > 1) {
                     // `… back in any order`: those chosen first go on top, in that order.
                     $this->askAboutTop($state, $picked, count($picked), true, 'top', $fx->target);
@@ -400,7 +407,7 @@ trait TopCards
                 }
             }
             if ($to === 'exile' && ($act['down'] ?? false)) {
-                $card->exiledBy = 'face down';
+                $this->exiledFaceDown($card, null);
             }
         }
     }

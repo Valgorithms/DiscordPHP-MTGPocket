@@ -521,6 +521,90 @@ trait WordingText
         '/(\beach player chooses a creature you don\'t control\. Destroy )the chosen creatures\.$/m' => '$1each creature chosen this way.',
         // Etched Slith: which kind it is, is asked with how many.
         '/\byou may remove a counter from (another target permanent or opponent)\b/' => 'remove up to one counter from $1',
+        // World Queller.
+        '/(\byou may choose a card type\. If you do, each player sacrifices a permanent) of their choice of that type\./' => '$1 of the chosen type.',
+        // Shah of Naar Isle: one after the other, and none after they stop.
+        '/\beach opponent may draw up to three cards\./' => 'each opponent may draw a card. If they do, they may draw a card. If they do, they may draw a card.',
+        // Foraging Wickermaw.
+        '/(: )Add one mana of any color\. (CARDNAME becomes that color until end of turn\.)/' => '$1Choose a color. Add one mana of that color. $2',
+        // Nine-Lives Familiar.
+        '/\breturn it to the battlefield with one fewer (\w+) counter on it (at the beginning of the next end step)\./' => '$2, return it to the battlefield with X $1 counters on it, where X is the number of $1 counters on it minus 1.',
+        // Wicked Slumber: of what was just tapped, whether it was one or both.
+        '/\b(counter) on either of them\b/' => '$1 on a creature of that pair just now',
+        // Toph, Hardheaded Teacher: one more counter for a Lesson.
+        '/^Whenever you cast a spell, earthbend 1\. If that spell is a Lesson, put an additional \+1\/\+1 counter on that land\.$/m' => "Whenever you cast a non-Lesson spell, earthbend 1.\nWhenever you cast a Lesson spell, earthbend 2.",
+        // Leyline of Combustion: both at once are one spell that targets.
+        '/^Whenever you and\/or at least one permanent you control becomes (the target of a spell or ability an opponent controls, .+) to that player\.$/m' => 'Whenever you with all you control become $1 to each opponent.',
+        // Zoyowa's Justice: whose it was is its owner.
+        '/^(The owner of target [^.]+ shuffles it into their library\. )Then that player (discovers X, where X is its mana value\.)/m' => '$1Its owner $2',
+        // Split the Party: whoever casts it chooses them.
+        '/^Choose target player\. Return (half the creatures) they control to their owner\'s hand, rounded up\.$/m' => 'Target player returns $1 they control, rounded up of YOUR choice to their owner\'s hand.',
+        // Fall of the Impostor.
+        '/\b(Destroy|Exile) a creature with the greatest power among creatures (?:target opponent controls|your opponents control)\./' => 'Choose a creature with power equal to the greatest power among creatures your opponents control. $1 it.',
+        // Thirsting Axe.
+        '/^(At the beginning of your end step, if equipped creature didn\'t deal combat damage to a creature this turn, )sacrifice it\.$/m' => '$1sacrifice equipped creature.',
+        // Verity Circle.
+        '/^(Whenever [^,.]+ becomes tapped), if it isn\'t being declared as an attacker, /m' => '$1 without being declared as an attacker, ',
+        // Curse of Shaken Faith.
+        '/^Whenever enchanted player casts a spell other than the first spell they cast each turn or copies a spell, (.+) to them\.$/m' => "Whenever enchanted player casts a spell other than your first spell each turn, $1 to that player.\nWhenever enchanted player copies a spell, $1 to that player.",
+        // The size of a token said in a sentence of its own.
+        '/\b[Cc]reate a ((?:black|red|green|white|blue|colorless) [^.]*? token(?: named \w+ that\'s attacking)?)\. Its power is equal to ([^.]+?\'s power) and its toughness is equal to ([^.]+?\'s toughness)\./' => 'create an X/Y $1, where X is $2 and Y is $3.',
+        '/\bChoose target permanent card in your graveyard\. If it has mana value 3 or less, you may put it onto the battlefield\. If you don\'t put it onto the battlefield, put it into your hand\./' => 'Return target permanent card from your graveyard to your hand. If it has mana value 3 or less, you may put it onto the battlefield instead.',
+        '/^(Look at the top five cards of your library\. )You may put (any number of them into your hand and the rest into your graveyard\. You lose 3 life for each card )you (put into your hand this way\.)$/m' => '$1Put $2$3',
+        '/\b(If CARDNAME was kicked, )(untap all Forests put onto the battlefield this way\. )They (become 3\/3 green creatures with haste that are still lands\.)$/m' => '$1those lands $3 $1untap those lands.',
+        '/\b(Target creature gets \+2\/\+2 until end of turn\. )If it\'s paired with a creature, that creature also (gets \+2\/\+2 until end of turn\.)/' => '$1Each creature paired with that creature $2',
+        // Two players: a creature of yours never attacks you.
+        '/^Each creature that\'s enchanted by an Aura you control can\'t attack you or planeswalkers you control\.$/m' => 'Each creature an opponent controls that\'s enchanted by an Aura you control can\'t attack.',
+        // Two players: whom creatures attack is their controller's opponent, or a planeswalker of theirs.
+        '/\b([Tt]arget creature an opponent controls attacks|[Cc]reatures your opponents control attack) you (?=(?:this turn|each combat) if able\b)/' => '$1 their opponent ',
+        '/\bUp to one target creature an opponent controls attacks CARDNAME during its controller\'s next turn if able\./' => 'Up to one target creature an opponent controls attacks CARDNAME each combat if able until your next turn.',
+        '/\bDuring target opponent\'s next turn, creatures that player controls attack CARDNAME if able\./' => 'Creatures target opponent controls attack CARDNAME each combat if able until your next turn.',
+        '/^All creatures attack enchanted creature\'s controller each combat if able\.$/m' => "As long as you control enchanted creature, creatures your opponents control attack their opponent each combat if able.\nAs long as an opponent controls enchanted creature, creatures you control attack their opponent each combat if able.",
+        // Whoever exiled it may see it there; see FaceDown::seenInExile().
+        '/(?<= face down)\. You may look at (?:it|that card|those cards) for as long as (?:it|they|those cards) remains? exiled\.(?! You may play\b)/' => ' SEEN.',
+        '/(?<=\bAt the beginning of the next end step, )if any of those cards remain exiled, (?:put them into your graveyard(?=, then )|return them to their owners\' graveyards)/' => 'put all cards exiled with CARDNAME into their owners\' graveyards',
+        '/(?<=\b[Tt]urn the exiled card face up\. )If it\'s a creature card, put it (?=onto\b)/' => 'If the exiled card is a creature card, put the exiled card ',
+        '/(?<=\b[Tt]urn the exiled card face up\. )If it\'s a creature card, you lose life equal to its mana value\./' => 'If the exiled card is a creature card, you lose life equal to the exiled card\'s mana value.',
+        // Each card goes to its owner's side.
+        '/\bEach player turns face up all cards they own exiled with CARDNAME, then puts all permanent cards among them onto the battlefield\./' => 'Turn all cards exiled with CARDNAME face up. Each player puts all permanent cards they own exiled with CARDNAME onto the battlefield.',
+        '/(?<=\bTurn all cards exiled with CARDNAME face up\. Counter all spells with )those names\./' => 'the same name as a card exiled with CARDNAME.',
+        // It is no longer the exiled card once it is on the battlefield.
+        '/\bYou may put the exiled card onto the battlefield if it\'s a creature card\. If you don\'t put it onto the battlefield, put it into its owner\'s hand\./' => 'If the exiled card is a creature card, you may put the exiled card onto the battlefield. Put the exiled card into its owner\'s hand.',
+        // Two players: a team of one.
+        '/\byour team controls\b/' => 'you control',
+        '/\bif your team gained life\b/' => 'if you gained life',
+        // Two players: what it blocks, or what blocks it, is always the opponent's.
+        '/^(Whenever CARDNAME blocks or becomes blocked by a creature, )(CARDNAME deals \d+ damage to )that creature and (\d+ damage to )that creature\'s controller\.$/m' => '$1$2that creature. CARDNAME deals $3each opponent.',
+        '/\b(reveals a card at random from their hand\. )If that card has the chosen name, (that player discards it)\b/' => '$1If it\'s a card with the chosen name, $2',
+        // Two players: the target opponent is the only one.
+        '/^(Target opponent reveals their hand\. You may choose [^.]+ from it\. )If you do, that player discards that card\. If you don\'t, that player (discards|loses) /m' => '$1That player discards that card. If no cards were discarded this way, each opponent $2 ',
+        '/\b(you may have it deal damage equal to its power to target creature [^.]+)\. If you do, that creature deals damage equal to its power to CARDNAME\./' => '$1 and that creature deals damage equal to its power to CARDNAME.',
+        '/\b(Then if there are (?:\w+) or more \w+ counters on )(?:it|CARDNAME), sacrifice (?:it|CARDNAME)\. If you do, /' => '$1CARDNAME, sacrifice CARDNAME, ',
+        '/\. Then you may return any number of creatures that saddled (?:it|CARDNAME) this turn to their owner\'s hand\./' => '. Choose any number of creatures that saddled CARDNAME this turn. Return those creatures to their owner\'s hand.',
+        // Said of the condition, not of what follows it.
+        '/\bexile (that token) unless CARDNAME is your Ring-bearer\./' => 'if CARDNAME isn\'t your Ring-bearer, exile $1.',
+        '/\bPut an? (\w+) counter on it if (you control an? [^.]+ other than that creature or CARDNAME)\./' => 'If $2, put a $1 counter on it.',
+        '/\b(Create an? )(\w+ \w+ creature token) with power equal to that card\'s power and toughness equal to that card\'s toughness\./' => '$1X/Y $2, where X is that card\'s power and Y is that card\'s toughness.',
+        '/\bDestroy up to three target creatures and\/or other planeswalkers\./' => 'Destroy up to three other target creatures and/or planeswalkers.',
+        '/\bReturn each card put into a graveyard this way to the battlefield under your control\./' => 'Put all permanent cards put into a graveyard this way onto the battlefield under your control.',
+        '/\bWhenever a land you control enters, you may pay (\{[^ ]+\}) if CARDNAME is attached to a creature you control\. If you do, create a token that\'s a copy of that creature\. If you didn\'t create a token this way, /' => 'Whenever a land you control enters, you may pay $1 if CARDNAME is attached to a creature you control. If you do, create a token that\'s a copy of enchanted creature. If you don\'t, ',
+        '/\bThen if your library has no cards in it, exile CARDNAME and put (\w+ cards from your graveyard on top of your library in any order)\./' => 'Then if your library has no cards in it, exile CARDNAME. If your library has no cards in it, put $1.',
+        '/^Each other creature you control has hexproof from each of its colors\.$/m' => "Each other white creature you control has hexproof from white.\nEach other blue creature you control has hexproof from blue.\nEach other black creature you control has hexproof from black.\nEach other red creature you control has hexproof from red.\nEach other green creature you control has hexproof from green.",
+        '/\bLegendary creatures you control gain protection from each of that creature\'s colors until end of turn\./' => 'If it was white, legendary creatures you control gain protection from white until end of turn. If it was blue, legendary creatures you control gain protection from blue until end of turn. If it was black, legendary creatures you control gain protection from black until end of turn. If it was red, legendary creatures you control gain protection from red until end of turn. If it was green, legendary creatures you control gain protection from green until end of turn.',
+        '/^As long as enchanted creature is face down, (?:it|enchanted creature) can\'t be turned face up\.$/m' => 'Enchanted creature can\'t be turned face up.',
+        // Into a graveyard it is seen all the same.
+        '/\b(Target player) puts the bottom card of their library into their graveyard\. If it\'s /' => '$1 reveals the bottom card of their library and puts it into their graveyard. If it\'s ',
+        '/\bPut the bottom card of your library into your graveyard\. If it\'s (a creature card with power less than or equal to CARDNAME\'s power), put it onto the battlefield\./' => 'Reveal the bottom card of your library. Put it into your graveyard. If it\'s $1, put it onto the battlefield.',
+        '/\bThen for each card you put on top of your library, you draw a card and you lose (\w+) life\./' => 'Draw a card for each card you put on top of your library this way. You lose $1 life for each card you put on top of your library this way.',
+        '/\bChoose target spell\. Surveil 2, then counter the chosen spell unless its controller pays (\{\w+\} for each card in your graveyard)\./' => 'Surveil 2, then counter target spell unless its controller pays $1.',
+        '/\ba card that shares a creature type with it from among them\b/' => 'a card that shares a creature type with CARDNAME from among them',
+        '/^Each player may exile their hand and draw /m' => 'Each player may exile their hand. Each player who does draws ',
+        '/\bReturn that card to the battlefield under its owner\'s control at the beginning of the next end step\. If it enters as a creature, it enters with an additional \+1\/\+1 counter on it\./' => 'At the beginning of the next end step, return that card to the battlefield under its owner\'s control with a +1/+1 counter on it if it\'s a creature. At the beginning of the next end step, return that card to the battlefield under its owner\'s control if it isn\'t a creature.',
+        // The one that is left stays on top otherwise.
+        '/^(Look at the top two cards of your library\. Manifest one of those cards), then put the other on the top or bottom of your library\.$/m' => '$1. You may put a card from among them on the bottom of your library.',
+        '/^(You draw|Exile|[^\n]*?)\bIf seven or more \{E\} was paid this way, you may play cards you own exiled this way until the end of your next turn\.$/m' => '$1If seven or more {E} was paid this way, until the end of your next turn, you may play cards you own exiled this way.',
+        // "Its" is the one that deals the damage, not the target.
+        '/^(When(?:ever)? CARDNAME (?:attacks|blocks|becomes blocked|deals|dies|enters)\b[^.]*?, you may have (?:it|CARDNAME) deal damage equal to )its (?=power to (?:any |target ))/m' => '$1CARDNAME\'s ',
         // Vhati il-Dal.
         '/^(\{T\}: )Until end of turn, (target creature has base )(power \d+) or (base )(toughness \d+)\.$/m' => "$1Choose one —\n• Until end of turn, $2$3.\n• Until end of turn, $2$5.",
         // `during their turn`: of two players, whose turn it is not.

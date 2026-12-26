@@ -152,7 +152,9 @@ trait ThoseText
             return null;
         }
         // `… with power equal to the least power among creatures on the battlefield`
-        $measured = $m['whose'] === '' && str_contains($m['what'], ' among ') ? ObjectText::read((string) preg_replace('/ on the battlefield$/', '', $m['what']).' on the battlefield', true) : null;
+        $theirs = str_ends_with($m['what'], ' your opponents control');
+        $measured = $m['whose'] === '' && str_contains($m['what'], ' among ') ? ObjectText::read((string) preg_replace('/ on the battlefield$/', '', $m['what']).($theirs ? '' : ' on the battlefield'), true) : null;
+        $m['whose'] = $theirs ? ' an opponent controls' : $m['whose'];
         $kind = $measured !== null ? ($measured['rest'] === '' && $measured['noun'] === '' ? $measured['selector'] : null) : self::whatFits($m['what']);
         $found = $kind === null ? null : self::effects('Choose target '.(string) preg_replace('/ with [^,]+ among .+$/', '', $m['what'])."{$m['whose']}. ".implode('. ', $after).'.');
         if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2) {

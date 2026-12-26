@@ -52,10 +52,10 @@ trait Combat
 
     /**
      * The creatures that block another, or that it blocks: now, or at any time this combat or this turn.
-     * And what is attached to it, and what convoked it.
+     * And what is attached to it, what convoked it, and what it is paired with.
      *
      * @param int    $id
-     * @param string $how  `blocking` it, `attacking` and blocked by it, `either`, `attached`, or `convoked`.
+     * @param string $how  `blocking` it, `attacking` and blocked by it, `either`, `attached`, `convoked`, or `paired`.
      * @param string $when `now`, `combat` or `turn`.
      *
      * @return int[]
@@ -77,6 +77,9 @@ trait Combat
             }
 
             return $worn;
+        }
+        if ($how === 'paired') {
+            return isset($this->objects[$id]) && ($partner = $this->partner($this->objects[$id])) !== null ? [$partner->id] : [];
         }
         if ($how === 'convoked') {
             return array_values(array_unique(array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "convoked {$id}"), 2)));

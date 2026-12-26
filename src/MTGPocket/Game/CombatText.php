@@ -51,6 +51,7 @@ trait CombatText
             // `Equipment attached to CARDNAME`
             (bool) preg_match("/^(?: that(?:'s| is|'re| are| was| were))? (?<how>attached) to (?:that (?:land|permanent|artifact)|{$who})(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             (bool) preg_match("/^ that (?<how>convoked) {$who}(?![\\w'-])/", $text, $m) => [$m['how'], $m],
+            (bool) preg_match("/^ (?<how>paired) with {$who}(?![\\w'-])/", $text, $m) => [$m['how'], $m],
             // `each creature it blocked this combat`
             (bool) preg_match("/^ {$who} blocked {$when}/", $text, $m) => ['blocked by', $m],
             default => ['', []],
@@ -58,14 +59,14 @@ trait CombatText
         if ($how === '') {
             return null;
         }
-        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : (in_array($how, ['attached', 'convoked'], true) ? $how : 'blocking'));
+        $how = str_contains($how, ' or ') ? 'either' : (str_ends_with($how, ' by') ? 'attacking' : (in_array($how, ['attached', 'convoked', 'paired'], true) ? $how : 'blocking'));
         $who = ($m['host'] ?? '') !== '' ? 'host' : ['CARDNAME' => 'self', 'it' => 'it'][$m['who'] ?? ''] ?? 'event';
 
         return [[Selector::counted('one_is', "{$who} foes {$how} ".($m['when'] ?? 'now'))], strlen($m[0]), $how !== 'attached'];
     }
 
     /** How a phrase about combat starts. */
-    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of|be equipped|be enchanted|become (?:untapped|suspected)|transform\b|have (?:\S+ )?counters? put)\b|can block (?:[^.,"]+ )?as though (?:it|they) (?:were untapped|had reach|didn\'t have (?:shadow|those abilities))\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|assigns? no combat damage\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? )?(?:each combat|this turn|this combat) if able)/';
+    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of|be equipped|be enchanted|become (?:untapped|suspected)|transform\b|have (?:\S+ )?counters? put)\b|can block (?:[^.,"]+ )?as though (?:it|they) (?:were untapped|had reach|didn\'t have (?:shadow|those abilities))\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|assigns? no combat damage\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? |CARDNAME |their opponent )?(?:each combat|this turn|this combat) if able)/';
 
     /** Who a phrase is about when it is one creature. */
     private const string ONE = '/^(?:CARDNAME|it|that|each|target|another|up to one|enchanted|equipped|a|an)\b/i';
@@ -166,7 +167,7 @@ trait CombatText
         while ($words !== '') {
             $turn = preg_match('/ this (?:turn|combat)\b/', $words) === 1;
             $phrase = (string) preg_replace('/ this (?:turn|combat)\b(?! if able)/', '', $words);
-            $phrase = (string) preg_replace('/^(attack|block)(s?) this (?:turn|combat) if able$/', '$1$2 each combat if able', $phrase);
+            $phrase = (string) preg_replace('/^((?:attack|block)s?(?: CARDNAME| their opponent)?) this (?:turn|combat) if able$/', '$1 each combat if able', $phrase);
             // Two players: who attacks can only attack its controller's opponent.
             $you = preg_match('/^can\'t attack you\b/', $phrase) === 1;
             $phrase = (string) preg_replace('/^can\'t attack you(?: or planeswalkers you control)?/', "can't attack", $phrase);
@@ -437,6 +438,9 @@ trait CombatText
 
         return match ($text) {
             'attack each combat if able' => ['attacks each combat if able'],
+            // The player and no planeswalker, or that planeswalker; see Battles::hasToAttack().
+            'attacks their opponent each combat if able', 'attack their opponent each combat if able' => ['attacks the player if able'],
+            'attacks CARDNAME each combat if able', 'attack CARDNAME each combat if able' => ['attacks THISONE if able'],
             'assigns no combat damage', 'assign no combat damage' => ['assigns nothing'],
             'blocks each combat if able', 'block each combat if able' => ['blocks each combat if able'],
             'attacks or blocks each combat if able', 'attack or block each combat if able' => ['attacks each combat if able', 'blocks each combat if able'],

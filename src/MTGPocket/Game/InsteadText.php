@@ -56,11 +56,18 @@ trait InsteadText
             [$does, $if] = self::underCondition($asks, self::condition(...), 'if') ?? ['', ''];
         }
         [$from, $then] = ($does = self::withoutInstead($does)) === null ? [0, null] : self::insteadOf($does, $said, $effects) ?? [0, null];
+        // `Clash with an opponent, then return target creature …. If you win, …`: the clash comes first either way.
+        $from += str_contains((string) $if, 'won_clash') && ($effects[$from]['type'] ?? null) === 'clash' ? 1 : 0;
         $asked = array_column([...array_slice($effects, $from), ...$then ?? []], 'ifCondition');
         if ($then === null || array_column($then, 'target') !== [] || self::onlyUnder([...array_slice($effects, $from), ...$then])
             // `Destroy target creature if it has mana value 2 or less.`: both are asked, when that can be said.
             || $asked !== [] && preg_grep('/ (?:AND|OR) |^ELSE /', [...$asked, $if]) !== []) {
             return null;
+        }
+        // `If you have the city's blessing, you may put that permanent on top … instead.`: whoever doesn't does what was said first.
+        $may = str_starts_with((string) $does, 'you may ') && count($then) === 1 && $then[0]['type'] === 'optional_cost' && ! isset($then[0]['else']);
+        if ($may && preg_match('/\byou may\b/i', end($said)[0]) !== 1) {
+            $then[0]['else'] = array_slice($effects, $from);
         }
         foreach ($effects as $index => &$effect) {
             if ($index >= $from) {
@@ -221,7 +228,7 @@ trait InsteadText
         }
         // `Return target creature card from your graveyard to your hand. If …, return that card to the battlefield instead.`
         if (preg_match('/^(?:you may )?(?:return|put) (?:that (?:[a-z]+ )*card|it) (?:to|onto) (?<where>the battlefield.*)$/', $does, $m) && preg_match('/^(.*\b[Rr]eturn (?:up to one )?target .+ from your graveyard )to your hand$/', $prior, $was)) {
-            $said[] = "{$was[1]}to {$m['where']}";
+            $said[] = (str_starts_with($does, 'you may ') && stripos($was[1], 'you may ') === false ? 'You may '.lcfirst($was[1]) : $was[1])."to {$m['where']}";
         }
         // `Destroy target creature if …`, `destroy that creature if … instead`
         if (preg_match('/^(?<does>\w+) that \w+(?<if> if .+)?$/', $does, $m) && preg_match('/^\w+ (target .+?) if .+$/', $prior, $was)) {

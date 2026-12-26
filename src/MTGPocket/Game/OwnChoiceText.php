@@ -170,13 +170,13 @@ trait OwnChoiceText
                 : ['type' => 'edict', 'do' => $n[3] !== '' ? 'discard' : (($n[4] ?? '') !== '' ? 'exile' : 'library'), 'zone' => $n[2], 'rest' => 'any', 'you' => true] + $kept,
             // `Choose a permanent you control and return it to its owner's hand.`: the verbs as they are said of someone else.
             $verb === 'choose' => self::ownChoice('choose', (string) preg_replace('/ and (exile|sacrifice|return) (?=it\b|them\b)/', ' and $1s ', $what)),
-            default => self::ownChoice($verb, (string) preg_replace('/ face down$/', '', $what)),
+            default => self::ownChoice($verb, (string) preg_replace('/ face down(?: SEEN)?$/', '', $what)),
         };
         if ($does === null) {
             return null;
         }
-        if (str_ends_with($what, ' face down')) {
-            $does = $verb === 'exile' && isset($does['zone']) ? ['down' => true] + $does : null;
+        if (preg_match('/ face down( SEEN)?$/', $what, $n)) {
+            $does = $verb === 'exile' && isset($does['zone']) ? ['down' => isset($n[1]) ? 'seen' : true] + $does : null;
         }
 
         return $does === null ? null : [...$shows, ['you' => true] + $does, ...$more];
@@ -192,6 +192,12 @@ trait OwnChoiceText
      */
     private static function ownChoice(string $verb, string $words): ?array
     {
+        // `Return half the creatures they control to their owner's hand.`, said to whoever casts it.
+        if (str_contains($words, ' of YOUR choice')) {
+            $picked = self::ownChoice($verb, str_replace(' of YOUR choice', '', $words));
+
+            return $picked === null ? null : $picked + ['chooser' => 'you'];
+        }
         $theirs = preg_match('/ (?:they|that player) controls?\b| of their choice\b/', $words) === 1;
         $text = (string) preg_replace('/ (?:they|that player) controls?\b| of their choice\b/', '', $words);
         if (str_ends_with($text, ' at random')) {
