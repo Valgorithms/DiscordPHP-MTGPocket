@@ -62,7 +62,7 @@ trait SearchText
         // The top cards of a library, too; see TopText.
         [$before, $top] = preg_split('/(?=\b(?:look(?:s)? at|reveals?|exiles?) (?:the top|cards from the top|that many cards from the top|your graveyard)\b)/i', $text, 2) + [1 => ''];
 
-        return $before.preg_replace(['/\b(reveals?|puts?|exiles?|play|cast) (?:it|them|that card|those cards)\b/i', '/\bif it\'s\b/i', '/\bif (?:it|that card) shares\b/i'], ['$1 the card', 'If the card is', 'If that card shares'], $top);
+        return $before.preg_replace(['/\b(reveals?|puts?|exiles?|play|cast) (?:it|them|that card|those cards)\b/i', '/\bif it\'s\b/i', '/\bif (?:it|that card) shares\b/i', '/\b(one of) them( into your hand\. Then put any number of [\w ]+ cards from among) them\b/'], ['$1 the card', 'If the card is', 'If that card shares', '$1 the cards$2 the cards'], $top);
     }
 
     /**

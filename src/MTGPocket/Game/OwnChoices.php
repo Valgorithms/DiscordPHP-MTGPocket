@@ -66,7 +66,7 @@ trait OwnChoices
             // Not what is entering from there.
             GameObject::HAND => array_map(fn (int $id) => $this->objects[$id], array_values(array_diff($this->players[$seat]->hand, array_column($this->pendingEntries, 'object')))),
             GameObject::GRAVEYARD => array_map(fn (int $id) => $this->objects[$id], array_merge(...array_map(fn (int $one) => $this->players[$one]->graveyard, $of === null ? array_keys($this->players) : [$of]))),
-            default => $this->permanents($of),
+            default => $does === 'sacrifice' ? array_filter($this->permanents($of), $this->canBeSacrificed(...)) : $this->permanents($of),
         };
         $among = fn (string $kind): array => array_values(array_filter($all, fn (GameObject $o) => $zone === GameObject::BATTLEFIELD
             ? $this->selects($o, Selector::group($kind), $fx->controller, $fx->source) : $this->matchesFilter($o->printed(), $kind)));
@@ -112,6 +112,7 @@ trait OwnChoices
             + ($least === $count ? [] : ['least' => $least])
             + ($kinds === null ? [] : ['kinds' => $kinds])
             + (isset($effect['total']) ? ['total' => $effect['total']] : [])
+            + (isset($effect['unlike']) ? ['unlike' => true] : [])
             + ($keeps ? ['pool' => $ids($among($effect['rest']))] : []);
     }
 
@@ -182,6 +183,10 @@ trait OwnChoices
             return "Their total power can be at most {$group['total']}.";
         }
 
+        if (isset($group['unlike']) && count(array_unique(array_map(fn (int $id) => $this->objects[$id]->definition()->name, $ids))) !== count($ids)) {
+            return 'Their names have to be different.';
+        }
+
         return isset($group['few']) ? $this->whyNotUntapped($group, $ids) : null;
     }
 
@@ -233,7 +238,7 @@ trait OwnChoices
             $least = $group['least'] ?? $count;
             if (! is_int($seat) || ! isset($this->players[$seat]) || isset($seats[$seat]) && ! $free || ! is_array($cards) || ! array_is_list($cards) || ! is_array($group['incarnations'] ?? null)
                 || ! is_int($count) || $count < 0 || $count > count($cards) || ! is_int($least) || $least < 0 || $least > $count || ! array_key_exists('selected', $group)
-                || ! is_int($group['total'] ?? 0) || ! self::areIds($group['pool'] ?? []) || ! is_array($group['kinds'] ?? []) || array_filter($group['kinds'] ?? [], fn (mixed $kind) => ! self::areIds($kind)) !== []
+                || ! is_int($group['total'] ?? 0) || ($group['unlike'] ?? true) !== true || ! self::areIds($group['pool'] ?? []) || ! is_array($group['kinds'] ?? []) || array_filter($group['kinds'] ?? [], fn (mixed $kind) => ! self::areIds($kind)) !== []
                 || isset($group['few']) !== isset($group['free']) || isset($group['few']) && (! self::areLimits($group['few']) || ! self::areIds($group['free']))
                 || $group['selected'] === null && ($count === 0 || $least === count($cards))) {
                 throw new GameException('Invalid sacrifice selection plan.');

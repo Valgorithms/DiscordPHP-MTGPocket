@@ -113,6 +113,6 @@ trait FaceDown
      */
     public function maySeeUnder(int $seat, GameObject $object): bool
     {
-        return $object->controller === $seat || in_array($seat, $object->seenBy, true) || array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'look at face-down any time')) !== [];
+        return $object->controller === $seat || in_array($seat, $object->seenBy, true) || array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'look at face-down any time')) !== [];
     }
 }

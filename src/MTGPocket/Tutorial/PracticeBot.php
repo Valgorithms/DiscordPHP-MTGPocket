@@ -166,6 +166,17 @@ final class PracticeBot
                 return true;
             case 'trigger':
                 $trigger = $game->triggerAwaitingTargets();
+                if ($trigger['controller'] !== $seat) {
+                    // `target creature of an opponent's choice`: what is worth least to whoever wants it.
+                    $worth = fn (string $target): float => $target[0] === 'o' && ($object = $game->objects[(int) explode(':', $target)[1]] ?? null) !== null ? 1 + $object->printed()->cost->manaValue() : ($target === "p:{$seat}" ? 99 : 0);
+                    $game->chooseTriggerTargets($seat, array_map(function (array $options) use ($worth): string {
+                        usort($options, fn (string $a, string $b) => $worth($a) <=> $worth($b));
+
+                        return $options[0];
+                    }, array_values($game->awaitedTargets())));
+
+                    return true;
+                }
                 $game->chooseTriggerTargets($seat, self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true) ?? []);
 
                 return true;
@@ -725,6 +736,11 @@ final class PracticeBot
             return array_keys(Game::oneOfEach(array_map($inOrder, $group['kinds'])));
         }
         $cards = $inOrder($choice['cards']);
+        if (isset($group['unlike'])) {
+            // One of each name: the first of them.
+            $names = array_map(fn (int $id): string => $game->objects[$id]->definition()->name, $cards);
+            $cards = array_values(array_intersect_key($cards, array_unique($names)));
+        }
         $liked = count(array_filter($cards, $wanted));
 
         return array_slice($cards, 0, max($choice['min'], min($choice['max'], $liked)));

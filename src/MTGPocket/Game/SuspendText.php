@@ -158,6 +158,10 @@ trait SuspendText
      */
     private static function inExile(string $words): ?string
     {
+        // `card you don't own in exile that has an Adventure`
+        $words = (string) preg_replace('/^(.*\bcard)( you (?:don\'t )?own|) in exile\b/', '$1$2 from exile', $words);
+        $words = (string) preg_replace('/ that has an Adventure$/', '', $words, 1, $adventure);
+        $words = (string) preg_replace('/ you don\'t own\b/', '', $words, 1, $theirs);
         $words = (string) preg_replace('/^face-up /', '', $words, 1, $open);
         $words = (string) preg_replace('/ exiled with (?:CARDNAME|it)$/', '', $words, 1, $linked);
         $words = (string) preg_replace('/ from exile$|\bexiled (?=card\b)/', '', $words, 1, $said);
@@ -168,7 +172,7 @@ trait SuspendText
         if (preg_match('/^(.+) with an? (\w+) counter on it$/', $words, $marked)) {
             $words = $marked[1];
         }
-        $terms = ['inexile', ...($marked === [] ? [] : ["counter:{$marked[2]}"]), ...($linked > 0 ? ['linked'] : []), ...($open > 0 ? ['faceup'] : []), ...($own > 0 ? ['owned'] : [])];
+        $terms = ['inexile', ...($marked === [] ? [] : ["counter:{$marked[2]}"]), ...($linked > 0 ? ['linked'] : []), ...($open > 0 ? ['faceup'] : []), ...($own > 0 ? ['owned'] : []), ...($theirs > 0 ? ['not:owned'] : []), ...($adventure > 0 ? ['card:adventure'] : [])];
         if (preg_match('/^(.*?)card with (flashback|warp|foretell|suspend|cycling|adventure)$/', $words, $m)) {
             $terms[] = "card:says:{$m[2]}";
             $words = $m[1].'card';

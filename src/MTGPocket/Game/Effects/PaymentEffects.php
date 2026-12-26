@@ -63,7 +63,15 @@ trait PaymentEffects
         $age = $fx->affected->counter('age');
         // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
         $items = array_map(fn (array $item) => ['n' => $item['n'] * $age] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);
-        $this->askToPay("CARDNAME is sacrificed unless you pay its cumulative upkeep of :cost ({$age} times)", str_repeat($fx->affected->definition()->altCosts['cumulative'], $age), $items, [], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+        $this->askToPay("CARDNAME is sacrificed unless you pay its cumulative upkeep of :cost ({$age} times)", str_repeat($fx->affected->definition()->altCosts['cumulative'], $age), $items, [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:upkept']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+    }
+
+    /** `upkeep_paid`: `When CARDNAME's echo cost is paid, …`, `Whenever you pay CARDNAME's cumulative upkeep, …` */
+    private function effectUpkeepPaid(EffectContext $fx): void
+    {
+        if ($fx->affected?->zone === GameObject::BATTLEFIELD) {
+            $this->ownTrigger($fx->affected, $fx->effect['event'], $fx->controller, null);
+        }
     }
 
     /** `echo`: paid once, or it is sacrificed (rule 702.30a). */
@@ -74,7 +82,7 @@ trait PaymentEffects
         }
         $fx->affected->echoPaid = true;
         if (! $this->isRuled('way free echo', $fx->controller)) {
-            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $fx->affected->definition()->altCosts['echo'], $fx->affected->printed()->costItems['echo'] ?? [], [], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $fx->affected->definition()->altCosts['echo'], $fx->affected->printed()->costItems['echo'] ?? [], [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:echoed']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
         }
     }
 

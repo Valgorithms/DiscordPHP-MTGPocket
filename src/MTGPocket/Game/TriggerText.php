@@ -468,6 +468,23 @@ trait TriggerText
         if (self::dealtByAnother($line, $result)) {
             return true;
         }
+        // `… return target creature card of an opponent's choice from your graveyard …`: only who chooses it differs; see Game::choosesTargets().
+        if (substr_count($line, " of an opponent's choice") === 1 && preg_match("/\\btarget[^.,\"]* of an opponent's choice\\b/", $line)) {
+            $found = $result;
+            $before = count($result['triggered'] ?? []);
+            if (! self::triggered(str_replace(" of an opponent's choice", '', $line), $found) || count($found['triggered'] ?? []) !== $before + 1) {
+                return false;
+            }
+            $aimed = array_keys(array_filter($found['triggered'][$before]['effects'], fn (array $effect) => isset($effect['target'])));
+            if (count($aimed) !== 1 || isset($found['triggered'][$before]['modes'])) {
+                return false;
+            }
+            $found['triggered'][$before]['effects'][$aimed[0]]['chooser'] = 'opponent';
+            $found['triggered'][$before]['text'] = $line;
+            $result = $found;
+
+            return true;
+        }
         // `… deals 1 damage to the player or planeswalker it's attacking.`: whichever of them that is; see Battles::attackedInAll().
         if (str_contains($line, "the player or planeswalker it's attacking")) {
             [$found, $before, $hit] = [$result, count($result['triggered'] ?? []), 0];
@@ -1124,10 +1141,15 @@ trait TriggerText
             return null;
         }
         $effects = [];
+        // `If CARDNAME has five or more quest counters on it, instead …`: read with what it is done instead of.
+        $sentences = [];
         foreach (self::sentences($text) as $sentence) {
+            preg_match('/^If [^,]+, (?:.* )?instead\b/', $sentence) && $sentences !== [] ? $sentences[] = array_pop($sentences).". {$sentence}" : $sentences[] = $sentence;
+        }
+        foreach ($sentences as $sentence) {
             // Which one `it` is would be a guess.
             $that = str_contains($sentence, 'that creature');
-            if ($that && str_contains($sentence, 'CARDNAME') || preg_match('/\b(?:it|its|they|them)\b|^If you do/i', (string) preg_replace('/^(If|if) [^,]+, | if [^,]+$/', '', $sentence))
+            if ($that && str_contains((string) preg_replace('/(?<=^|\. )If CARDNAME [^,]+, /', '', $sentence), 'CARDNAME') || preg_match('/\b(?:it|its|they|them)\b|^If you do/i', (string) preg_replace('/(?<=^|\. )(If|if) [^,]+, | if [^,]+$/', '', $sentence))
                 || ($found = self::effects(str_replace('that creature', 'CARDNAME', $sentence).'.')) === null) {
                 return null;
             }
@@ -1365,7 +1387,7 @@ trait TriggerText
             // `… put a +1/+1 counter on that creature. Otherwise, put a +1/+1 counter on CARDNAME.`
         } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
-            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/(?<!other than )\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
+            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/(?<!other than )\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).preg_replace('/(\. If you do, put (?:X|that many) \S+ counters on )(?:it|that creature)(?=\.?$)/', '$1CARDNAME', substr($text, strlen($does))));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
             // `… draw a card for each counter on it.`: on that one, too.
             if ($effects !== null && ! str_contains($text, 'CARDNAME')) {

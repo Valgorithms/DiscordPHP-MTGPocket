@@ -40,6 +40,7 @@ trait DoneBy
             isset($effect['each']) => array_filter($this->turnOrderSeats(), fn (int $seat) => $effect['each'] !== 'opponent' || $seat !== $controller),
             // Whoever controls what the Aura is on.
             $effect['worn'] ?? false => array_filter([($this->objects[$source->attachedTo ?? -1] ?? null)?->controller], is_int(...)),
+            $effect['owner'] ?? false => [$source->owner],
             $effect['toEnchanted'] ?? false => array_filter([$source->enchantedPlayer], is_int(...)),
             str_starts_with((string) $target, 'p:') => [(int) substr((string) $target, 2)],
             default => [],

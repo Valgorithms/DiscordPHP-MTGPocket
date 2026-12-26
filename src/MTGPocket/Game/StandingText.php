@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |lethal by power \{';
+    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
 
     /**
      * A line that is such a rule.
@@ -88,6 +88,10 @@ trait StandingText
             $which = $m['self'] !== '' ? 'not:other' : self::whichPermanents($m['which']);
 
             return $which === null ? null : "damage stays {{$which}}";
+        }
+        // `You can't sacrifice Treasure tokens.`: for nothing.
+        if (preg_match('/^You can\'t sacrifice (?<which>[^,.]+)$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'].' you control')) === null ? null : "unsacrificed {{$which}}";
         }
         // What casting or activating can't cost.
         if (preg_match('/^Players can\'t (?:(?<life>pay life)|sacrifice (?<which>[^,.]+?)) to cast spells or (?:to )?activate abilities(?<but> that aren\'t mana abilities)?$/', $line, $m)) {

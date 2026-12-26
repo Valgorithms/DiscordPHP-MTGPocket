@@ -114,15 +114,23 @@ trait ChosenText
 
             return $some;
         }
+        // `Choose any number of artifact tokens and/or creature tokens you control with different names.`
+        if (preg_match('/^(choose any number of [^.]+) with different names$/i', $sentence, $m)) {
+            $some = self::choosingSome($m[1]);
+
+            return $some === null ? null : [[['unlike' => true] + $some[0][0]], $some[1]];
+        }
         $may = false;
         if (preg_match('/^You may (choose .+)$/i', $sentence, $m)) {
             [$sentence, $may] = [ucfirst($m[1]), true];
+        } elseif (preg_match('/^((?:Starting with you, )?each player) may (choose .+)$/i', $sentence, $m)) {
+            [$sentence, $may] = ["{$m[1]} {$m[2]}", true];
         }
-        if (! preg_match('/^(?<for>For each player, (?:you )?)?(?<who>|(?:Starting with you, )?each player |each opponent |target opponent |defending player )chooses? (?:from among the (?<from>permanents) that player controls )?(?:exactly )?(?<what>(?!card\b).+?)(?<where> you control| you don\'t control| an opponent controls| they control| (?:that|target) player controls| on the battlefield| from among permanents your opponents control| in (?:your|their|that player\'s|each|a) graveyard|)(?<with>(?<=graveyard|control|controls|battlefield) with [^,]+)?$/i', $sentence, $m)
+        if (! preg_match('/^(?<for>For each player, (?:you )?)?(?<who>|(?:Starting with (?:you|the next opponent in turn order), )?each player |each opponent |target opponent |defending player )chooses? (?:from among the (?<from>permanents) that player controls )?(?:exactly )?(?<what>(?!card\b).+?)(?<where> you control| you don\'t control| an opponent controls| they control| (?:that|target) player controls| on the battlefield| from among permanents your opponents control| in (?:your|their|that player\'s|each|a) graveyard|)(?<with>(?<=graveyard|control|controls|battlefield) with [^,]+)?$/i', $sentence, $m)
             || preg_match('/\btarget\b/', $m['what'].($m['with'] ?? ''))) {
             return null;
         }
-        [$who, $where, $with] = [strtolower(trim((string) preg_replace('/^Starting with you, /i', '', $m['who']))), trim($m['where']), $m['with'] ?? ''];
+        [$who, $where, $with] = [strtolower(trim((string) preg_replace('/^Starting with [^,]+, /i', '', $m['who']))), trim($m['where']), $m['with'] ?? ''];
         $cards = str_ends_with($where, 'graveyard');
         $what = $m['what'].$with;
         $many = self::howManyOfTheirs($what, $cards);
@@ -146,7 +154,8 @@ trait ChosenText
             },
             default => match ($where) {
                 'they control', 'in their graveyard' => ['each' => 'player'],
-                'from among permanents your opponents control' => ['each' => 'player', 'by' => 'all'],
+                // `you` is whose card it is, whoever chooses.
+                'you don\'t control', 'an opponent controls', 'from among permanents your opponents control' => ['each' => 'player', 'by' => 'all'],
                 default => null,
             },
         };
@@ -178,6 +187,10 @@ trait ChosenText
      */
     private static function doneToTheChosen(string $sentence, string $what): ?array
     {
+        // `Each player who controlled a land destroyed this way may search their library for a basic land card, put it …`: `it` is that card.
+        if (preg_match('/^Each (?:player|opponent) who .+ search(?:es)? their library /', $sentence)) {
+            return self::eachWho($sentence);
+        }
         $plural = fn (string $words): string => (string) preg_replace('/\b(creature|permanent|land|artifact|enchantment|planeswalker)(?!s\b|\w)/', '$1s', $words, 1);
         // `Other creatures you control can't block this turn.`: than those that are chosen, not than the card itself.
         if (preg_match('/^(?:Each )?other creatures? you control (?<does>.+)$/i', $sentence, $m)) {

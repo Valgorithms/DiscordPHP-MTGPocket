@@ -89,7 +89,9 @@ trait TopCards
                 if ($this->fitsSearch($this->objects[$id], $this->countedSlot($effect['until'], $fx, $x))) {
                     $hits[] = $id;
                 }
-                if (count($hits) === $count) {
+                // `until you exile cards with total mana value 4 or greater`: all of them are what it is about.
+                $so = ($effect['until']['total'] ?? false) ? array_sum(array_map(fn (int $one) => $this->objects[$one]->printed()->cost->manaValue(), $hits)) : count($hits);
+                if ($so >= $count) {
                     break;
                 }
             }

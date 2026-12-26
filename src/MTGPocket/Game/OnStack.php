@@ -119,6 +119,11 @@ trait OnStack
         foreach ($this->rulers() as $ruler) {
             foreach (preg_grep('/^'.TextParser::UNCOUNTERED.'(?!own )/', $this->keywords($ruler)) as $word) {
                 $which = substr($word, strlen(TextParser::UNCOUNTERED));
+                // `… by blue or black spells`: asked of what would counter it.
+                [$which, $by] = explode(' by ', $which, 2) + [1 => null];
+                if ($by !== null && ($this->resolving === null || self::isAbility($this->resolving) || ! $this->fitsOnStack($this->resolving, "spell{$by}", $ruler->controller, $ruler))) {
+                    continue;
+                }
                 $all = str_starts_with($which, 'all ');
                 if ($which === 'abilities' || ($all || $ruler->controller === $item['controller']) && $this->fitsOnStack($item, 'spell'.($all ? substr($which, 4) : $which), $ruler->controller, $ruler)) {
                     return true;
@@ -162,6 +167,7 @@ trait OnStack
                 $name === 'from' => Selector::cardTerm($card, $value),
                 $name === 'copied' => (bool) ($item['copy'] ?? false),
                 $name === 'cast' => ! ($item['copy'] ?? false) && in_array($value, explode(' ', $this->objects[$item['object']]->castAs), true),
+                $name === 'nth' => ! $ability && ! ($item['copy'] ?? false) && (array_column(array_values(array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast')), 2)[(int) $value - 1] ?? null) === $item['object'],
                 $name === 'single' => count($this->targetsOf($item)) === 1,
                 $name === 'aims' => array_filter($this->targetsOf($item), fn (string $target) => $this->isAim($target, $value, $controller, $source)) !== [],
                 $name === 'only' => count($all = array_unique($this->targetsOf($item))) === 1 && $this->isAim(reset($all), $value, $controller, $source),
@@ -541,6 +547,8 @@ trait OnStack
             $effect['stack'] = 0;
         }
         $item = isset($effect['stack']) ? $this->stackItem($effect['stack']) ?? $effect['was'] ?? null : $this->stackItem((int) substr((string) $fx->target, 2));
+        // `… the spell countered this way`: not one that couldn't be countered.
+        $item = isset($effect['countered']) ? ($this->stackItem($effect['countered']['id']) === null ? $effect['countered'] : null) : $item;
         if ($item === null) {
             return;
         }
@@ -577,6 +585,26 @@ trait OnStack
         for ($i = 0, $n = isset($effect['amount']) ? $fx->amount : 1; $i < $n; $i++) {
             $this->copyOnStack($item, $by, $why, $how, $fx->source);
         }
+    }
+
+    /**
+     * `Counter target spell. You may copy it.`: what is copied as it was, since it won't be there any more.
+     *
+     * @param array    $effect
+     * @param string   $target
+     * @param string[] $types  Of all effects of the one that resolves.
+     */
+    private function knowingTheSpell(array $effect, string $target, array $types): array
+    {
+        $spell = in_array('counter', $types, true) && str_starts_with($target, 's:') ? $this->stackItem((int) substr($target, 2)) : null;
+        if ($spell === null) {
+            return $effect;
+        }
+        if ($effect['type'] === 'copy_spell') {
+            return $effect + ['countered' => $spell];
+        }
+
+        return isset($effect['then']) ? ['then' => array_map(fn (array $one) => $this->knowingTheSpell($one, $target, $types), $effect['then'])] + $effect : $effect;
     }
 
     /** `uncounterable`: `Target spell can't be countered.` */

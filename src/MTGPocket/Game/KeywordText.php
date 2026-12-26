@@ -47,6 +47,8 @@ trait KeywordText
         'Cumulative upkeep \{([WUBRG])\} or \{([WUBRG])\}' => 'Cumulative upkeep {$1/$2}',
         'Equip \{(\d)\} or \{([WUBRG])\}' => 'Equip {$1/$2}',
         'Cumulative upkeep—Add (\{[WUBRGC]\})' => "At the beginning of your upkeep, put an age counter on CARDNAME. You may add \$1 for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
+        'Cumulative upkeep—Flip a coin' => "At the beginning of your upkeep, put an age counter on CARDNAME. You may flip a coin for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
+        'Cumulative upkeep—Put a \+1\/\+1 counter on a creature an opponent controls' => "At the beginning of your upkeep, put an age counter on CARDNAME. If your opponents control no creatures, sacrifice CARDNAME. If an opponent controls a creature, you may put a +1/+1 counter on a creature an opponent controls for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
         'Cumulative upkeep—An opponent gains (\d) life' => "At the beginning of your upkeep, put an age counter on CARDNAME. You may have each opponent gain \$1 life for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
     ];
 

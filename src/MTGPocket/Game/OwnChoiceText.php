@@ -301,8 +301,10 @@ trait OwnChoiceText
         if ($cards && preg_match('/^cards?$/', $text)) {
             return 'any';
         }
-        $read = ObjectText::read($text);
-        if ($read === null || ($read['noun'] === 'card') !== $cards || $read['noun'] === 'spell') {
+        // `a permanent of their choice that shares a card type with the sacrificed permanent`
+        $read = ObjectText::read($text, str_contains($text, ' that shares '));
+        // Who `it` is, nothing here can say.
+        if ($read === null || ($read['noun'] === 'card') !== $cards || $read['noun'] === 'spell' || str_contains($read['selector'], '#event')) {
             return null;
         }
 

@@ -177,14 +177,15 @@ trait CostText
                 'untap' => $m[4] === 'tapped ',
                 'return' => true,
                 default => $m[4] === '',
-            } && ($what = self::costKind($m[1] === 'sacrifice' ? (string) preg_replace('/ you control$/', '', $m[5]) : $m[5], self::COST_VERBS[$m[1]])) !== null) {
-            $item = ['do' => $m[1], 'n' => $count($m[2]), 'what' => $what] + ($m[1] === 'return' && $m[4] !== '' ? ['tapped' => $m[4] === 'tapped '] : []);
-        } elseif (preg_match("/^(discard|exile|put) ({$number}) (other )?(.+?)(?: (from your hand|from your hand on top of your library|from your graveyard|from your graveyard on the bottom of your library))?( at random)?$/", $text, $m)
+            } && ($what = self::costKind($m[1] === 'sacrifice' ? (string) preg_replace('/ you control$/', '', $m[5]) : $m[5], $anyones = $m[1] === 'return' && ! str_contains($m[5], ' you control') ? '' : self::COST_VERBS[$m[1]])) !== null) {
+            // `return an enchantment to its owner's hand`: also another player's.
+            $item = ['do' => $m[1], 'n' => $count($m[2]), 'what' => $what] + ($m[1] === 'return' && $anyones === '' ? ['whose' => 'any'] : []) + ($m[1] === 'return' && $m[4] !== '' ? ['tapped' => $m[4] === 'tapped '] : []);
+        } elseif (preg_match("/^(discard|exile|put) ({$number}) (other )?(.+?)(?: (from your hand|from your hand on top of your library|from your graveyard|from your graveyard on the bottom of your library|from a graveyard))?( at random)?$/", $text, $m)
             && ($do = [
                 'discard' => 'discard', 'exile from your hand' => 'exile_hand', 'put from your hand on top of your library' => 'put_back',
-                'exile from your graveyard' => 'exile_graveyard', 'put from your graveyard on the bottom of your library' => 'bury',
-            ][trim($m[1].' '.($m[5] ?? ''))] ?? null) !== null && (! isset($m[6]) || $do === 'discard') && ($what = self::costKind($m[4], cards: true)) !== null) {
-            $item = ['do' => $do, 'n' => $count($m[2])] + ($what === '' ? [] : ['what' => $what]) + (isset($m[6]) ? ['random' => true] : []);
+                'exile from your graveyard' => 'exile_graveyard', 'exile from a graveyard' => 'exile_graveyard', 'put from your graveyard on the bottom of your library' => 'bury',
+            ][trim($m[1].' '.($m[5] ?? ''))] ?? null) !== null && (($m[5] ?? '') !== 'from a graveyard' || $count($m[2]) === 1) && (! isset($m[6]) || $do === 'discard') && ($what = self::costKind($m[4], cards: true)) !== null) {
+            $item = ['do' => $do, 'n' => $count($m[2])] + (($m[5] ?? '') === 'from a graveyard' ? ['whose' => 'any'] : []) + ($what === '' ? [] : ['what' => $what]) + (isset($m[6]) ? ['random' => true] : []);
         } elseif (preg_match("/^exile the top (?:(\w+) )?cards? of your library$/", $text, $m)) {
             $item = ['do' => 'exile_library', 'n' => isset($m[1]) ? $count($m[1]) : 1];
         } elseif (preg_match("/^mill ({$number}) cards?$/", $text, $m)) {
@@ -267,7 +268,7 @@ trait CostText
         if ($cards && preg_match('/^cards?$/', $words)) {
             return '';
         }
-        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b/', $words) === 1);
+        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b'.($cards ? '| with the same name as an? ' : '').'/', $words) === 1);
         if ($read !== null && $read['rest'] === $end && $read['noun'] === ($cards ? 'card' : '') && ! preg_match('/\bopp\b/', $read['selector'])) {
             return "{{$read['selector']}}";
         }

@@ -253,7 +253,7 @@ trait Costs
                 return [...$cheapest($cards($player->hand), false), ...array_values(array_filter($this->permanents($seat), $fits))];
             case 'exile_graveyard':
             case 'bury':
-                return $cheapest($cards($player->graveyard), true);
+                return $cheapest($cards(($item['whose'] ?? '') === 'any' ? array_merge(...array_map(fn (GamePlayer $one) => $one->graveyard, $this->players)) : $player->graveyard), true);
             case 'craft':
                 // A card in the graveyard is worth less than what is on the battlefield.
                 return [...$cheapest($cards($player->graveyard), true), ...$this->costCandidates($seat, $source, ['do' => 'exile'] + $item)];
@@ -277,7 +277,7 @@ trait Costs
         if (in_array($item['do'], ['remove', 'put'], true) && ! isset($item['what'])) {
             return $source->zone === GameObject::BATTLEFIELD ? [$source] : [];
         }
-        $found = array_filter($this->permanents($seat), fn (GameObject $o) => $fits($o) && match ($item['do']) {
+        $found = array_filter($this->permanents(($item['whose'] ?? '') === 'any' ? null : $seat), fn (GameObject $o) => $fits($o) && match ($item['do']) {
             'tap' => ! $o->tapped,
             'untap' => $o->tapped,
             'return' => ! isset($item['tapped']) || $o->tapped === $item['tapped'],

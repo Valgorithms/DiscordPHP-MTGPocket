@@ -110,6 +110,7 @@ trait ThisWayText
         return match (true) {
             (bool) preg_match('/^(?:excess damage (?:is|was) dealt(?: to [^,]+)?|(?:it|CARDNAME) deals excess damage) this way$/', $text) => 'counts 1 way excess any',
             (bool) preg_match('/^a player (?:is|was) dealt damage this way$/', $text) => 'counts 1 way hurt_player any',
+            (bool) preg_match('/^(you were|an opponent was) dealt damage this way$/', $text, $m) => 'counts 1 way hurt_player '.($m[1] === 'you were' ? 'you' : 'opp'),
             $text === 'you lost life this way' => 'counts 1 way lost_life you',
             (bool) preg_match('/^(?:you paid (\w+) or more \{E\}|(\w+) or more \{E\} was paid) this way$/', $text, $m) && is_int($n = self::amount($m[2] ?? $m[1])) => "counts {$n} way energy you",
             // `Each player may put a land card from their hand onto the battlefield. If a player put a card onto the battlefield this way, …`
@@ -275,8 +276,8 @@ trait ThisWayText
             return true;
         }
         // `Creatures dealt damage this way can't block this turn.`
-        if (preg_match('/^(?:Each creature|Creatures) dealt damage this way (.+)$/', $sentence, $m)) {
-            $found = self::doneToOne("That creature {$m[1]}");
+        if (preg_match('/^(?:(?:Each creature|Creatures) dealt damage this way (?<does>.+)|(?<verb>Tap|Destroy|Exile) each creature dealt damage this way)$/', $sentence, $m)) {
+            $found = self::doneToOne(isset($m['verb']) ? "{$m['verb']} that creature" : "That creature {$m['does']}");
             if ($found === null) {
                 return false;
             }

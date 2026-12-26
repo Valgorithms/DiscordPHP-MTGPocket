@@ -60,6 +60,8 @@ final class ObjectText
     /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
     private const array THIS_TURN = [
         '(?:that (?:was|were) )?dealt damage' => 'did:hurt',
+        '(?:that (?:was|were) )?dealt noncombat damage' => 'did:scorched',
+        'that (?:was|were) activated' => 'did:activated',
         'that dealt damage' => 'did:hitter',
         'that dealt damage to you' => 'did:hitter:you',
         'that dealt combat damage to you' => 'did:hitter:you_combat',

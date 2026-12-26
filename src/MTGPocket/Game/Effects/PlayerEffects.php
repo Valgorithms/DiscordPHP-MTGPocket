@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game\Effects;
 
+use MTGPocket\Game\GameObject;
+
 /**
  * What happens to a player: life, energy, mana, turns and land drops.
  *
@@ -241,6 +243,23 @@ trait PlayerEffects
     {
         foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
             $this->players[$seat]->manaPool->empty();
+        }
+    }
+
+    /** `exchange_zones`: the cards of a hand and those of a graveyard or library trade places, all at once. */
+    private function effectExchangeZones(EffectContext $fx): void
+    {
+        $with = $fx->effect['with'];
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $player = $this->players[$seat];
+            [$hand, $others] = [$player->hand, $player->{$with}];
+            foreach ($hand as $id) {
+                $this->moveTo($this->objects[$id], $with);
+            }
+            foreach ($others as $id) {
+                $this->moveTo($this->objects[$id], GameObject::HAND);
+            }
+            $this->log("{$player->name} exchanges their hand and {$with}.");
         }
     }
 

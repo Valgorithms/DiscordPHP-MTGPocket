@@ -28,6 +28,9 @@ use MTGPocket\Game\Effects\EffectContext;
  */
 trait Changes
 {
+    /** What a permanent that has lost its ward is known by. */
+    private const string NO_WARD = 'no ward';
+
     /**
      * Writes on every permanent what it is now because of others or of an
      * effect, and the abilities it is given (`Creatures you control have "…"`).
@@ -328,10 +331,12 @@ trait Changes
     private static function withoutLost(array $keywords): array
     {
         $left = $never = [];
-        $without = fn (array $all, string $lost): array => preg_grep('/^(?:'.$lost.')(?: from .+)?$/', $all, PREG_GREP_INVERT) ?: [];
+        $without = fn (array $all, string $lost): array => preg_grep('/^(?:'.$lost.')(?: from .+| \{\d+\})?$/', $all, PREG_GREP_INVERT) ?: [];
         foreach ($keywords as $keyword) {
             if (str_starts_with($keyword, TextParser::LOSES)) {
-                $left = $without($left, substr($keyword, strlen(TextParser::LOSES)));
+                $left = $without($left, $lost = substr($keyword, strlen(TextParser::LOSES)));
+                // The ward of its own card is no keyword; see wardSleeps().
+                array_push($left, ...(preg_match('/\bward\b/', $lost) ? [self::NO_WARD] : []));
             } elseif (str_starts_with($keyword, TextParser::NEVER_HAS)) {
                 $never[] = substr($keyword, strlen(TextParser::NEVER_HAS));
             } else {
