@@ -2639,17 +2639,18 @@ final class Game
     private function wardCost(array $targets, int $seat, bool $spell = true): array
     {
         if ($this->wardExecutionEnabled) {
-            $mana = '';
+            [$mana, $life] = ['', 0];
             foreach ($spell ? array_unique($targets) : [] as $target) {
                 $object = $this->targetObject($target);
                 if ($object !== null && $object->zone === GameObject::BATTLEFIELD && $object->controller !== $seat) {
                     foreach ($object->definition()->targetingTaxes as $tax) {
-                        $mana .= $tax['mana'];
+                        $mana .= $tax['mana'] ?? '';
+                        $life += $tax['life'] ?? 0;
                     }
                 }
             }
 
-            return [$mana, 0, 0];
+            return [$mana, $life, 0];
         }
         $mana = '';
         $life = $discard = 0;
@@ -4396,6 +4397,13 @@ final class Game
                 if (! $legal[$slot++]) {
                     continue;
                 }
+                // The first target, a player, does it: `Target player creates a token that's a copy of target creature …`
+                if ($effect['byFirst'] ?? false) {
+                    if ($first === null) {
+                        continue;
+                    }
+                    $effect['byFirst'] = (int) substr($first, 2);
+                }
             } elseif ($effect['sameTarget'] ?? false) {
                 // "Target player draws two cards and loses 2 life": the same player.
                 if ($one === null || ($effect['with'] ?? null) === 'first' && $first === null) {
@@ -4719,13 +4727,21 @@ final class Game
             }
             // Excess damage (rule 120.4a): beyond lethal damage, which is 1 from a deathtouch source.
             if (isset($effect['excess']) && is_int($effect['amount']) && ($hurt = $this->targetObject((string) $target)) !== null && $this->isCreature($hurt)) {
+                $dealer = array_key_exists('with', $effect) ? $this->targetObject((string) $effect['with']) : $source;
+                if ($dealer !== $source) {
+                    // `Target creature you control deals damage equal to its power …`: as much as its power is now.
+                    if ($dealer?->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($dealer)) {
+                        continue;
+                    }
+                    $effect = ['amount' => $effect['amount'] * max(0, $this->power($dealer)), 'dealer' => $dealer->id] + array_diff_key($effect, ['with' => true]);
+                }
                 $lethal = max(0, $this->diesOf($hurt) - $hurt->damage);
-                $excess = max(0, $effect['amount'] - ($this->hasKeyword($source, 'deathtouch') ? min(1, $lethal) : $lethal));
+                $excess = max(0, $effect['amount'] - ($this->hasKeyword($dealer, 'deathtouch') ? min(1, $lethal) : $lethal));
                 $item['excess'] = $excess > 0;
-                if ($effect['excess'] === 'controller' && $excess > 0) {
+                if ($effect['excess'] === 'controller' && $excess > 0 && (! isset($effect['excessWith']) || $this->hasKeyword($dealer, $effect['excessWith']))) {
                     // `Excess damage is dealt to that creature's controller instead.`
                     $effect['amount'] -= $excess;
-                    array_unshift($steps, [['type' => 'damage', 'amount' => $excess], "p:{$hurt->controller}"]);
+                    array_unshift($steps, [['type' => 'damage', 'amount' => $excess] + (isset($effect['dealer']) ? ['dealer' => $effect['dealer']] : []), "p:{$hurt->controller}"]);
                 }
             }
             if (($effect['ifExcess'] ?? false) && ! ($item['excess'] ?? false)) {
@@ -4779,6 +4795,7 @@ final class Game
                 }
                 $by = $card->owner;
             }
+            $by = $effect['byFirst'] ?? $by;
             $this->applying = true;
             $waits = $this->applyEffect($effect, $source, $permanent, $by, $item['x'], $target, (int) $item['incarnation']);
             $this->applying = false;
@@ -8350,9 +8367,8 @@ final class Game
             $this->objects[$id]->attackedTurn = $this->turn;
             $this->attackers[$id] = $attacks[$id] ?? true;
             $this->happens('attacked', $seat, $this->objects[$id]);
-            if (($attacked = $this->attackedBy($id) ?: null) !== null) {
-                $this->happens('attacked_'.self::attackedAs($attacked), $seat, $this->objects[$id]);
-            }
+            $attacked = $this->attackedBy($id) ?: null;
+            $this->happens('attacked_'.($attacked === null ? 'player' : self::attackedAs($attacked)), $seat, $this->objects[$id]);
         }
         foreach ($ids as $id) {
             if ($this->hasKeyword($this->objects[$id], 'decayed')) {

@@ -83,6 +83,20 @@ trait ThoseText
 
             return $found === null ? null : [['type' => 'each_done', 'did' => "{$did} wherever", 'effects' => $found]];
         }
+        // `At end of combat, tap each creature that was blocked by one of those creatures this turn.`: the same for each of those.
+        if (preg_match('/^(?:At [^,]+, )?(?:tap|untap|destroy|exile) each [^.]+? by one of those creatures\b/i', $sentence)) {
+            $found = self::alone('Untap target creature. '.str_replace('one of those creatures', 'that creature', $sentence).'.', 'sorcery');
+
+            return $found->unsupported !== [] ? null : [['type' => 'each_done', 'did' => "{$did} wherever", 'effects' => array_slice($found->effects, 1)]];
+        }
+        // `For each of those tokens, you may attach an Equipment you control to it.`
+        if (preg_match('/^For each of (?:them|those tokens), (?<does>you may (?!pay|have)[^.]+ it)$/', $sentence, $m) && ($did === 'those')) {
+            $found = self::effects('Create a 1/1 red Goblin creature token. '.ucfirst($m['does']).'.');
+            $offer = count($found ?? []) === 2 && $found[1]['type'] === 'optional_cost' && $found[1]['items'] === [] && ! isset($found[1]['else']) ? $found[1] : null;
+            $does = $offer['then'] ?? [];
+
+            return count($does) !== 1 || ($does[0]['did'] ?? null) !== 'those' ? null : [['type' => 'each_done', 'did' => 'those', 'effects' => [['sameTarget' => true, 'then' => $does[0]['effects']] + $offer]]];
+        }
         // `Exile those creatures and all Auras attached to them.`
         if (preg_match('/^Exile (?:them|those \w+) and all (Auras|Equipment) attached to them$/', $sentence, $m)) {
             $found = self::alone("Exile target creature and all {$m[1]} attached to it.", 'sorcery')->effects;

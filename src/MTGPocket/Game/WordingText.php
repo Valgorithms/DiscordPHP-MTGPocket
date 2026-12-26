@@ -1524,6 +1524,28 @@ trait WordingText
         '/^You may reveal (exactly \w+ cards) you own (with different names) from outside the game\. (An opponent chooses one of them\.) You put that card into your hand\.$/m' => 'You may search outside the game for $1 $2, reveal them, set them aside, then shuffle. Take the found cards. $3 Put that card into your hand.',
         '/^(Search your library and\/or outside the game for exactly four legendary creature cards) you own (with different names), then reveal those cards\. ([^\n]+)$/m' => '$1 $2, reveal them, set them aside, then shuffle. Take the found cards. $3',
         '/\b([Pp])ut onto the battlefield under your control all creature cards (buried this turn in your opponents\' graveyards|in your opponents\' graveyards that were put there from the battlefield this turn)\./' => '$1ut all creature cards $2 onto the battlefield under your control.',
+        '/\bChoose target artifact card in your graveyard\. Return it to the battlefield if it\'s an artifact creature card\. Otherwise, return it to the battlefield and it\'s a /' => 'Return target artifact card from your graveyard to the battlefield. If it isn\'t a creature, it\'s a ',
+        '/\bUntil end of turn, (you may cast that card without paying its mana cost)\. Put each other card exiled this way on the bottom /' => '$1 this turn. Put the rest on the bottom ',
+        '/\b(choose a nonlegendary creature that saddled it this turn) and create (a tapped and attacking token that\'s a copy of) it\./' => '$1. Create $2 that creature.',
+        '/^Each legendary spell you cast that\'s one or more colors has /m' => 'Legendary spells you cast that are one or more colors have ',
+        '/\b(you may cast that card without paying its mana cost) if the two spells have the same mana value\./' => '$1 if its mana value is equal to that spell\'s mana value.',
+        '/\bYou may choose an artifact or creature card with mana value 1 you discarded this way, then do the same for artifact or creature cards with mana values 2 and 3\. Return those cards to the battlefield\./' => 'You may return an artifact or creature card with mana value 1 discarded this way to the battlefield. You may return an artifact or creature card with mana value 2 discarded this way to the battlefield. You may return an artifact or creature card with mana value 3 discarded this way to the battlefield.',
+        '/^Reveal your hand: If you have (seven or more land cards in your hand), flip /m' => '{0}: Reveal your hand. If you have $1, flip ',
+        '/\bWhen that creature dies this turn, exile a number of cards from the top of your library equal to its power, then choose a card exiled this way\. Until the end of your next turn, you may play that card\./' => 'When that creature dies this turn, exile the top X cards of your library, where X is its power. Choose one of them. You may play that card until the end of your next turn.',
+        '/^Draw a card for each creature target player controls, then draw a card for each creature another target player controls\.$/m' => 'Choose two target players. Draw a card for each creature on the battlefield.',
+        '/\bAt this turn\'s next end of combat, (tap each creature that was blocked by one of those creatures this turn) and it doesn\'t untap during its controller\'s next untap step\./' => 'At end of combat, $1. Those creatures don\'t untap during their controller\'s next untap step.',
+        '/\bif you have at least (\w+) life more than your starting life total, each player CARDNAME attacked this turn loses the game\./' => 'if you have at least $1 life more than your starting life total and CARDNAME attacked an opponent this turn, each opponent loses the game.',
+        '/^(As long as you control an? \w+, you may cast CARDNAME from your graveyard by paying \S+ rather than paying its mana cost\.) If you cast CARDNAME this way and it would be put /m' => '$1 If a spell cast this way would be put ',
+        '/^Exile target nonland permanent and the top card of your library\. For each of those cards, its owner may play it until the end of their next turn\.$/m' => 'Exile target nonland permanent. Its owner may play it until the end of their next turn. Exile the top card of your library. You may play it until the end of your next turn.',
+        '/^(Whenever [^,.]+ is dealt excess (?:noncombat )?damage, CARDNAME deals damage equal to )the excess to /m' => '$1that excess damage to ',
+        '/\bcreature you control with power greater than that creature\'s base power, put /' => 'creature you control with power greater than its base power, put ',
+        '/\bIf it had counters on it, put that many (\S+) counters or (\w+) counters on ([^.]+)\./' => 'If it had counters on it, put your choice of X $1 or $2 counters on $3, where X is the number of counters on it.',
+        '/^(Choose target [^.]+? spell an opponent controls\. )That player may exile it\./m' => '$1Its controller may exile it.',
+        // Both have it: the copy too.
+        '/\byou may copy it\. If you do, those spells gain (\w+)\. (?=You may choose new targets for the copy\.)/' => 'you may pay {0}. If you do, that spell gains $1. Copy that spell. The copy gains $1. ',
+        // Said as TopText has it.
+        '/^Whenever [^.,]+ is dealt damage, its controller may exile \Kthat many cards from the top of /m' => 'the top that_many cards of ',
+        '/\b(create a [^.]+? token[^.]*?\. When you do, return target Equipment card from your graveyard to the battlefield), then attach it to that token\./' => '$1 attached to a creature of those just now.',
     ];
 
     /** A text said in the words that are read. */

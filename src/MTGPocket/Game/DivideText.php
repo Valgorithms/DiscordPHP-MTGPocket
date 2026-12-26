@@ -30,6 +30,43 @@ trait DivideText
     private const int MOST_SHARES = 6;
 
     /**
+     * What is divided under a condition: another amount, or not divided at all.
+     * `If X is 6 or more, CARDNAME deals twice X damage divided as you choose among them instead.`
+     *
+     * @param string  $sentence
+     * @param array[] $effects  What came before.
+     *
+     * @return bool Whether it was about what came before.
+     */
+    private static function dividedInstead(string $sentence, array &$effects): bool
+    {
+        $them = '(?:them|those (?:creatures|permanents|permanents and\/or players))';
+        if (array_filter($effects, fn (array $effect) => $effect['type'] !== 'divided') !== []
+            || ! preg_match("/^If (?<if>[^,]+), (?:(?:CARDNAME|it) deals (?<n>twice X|\\w+) damage divided as you choose among {$them} instead|instead (?:CARDNAME|it) deals (?<whole>\\d+) damage to each of {$them})$/", $sentence, $m)
+            || ($if = self::condition($m['if'])) === null) {
+            return false;
+        }
+        $total = $effects[0]['total'];
+        $before = $total === '#X' ? $effects[0]['xIs'] : (string) $total;
+        if (($m['whole'] ?? '') !== '') {
+            // Not divided: each gets all of it.
+            if ($m['whole'] !== $before) {
+                return false;
+            }
+            $change = ['whole' => $if];
+        } else {
+            $change = ['total' => '#X', 'xIs' => (['twice X' => '2 * x', 'X' => 'x'][$m['n']] ?? $m['n'])." when {$if} else {$before}"];
+        }
+        // `any number of targets` were as many as there was damage; now there can be more of it.
+        if ($m['n'] === 'X' && count($effects) === $total && $total > 1 && str_starts_with($effects[0]['target'], '?')) {
+            $effects = [['distinctTargets' => self::MOST_SHARES] + $effects[0], ...array_fill(0, self::MOST_SHARES - 1, array_diff_key($effects[0], ['distinctTargets' => true]))];
+        }
+        $effects = array_map(fn (array $effect) => $change + $effect, $effects);
+
+        return true;
+    }
+
+    /**
      * @param string $sentence Without its period.
      *
      * @return array[]|null

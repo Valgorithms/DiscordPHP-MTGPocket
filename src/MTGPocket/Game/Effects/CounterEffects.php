@@ -134,8 +134,11 @@ trait CounterEffects
         }
         // `Put a -1/-1 counter on each attacking creature.`
         if (isset($fx->effect['all'])) {
-            foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
-                $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
+            $all = $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source);
+            // `… for each creature …, equal to the difference`: counted for each of them before any gets its counters.
+            $own = isset($fx->effect['ofItsOwn']) ? array_map(fn (GameObject $object) => $this->quantity($fx->effect['ofItsOwn'], $object, $fx->controller), $all) : [];
+            foreach ($all as $at => $object) {
+                $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $own[$at] ?? $fx->amount, $fx->controller);
                 $this->group[] = $object->id;
             }
 

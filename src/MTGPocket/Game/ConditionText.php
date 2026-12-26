@@ -108,6 +108,7 @@ trait ConditionText
         'you have a card in hand' => 'hand_ge 1',
         'a player has no cards in hand' => 'any_hand_le 0',
         "CARDNAME didn't attack this turn" => 'NOT self {did:attacked}',
+        'CARDNAME attacked an opponent this turn' => 'self {did:attacked_player}',
         "CARDNAME hasn't been exerted this turn" => 'NOT self {did:exerted}',
         'you have more cards in hand than each opponent' => 'hand_lead',
         'an opponent has more cards in hand than you' => 'hand_behind',

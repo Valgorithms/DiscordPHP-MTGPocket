@@ -40,6 +40,12 @@ trait Repeating
             if (! str_contains((string) json_encode($effect), '"type":"repeat"')) {
                 continue;
             }
+            // `Choose a creature …. Create a token that's a copy of it. Repeat this process once.`: the choice too.
+            if ($effect['type'] === 'each_done' && isset($effect['effects'][array_key_last($effect['effects'])]['again'])) {
+                $repeats = array_pop($effect['effects']);
+                array_splice($steps, $i, 1, [[$effect, $steps[$i][1]], [$repeats, null]]);
+                $i++;
+            }
             $process = array_slice($steps, 0, $i);
             // `Repeat the following process X times.`: the first is one of them.
             if (isset($effect['inAll'])) {

@@ -306,16 +306,20 @@ trait TopText
                     [$waits, $fits] = $about;
                 } elseif ($fits !== null && preg_match('/^Otherwise, /', $then, $m)) {
                     $waits = match (array_keys($fits)) {
+                        // `If an instant card is exiled this way, … Otherwise, …`: also when no card is.
+                        ['fits', 'way'] => ['misfit' => $fits['fits'], 'orNone' => true],
                         ['fits'] => ['misfit' => $fits['fits']],
                         ['misfit'] => ['fits' => $fits['misfit']],
                         default => null,
                     };
+                    $waits = isset($waits['orNone']) && ($acts[$last ?? -1]['when'] ?? null) === 'took' ? $waits + ['when' => 'held'] : $waits;
                 } elseif ($one && preg_match("/^if (?:it|that card|the card) isn't (an? .+?card), /i", $then, $m)) {
                     $waits = $fits = ($kind = self::topKind($m[1])) === null || isset($kind['kin']) ? null : ['misfit' => $kind['fits']];
                 } elseif (preg_match("/^if (?:(?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) (.+?)|(it|that card) shares a creature type with CARDNAME), (?=\\w)/i", $then, $m) && $one && self::endsKind($m[0], $then, $m)) {
                     $waits = $fits = $m[1] === '' ? ['kin' => true] : self::topKind($m[1]);
                 } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card(?: with [^,.]+?)?|a card (?:with [^,.]+?|named CARDNAME))s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
-                    $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && ($top['how'] === 'hand' || $acts[$last]['to'] === 'stay') ? ['when' => 'took'] : []);
+                    $fits = ($kind = self::topKind($m[1])) === null || isset($kind['kin']) ? null : $kind + ['way' => true];
+                    $waits = $kind === null ? null : $kind + ($last !== null && ($top['how'] === 'hand' || $acts[$last]['to'] === 'stay') ? ['when' => 'took'] : []);
                 } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not|can\'t)(?: (?:put|reveal|exile|play) .+?)?, |^if you put no cards into your hand this way, /i', $then, $m)) {
                     $waits = ['when' => 'none'];
                 } elseif (($chosen || $top['how'] === 'hand') && in_array(true, array_column($acts, 'may'), true) && preg_match('/^if (?:you|they) do, /i', $then, $m)) {
@@ -342,6 +346,8 @@ trait TopText
             $mine = $mine || isset($top['who']) && preg_match('/^(?:you )?put [^.,]+ onto the battlefield(?: tapped)? under your control\b/i', $then) === 1;
             // `You may reveal it and put a quest counter on CARDNAME.`
             $then = (string) preg_replace("/^(you may reveal {$card}) and (?!puts? {$card} )/i", '$1. If you do, ', $then);
+            // `they lose 1 life`, of a card of their hand.
+            $then = $top['how'] === 'hand' && isset($top['whose']) ? (string) preg_replace('/^they (draw|lose|gain|create) /', 'that player $1s ', $then) : $then;
             $then = $top['how'] === 'hand' && preg_match('/^that player (?:draw|lose|gain|create)s /i', $then) ? $then : (string) preg_replace('/^(?:that player|the player|they|you) (?!may |lose |gain |draw |discard |sacrifice |get )/i', '', $then);
             // Which cards "that card" is.
             $those = match (true) {
@@ -572,6 +578,12 @@ trait TopText
         // `If it has the same name as a card in your graveyard, …`
         if (preg_match('/^a card( with the same name as .+| named CARDNAME)$/', $words, $m) && ($named = NameText::limit($m[1])) !== null && $named[1] === strlen($m[1])) {
             return ['fits' => implode('&', $named[0])];
+        }
+        // `an instant card or a card with flash`
+        if (preg_match('/^(an? \w+ card) or (a card with \w+)$/', $words, $m)) {
+            $both = [self::topKind($m[1]), self::topKind($m[2])];
+
+            return in_array(null, $both, true) || str_contains($both[0]['fits'].$both[1]['fits'], '&') ? null : ['fits' => "{$both[0]['fits']}|{$both[1]['fits']}"];
         }
         // `a land card or a creature card with mana value less than or equal to the number of loyalty counters on CARDNAME`
         if (preg_match('/^an? (\w+) card or an? (\w+) card with mana value less than or equal to (.+)$/', $words, $m)) {

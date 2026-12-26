@@ -143,6 +143,8 @@ final class TextParser
         'any target' => 'any',
         'target creature or player' => 'any',
         'any other target' => 'any_other',
+        // Of a trigger about a creature or planeswalker that was dealt damage.
+        'any target other than that permanent' => 'oneof{creature|planeswalker|battle&not:id_is_#that,id // player}',
         // `any target that was dealt damage this turn`; see WordingText.
         'any wounded target' => 'oneof{creature|planeswalker|battle&did:hurt // player{you_damaged}}',
         'target creature' => 'creature',
@@ -915,8 +917,8 @@ final class TextParser
             if (! $spell && preg_match('/^Whenever CARDNAME becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays (?:(?<mana>'.self::COST.')|(?<life>\d+) life)\.$/', $line, $wardClause)) {
                 $result['wardLegacyClauses'][] = ($wardClause['mana'] ?? '') !== '' ? ['mana' => $wardClause['mana']] : ['life' => (int) $wardClause['life']];
             }
-            if (! $spell && preg_match('/^Spells your opponents cast that target CARDNAME cost ((?:\{\d+\})+) more to cast\.$/', $line, $targetingTax)) {
-                $result['targetingTaxes'][] = ['mana' => $targetingTax[1]];
+            if (! $spell && preg_match('/^Spells your opponents cast that target CARDNAME cost (?:((?:\{\d+\})+) more|an additional (\d+) life) to cast\.$/', $line, $targetingTax)) {
+                $result['targetingTaxes'][] = isset($targetingTax[2]) ? ['life' => (int) $targetingTax[2]] : ['mana' => $targetingTax[1]];
             }
             // Historical Frost Titan approximation; opt-in Ward execution keeps its payer wording separate.
             if (! $spell && $result['ward'] === null && preg_match('/^Whenever CARDNAME becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays (?:('.self::COST.')|(\d+) life)\.$/', $line, $match)) {
@@ -925,8 +927,8 @@ final class TextParser
                 continue;
             }
             // `Spells your opponents cast that target CARDNAME cost {2} more to cast.`: ward's cost without the counter; see Game::wardCost().
-            if (! $spell && $result['ward'] === null && preg_match('/^Spells your opponents cast that target CARDNAME cost ((?:\{\d+\})+) more to cast\.$/', $line, $match)) {
-                $result['ward'] = ['mana' => $match[1], 'tax' => true];
+            if (! $spell && $result['ward'] === null && preg_match('/^Spells your opponents cast that target CARDNAME cost (?:((?:\{\d+\})+) more|an additional (\d+) life) to cast\.$/', $line, $match)) {
+                $result['ward'] = (isset($match[2]) ? ['life' => (int) $match[2]] : ['mana' => $match[1]]) + ['tax' => true];
 
                 continue;
             }
@@ -4967,7 +4969,7 @@ final class TextParser
         if ($last === null) {
             return false;
         }
-        if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::aboutPrevented($sentence, $effects) || self::aboutThisWay($sentence, $effects)) {
+        if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::dividedInstead($sentence, $effects) || self::aboutPrevented($sentence, $effects) || self::aboutThisWay($sentence, $effects)) {
             return true;
         }
         // `You may put a creature card from your hand onto the battlefield. If that card is an enchantment card, it enters tapped and attacking.`
@@ -4990,6 +4992,13 @@ final class TextParser
             && ! preg_match('/card|spell|stack|graveyard|^\??(?:player|opponent|any)\b/', (string) $aimed[0])
             && array_diff(array_column(array_filter($effects, fn (array $effect) => ! isset($effect['all'])), 'type'), ['chosen', 'roll', 'flip', 'tap', 'untap', 'damage', 'pump']) === []) {
             $effects[] = ['type' => 'bounce', 'sameTarget' => true];
+
+            return true;
+        }
+        // `Target creature you control deals damage equal to its power to target creature …. If the creature you control has trample, excess damage is dealt to that creature's controller instead.`
+        if ($effects[$last]['type'] === 'fight' && ($effects[$last]['mutual'] ?? true) === false && count($effects) === 2 && $effects[0]['type'] === 'chosen'
+            && preg_match("/^If the creature you control has (trample), excess damage is dealt to that creature's controller instead$/", $sentence, $m)) {
+            $effects[$last] = ['type' => 'damage', 'target' => $effects[$last]['target'], 'amount' => 1, 'with' => 'previous', 'excess' => 'controller', 'excessWith' => $m[1]];
 
             return true;
         }
@@ -5356,6 +5365,10 @@ final class TextParser
             $tapped[] = $i;
         }
         $freeze = preg_match("/^(?:It|They|That creature|Those creatures|That permanent|Those permanents) (?:doesn't|don't) untap during (?:its|their) (?:controller's next untap step|controllers' next untap steps)$/i", $sentence);
+        // `At end of combat, tap each creature … . Those creatures don't untap …`
+        if ($freeze && in_array($effects[$last]['type'], ['later', 'each_done'], true) && isset($effects[$last]['effects'])) {
+            return self::modifies($sentence, $effects[$last]['effects']);
+        }
         // `If you control a Forest, those creatures don't untap …`; see UntapText.
         if ((count($tapped) > 1 || isset($effects[$last]['distinctTargets'])) && preg_match('/^If (.+), put a '.self::HOAR.' counter on each of them$/', $sentence, $m) && ($if = self::condition($m[1])) !== null) {
             foreach ($tapped as $i) {

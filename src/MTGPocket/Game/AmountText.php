@@ -801,6 +801,8 @@ trait AmountText
                     default => ! self::isAboutPlayer($target) && ! str_contains($target, 'spell'),
                 };
                 $which = match (true) {
+                    // `Target player creates two Zombies, then target creature gets -1/-1 … for each Zombie that player controls.`
+                    $m[2] === 'player' && $own !== null && ! self::isAboutPlayer($own) && in_array($before, ['player', 'opponent'], true) => 'prior',
                     // Both could be meant.
                     $fits($own) && $fits($before) => null,
                     $fits($own) => 'target',

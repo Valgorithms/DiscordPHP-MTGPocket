@@ -209,7 +209,7 @@ trait Changes
     private function stillLasts(GameObject $object, array $effect): bool
     {
         $lasts = $effect['lasts'] ?? null;
-        if ($lasts === null || in_array($lasts['until'], ['always', 'next turn', 'combat'], true)) {
+        if ($lasts === null || in_array($lasts['until'], ['always', 'next turn', 'combat', 'their combat'], true)) {
             return true;
         }
         if ($lasts['until'] === 'cast from exile') {
@@ -248,7 +248,7 @@ trait Changes
             }
             $lasts = fn (array $effect): bool => match ($ends) {
                 'turn' => isset($effect['lasts']) && $effect['lasts']['until'] !== 'combat',
-                'combat' => ($effect['lasts']['until'] ?? '') !== 'combat',
+                'combat' => ($effect['lasts']['until'] ?? '') !== 'combat' && (($effect['lasts']['until'] ?? '') !== 'their combat' || $object->controller !== $this->active),
                 'next turn' => ($effect['lasts']['until'] ?? '') !== 'next turn' || $effect['lasts']['seat'] !== $this->active,
                 default => $this->stillLasts($object, $effect),
             };

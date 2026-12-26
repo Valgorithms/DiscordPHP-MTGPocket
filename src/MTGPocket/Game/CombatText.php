@@ -66,7 +66,7 @@ trait CombatText
     }
 
     /** How a phrase about combat starts. */
-    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of|be equipped|be enchanted|become (?:untapped|suspected)|transform\b|have (?:\S+ )?counters? put)\b|can block (?:[^.,"]+ )?as though (?:it|they) (?:were untapped|had reach|didn\'t have (?:shadow|those abilities))\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|assigns? no combat damage\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? |CARDNAME |their opponent )?(?:each combat|this turn|this combat) if able)/';
+    private const string RULE_STARTS = '/(?<![\w\'-])(?:can\'t (?:attack|block|be blocked|be the targets? of|be equipped|be enchanted|become (?:untapped|suspected)|transform\b|have (?:\S+ )?counters? put)\b|can block (?:[^.,"]+ )?as though (?:it|they) (?:were untapped|had reach|didn\'t have (?:shadow|those abilities))\b|can block (?:only|an additional|any number of|up to \w+ additional)\b|must be blocked\b|can attack (?:this (?:turn|combat) )?as though (?:it|they) didn\'t have defender\b|assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power\b|assigns? combat damage as though unblocked\b|assigns? no combat damage\b|(?:doesn\'t|don\'t) untap during (?:its controller\'s|their controllers?\'s?|your) untap steps?\b|(?:attacks?|blocks?) (?:or blocks? |CARDNAME |their opponent )?(?:each combat|this turn|this combat|during its controller\'s next combat phase) if able)/';
 
     /** Who a phrase is about when it is one creature. */
     private const string ONE = '/^(?:CARDNAME|it|that|each|target|another|up to one|enchanted|equipped|a|an)\b/i';
@@ -165,7 +165,7 @@ trait CombatText
     {
         $words = (string) preg_split('/\.(?=\s|$)|["•]/u', $text)[0];
         while ($words !== '') {
-            $turn = preg_match('/ this (?:turn|combat)\b/', $words) === 1;
+            $turn = preg_match('/ this (?:turn|combat)\b| during its controller\'s next combat phase /', $words) === 1;
             $phrase = (string) preg_replace('/ this (?:turn|combat)\b(?! if able)/', '', $words);
             $phrase = (string) preg_replace('/^((?:attack|block)s?(?: CARDNAME| their opponent)?) this (?:turn|combat) if able$/', '$1 each combat if able', $phrase);
             // Two players: who attacks can only attack its controller's opponent.
@@ -442,6 +442,8 @@ trait CombatText
 
         return match ($text) {
             'attack each combat if able' => ['attacks each combat if able'],
+            // For one combat only.
+            "attacks during its controller's next combat phase if able" => [self::LASTS.'their combat', 'attacks each combat if able'],
             // The player and no planeswalker, or that planeswalker; see Battles::hasToAttack().
             'attacks their opponent each combat if able', 'attack their opponent each combat if able' => ['attacks the player if able'],
             'attacks CARDNAME each combat if able', 'attack CARDNAME each combat if able' => ['attacks THISONE if able'],

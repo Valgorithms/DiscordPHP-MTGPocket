@@ -266,6 +266,9 @@ trait TopCards
     private function actApplies(array $act, array $state, EffectContext $fx): bool
     {
         $when = $act['when'] ?? null;
+        if (($act['orNone'] ?? false) && ($act['if'] ?? null) !== false && ($when === null ? $state['seen'] : $state[$when] ?? []) === []) {
+            return true;
+        }
         if (($act['if'] ?? null) === false || ($when === 'held' ? ($state['held'] ?? []) === [] : $when !== null && ($when === 'took') !== ($state['took'] !== []))) {
             return false;
         }

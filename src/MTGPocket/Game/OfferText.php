@@ -51,7 +51,12 @@ trait OfferText
             return null;
         }
         $follows = self::followsOffer(trim($m['after'] ?? ''));
-        $ways = $follows === null ? null : self::waysToDo($m['does'], ($m['doing'] ?? '') !== '');
+        // `Choose target spell. Its controller may exile it.`: what was chosen.
+        $ways = match (true) {
+            $follows === null => null,
+            $m['does'] === 'exile it' && str_ends_with(strtolower($m['who']), 'controller') => [['text' => $m['does'], 'mana' => '', 'items' => [], 'done' => [['type' => 'exile', 'sameTarget' => true]]]],
+            default => self::waysToDo($m['does'], ($m['doing'] ?? '') !== ''),
+        };
         if ($ways === null) {
             return null;
         }

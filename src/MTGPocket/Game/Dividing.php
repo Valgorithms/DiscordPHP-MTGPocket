@@ -48,7 +48,9 @@ trait Dividing
             $source = $this->objects[$item['object']];
             $total = (int) $this->settled(self::knowingX($parts[0], (int) $item['x']), $source, $item['controller'], null, (int) $item['incarnation'])['total'];
             $among = $this->dividedAmong($item);
-            if ($parts[0]['evenly'] ?? false) {
+            if (isset($parts[0]['whole']) && $this->conditionMet($parts[0]['whole'], $source, $item['controller'])) {
+                $shares = array_fill(0, count($among), $total);
+            } elseif ($parts[0]['evenly'] ?? false) {
                 $shares = array_fill(0, count($among), $among === [] ? 0 : intdiv($total, count($among)));
             } else {
                 // Each gets at least 1, so there may be more of them than there is to divide.

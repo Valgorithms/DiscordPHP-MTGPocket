@@ -40,6 +40,10 @@ trait Quantities
     private static function plainly(array $effect, int $x): ?int
     {
         $count = is_string($effect['xIs'] ?? null) ? self::knowingX($effect['xIs'], $x) : '';
+        // `twice X instead if X is 6 or more`, `X instead if its madness cost was paid`: which has an X only then.
+        if (preg_match('/^(.+) when (?:counts (\d+) (\d+)|cast_as madness) else (.+)$/', $count, $m)) {
+            $count = ($m[2] === '' ? $x > 0 : (int) $m[3] >= (int) $m[2]) ? $m[1] : $m[4];
+        }
 
         return $effect['total'] !== '#X' ? null : match (true) {
             ctype_digit($count) => (int) $count,
@@ -259,6 +263,10 @@ trait Quantities
         // `for each opponent who lost life this turn`: a condition, whatever it says.
         if (str_starts_with($count, 'met ') && ! str_contains($count, ' + ')) {
             return (int) $this->conditionMet(substr($count, 4), $source, $controller);
+        }
+        // `twice X instead if X is 6 or more`: one of two amounts.
+        if (preg_match('/^(.+) when (.+) else (.+)$/', $count, $m)) {
+            return $of($m[$this->conditionMet($m[2], $source, $controller) ? 1 : 3]);
         }
         // `for each opponent who controls fewer creatures than you`; see EachWhoText.
         if (preg_match('/^seats (player|opponent) ([^+]+)$/', $count, $m)) {
@@ -681,6 +689,8 @@ trait Quantities
 
         return match ($statistic) {
             'power' => $known['power'] ?? ($here ? $this->power($object) : (int) $object->definition()->power),
+            // How much greater its power is than its base power.
+            'growth' => $here ? max(0, $this->power($object) - $this->basePower($object)) : 0,
             'toughness' => $known['toughness'] ?? ($here ? $this->toughness($object) : (int) $object->definition()->toughness),
             'mv' => match (true) {
                 $here => $object->battlefieldManaValue(),

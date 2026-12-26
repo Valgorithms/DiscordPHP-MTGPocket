@@ -55,6 +55,8 @@ trait PlayText
     private const array PLAY_WHILE = [
         'this turn' => 'turn', 'until end of turn' => 'turn', 'until the end of the turn' => 'turn',
         'until the end of your next turn' => 'next turn', 'until end of your next turn' => 'next turn',
+        // Of a card that its owner may play.
+        'until the end of their next turn' => 'next turn',
         'until your next end step' => 'end step',
         'until your next turn' => 'before your turn',
         'during your next turn' => 'your turn',
@@ -442,6 +444,9 @@ trait PlayText
         }
         if ($cast === [] && preg_match("/^lands and cast spells {$among}$/i", $words)) {
             return [];
+        }
+        if ($cast === [] && preg_match('/^lands from among (?:them|those cards)$/i', $words)) {
+            return ['filter' => 'land'];
         }
         if ($cast === [] || ! preg_match("/^(?:(?<most>an?|up to \\w+|any number of) )?(?<kind>(?:[\\w\\/, -]+ )?)(?<many>spells?)(?<with> (?:with|that shares?) [^.]+?)? {$among}$/i", $words, $m)) {
             return null;

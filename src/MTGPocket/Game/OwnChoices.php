@@ -74,7 +74,7 @@ trait OwnChoices
             default => $does === 'sacrifice' ? array_filter($this->permanents($of), $this->canBeSacrificed(...)) : $this->permanents($of),
         };
         $among = fn (string $kind): array => $zone === 'own' ? array_values($all) : array_values(array_filter($all, fn (GameObject $o) => $zone === GameObject::BATTLEFIELD
-            ? $this->selects($o, Selector::group($kind), $fx->controller, $fx->source) : Selector::fits(Selector::cards($kind), fn (string $term) => Selector::isOneOf($o->id, $term) || Selector::cardTerm($o->printed(), $term))));
+            ? $this->selects($o, Selector::group($kind), $fx->controller, $fx->source) : Selector::fits(Selector::cards($kind), fn (string $term) => Selector::isOneOf($o->id, $term) || (str_starts_with($term, 'now:') ? $this->wasNow($o, substr($term, 4)) : Selector::cardTerm($o->printed(), $term)))));
         $ids = fn (array $objects): array => array_map(fn (GameObject $o) => $o->id, $objects);
         $kinds = isset($effect['kinds']) ? array_map(fn (string $kind) => $ids($among($kind)), $effect['kinds']) : null;
         $eligible = $kinds === null ? $among($effect['kind'] ?? 'permanent') : array_values(array_filter($all, fn (GameObject $o) => in_array($o->id, array_merge(...$kinds), true)));
