@@ -409,6 +409,10 @@ trait SearchText
         if ($common > 0) {
             $terms[] = 'not:legendary';
         }
+        // `one of the cards you put into your graveyard this way`, of a trigger that was told which.
+        if (preg_match('/^cards? of that crowd$/', $words)) {
+            [$words, $terms[]] = ['card', 'one_is_#crowd'];
+        }
         if (! preg_match('/^cards?$/', $words)) {
             $filter = preg_match('/^([A-Z][a-z]+) cards?$/', $words, $m) && ($type = self::subtypeOf($m[1])) !== null ? self::typeSelector($type) : null;
             if ($filter === null) {
@@ -462,6 +466,7 @@ trait SearchText
                 (bool) preg_match("/^(?:that player )?shuffles? and puts? {$card} on top(?: of (?:your|their) library)?(?: in any order)?/i", $then, $m) => $goes('top'),
                 (bool) preg_match('/^(?:that player |each player (?:who searched their library this way )?)?shuffles?(?=$|[,.])/i', $then, $m), (bool) preg_match('/^If (?:you|they) search (?:your|their) library this way, (?:they )?shuffle/', $then, $m) => true,
                 (bool) preg_match("/^puts? {$card} into (?:your|their) hand or graveyard/i", $then, $m) => $goes('either'),
+                (bool) preg_match("/^puts? {$card} onto the battlefield or into (?:your|their) hand/i", $then, $m) => $goes('either') && ($found['enters'] = true),
                 (bool) preg_match("/^shuffles? {$card} into (?:your|their) library/i", $then, $m) => $goes('shuffled'),
                 // From outside the game: the library stays as it was.
                 (bool) preg_match("/^puts? {$card} on top of (?:your|their) library$/i", $then, $m) => $goes('top'),

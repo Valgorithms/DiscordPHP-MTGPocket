@@ -744,6 +744,7 @@ final class TextParser
                 "If CARDNAME would be put into a graveyard from anywhere, reveal CARDNAME and shuffle it into its owner's library instead." => 'shuffle instead of graveyard',
                 // A preparation card; see CardDefinition::$prepare.
                 'CARDNAME enters prepared.' => 'enters prepared',
+                'CARDNAME enters under the control of an opponent of your choice.' => 'enters theirs',
                 // Both halves of a split card at once; see CardDefinition::$split.
                 'Fuse' => 'fuse', 'Fuse.' => 'fuse',
                 // Converge: counters for each color spent, as sunburst does for a creature.
@@ -1334,6 +1335,10 @@ final class TextParser
         $unkicked = false;
         if (isset($result['altCosts']['gift']) && preg_match("/^If the gift (was|wasn't) promised, (.+)$/", $sentence, $gift)) {
             [$unkicked, $match] = [$gift[1] !== 'was', [$gift[0], $gift[2]]];
+        } elseif (isset($result['altCosts']['mastery']) && preg_match("/^If that cost wasn't paid, (.+)$/", $sentence, $match)) {
+            $unkicked = true;
+        } elseif (in_array('bargain', $result['keywords'], true) && preg_match("/^If CARDNAME wasn't bargained, (.+)$/", $sentence, $match)) {
+            $unkicked = true;
         } elseif (preg_match('/^If (?:an? ([A-Z][a-z]+) card was revealed|you revealed an? ([A-Z][a-z]+) card(?: or controlled an? \\2)?) as you cast CARDNAME, (.+)$/', $sentence, $reveal)
             || preg_match('/^If (?:an? ([A-Z][a-z]+) was beheld|you beheld an? ([A-Z][a-z]+)), (.+)$/', $sentence, $reveal)
             && in_array('reveal '.($reveal[1] !== '' ? $reveal[1] : $reveal[2]), $result['keywords'], true)) {
@@ -1988,7 +1993,7 @@ final class TextParser
             } elseif (preg_match('/^modular (\d+)$/i', $part, $m) && ! $spell) {
                 // Modular (rule 702.43): its +1/+1 counters move to an artifact creature as it dies.
                 $found['counters'] = (int) $found['counters'] + (int) $m[1];
-                $found['triggered'][] = ['text' => $part, 'event' => 'dies', 'effects' => [['type' => 'counters', 'amount' => 'counters', 'target' => 'artifact_creature']]];
+                $found['triggered'][] = ['text' => $part, 'event' => 'dies', 'effects' => [['type' => 'counters', 'amount' => 'counters', 'target' => 'artifact_creature', 'modular' => true]]];
             } elseif ($word === 'evolve' && ! $spell) {
                 // Evolve (rule 702.100): see Game::putOntoBattlefield().
                 $found['keywords'][] = 'evolve';
@@ -3969,6 +3974,10 @@ final class TextParser
         // `Exile another card from a graveyard. When you do, …`: only if there was one.
         if ($then !== null && ($last['type'] ?? null) === 'top' && $last['how'] === 'grave' && count($last['acts']) === 1 && ($did = ['exile' => 'exiled', 'hand' => 'back', 'battlefield' => 'back'][$last['acts'][0]['to'] ?? ''] ?? null) !== null) {
             return [...$first, ['ifCondition' => "counts 1 did {$did} {any}"] + $then[0]];
+        }
+        // `Remove that many +1/+1 counters from CARDNAME. When you do, …`: only if there were any.
+        if ($then !== null && ($last['type'] ?? null) === 'remove_counters' && ($last['self'] ?? false) && ! isset($last['ifCondition']) && ($did = self::doneCondition('done: removed')) !== null) {
+            return [...$first, ['ifCondition' => $did] + $then[0]];
         }
         // With one target, nothing at all happens when that is gone.
         $does = ['mill', 'token', 'surveil', 'scry', 'amass', 'counters', 'draw', 'sacrifice', 'add_mana', 'earthbend', ...$alone ? ['exile', 'attach', 'attach_to', 'reanimate'] : []];
@@ -5993,7 +6002,7 @@ final class TextParser
         if (preg_match('/^counter (target spell|target creature spell|target noncreature spell) unless its controller pays \{(\d+|X)\}$/i', $s, $m)) {
             return ['type' => 'counter', 'target' => self::TARGETS[strtolower($m[1])], 'unless' => '{'.$m[2].'}'];
         }
-        $each = ['creatures you control' => 'yours', 'creatures your opponents control' => 'opponents', 'creatures you don\'t control' => 'opponents', 'creatures defending player controls' => 'opponents', 'all creatures' => 'all', 'creatures without flying' => 'without_flying', 'attacking creatures' => 'attacking', 'attacking creatures you control' => 'attacking'];
+        $each = ['creatures you control' => 'yours', 'creatures your opponents control' => 'opponents', 'creatures you don\'t control' => 'opponents', 'creatures defending player controls' => 'opponents', 'all creatures' => 'all', 'creatures without flying' => 'without_flying', 'attacking creatures' => 'attacking', 'attacking creatures you control' => 'attacking_yours'];
         $group = implode('|', array_keys($each));
         // Consume the Meek: "each creature" selects the same objects as "all creatures".
         $s = (string) preg_replace('/^(destroy|exile) each creature\b/i', '$1 all creatures', $s);

@@ -151,6 +151,7 @@ trait SpellEffects
         $this->exile[] = $hit->id;
         $hit->exiledBy = 'cascade';
         $hit->exiledOn = $this->turn;
+        $this->happens('discovered', $fx->controller, $hit);
         $this->log("{$player->name} discovers {$hit->name()}.");
         $this->pendingTriggers[] = [
             'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller,

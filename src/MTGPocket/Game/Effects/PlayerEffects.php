@@ -249,6 +249,18 @@ trait PlayerEffects
         }
     }
 
+    /** `slow`: the speed of a player who is faster than everyone else goes down by one, never below 1. */
+    private function effectSlow(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $player = $this->players[$seat];
+            if ($player->speed > max(1, $this->players[$this->opponent($seat)]->speed)) {
+                $player->speed--;
+                $this->log("{$player->name}'s speed is {$player->speed}.");
+            }
+        }
+    }
+
     /** `exchange_zones`: the cards of a hand and those of a graveyard or library trade places, all at once. */
     private function effectExchangeZones(EffectContext $fx): void
     {

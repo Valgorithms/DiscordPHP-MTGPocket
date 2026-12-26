@@ -111,7 +111,8 @@ trait Searches
     private function fitsSearch(GameObject $card, array $slot): bool
     {
         return (! isset($slot['names']) || in_array($card->printed()->name, $slot['names'], true))
-            && ($this->matchesFilter($card->printed(), $slot['filter']) || isset($slot['or']) && $this->matchesFilter($card->printed(), $slot['or']));
+            // `a card you put into your graveyard this way`: one of those; see SearchText::searchedKind().
+            && (preg_match('/^one_is_([\d+]+)/', $slot['filter'], $m) === 1 ? in_array((string) $card->id, explode('+', $m[1]), true) : $this->matchesFilter($card->printed(), $slot['filter']) || isset($slot['or']) && $this->matchesFilter($card->printed(), $slot['or']));
     }
 
     /**
@@ -298,7 +299,7 @@ trait Searches
         // Which of the two enters, or whether the one goes to hand; `put two onto the battlefield tapped and the other into your hand`.
         $entering = $effect['entering'] ?? 1;
         if (! isset($effect['picked']) && ($effect['to'] === 'split' && count($ids) > $entering || $effect['to'] === 'either' && $ids !== [])) {
-            $this->askToFind($seat, $ids, $entering, $effect['to'] === 'either', $effect['to'] === 'either' ? 'hand' : 'tapped', ['type' => 'find', 'first' => $ids] + array_diff_key($effect, ['ids' => true]), $fx->target);
+            $this->askToFind($seat, $ids, $entering, $effect['to'] === 'either', $effect['to'] === 'either' ? (($effect['enters'] ?? false) ? 'battlefield' : 'hand') : 'tapped', ['type' => 'find', 'first' => $ids] + array_diff_key($effect, ['ids' => true]), $fx->target);
 
             return;
         }
@@ -310,6 +311,7 @@ trait Searches
             [$to, $tapped] = match (true) {
                 isset($effect['when']) && $this->matchesFilter($card->printed(), $effect['when']['filter']) => [$effect['when']['to'], $effect['when']['tapped'] ?? false],
                 $effect['to'] === 'split' => $picked || count($ids) <= $entering ? ['battlefield', true] : ['hand', false],
+                $effect['to'] === 'either' && ($effect['enters'] ?? false) => [$picked ? 'battlefield' : 'hand', false],
                 $effect['to'] === 'either' => [$picked ? 'hand' : 'graveyard', false],
                 default => [$effect['to'], $effect['tapped'] ?? false],
             };

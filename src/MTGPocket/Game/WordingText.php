@@ -605,6 +605,100 @@ trait WordingText
         '/^(You draw|Exile|[^\n]*?)\bIf seven or more \{E\} was paid this way, you may play cards you own exiled this way until the end of your next turn\.$/m' => '$1If seven or more {E} was paid this way, until the end of your next turn, you may play cards you own exiled this way.',
         // "Its" is the one that deals the damage, not the target.
         '/^(When(?:ever)? CARDNAME (?:attacks|blocks|becomes blocked|deals|dies|enters)\b[^.]*?, you may have (?:it|CARDNAME) deal damage equal to )its (?=power to (?:any |target ))/m' => '$1CARDNAME\'s ',
+        // Breeches, the Blastmaker.
+        '/\bflip a coin\. When you win the flip, (copy that spell\. You may choose new targets for the copy\.) When you lose the flip, /' => 'flip a coin. If you win the flip, $1 If you lose the flip, ',
+        // Bruce Banner.
+        '/^(Whenever CARDNAME is dealt damage, put a \+1\/\+1 counter on )it\. If it\'s attacking, untap it and /m' => '$1CARDNAME. If CARDNAME is attacking, untap CARDNAME and ',
+        // Gimli, Mournful Avenger.
+        '/\. When this ability resolves for the (third) time this turn, /' => '. If this is the $1 time this ability has resolved this turn, when you do, ',
+        // Scout's Warning.
+        '/^The next creature card you play this turn can be played as though it had flash\./m' => 'The next creature spell you cast this turn can be cast as though it had flash.',
+        // Ghostly Dancers.
+        '/^(When CARDNAME enters, )(return an enchantment card from your graveyard to your hand) or (unlock a locked door of a Room you control\.)$/m' => "$1choose one —\n• $2.\n• $3",
+        // Captain America, Living Legend.
+        '/^Whenever a creature you control becomes tapped during your turn, if it\'s the first time that creature has become tapped this turn, /m' => 'Whenever a creature you control becomes tapped for the first time each turn, if it\'s your turn, ',
+        // Spectral Searchlight, Valleymaker: with two players, one or the other.
+        '/^(\{T\}[^:]*: )Choose a player\. That player adds (one mana of any color) they choose\.$/m' => "$1Choose one —\n• Add $2.\n• Each opponent adds $2 they choose.",
+        '/^(\{T\}[^:]*: )Choose a player\. That player adds ((?:\{\w\})+)\.$/m' => "$1Choose one —\n• Add $2.\n• Each opponent adds $2.",
+        // Grist, Voracious Larva.
+        '/\b(Create an? [^.]+? creature token), then mill two cards\. Put a deathtouch counter on the token if a black card was milled this way\./' => '$1. Mill two cards. If a black card was milled this way, put a deathtouch counter on a creature of those just now.',
+        // Goblin Charbelcher.
+        '/\bIf the revealed (land) card was an? (Mountain), (?=CARDNAME deals double )/' => 'If a $2 card was revealed this way, ',
+        // Stomping Slabs is read; Fire Lord Sozin.
+        '/^(Whenever CARDNAME deals combat damage to a player, you may pay \{X\}\. When you do, put any number of target creature cards with total mana value X or less from )that player\'s graveyard /m' => '$1an opponent\'s graveyard ',
+        // Creepy Puppeteer.
+        '/^Whenever CARDNAME attacks, if you attacked with exactly one other creature this combat, you may have that creature\'s (base power and toughness) become /m' => 'Whenever CARDNAME attacks, if exactly one other creature is attacking, you may have each other attacking creature have $1 ',
+        // Magma Pummeler.
+        '/\bremove that many (\S+) counters from it\. When one or more counters are removed from CARDNAME this way, it deals that much damage to /' => 'remove that many $1 counters from CARDNAME. When you do, CARDNAME deals damage equal to the number of $1 counters removed this way to ',
+        // Bronze Bombshell: whoever controls it is not its owner.
+        '/^When a player other than CARDNAME\'s owner controls it, that player sacrifices it\. If the player does, CARDNAME deals (\d+) damage to the player\.$/m' => 'When you don\'t own CARDNAME, sacrifice CARDNAME. If you do, CARDNAME deals $1 damage to you.',
+        // `Mill three cards. You lose life equal to the total mana value of those cards.`
+        '/\b([Mm]ill (?:\w+|X) cards(?:, where X is [^,.]+)?(?:,? and |\. )[^.]*?\b(?:total|greatest) mana value (?:of|among) )those cards\b/' => '$1cards milled this way',
+        '/\b((?:total|greatest) (?:mana value|power) (?:of|among) )the (?=cards (?:milled|exiled|revealed|discarded) this way)/' => '$1',
+        '/\b([Pp]ut (?:one|two|three) of (?:them|those cards) into your hand and )exile the rest\b/' => '$1the rest into exile',
+        // Plunge into Darkness.
+        '/\bPay any amount of life, then look at that many cards from the top of your library\./' => 'You may pay X life. If you do, look at the top X cards of your library.',
+        // Palantír of Orthanc.
+        '/\b(If that player doesn\'t, mill X cards, where X is [^,.]+), and that player loses /' => '$1. That player loses ',
+        // Pale Wayfarer.
+        '/\bTarget creature gains protection from the color of its controller\'s choice until end of turn\./' => 'Choose target creature. Its controller chooses a color. That creature gains protection from the chosen color until end of turn.',
+        // Farsight Ritual: what is done with them is the same either way.
+        '/\bLook at the top four cards of your library\. If CARDNAME was bargained, look at the top eight cards of your library instead\. (Put two of them into your hand and the rest on the bottom of your library in a random order\.)/' => "If CARDNAME was bargained, look at the top eight cards of your library. $1\nIf CARDNAME wasn't bargained, look at the top four cards of your library. $1",
+        // Once and Future.
+        '/^(Return target card from your graveyard to your hand\.) Put (up to one other target card) from your graveyard on top of your library\. Exile CARDNAME\.\n(?:Adamant — )?If at least three green mana was spent to cast CARDNAME, instead return those cards to your hand and exile CARDNAME\.$/m' => "$1 Choose $2 in your graveyard. If at least three green mana was spent to cast CARDNAME, return that card to your hand. Otherwise, put that card on top of your library.\nExile CARDNAME.",
+        // Talent of the Telepath.
+        '/(?<=\. )(You may cast an instant or sorcery spell from among them without paying its mana cost\.) (Then that player puts the rest into their graveyard\.)\n(?:Spell mastery — )?If ([^,\n]+), you may cast up to two instant and\/or sorcery spells from among the revealed cards instead of one\.$/m' => 'If $3, you may cast up to two instant and/or sorcery spells from among them without paying their mana costs. Otherwise, you may cast an instant or sorcery spell from among them without paying its mana cost. $2',
+        // Faith's Shield.
+        '/^(Target permanent you control gains protection from the color of your choice until end of turn\.)\n(?:Fateful hour — )?If you have 5 or less life, instead you and each permanent you control gain protection from the color of your choice until end of turn\.$/m' => '$1 If you have 5 or less life, each other permanent you control gains protection from that color until end of turn. If you have 5 or less life, you gain protection from the chosen color until end of turn.',
+        // Caravan Vigil.
+        '/^(Search your library for a basic land card, reveal it, )put it into your hand, then shuffle\.\n(?:Morbid — )?You may put that card onto the battlefield instead of putting it into your hand if ([^.\n]+)\.$/m' => 'If $2, search your library for a basic land card, reveal it, put it onto the battlefield or into your hand, then shuffle. Otherwise, search your library for a basic land card, reveal it, put it into your hand, then shuffle.',
+        // Mercurial Transformation, and Alacrian Armory, whose target is one or the other.
+        '/^Until end of turn, (target nonland permanent loses all abilities and becomes) your choice of (a [^.]+?) or (a [^.]+)\.$/m' => "Choose one —\n• Until end of turn, $1 $2.\n• Until end of turn, $1 $3.",
+        '/\bchoose up to one target Mount or Vehicle you control\. Until end of turn, that permanent becomes saddled if it\'s a Mount and becomes an artifact creature if it\'s a Vehicle\./' => "choose one —\n• Up to one target Mount you control becomes saddled until end of turn.\n• Up to one target Vehicle you control becomes an artifact creature until end of turn.",
+        // Spikeshell Harrier, whose effect asks for the rest itself.
+        "/\bIf that opponent's speed is greater than each other player's speed, reduce that opponent's speed by 1\. This effect can't reduce their speed below 1\./" => 'Its controller slows down.',
+        // Ambitious Augmenter.
+        "/\b(create an? [^.\"]+ token), then put CARDNAME's counters on (?:that token|a creature of those just now)\./" => '$1, then put its counters on a creature of those just now.',
+        // Paranormal Analyst.
+        '/^(Whenever you manifest dread), put a card you put into your graveyard this way into your hand\.$/m' => '$1, look at your graveyard. Put a card of that crowd from among them into your hand.',
+        // Scarlet Spider, Ben Reilly.
+        '/\bIf CARDNAME was ([^,.\n]+), it (enters with X \S+ counters on it), where /' => 'CARDNAME $2 if it was $1, where ',
+        // Sunforger.
+        '/\b(Search your library for an? [^."]+? card(?: with [^."]+?)?) and cast that card without paying its mana cost\. Then shuffle\./' => '$1 and exile it. You may cast that card without paying its mana cost. Then shuffle.',
+        // Coiling Rebirth: what is asked of the creature first.
+        '/\bThen if the gift was promised and (that creature [^,.]+), /' => 'If $1 and CARDNAME was kicked at all, ',
+        // Blood Spatter Analysis, said as other cards say it.
+        '/\bThen sacrifice (?:it|CARDNAME) if (?:it|CARDNAME) has (\w+ or more \S+) counters on it\./' => 'Then if there are $1 counters on CARDNAME, sacrifice CARDNAME.',
+        // Spoils of the Vault.
+        '/, then put that card into your hand\. Exile all other cards revealed this way, and you lose 1 life for each of the exiled cards\./' => '. Put that card into your hand and the rest into exile. You lose 1 life for each card exiled this way.',
+        // Dáin Ironfoot.
+        '/^((?:When|Whenever) [^\n]*?\bcreate an? [^\n]*?\bEquipment[^\n]*? token[^\n]*)\. When you do, attach it to (target creature you control)\.$/m' => '$1. When you do, attach an Equipment of those just now to $2.',
+        // Imperial Mask: with two players nobody has teammates.
+        "/^When CARDNAME enters, if it's not a token, each of your teammates creates a token that's a copy of CARDNAME\.\n?/m" => '',
+        // Kuldotha Flamefiend: divided once the artifact is gone.
+        '/\b(you may sacrifice an? [^.]+\. )If you do, (CARDNAME deals \d+ damage divided as you choose among )/' => '$1When you do, $2',
+        // Tomik, Distinguished Advokist.
+        "/^Lands on the battlefield and land cards in graveyards (can't be the targets of spells or abilities your opponents control\.)$/m" => "Lands $1\nLand cards in graveyards $1",
+        // Rise and Shine.
+        '/\bPut (\w+ \+1\/\+1 counters) on each artifact that became a creature this way\./' => 'Put $1 on that artifact.',
+        // Hew the Entwood: an artifact land goes with the lands.
+        '/\bChoose any number of artifact and\/or land cards revealed this way\. Put all nonland cards chosen this way onto the battlefield, then put all land cards chosen this way onto the battlefield tapped, then put the rest /' => 'You may put any number of nonland artifact cards from among them onto the battlefield. Then you may put any number of land cards from among them onto the battlefield tapped. Put the rest ',
+        // Glimpse of Tomorrow.
+        '/\b(Shuffle all permanents you own into your library), then reveal that many cards from the top of your library\./' => '$1, then reveal the top X cards of your library, where X is the number of cards shuffled into your library this way.',
+        // Mass Polymorph; Synthetic Destiny.
+        '/\b(Exile all creatures you control, then reveal cards from the top of your library until you reveal) that many creature cards\./' => '$1 X creature cards, where X is the number of creatures exiled this way.',
+        '/\b(Exile all creatures you control\. At the beginning of the next end step, reveal cards from the top of your library until you reveal) that many( creature cards, [^.]+)\./' => '$1 X$2, where X is the number of creatures exiled this way.',
+        '/\bPut all non-Aura permanent cards revealed this way onto the battlefield, then do the same for Aura cards, then put the rest /' => 'Put all non-Aura permanent cards from among them onto the battlefield. Put all Aura cards from among them onto the battlefield. Put the rest ',
+        // Explore the Vastlands.
+        '/\b(Each player looks at the top five cards of their library) and (?:may )?reveals? (a land card and\/or an instant or sorcery card from among them)\. Each player puts the cards they revealed this way into their hand and the rest on the bottom /' => '$1, may reveal $2 and put them into their hand, then puts the rest on the bottom ',
+        // Warp World.
+        '/\bEach player shuffles all permanents they own into their library, then reveals that many cards from the top of their library\. Each player puts all artifact, creature, and land cards revealed this way onto the battlefield, then does the same for enchantment cards, then puts all cards revealed this way that weren\'t put onto the battlefield on the bottom of their library\./' => 'Each player shuffles all permanents they own into their library, then reveals the top X cards of their library, where X is the number of cards shuffled into their library this way, puts all artifact, creature, and land cards revealed this way onto the battlefield, puts all enchantment cards revealed this way onto the battlefield, then puts the rest on the bottom of their library in any order.',
+        // Over the Top.
+        '/\bEach player reveals a number of cards from the top of their library equal to (the number of [^,.]+), puts all permanent cards they revealed this way onto the battlefield, and puts the rest into their graveyard\./' => 'Each player reveals the top X cards of their library, where X is $1, puts all permanent cards revealed this way onto the battlefield, then puts the rest into their graveyard.',
+        // Shape Anew.
+        "/\bThe controller of target artifact sacrifices it, then reveals cards from the top of their library until they reveal an artifact card\. That player puts that card onto the battlefield, then shuffles all other cards revealed this way into their library\./" => "Target artifact's controller sacrifices it. Its controller reveals cards from the top of their library until they reveal an artifact card, puts that card onto the battlefield, then shuffles.",
+        // Reweave.
+        '/\bIf the player does, they reveal cards from the top of their library until they reveal a permanent card that shares a card type with the sacrificed permanent, put that card onto the battlefield, then shuffle\./' => 'Its controller reveals cards from the top of their library until they reveal a permanent card that shares a card type with that permanent, puts that card onto the battlefield, then shuffles.',
         // Vhati il-Dal.
         '/^(\{T\}: )Until end of turn, (target creature has base )(power \d+) or (base )(toughness \d+)\.$/m' => "$1Choose one —\n• Until end of turn, $2$3.\n• Until end of turn, $2$5.",
         // `during their turn`: of two players, whose turn it is not.

@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\bexchanges? hand and\b|\brecruits?\b|\bloses? all unspent mana\b|\blets? you (?:control them during their next|choose)\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventures? into\b|\bslows? down\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\bexchanges? hand and\b|\brecruits?\b|\bloses? all unspent mana\b|\blets? you (?:control them during their next|choose)\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -61,6 +61,8 @@ trait OutcomeText
         94034 => ['let you choose which creatures attack this turn', ['type' => 'direct', 'what' => 'attack']],
         94035 => ['let you choose how creatures block this turn', ['type' => 'direct', 'what' => 'block']],
         94036 => ['let you choose how creatures block this combat', ['type' => 'direct', 'what' => 'block', 'during' => 'combat']],
+        // `reduce that opponent's speed by 1`, not below 1.
+        94039 => ['slow down', ['type' => 'slow']],
         94040 => ['lose all unspent mana', ['type' => 'drain_pool']],
         // `Exchange your hand and graveyard.`; see TextParser::REWORDED.
         94041 => ['exchange hand and graveyard', ['type' => 'exchange_zones', 'with' => 'graveyard']],

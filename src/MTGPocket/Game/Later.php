@@ -138,7 +138,9 @@ trait Later
         $returns = in_array('return_self', array_column($fx->effect['effects'] ?? [], 'type'), true);
         // What comes back is what was exiled, whatever was done since: `… CARDNAME becomes a copy of that creature. Return the exiled card …`.
         $objects = array_map(fn (int $id) => $this->objects[$id], array_values(array_unique($returns && ($exiled = array_filter($this->exiledNow, fn (int $id) => $this->objects[$id]->zone !== GameObject::GONE)) !== [] ? $exiled : $this->handled)));
-        if (! ($fx->effect['those'] ?? false)) {
+        if (($fx->effect['those'] ?? false) === 'group') {
+            $objects = array_map(fn (int $id) => $this->objects[$id], array_values(array_unique($this->group)));
+        } elseif (! ($fx->effect['those'] ?? false)) {
             // `You may exile CARDNAME. If you do, return it …`: the card it became.
             $it = $fx->affected ?? (in_array($fx->source->id, $this->handled, true)
                 // `When you sacrifice CARDNAME, return it …`: it is there already.
@@ -200,6 +202,8 @@ trait Later
     {
         foreach ($this->later as $index => $entry) {
             $is = $entry['when'] === $when || $entry['when'] === "owner's {$when}" && $this->objects[$entry['source']]->owner === $this->active || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
+            // `Exile those tokens when CARDNAME leaves the battlefield.`
+            $is = $is || in_array($entry['when'], ['gone', 'gone this turn'], true) && $when === "gone {$entry['source']}:{$entry['incarnation']}";
             if (! $is) {
                 continue;
             }
@@ -240,7 +244,7 @@ trait Later
      */
     private function stopWaiting(string $ends): void
     {
-        $this->later = array_values(array_filter($this->later, fn (array $entry) => ! isset($entry['ability']) || ! match ($entry['lasts'] ?? 'turn') {
+        $this->later = array_values(array_filter($this->later, fn (array $entry) => ! isset($entry['ability']) && ($entry['when'] !== 'gone this turn' || $ends !== 'turn') || isset($entry['ability']) && ! match ($entry['lasts'] ?? 'turn') {
             'next turn' => $ends === 'next turn' && $this->active === $entry['controller'],
             'always' => false,
             // The turn that is over is the one before this one.

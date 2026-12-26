@@ -62,6 +62,7 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        '/^(When(?:ever)?) (an?|one or more) (\S+ )?(counters?) (?:is|are) removed from (?![^,]* while )([^,]+), /' => '$1 $5 loses $2 $3$4, ',
         '/^Whenever you or (a|another) (permanent|creature) you control becomes the target of ([^,]+), /' => 'Whenever you become the target of $3 or $1 $2 you control becomes the target of $3, ',
         '/^(When(?:ever)?) an? ((?:\w+ )?(?:permanent|source|creature)(?: you control)?) other than CARDNAME /' => '$1 another $2 ',
         '/^(Whenever a permanent) owned by another player is put into a graveyard from the battlefield, /' => "$1 is put into an opponent's graveyard from the battlefield, ",
@@ -276,7 +277,7 @@ trait TriggerText
         // More than at the last check; see Game::checkStateBasedActions().
         ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
         ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
-        ['/^When ((?:you control|you have|there are|CARDNAME has) .+?), (.+)$/', 'readState'],
+        ['/^When ((?:you control|you have|you don\'t own|there are|CARDNAME has) .+?), (.+)$/', 'readState'],
         ["/^When CARDNAME is exiled from the battlefield while you're activating a craft ability, (.+)$/", 'crafted'],
         ['/^Whenever day becomes night or night becomes day, (.+)$/', 'day_night'],
         // Cards moving to and from a graveyard; see Game::moveTo() and Game::removeFromZone().
@@ -537,6 +538,14 @@ trait TriggerText
                 // `you may discard a card. If you do, draw a card`: asked like any other payment, so that it can be counted.
                 $effects = array_map(fn (array $effect) => $effect !== ['type' => 'discard', 'amount' => 1, 'may' => true, 'draw' => 1] ? $effect : ['type' => 'optional_cost', 'text' => 'You may discard a card. If you do, draw a card', 'mana' => '',
                     'items' => [['do' => 'discard', 'n' => 1, 'text' => 'discard a card']], 'then' => [['type' => 'draw', 'amount' => 1]]], $found['triggered'][$i]['effects']);
+                // `…, look at the top card of your library. You may cast that card without paying its mana cost.`: they look every time.
+                if (count($effects) === 1 && $effects[0]['type'] === 'top' && $effects[0]['how'] === 'look' && ($effects[0]['acts'][0]['play']['lasts'] ?? null) === 'now' && count($effects[0]['acts']) === 1) {
+                    $act = $effects[0]['acts'][0];
+                    $effects[0]['acts'] = [['if' => 'NOT counts 1 times once @', 'play' => ['done' => [['type' => 'counted', 'deed' => 'once @']]] + $act['play']] + $act];
+                    $found['triggered'][$i] = ['text' => $line, 'effects' => $effects] + $found['triggered'][$i];
+
+                    continue;
+                }
                 $asks = array_keys(array_filter($effects, fn (array $effect) => (in_array($effect['type'], ['optional_cost', 'pay'], true) || $effect['type'] === 'may_play' && $effect['lasts'] === 'now') && ! isset($effect['ifCondition'])));
                 if (count($asks) !== 1) {
                     return false;

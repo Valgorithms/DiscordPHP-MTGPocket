@@ -929,7 +929,7 @@ final class Game
                 foreach ($step === Step::Upkeep ? $this->exile : [] as $id) {
                     $object = $this->objects[$id];
                     if ($object->exiledBy === 'suspend' && $object->owner === $this->active) {
-                        $object->addCounters('time', -1);
+                        $this->takeOff($object, 'time', 1);
                         $this->countsDown($object);
                         if ($object->counter('time') === 0) {
                             $object->exiledBy = 'suspended';
@@ -956,7 +956,7 @@ final class Game
                         };
                         // Impending: a time counter off at the beginning of its controller's end step.
                         if ($alt === 'impending' && $object->controller === $this->active && $object->counter('time') > 0) {
-                            $object->addCounters('time', -1);
+                            $this->takeOff($object, 'time', 1);
                             $this->log("A time counter is removed from {$object->name()}".($object->counter('time') === 0 ? '; it is a creature again.' : '.'));
                         }
                         if ($alt === 'warp' && $object->zone === GameObject::EXILE) {
@@ -2457,6 +2457,7 @@ final class Game
         if (isset($card->altCosts['strive']) && $targets !== null) {
             $cost .= str_repeat($card->altCosts['strive'], max(0, count(array_filter($targets, fn ($target) => $target !== '-')) - 1));
         }
+        $least = $this->leastSpellCost();
         $convoke = ! $options['faceDown'] && in_array('convoke', $card->keywords, true);
         $improvise = ! $options['faceDown'] && in_array('improvise', $card->keywords, true);
         // Waterbend (TLA): that much generic mana can be paid by tapping artifacts and creatures; as few as it takes.
@@ -2466,7 +2467,7 @@ final class Game
             usort($helpers, fn (GameObject $a, GameObject $b) => [$a->definition()->manaAbility !== null, $this->isCreature($a) ? $this->power($a) : -1] <=> [$b->definition()->manaAbility !== null, $this->isCreature($b) ? $this->power($b) : -1]);
             for ($n = 0; $n <= min($most, count($helpers)); $n++) {
                 $tapped = array_map(fn (GameObject $o) => $o->id, array_slice($helpers, 0, $n));
-                $payment = $this->payFor($seat, $cost, $wardLife, [...$without, ...$tapped], $x, $tax - $n, $convoke, $improvise);
+                $payment = $this->payFor($seat, $cost, $wardLife, [...$without, ...$tapped], $x, $tax - $n, $convoke, $improvise, max(0, $least - $n));
                 if ($payment !== null) {
                     return ['tap' => [...$payment['tap'], ...$tapped], 'ways' => $payment['ways'] + array_fill_keys($tapped, ['convoke' => true])] + $payment;
                 }
@@ -2476,17 +2477,17 @@ final class Game
         }
         // Delve (rule 702.66): cards exiled from your graveyard pay for generic mana, as many as can help.
         if (! $options['faceDown'] && in_array('delve', $card->keywords, true)) {
-            $generic = max(0, (ManaCost::parse($cost)->payments($x)[0]['mana']['generic'] ?? 0) + $tax);
+            $generic = max(0, (ManaCost::parse($cost)->payments($x)[0]['mana']['generic'] ?? 0) + $tax, $least);
             $cards = count(array_diff($this->players[$seat]->graveyard, [$id]));
             for ($delve = min($generic, $cards); $delve > 0; $delve--) {
-                $payment = $this->payFor($seat, $cost, $wardLife, $without, $x, $tax - $delve, $convoke, $improvise);
+                $payment = $this->payFor($seat, $cost, $wardLife, $without, $x, $tax - $delve, $convoke, $improvise, max(0, $least - $delve));
                 if ($payment !== null) {
                     return $payment + ['delve' => $delve];
                 }
             }
         }
 
-        return $this->payFor($seat, $cost, $wardLife, $without, $x, $tax, $convoke, $improvise);
+        return $this->payFor($seat, $cost, $wardLife, $without, $x, $tax, $convoke, $improvise, $least);
     }
 
     /**
@@ -2538,7 +2539,7 @@ final class Game
             }
             // `{T}, Remove a charge counter from this artifact: Add …`.
             if (($kind = $ability['counter'] ?? null) !== null) {
-                $this->objects[$source]->addCounters($kind, -1);
+                $this->takeOff($this->objects[$source], $kind, 1);
                 if (($ability['last'] ?? false) && $this->objects[$source]->counter($kind) === 0) {
                     $this->sacrifice($this->objects[$source]);
                 }
@@ -2554,7 +2555,7 @@ final class Game
             }
             [$kind, $base] = [$ability['withCounter'][0] ?? null, $this->objects[$source]->definition()->manaAbility['colors'] ?? []];
             if ($kind !== null && ! in_array($payment['made'][$source] ?? $base[0], $base, true)) {
-                $this->objects[$source]->addCounters($kind, -1);
+                $this->takeOff($this->objects[$source], $kind, 1);
             }
             // `{T}, Tap an untapped creature you control: Add …`: the weakest creature without a mana ability.
             if (($ability['tapCreature'] ?? false) || (isset($ability['withCreature']) && ($payment['made'][$source] ?? 'C') !== 'C')) {
@@ -2828,6 +2829,8 @@ final class Game
         }
         if ($options['alt'] === 'webslinging' && ($slinger = $this->webslinger($seat, $id)) !== null) {
             $this->log("{$this->players[$seat]->name} returns {$slinger->name()} to their hand (web-slinging).");
+            // `… where X is the mana value of the returned creature`
+            $this->happened[] = ["slung by {$id}", $seat, $slinger->battlefieldManaValue(), ''];
             $this->moveTo($slinger, GameObject::HAND);
         }
         if ($options['alt'] === 'conditional' && ($fodder = $this->pitchFodder($seat, $id, $card)) !== null) {
@@ -3361,7 +3364,7 @@ final class Game
      */
     private function teamworkFodder(int $seat, int $power): ?array
     {
-        $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && $this->power($o) > 0));
+        $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $this->isCreature($o) && ! $o->tapped && $this->stationPower($o) > 0));
         usort($creatures, fn (GameObject $a, GameObject $b) => [$a->definition()->manaAbility !== null, $this->power($b)] <=> [$b->definition()->manaAbility !== null, $this->power($a)]);
         $team = [];
         $total = 0;
@@ -4320,6 +4323,7 @@ final class Game
         $aimed = [];
         $first = ($legal[0] ?? false) ? $item['targets'][0] : null;
         $dealing = false;
+        $overloaded = null;
         if (($item['sacrificed'] ?? '') !== '') {
             $effects = $this->telling($effects, 'sacrificed', $item['sacrificed']);
         }
@@ -4337,11 +4341,18 @@ final class Game
                         $steps[] = [$effect, "s:{$each['id']}"];
                     }
                 }
+                $overloaded = [];
                 foreach ($this->permanents() as $each) {
                     if ($this->matchesKind($each, $effect['target'], $item['controller'])) {
-                        $steps[] = [$effect, "o:{$each->id}"];
+                        $steps[] = [$effect, $overloaded[] = "o:{$each->id}"];
                     }
                 }
+
+                continue;
+            }
+            // `Target artifact becomes a creature. Put four counters on it.`: on each of them.
+            if ($overloaded !== null && ($effect['sameTarget'] ?? false)) {
+                array_push($steps, ...array_map(fn (string $each) => [$effect, $each], $overloaded));
 
                 continue;
             }
@@ -5095,7 +5106,7 @@ final class Game
             return;
         }
         if (! $tapped && $object->tapped && $object->counter('stun') > 0) {
-            $object->addCounters('stun', -1);
+            $this->takeOff($object, 'stun', 1);
         } else {
             if ($tapped && ! $object->tapped) {
                 $this->happens('tapped', $object->controller, $object);
@@ -5964,6 +5975,12 @@ final class Game
     private function didThisTurn(GameObject $object, string $what, int $controller): bool
     {
         [$what, $whose] = explode(':', $what) + [1 => 'any'];
+        // `target creature that entered since your last turn ended`: this turn or, in a turn of your own, in the one before.
+        if ($what === 'entered_lately') {
+            $did = fn (array $facts, string $deed): bool => array_filter($facts, fn (array $fact) => $fact[0] === $deed && $fact[2] === $object->id) !== [];
+
+            return $this->didThisTurn($object, 'entered', $controller) || $controller === $this->active && $did($this->happenedBefore, 'entered') && ! $did($this->happened, 'left');
+        }
         if ($what === 'hitter' && $whose === 'you') {
             [$what, $whose] = ["hitter of {$controller}", 'any'];
         }
@@ -7075,7 +7092,9 @@ final class Game
         if (isset($ability['perTurn']) && ($object->used[$index] ?? 0) === $this->turn && ($object->activations[$index] ?? 0) >= $ability['perTurn']) {
             return "You have already activated that ability of {$card->name} ".($ability['perTurn'] === 2 ? 'twice' : 'three times').' this turn.';
         }
-        if (($ability['ever'] ?? false) && isset($object->used[$counted])) {
+        if (($ability['ever'] ?? false) && isset($object->used[$counted]) && ! $this->exhaustsAgain($seat, $ability)
+            // Wonder Man: once more for each that says so.
+            && ! (($ability['power-up'] ?? false) && ($object->activations[$index] ?? 1) <= count(array_filter($this->standing('powers up again'), fn (array $rule) => $rule[0]->controller === $seat)))) {
             return "You have already activated that ability of {$card->name}.";
         }
         $cost = $ability['cost'];
@@ -7093,6 +7112,7 @@ final class Game
             }
             $cost = $x === null ? ['items' => []] + (($cost['loyalty'] ?? null) === '-X' ? ['loyalty' => 0] : []) + $cost : self::costWithX($cost, $x);
         }
+        $cost = $this->loyaltyCost($seat, $cost);
         if (isset($cost['loyalty'])) {
             // One loyalty ability per planeswalker per turn (rule 606.3), unless something says otherwise.
             $times = 0;
@@ -7557,7 +7577,7 @@ final class Game
         $object = $this->objects[$id];
         $snapshot = $this->damageSourceSnapshot($object, $seat, $after['incarnation']);
         $ability = self::abilityWithX(GameObject::fromArray($snapshot['object'])->definition()->activated[$index], $x);
-        $cost = $ability['cost'];
+        $cost = $this->loyaltyCost($seat, $ability['cost']);
         $player = $this->players[$seat];
         $kinds = self::kindsForX(self::targetKindsOf($ability['effects']), $x);
         $label = "{$object->name()}'s ability";
@@ -7587,7 +7607,7 @@ final class Game
             $this->moveTo($bounced, GameObject::HAND);
         }
         if (isset($cost['removeAny']) && ($host = $this->counterHost($seat, $object, $cost['removeAny'])) !== null) {
-            $host->addCounters($cost['removeAny'][0], -$cost['removeAny'][1]);
+            $this->takeOff($host, $cost['removeAny'][0], $cost['removeAny'][1]);
             $this->tookOff($cost['removeAny'][0], $cost['removeAny'][1], $seat);
             $this->log("{$player->name} removes {$cost['removeAny'][1]} {$cost['removeAny'][0]} counter".($cost['removeAny'][1] === 1 ? '' : 's')." from {$host->name()}.");
         }
@@ -7622,7 +7642,7 @@ final class Game
         if ($cost['station'] ?? false) {
             $station = $this->stationCrew($object);
             $station->tapped = true;
-            $effects[0]['amount'] = $this->power($station);
+            $effects[0]['amount'] = $this->stationPower($station);
             $crew = [$station->id];
         }
         if (self::isEquip($ability)) {
@@ -7633,7 +7653,7 @@ final class Game
             if ($cost['loyalty'] > 0) {
                 $this->putCounters($object, 'loyalty', $cost['loyalty'], $seat, true);
             } else {
-                $object->addCounters('loyalty', $cost['loyalty']);
+                $cost['loyalty'] < 0 ? $this->takeOff($object, 'loyalty', -$cost['loyalty']) : $object->addCounters('loyalty', $cost['loyalty']);
             }
         }
         $this->usesEnergy($seat, $cost['energy'] ?? 0);
@@ -7646,7 +7666,7 @@ final class Game
         // `Discard a card` as a cost, with ward's: the cheapest cards.
         $this->discardCheapest($seat, $wardDiscard + ($cost['discard'] ?? 0), 0, TextParser::handCounts($ability['effects'], 'discarded'));
         if (isset($cost['remove'])) {
-            $object->addCounters($cost['remove'][0], -$cost['remove'][1]);
+            $this->takeOff($object, $cost['remove'][0], $cost['remove'][1]);
             $this->tookOff($cost['remove'][0], $cost['remove'][1], $seat);
             if ($cost['remove'][0] === 'time') {
                 $this->timeRunsOut($object);
@@ -7671,7 +7691,8 @@ final class Game
 
             return null;
         }
-        $object->activations[$index] = ($object->used[$index] ?? 0) === $this->turn ? ($object->activations[$index] ?? 0) + 1 : 1;
+        // One that can be activated only so often in all counts every time.
+        $object->activations[$index] = ($object->used[$index] ?? 0) === $this->turn || ($ability['ever'] ?? false) ? ($object->activations[$index] ?? 0) + 1 : 1;
         $object->used[$index] = $this->turn;
         if (isset($ability['together'])) {
             $object->used[$ability['together']] = $this->turn;
@@ -7708,6 +7729,9 @@ final class Game
             }
             $this->tell('one:activated', $seat, $object, ['how' => $how]);
             $this->happens('activated', $seat, $object);
+            if (in_array('exhaust', $how, true)) {
+                $this->happens('exhausted', $seat, $object);
+            }
             // `Whenever you activate an ability that isn't a mana ability (an exhaust ability), …`
             foreach ($this->watchers($seat) as $permanent) {
                 $this->trigger($permanent, 'you_activate', $seat);
@@ -7808,6 +7832,10 @@ final class Game
                     return $this->matchesKind($object, $kind, $controller, $source);
                 }
                 if ($zone === GameObject::GRAVEYARD) {
+                    // Tomik, Distinguished Advokist: not those of its controller's opponents.
+                    if ($object->printed()->isLand() && array_filter($this->standing('lands buried safely'), fn (array $rule) => $rule[0]->controller !== $controller) !== []) {
+                        return false;
+                    }
                     // `Cards in graveyards can't be the targets of spells or abilities.`
                     return array_filter($this->rulers(), fn (GameObject $o) => $this->hasKeyword($o, "cards in graveyards can't be targets")) === [] && $this->matchesKind($object, $kind, $controller, $source);
                 }
@@ -8864,8 +8892,10 @@ final class Game
         // Flanking (rule 702.25): a blocker without flanking gets -1/-1 for each instance.
         foreach ($this->blockers as $blocker => $attacker) {
             if ($this->hasKeyword($this->objects[$attacker], 'flanking') && ! $this->hasKeyword($this->objects[$blocker], 'flanking')) {
-                $this->objects[$blocker]->untilEndOfTurn[] = ['power' => -1, 'toughness' => -1, 'keywords' => []];
-                $this->log("Flanking: {$this->objects[$blocker]->name()} gets -1/-1 until end of turn.");
+                // Cavalry Master gives it once more to those that have it.
+                $times = 1 + count(array_filter($this->standing('flanks more'), fn (array $rule) => $this->selects($this->objects[$attacker], Selector::group($rule[1]), $rule[0]->controller, $rule[0])));
+                $this->objects[$blocker]->untilEndOfTurn[] = ['power' => -$times, 'toughness' => -$times, 'keywords' => []];
+                $this->log("Flanking: {$this->objects[$blocker]->name()} gets -{$times}/-{$times} until end of turn.");
             }
         }
         // `Whenever CARDNAME blocks, …`
@@ -9325,7 +9355,7 @@ final class Game
             }
             // A shield counter (rule 122.1c): prevent the damage and remove the counter instead.
             if ($preventable && $object->counter('shield') > 0) {
-                $object->addCounters('shield', -1);
+                $this->takeOff($object, 'shield', 1);
                 $this->log("A shield counter on {$object->name()} prevents the damage and is removed.");
 
                 return 0;
@@ -9349,10 +9379,10 @@ final class Game
                 $this->happens('overkilled', $object->controller, $object);
             }
             if ($planeswalker) {
-                $object->addCounters('loyalty', -$amount);
+                $this->takeOff($object, 'loyalty', $amount);
             }
             if ($battle = $object->definition()->isBattle()) {
-                $object->addCounters('defense', -min($amount, $object->counter('defense')));
+                $this->takeOff($object, 'defense', min($amount, $object->counter('defense')));
             }
             // A permanent that is both a creature and a planeswalker has both results.
             if (! $planeswalker && ! $battle || $this->isCreature($object)) {
@@ -9561,7 +9591,7 @@ final class Game
         }
         // A shield counter (rule 122.1c): remove it instead.
         if ($object->counter('shield') > 0) {
-            $object->addCounters('shield', -1);
+            $this->takeOff($object, 'shield', 1);
             $this->log("A shield counter on {$object->name()} is removed instead of it being destroyed.");
 
             return;
@@ -9600,7 +9630,7 @@ final class Game
                 return true;
             }
             if ($aura->id !== $object->id && $aura->controller === $object->controller && $object->counter('+1/+1') > 0 && $this->isCreature($object) && $this->hasKeyword($aura, 'counters for its life')) {
-                $object->addCounters('+1/+1', -$object->counter('+1/+1'));
+                $this->takeOff($object, '+1/+1', $object->counter('+1/+1'));
                 $object->damage = 0;
                 $object->deathtouched = false;
                 $this->log("{$object->name()} loses its +1/+1 counters instead of being destroyed.");
@@ -9779,6 +9809,9 @@ final class Game
 
             return;
         }
+        // Captive Audience: `CARDNAME enters under the control of an opponent of your choice.`
+        $given = $this->stage === self::PLAYING && ! $faceDown && ! isset($entryState['replaced']) && in_array('enters theirs', $object->printed()->keywords, true);
+        $controller = $given ? $this->opponent($controller) : $controller;
         // `If a nontoken creature would enter and it wasn't cast, exile it instead.`
         $instead = $this->stage === self::PLAYING && ! isset($entryState['replaced']) ? $this->entersInstead($object, $controller, isset($entryState['cast'])) : null;
         if ($instead !== null) {
@@ -9791,6 +9824,7 @@ final class Game
             $tapped = $tapped || $instead[0] === 'attacking';
             $entryState = ['replaced' => true] + ($instead[0] === 'attacking' ? ['tapped' => true, 'attacking' => in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)] : []) + $entryState;
         }
+        $entryState += $given ? ['replaced' => true] : [];
         // A land's optional payment is chosen before it changes zones. Other
         // entries in this batch wait too; no entry triggers fire prematurely.
         $card = $object->printed();
@@ -10557,8 +10591,12 @@ final class Game
                 $this->happens("worn by {$object->id}", $this->objects[$gear]->controller, $this->objects[$gear]);
             }
             $this->happens('left', $controller, $object);
+            $this->nowIs("gone {$object->id}:{$object->incarnation}");
             if ($toGraveyard) {
                 $this->happens('buried', $controller, $object);
+                foreach (array_keys(array_filter($object->counters)) as $kind) {
+                    $this->happens("buried_with:{$kind}", $controller, $object);
+                }
                 $this->happens('wrecked', $object->owner, $object);
             } elseif ($zone === GameObject::EXILE) {
                 $this->happens('expelled', $controller, $object);
@@ -11048,8 +11086,8 @@ final class Game
                 // +1/+1 and -1/-1 counters cancel out (rule 704.5q).
                 $both = min($object->counter('+1/+1'), $object->counter('-1/-1'));
                 if ($both > 0) {
-                    $object->addCounters('+1/+1', -$both);
-                    $object->addCounters('-1/-1', -$both);
+                    $this->takeOff($object, '+1/+1', $both);
+                    $this->takeOff($object, '-1/-1', $both);
                 }
                 $this->bonuses = [];
 
@@ -11448,10 +11486,22 @@ final class Game
      */
     private function stationCrew(GameObject $spacecraft): ?GameObject
     {
-        $crew = array_values(array_filter($this->permanents($spacecraft->controller), fn (GameObject $o) => $o->id !== $spacecraft->id && $this->isCreature($o) && ! $o->tapped && $this->power($o) > 0));
-        usort($crew, fn (GameObject $a, GameObject $b) => [$b->sick && ! $this->hasKeyword($b, 'haste'), $this->power($b)] <=> [$a->sick && ! $this->hasKeyword($a, 'haste'), $this->power($a)]);
+        $crew = array_values(array_filter($this->permanents($spacecraft->controller), fn (GameObject $o) => $o->id !== $spacecraft->id && $this->isCreature($o) && ! $o->tapped && $this->stationPower($o) > 0));
+        usort($crew, fn (GameObject $a, GameObject $b) => [$b->sick && ! $this->hasKeyword($b, 'haste'), $this->stationPower($b)] <=> [$a->sick && ! $this->hasKeyword($a, 'haste'), $this->stationPower($a)]);
 
         return $crew[0] ?? null;
+    }
+
+    /** What a creature counts for as it stations something: its power, unless something says its toughness. */
+    private function stationPower(GameObject $crew): int
+    {
+        return $this->isAmong('stations by toughness', $crew) ? $this->toughness($crew) : $this->power($crew);
+    }
+
+    /** Whether an exhaust ability may be activated once more, as Elvish Refueler has it. */
+    private function exhaustsAgain(int $seat, array $ability): bool
+    {
+        return ($ability['exhaust'] ?? false) && $this->active === $seat && $this->timesHappened('exhausted', 'you', '{any}', null, $seat) === 0 && $this->isRuled('exhausts again', $seat);
     }
 
     /**
@@ -12015,9 +12065,14 @@ final class Game
             }
             // The Slivers: `All Sliver creatures get +1/+1.`, whoever controls them.
             if ($source->controller !== $object->controller && ! $source->faceDown) {
-                array_push($anthems, ...array_filter($sourceAnthems, fn (array $anthem) => ($anthem['everyone'] ?? false) && $this->gained($source, $anthem) && $holds($anthem)
+                $all = array_filter($sourceAnthems, fn (array $anthem) => ($anthem['everyone'] ?? false) && $this->gained($source, $anthem) && $holds($anthem)
                     && (Selector::described($anthem['subtype']) !== null ? $this->isOfType($object, $anthem['subtype'], $source)
-                        : in_array($anthem['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true))));
+                        : in_array($anthem['subtype'], $object->definition()->subtypes, true) || in_array('changeling', $object->definition()->keywords, true)));
+                foreach ($all as $anthem) {
+                    // `Lands can't be the targets of spells or abilities your opponents control.`: the opponents of whoever has that one.
+                    $anthem['keywords'] = preg_replace('/^(untargetable \w+) opp /', '$1 seat:'.$this->opponent($source->controller).' ', $anthem['keywords']);
+                    $anthems[] = $anthem;
+                }
             }
             // `Equipped creature has flying as long as …`: what it is attached to, whoever controls that.
             if ($source->attachedTo === $object->id && ! $source->faceDown) {

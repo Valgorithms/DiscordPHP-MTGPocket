@@ -140,7 +140,9 @@ trait CounterText
 
             return $from === null || $to === null ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $from, $moves + $to];
         }
-        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m) && ($where = $on($m[1])) !== null && (isset($where['target']) || isset($where['self']) || isset($where['among']))) {
+        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m)
+            // `… create a token, then put its counters on a creature of those just now.`
+            && ($where = $on($m[1]) ?? (str_ends_with($m[1], ' of those just now') ? (self::countersWhere($m[1])[0] ?? null) : null)) !== null && (isset($where['target']) || isset($where['self']) || isset($where['among']))) {
             return [['type' => 'move_counters', 'amount' => 'all', 'kind' => 'any', 'from' => 'that'] + $where];
         }
 

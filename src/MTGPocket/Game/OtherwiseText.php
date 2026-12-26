@@ -148,6 +148,10 @@ trait OtherwiseText
 
         return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|an opponent controls) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($who): string {
             $what = self::aboutIt($m['if']);
+            // `If that creature has haste and CARDNAME doesn't have haste, …`: the rest is asked on its own.
+            if ($what === null && preg_match('/^(?<it>.+?)(?<also> and (?:CARDNAME|you|the gift|an opponent) .+)$/', $m['if'], $two) && ($what = self::aboutIt($two['it'])) !== null) {
+                return "{$m['untrue']}{$who} one is {$what}{$two['also']}";
+            }
 
             // `… if it's an instant card`: the card it is now, not the face-down creature it was.
             if ($what !== null && $who === 'that' && preg_match("/^it's an? [^,]+ card$/", $m['if'])) {
@@ -169,9 +173,10 @@ trait OtherwiseText
      */
     private static function withThatCard(string $sentence, array $effects): ?array
     {
-        $aimed = array_values(array_filter($effects, fn (array $effect) => isset($effect['target'])));
+        // Of several targets, the one that was chosen last.
+        $aimed = array_slice(array_values(array_filter($effects, fn (array $effect) => isset($effect['target']))), -1);
         $sentence = (string) preg_replace('/^(return (?:it|that card|the chosen card)) from your graveyard (?=to )/i', '$1 ', $sentence);
-        if (count($aimed) !== 1 || $aimed[0]['type'] !== 'chosen' || ! str_contains($aimed[0]['target'], 'card') || ! preg_match('/^(?:return|put) (?:it|that card|the chosen card) (?<where>(?:to|onto|into|on top of) .+)$/i', $sentence, $m)) {
+        if (count($aimed) !== 1 || $aimed[0]['type'] !== 'chosen' || ! preg_match('/card|^\\??graveyard\\b/', $aimed[0]['target']) || ! preg_match('/^(?:return|put) (?:it|that card|the chosen card) (?<where>(?:to|onto|into|on top of) .+)$/i', $sentence, $m)) {
             return null;
         }
         $top = str_starts_with($m['where'], 'on top');

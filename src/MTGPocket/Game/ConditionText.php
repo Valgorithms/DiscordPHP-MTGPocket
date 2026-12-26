@@ -70,6 +70,7 @@ trait ConditionText
         'there are no cards in your library' => 'library_le 0',
         'CARDNAME was cast' => 'cast_it',
         'CARDNAME is saddled' => 'self {kw:saddled}',
+        'you don\'t own CARDNAME' => 'self {not:owned}',
         "CARDNAME isn't saddled" => 'NOT self {kw:saddled}',
         'CARDNAME is your Ring-bearer' => 'ring_bearer',
         'you control a Ring-bearer' => 'has_ring_bearer',
@@ -379,6 +380,7 @@ trait ConditionText
             // What is asked of the player before; see OtherwiseText::askingAbout().
             (bool) preg_match('/^prior seat is (.+)$/', $text, $m) => "prior seat {$m[1]}",
             $text === 'CARDNAME was kicked at all' => 'was_kicked',
+            (bool) preg_match("/^the discovered card's mana value is less than (\\w+)$/", $text, $m) && is_int($n = self::amount($m[1])) => 'counts 1 did discovered {mv_le_'.($n - 1).'}',
             $text === 'CARDNAME was the second spell you cast this turn' => 'cast_nth 2',
             $text === 'CARDNAME was cast from your hand' => 'cast_as hand',
             (bool) preg_match("/^you didn't cast CARDNAME(?<hand> from your hand)?$/", $text, $m) => isset($m['hand']) ? 'NOT cast_hand' : 'NOT cast_it',
@@ -735,6 +737,9 @@ trait ConditionText
             (bool) preg_match('/^(?:an?|one or more) (?:(?<kind>[+-]\d\/[+-]\d|[a-z]+) )?counters? (?:was|were) put on '.self::MANY.'(?<what>.+) under your control this turn$/', $text, $m) => ['you', 'got'.($m['kind'] === '' ? '' : ":{$m['kind']}")],
             // `you put one or more +1/+1 counters on a creature this turn`
             (bool) preg_match('/^you put (?:an?|one or more) (?:(?<kind>[+-]\d\/[+-]\d|[a-z]+) )?counters? on '.self::MANY.'(?<what>.+) this turn$/', $text, $m) => ['you', 'countered'.($m['kind'] === '' ? '' : ":{$m['kind']}")],
+            // `an oil counter was removed from a permanent you controlled this turn`, `a permanent with an oil counter on it was put into a graveyard this turn`
+            (bool) preg_match('/^an? (?<kind>\S+) counter was removed from '.self::MANY.'(?<what>.+) you controlled this turn$/', $text, $m) => ['you', "shed:{$m['kind']}"],
+            (bool) preg_match('/^'.self::MANY.'(?<what>.+) with an? (?<kind>\S+) counter on it was put into a graveyard this turn$/', $text, $m) => ['any', "buried_with:{$m['kind']}"],
             (bool) preg_match('/^(?<who>you|an opponent) cast '.self::MANY.'(?:(?<what>.+) )?spells? this turn$/', $text, $m) => [$m['who'] === 'you' ? 'you' : 'opp', 'cast'],
             default => [null, null],
         };

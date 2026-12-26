@@ -45,6 +45,8 @@ trait LaterText
         'at the beginning of your next first main phase' => 'your first main phase',
         'at end of combat' => 'end of combat',
         "at this turn's next end of combat" => 'end of combat',
+        'when CARDNAME leaves the battlefield' => 'gone',
+        'when CARDNAME leaves the battlefield this turn' => 'gone this turn',
     ];
 
     /** What the steps before may have exiled, returned, created or chosen. */
@@ -62,7 +64,7 @@ trait LaterText
      */
     private static function laterEffects(string $text): ?array
     {
-        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |until (?:end of turn|your next turn|the end of your next turn), when|when that (?:token|creature) (?:dies|leaves the battlefield), )/i', $text)) {
+        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |when CARDNAME leaves |until (?:end of turn|your next turn|the end of your next turn), when|when that (?:token|creature) (?:dies|leaves the battlefield), )/i', $text)) {
             return null;
         }
         $sentences = self::sentences($text);
@@ -125,6 +127,12 @@ trait LaterText
             $next++;
         }
 
+        // War Barge: `… destroy that creature. It can't be regenerated.`
+        if ($later !== null && count($later) === 1 && ($later[0]['effects'][0]['type'] ?? null) === 'destroy' && count($later[0]['effects']) === 1 && rtrim($sentences[$next] ?? '', '.') === "It can't be regenerated") {
+            $later[0]['effects'][0]['noRegen'] = true;
+            $next++;
+        }
+
         return $later === null ? null : [$later, $next];
     }
 
@@ -139,6 +147,10 @@ trait LaterText
      */
     private static function withLater(array $done, array $later, string $sentence): ?array
     {
+        // `Creatures you control get +2/+0 until end of turn. Sacrifice them at the beginning of the next end step.`: all of the group.
+        if (($later[0]['those'] ?? false) && isset($later[0]['effects']) && count($later) === 1 && self::doneToThose($done) === 'group') {
+            return str_starts_with($sentence, 'If you do, ') || preg_match('/\b(?:them|those \w+)\b/i', $sentence) !== 1 ? null : [...$done, ['those' => 'group'] + $later[0]];
+        }
         if ((end($later)['those'] ?? false) && count($later) === 1 && ! self::leavesSomething($done)) {
             return null;
         }
@@ -179,8 +191,8 @@ trait LaterText
     private static function laterSentence(string $sentence): ?array
     {
         $sentence = rtrim($sentence, '.');
-        // `At the beginning of your next main phase, add X {C}, where X is that spell's mana value.`: known now, for that spell is gone then.
-        if (preg_match("/^(.+?) X (.+), where X is (that (?:spell|creature|card|permanent)'s .+|the amount of mana spent to cast that spell)$/", $sentence, $m)) {
+        // `At the beginning of your next main phase, add X {C}, where X is that spell's mana value.`: known now, for that spell is gone then; so is what was exiled this way.
+        if (preg_match("/^(.+?) X (.+), where X is (that (?:spell|creature|card|permanent)'s .+|the amount of mana spent to cast that spell|the number of \\w+ exiled this way)$/", $sentence, $m)) {
             [$count, $later, $found] = [self::quantity($m[3]), self::laterSentence("{$m[1]} ".self::STAND_IN." {$m[2]}"), 0];
 
             return $count === null || $later === null || count($later) !== 1 || ($later = self::putBackX($later[0], $found)) === null || $found === 0 ? null : [$later + ['xIs' => $count]];

@@ -190,7 +190,7 @@ trait DamageResolution
                         $this->gainLife($this->preventGain[$key], $op['prevented']);
                     }
                 } elseif ($op['kind'] === 'shield') {
-                    $this->objects[(int) substr($op['resource'], strlen('shield:'))]->addCounters('shield', -1);
+                    $this->takeOff($this->objects[(int) substr($op['resource'], strlen('shield:'))], 'shield', 1);
                 }
                 if ($op['prevented'] > 0) {
                     $this->log("{$op['prevented']} damage from {$source->name()} is prevented.");

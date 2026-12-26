@@ -59,6 +59,8 @@ trait AmountText
         'the amount of life you lost this way' => 'way lost_life you',
         "the amount of life you've gained this turn" => 'gained',
         'the amount of mana spent to cast CARDNAME' => 'self spent',
+        // Scarlet Spider, Ben Reilly: the one its web-slinging took.
+        'the mana value of the returned creature' => 'slung self',
         'the amount of mana spent to cast that spell' => 'its:spell spent',
         'the amount of mana spent to cast THAT' => 'that spent',
         // What a trigger is about; see aboutEvent().
@@ -80,7 +82,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['taken' => 'taken', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'tucked' => 'tucked', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered'];
+    private const array DEEDS_DONE = ['taken' => 'taken', 'discovered' => 'discovered', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'tucked' => 'tucked', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -298,6 +300,12 @@ trait AmountText
             $on = $m[1] === 'CARDNAME' ? 'not:other' : self::whichPermanents($m[1]);
 
             return $on === null ? null : "tallies {{$on}}";
+        }
+        // `the number of abilities from among flying, first strike, … and vigilance found among creatures you control`: each of them once.
+        if (preg_match('/^abilities from among ([a-z][a-z, ]+),? and ([a-z ]+) found among (.+)$/', $text, $m)) {
+            $on = self::whichPermanents($m[3]);
+
+            return $on === null ? null : "abilities {{$on}} ".str_replace([', ', ' '], [',', '_'], rtrim($m[1], ',').", {$m[2]}");
         }
         if (preg_match('/^card types? among cards in (your graveyard|all graveyards|your opponents\' graveyards)$/', $text, $m)) {
             return 'cardtypes '.(['your graveyard' => 'you', 'all graveyards' => 'all'][$m[1]] ?? 'opp');
@@ -892,7 +900,7 @@ trait AmountText
     private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
-    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:discovered', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
+    private const array ABOUT_AMOUNT = ['one:shed', 'you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:discovered', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
         'dealt_damage', 'deals_damage', 'opponent_dealt_damage', 'opponent_dealt_noncombat_damage', 'your_source_noncombat_damages_opponent', 'you_dealt_damage', 'combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'];
 
     /**

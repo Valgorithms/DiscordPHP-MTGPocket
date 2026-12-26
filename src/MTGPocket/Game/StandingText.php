@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|attack (?:all|once) |loyal on \{|contraptions two |scries first there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
+    private const string STANDS = 'devoted$|lands buried safely |powers up again |connives after a draw |flanks more |exhausts again |stations by toughness \\{|modular more |loyal more |costs least |attack (?:all|once) |loyal on \{|contraptions two |scries first there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
 
     /**
      * A line that is such a rule.
@@ -87,8 +87,19 @@ trait StandingText
             return 'scries first you';
         }
         // No card a deck can hold assembles a Contraption, so nothing asks this.
+        if ($line === 'If a creature you control would connive, instead you draw a card, then that creature connives') {
+            return 'connives after a draw you';
+        }
         if ($line === 'If a Rigger you control would assemble a Contraption, it assembles two Contraptions instead') {
             return 'contraptions two you';
+        }
+        // Carth the Lion; see Costs::loyaltyCost().
+        if (preg_match('/^Planeswalkers\' loyalty abilities you activate cost an additional \[\+(\d+)\] to activate$/', $line, $m)) {
+            return "loyal more you {$m[1]}";
+        }
+        // `Each spell that would cost less than three mana to cast costs three mana to cast.`
+        if (preg_match('/^Each spell that would cost less than (\w+) mana to cast costs \1 mana to cast$/', $line, $m) && is_int($n = self::amount($m[1]))) {
+            return "costs least any {$n}";
         }
         // Altar of the Pantheon; see Game::devotion().
         if ($line === 'Your devotion to each color and each combination of colors is increased by one') {
@@ -97,6 +108,28 @@ trait StandingText
         // Of a line that says both, WordingText makes two.
         if (preg_match('/^Spells and abilities your opponents control can\'t cause you to (sacrifice permanents|discard cards)$/', $line, $m)) {
             return 'spared '.strtok($m[1], ' ').' you';
+        }
+        if ($line === "Land cards in graveyards can't be the targets of spells or abilities your opponents control") {
+            return 'lands buried safely you';
+        }
+        if ($line === 'Each power-up ability of permanents you control can be activated an additional time') {
+            return 'powers up again you';
+        }
+        // Cavalry Master.
+        if (preg_match('/^(?<which>.+) with flanking have flanking$/', $line, $m)) {
+            return ($which = self::whichPermanents(lcfirst($m['which']))) === null ? null : "flanks more {{$which}}";
+        }
+        // Elvish Refueler.
+        if ($line === "During your turn, as long as you haven't activated an exhaust ability this turn, you may activate exhaust abilities as though they haven't been activated") {
+            return 'exhausts again you';
+        }
+        // Tapestry Warden.
+        if (preg_match('/^Each (?<which>.+?) stations permanents using its toughness rather than its power$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'])) === null ? null : "stations by toughness {{$which}}";
+        }
+        // Zabaz, the Glimmerwasp.
+        if ($line === 'If a modular triggered ability would put one or more +1/+1 counters on a creature you control, that many plus one +1/+1 counters are put on it instead') {
+            return 'modular more you';
         }
         if ($line === 'Creatures you control can boast twice during each of your turns rather than once') {
             return 'boasts twice you';

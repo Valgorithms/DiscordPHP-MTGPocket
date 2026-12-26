@@ -206,7 +206,7 @@ trait TopText
             $top = ($count === '#X' ? ['xIs' => $m['n'] === 'twice X' ? '2 * x' : 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => str_ends_with($m['down'], 'SEEN') ? 'seen' : true]) + (strtolower($m['end']) === 'bottom' ? ['bottom' => true] : []);
         } elseif (preg_match("/^{$who}(?<how>exile)s? cards from the top of (?<whose>your|their|that player's) library until (?:you|they|that player) (?:exiles?|have exiled|has exiled) cards with total mana value (?<total>\\d+) or (?:greater|more)(?: this way)?(?<then>(?:[.,].*)?)\$/i", $text, $m)) {
             $top = ['type' => 'top', 'how' => 'exile', 'until' => ['filter' => 'any', 'count' => (int) $m['total'], 'total' => true]];
-        } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+)\$/i", $text, $m)) {
+        } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+|\\.?)\$/i", $text, $m)) {
             $count = in_array($m['n'], ['a', 'an'], true) ? 1 : ($m['n'] === 'that many' ? ['xIs' => 'that_many'] : self::amount($m['n']));
             if ($m['x'] !== '') {
                 $x = $count === 'X' && ($x = self::quantity($m['x'])) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
@@ -314,7 +314,7 @@ trait TopText
                     $waits = $fits = ($kind = self::topKind($m[1])) === null || isset($kind['kin']) ? null : ['misfit' => $kind['fits']];
                 } elseif (preg_match("/^if (?:(?:it's|it is|that card is|the card is|the (?:revealed|exiled) card is) (.+?)|(it|that card) shares a creature type with CARDNAME), (?=\\w)/i", $then, $m) && $one && self::endsKind($m[0], $then, $m)) {
                     $waits = $fits = $m[1] === '' ? ['kin' => true] : self::topKind($m[1]);
-                } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card(?: with [^,.]+?)?|a card with [^,.]+?)s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
+                } elseif (preg_match('/^if (?:you (?:revealed|exiled) )?(an? .+?card(?: with [^,.]+?)?|a card (?:with [^,.]+?|named CARDNAME))s? (?:(?:is|was) (?:revealed|exiled) )?this way, /i', $then, $m)) {
                     $waits = ($kind = self::topKind($m[1])) === null ? null : $kind + ($last !== null && ($top['how'] === 'hand' || $acts[$last]['to'] === 'stay') ? ['when' => 'took'] : []);
                 } elseif ($chosen && preg_match('/^if (?:you|they|that player) (?:do(?:es)?n\'t|did(?:n\'t| not)|do not|can\'t)(?: (?:put|reveal|exile|play) .+?)?, |^if you put no cards into your hand this way, /i', $then, $m)) {
                     $waits = ['when' => 'none'];
@@ -338,6 +338,8 @@ trait TopText
             // `…, then you put the creature card onto the battlefield under your control`, when another player revealed them.
             $mine = preg_match('/^you put the \w+ card (?=onto the battlefield under your control\b)/', $then, $m) === 1 && isset($top['who'], $top['until']);
             $then = $mine ? 'put that card '.substr($then, strlen($m[0])) : $then;
+            // `You put that card onto the battlefield under your control`: just as well.
+            $mine = $mine || isset($top['who']) && preg_match('/^(?:you )?put [^.,]+ onto the battlefield(?: tapped)? under your control\b/i', $then) === 1;
             // `You may reveal it and put a quest counter on CARDNAME.`
             $then = (string) preg_replace("/^(you may reveal {$card}) and (?!puts? {$card} )/i", '$1. If you do, ', $then);
             $then = $top['how'] === 'hand' && preg_match('/^that player (?:draw|lose|gain|create)s /i', $then) ? $then : (string) preg_replace('/^(?:that player|the player|they|you) (?!may |lose |gain |draw |discard |sacrifice |get )/i', '', $then);
@@ -461,7 +463,7 @@ trait TopText
                 $act['down'] = true;
             }
             if ($mine) {
-                $act = ['all' => 'hits', 'under' => 'you'] + $act;
+                $act = ['under' => 'you'] + $act + (isset($act['slots']) ? [] : ['all' => 'hits']);
             }
             if ($actor !== []) {
                 if (! isset($act['slots'])) {
@@ -549,7 +551,7 @@ trait TopText
             [$words, $kin] = [$m[1], ['kin' => 'yours']];
         }
         // `If it has the same name as a card in your graveyard, …`
-        if (preg_match('/^a card( with the same name as .+)$/', $words, $m) && ($named = NameText::limit($m[1])) !== null && $named[1] === strlen($m[1])) {
+        if (preg_match('/^a card( with the same name as .+| named CARDNAME)$/', $words, $m) && ($named = NameText::limit($m[1])) !== null && $named[1] === strlen($m[1])) {
             return ['fits' => implode('&', $named[0])];
         }
         // `a land card or a creature card with mana value less than or equal to the number of loyalty counters on CARDNAME`
@@ -626,6 +628,10 @@ trait TopText
             if ($waits && preg_match('/\b9401\d life\. /', $said) || $waits && preg_match('/\. (?![^.]*\b(?:it|its|that|those|them|they|their|this way|do|don\'t|done|instead|otherwise|token|tokens|when|another|additional|also)\b)[^.]+$/i', $said)) {
                 continue;
             }
+            // `CARDNAME deals damage …. If the revealed card was a Mountain, CARDNAME deals double that damage instead.`: both are one thing.
+            if (preg_match('/^\. If [^.]+ instead(?=\.|$)/', substr($text, $end))) {
+                continue;
+            }
             // `If CARDNAME isn't saddled, you lose life …. If CARDNAME is saddled, each opponent …`: a condition of its own.
             if ($under && preg_match('/\. If (?!you do|you don\'t)/', $said)) {
                 continue;
@@ -636,7 +642,8 @@ trait TopText
             }
             $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);
             if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', str_replace("CARDNAME to its owner's", '', $said))) {
-                if ($waits && ($does = self::effects("{$said}.")) !== null) {
+                // `CARDNAME deals damage equal to the number of nonland cards revealed this way to any target. Put the revealed cards …`: about all of them, before what is left goes.
+                if (($waits || $end < strlen(rtrim($text, '.')) && preg_match('/\b(?:revealed|exiled) this way\b/', $said) && (! str_contains($said, '. ') || preg_match('/^[^.]+\. If [^.]+ instead$/', $said))) && ($does = self::effects("{$said}.")) !== null) {
                     return [['do' => $does], $end, false];
                 }
 

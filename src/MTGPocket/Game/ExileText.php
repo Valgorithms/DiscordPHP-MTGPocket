@@ -324,6 +324,10 @@ trait ExileText
      */
     private static function sameForEach(string $line): array
     {
+        // `If that creature has haste and CARDNAME doesn't, put a haste counter on CARDNAME. Do the same for flying, first strike, …`
+        if (preg_match('/^(?<before>.+ )(?<does>If that creature has (?<kw>[a-z]+(?: strike)?) and CARDNAME doesn\'t)(?<then>, put a \k<kw> counter on CARDNAME\. )Do the same for (?<more>[a-z][a-z, ]+)\.$/', $line, $m)) {
+            return [$m['before'].implode(' ', array_map(fn (string $keyword) => rtrim(str_replace([$m['kw'], ' a indestructible '], [$keyword, ' an indestructible '], "{$m['does']} have {$m['kw']}{$m['then']}")), [$m['kw'], ...preg_split('/,? and |, /', $m['more'])]))];
+        }
         if (! preg_match('/^(?<all>.+)\. The same is true for (?<more>[a-z]+[a-z, ]*)\.$/', $line, $m) || ! preg_match('/^(?<on>(?:At|When|Whenever) [^,]+, )?(?<does>.*\b(?:has|have|gains?) (?<kw>[a-z]+(?: strike)?)\b.*)$/', $m['all'], $said)
             || substr_count($said['does'], $said['kw']) !== 2 || preg_match('/\bspells?\b/', $m['more'])) {
             return [$line];
