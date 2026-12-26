@@ -63,6 +63,12 @@ trait DoneByText
 
             return $found === null ? null : [['target' => '?player', 'distinctTargets' => 2] + $found[0], ['target' => '?player'] + $found[0]];
         }
+        // `Target player creates a token that's a copy of target creature you control.`: aimed by you, done by them.
+        if (preg_match('/^doing target (player|opponent) creates (a token that\'s a copy of target [^.]+)$/i', $text, $m) && ! preg_match('/\b(?:they|their|that player)\b/i', $m[2])) {
+            $copy = self::alone("Create {$m[2]}.", 'sorcery');
+
+            return $copy->unsupported !== [] || count($copy->effects) !== 1 ? null : [['type' => 'chosen', 'target' => strtolower($m[1])], ['byFirst' => true] + $copy->effects[0]];
+        }
         if (! preg_match('/^doing (?<who>'.implode('|', array_keys(self::DOERS)).') (?<does>(?:may \w+|'.self::DOES_WHAT.')\b.*)$/is', $text, $m) || ($does = self::saidToYou(str_replace(', then that player ', ', then ', $m['does']))) === null) {
             return null;
         }

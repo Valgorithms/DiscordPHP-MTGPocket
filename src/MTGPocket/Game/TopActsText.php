@@ -149,6 +149,8 @@ trait TopActsText
         $took = ['when' => 'held'];
         if ($fits !== null && preg_match('/^Otherwise, /', $then, $m)) {
             return match (array_keys($fits)) {
+                // `If an instant card is exiled this way, … Otherwise, …`: also when no card is.
+                ['fits', 'way'] => [['misfit' => $fits['fits'], 'orNone' => true] + $took, null],
                 ['fits'] => [['misfit' => $fits['fits']] + $took, null],
                 ['misfit'] => [['fits' => $fits['misfit']] + $took, null],
                 default => null,

@@ -241,6 +241,7 @@ trait BecomeText
             $lasts === null => 'always',
             $lasts === 'until your next turn' => 'next turn',
             $lasts === 'until end of combat' => 'combat',
+            $lasts === "until the end of its controller's next combat" => 'their combat',
             $lasts === 'until CARDNAME is cast from exile' => 'cast from exile',
             $lasts === 'for as long as CARDNAME remains on the battlefield' => 'stays',
             $lasts === 'for as long as CARDNAME remains tapped' => 'tapped',

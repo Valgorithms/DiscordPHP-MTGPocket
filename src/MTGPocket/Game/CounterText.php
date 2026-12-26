@@ -37,6 +37,10 @@ trait CounterText
         if (preg_match('/^put a missing counter at random from among ((?:[a-z +\/\d]+, )+)and ([a-z +\/\d]+) on CARDNAME$/i', $sentence, $m)) {
             return [['type' => 'missing_counter', 'kinds' => [...explode(', ', rtrim($m[1], ', ')), $m[2]]]];
         }
+        // `For each creature you control with power greater than its base power, put a number of +1/+1 counters on that creature equal to the difference`
+        if (preg_match('/^for each (?<what>[^,]+? with power greater than its base power), put a number of \+1\/\+1 counters on that creature equal to the difference$/i', $sentence, $m)) {
+            return ($all = self::whichPermanents($m['what'])) === null ? null : [['type' => 'counters', 'amount' => 1, 'all' => '{'.$all.'}', 'ofItsOwn' => 'self growth']];
+        }
         if (! preg_match('/^(put|remove) (.+? counters?(?: from among [a-z ,]+? (?:and|or) [a-z ]+?)?) (on|from) (.+)$/i', $sentence, $m) || (strtolower($m[1]) === 'put') !== (strtolower($m[3]) === 'on')) {
             return null;
         }
@@ -275,6 +279,11 @@ trait CounterText
     {
         // `your choice of a flying counter or a first strike counter`; see ChoiceText.
         if (! $any && preg_match('/^your choice of (.+)$/i', $text, $m)) {
+            // `your choice of X +1/+1 or charge counters`: as many of either.
+            if (preg_match('/^(\w+) (\S+) or (\S+) counters$/', $m[1], $as) && (is_int($n = self::amount($as[1])) || $n === 'X')) {
+                return ($one = self::oneOfCounters("a {$as[2]} counter or a {$as[3]} counter")) === null ? null : [[$n, $one]];
+            }
+
             return ($one = self::oneOfCounters($m[1])) === null ? null : [[1, $one]];
         }
         // `a +1/+1 counter and a counter from among flying, first strike, lifelink, or vigilance`

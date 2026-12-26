@@ -222,6 +222,8 @@ trait OwnChoiceText
         if ($verb === 'exile' && $theirs && preg_match('/^(?:(?<one>a) card from their hand or a permanent|(?<n>\w+) permanents and\/or cards from their hand)$/', $text, $m)) {
             return is_int($n = self::amount($m['one'] !== '' ? $m['one'] : $m['n'])) ? ['type' => 'edict', 'do' => 'exile', 'zone' => 'own', 'kind' => 'any', 'amount' => $n] : null;
         }
+        // `all creature cards from their graveyard that weren't put there this way`
+        $text = $verb === 'return' ? (string) preg_replace("/ from their graveyard that weren't put there this way(?= to )/", ' from their graveyard', $text, 1, $before) : $text;
         [$do, $zone, $how] = match (true) {
             $verb === 'sacrifice' => ['sacrifice', null, []],
             $verb === 'exile' && preg_match('/^(.+) from their (hand|graveyard)$/', $text, $m) === 1 => ['exile', $m[2], []],
@@ -238,6 +240,9 @@ trait OwnChoiceText
             return null;
         }
         $what = self::howManyOfTheirs($do === 'reveal' ? "{$m[1]} {$m[2]}" : $m[1] ?? $text, $zone !== null);
+        if (($before ?? 0) > 0 && isset($what['kind'])) {
+            $what['kind'] .= '&not:now:buried';
+        }
 
         return $what === null ? null : ['type' => 'edict', 'do' => $do] + ($zone === null ? [] : ['zone' => $zone]) + $how + $what;
     }

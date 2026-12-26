@@ -211,6 +211,10 @@ trait Later
                 $effects[] = $asks === null ? $then : [$way => [$then]] + ['text' => str_replace('CARDNAME', $object->name(), $asks['text'])] + $this->telling([$asks], 'self', "o:{$object->id}:{$object->incarnation}")[0];
             }
         }
+        // `tap each creature that was blocked by that creature this turn`: which one that is, is known only now.
+        if (str_starts_with((string) $fx->target, 'o:') && str_contains((string) json_encode($effects), '#target,foes,')) {
+            $effects = array_map(fn (array $effect) => array_diff_key($effect, ['sameTarget' => true]), $this->telling($effects, 'target', (string) $fx->target));
+        }
         if ($effects !== []) {
             $this->later[] = $entry + ['effects' => $effects];
         }

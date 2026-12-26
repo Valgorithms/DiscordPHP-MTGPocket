@@ -142,7 +142,7 @@ trait GroupText
             $effect = ['times' => "board all {{$m[1]}&".self::AIMED.'}'] + array_diff_key($effect, ['per' => true]);
             $whose++;
         }
-        foreach (array_intersect_key($effect, ['all' => true, 'of' => true, 'times' => true, 'xIs' => true]) as $key => $value) {
+        foreach (array_intersect_key($effect, ['all' => true, 'of' => true, 'among' => true, 'times' => true, 'xIs' => true]) as $key => $value) {
             if (is_string($value)) {
                 $effect[$key] = (string) preg_replace(
                     ["/\\bboard {$who} \\{([^}]+)\\}/", "/\\bhappened {$who} (discarded|sunk) - \\{([^}]+)\\}/", "/(?<=[&{]){$who}(?=[&}]|$)|^{$who}(?=&)/"],
