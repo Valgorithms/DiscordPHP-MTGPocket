@@ -197,6 +197,13 @@ trait TokenText
             ]] + $effect;
         }
         if ($types === []) {
+            // Mutable Explorer: a land token known by its name.
+            if ($subtypes === ['Mutavault'] && $color === [] && $power === '' && [...$keywords, ...$lines] === [] && $name === null && ! preg_match('/legendary|snow/', $is)) {
+                return ['type' => 'token', 'amount' => $count, 'token' => [
+                    'name' => 'Mutavault', 'type' => 'Token Land', 'types' => ['Land'], 'subtypes' => [], 'colors' => [],
+                    'text' => "{T}: Add {C}.\n{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land.", 'manaCost' => null,
+                ]] + $effect;
+            }
             // A token known by its name.
             return count($subtypes) !== 1 || ! isset(self::ARTIFACT_TOKEN_TEXT[$subtypes[0]]) || $color !== [] || $power !== '' || [...$keywords, ...$lines] !== [] || $name !== null || preg_match('/legendary|snow/', $is) ? null
                 : ['type' => 'token', 'amount' => $count, 'token' => self::artifactToken($subtypes[0])] + $effect;

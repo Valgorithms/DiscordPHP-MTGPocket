@@ -402,6 +402,10 @@ trait AmountText
         if (preg_match('/^CHOSENX( plus one)?$/', $text, $m)) {
             return isset($m[1]) ? '1 + x' : 'x';
         }
+        // `for each modified creature you controlled as you cast CARDNAME`
+        if (preg_match('/^(.+) you controlled as you cast CARDNAME$/', $text, $m)) {
+            return ($what = self::whatFits($m[1])) === null ? null : "as_cast {{$what}}";
+        }
         // `for each creature it devoured`; see EnteringText.
         if (preg_match('/^(.+) (?:it|CARDNAME) devoured$/', $text, $m)) {
             return ($what = self::whatFits($m[1], false)) === null ? null : "devoured {{$what}}";

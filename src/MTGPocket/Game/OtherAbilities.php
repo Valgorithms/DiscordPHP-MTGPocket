@@ -120,11 +120,11 @@ trait OtherAbilities
      */
     private function spendsAnyMana(int $seat, ?CardDefinition $spell, ?GameObject $object = null): bool
     {
-        foreach ($this->permanents($seat) as $permanent) {
-            foreach (preg_grep('/^'.TextParser::ANY_MANA.'/', $permanent->definition()->keywords) as $keyword) {
+        foreach ($this->permanents() as $permanent) {
+            foreach (preg_grep('/^'.TextParser::ANY_MANA.($permanent->controller === $seat ? '' : 'everyone').'/', $permanent->definition()->keywords) as $keyword) {
                 [$for, $what] = explode(' ', substr($keyword, strlen(TextParser::ANY_MANA)), 2) + [1 => ''];
                 if (match ($for) {
-                    'all' => true,
+                    'all', 'everyone' => true,
                     'own' => $object === $permanent,
                     'abilities' => $object !== null && $this->selects($object, Selector::parse(substr($what, 1, -1)), $seat, $permanent),
                     default => $spell !== null && $this->matchesFilter($spell, substr($what, 1, -1)),

@@ -49,6 +49,9 @@ trait Later
     /** @var array{0: int, 1: int}|null What does what is being done or paid for, for `cards exiled with CARDNAME`. */
     private ?array $exiler = null;
 
+    /** Whether what is exiled now pays for a craft ability. */
+    private bool $crafting = false;
+
     /** How much had happened this turn before what resolves now; see {@see Quantities::done()}. */
     private int $happenedFirst = 0;
 

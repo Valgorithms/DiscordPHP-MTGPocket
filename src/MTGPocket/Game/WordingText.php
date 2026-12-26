@@ -301,6 +301,82 @@ trait WordingText
         '/(?<=deals that much damage to )each other creature defending player controls(?=\.)/' => 'each creature an opponent controls other than that creature',
         // Invert Polarity.
         '/^Choose target spell, then flip a coin\. (If you win the flip, gain control of )that spell( and you may choose new targets for it\.)/m' => 'Flip a coin. $1target spell$2',
+        // Liege of the Tangle.
+        '/\byou may choose any number of target lands you control and put an? (\w+) counter on each of them(?=\. Each of those lands is )/' => 'put a $1 counter on each of any number of target lands you control',
+        // Life and Limb.
+        '/^All Forests and all Saprolings are (1\/1 green )(Saproling creature)s and (Forest land)s in addition to their other types\.$/m' => "Each Forest is a $1$2 in addition to its other types.\nEach Saproling is a $1$3 in addition to its other types.",
+        // Leyline Tyrant.
+        '/\byou may pay any amount of (\{[WUBRGC]\})\. (When you do, (?:CARDNAME|it) deals )that much damage\b/' => 'you may pay {X} as $1. $2X damage',
+        // Magitek Scythe.
+        '/\byou may attach it to target creature you control\. If you do, that creature gains ([\w ]+?) until end of turn and must be blocked this turn if able\./' => 'attach it to up to one target creature you control. That creature gains $1 until end of turn and must be blocked this turn if able.',
+        // Lost Isle Calling.
+        '/^([^\n:"]*\bExile CARDNAME: [^\n]*\. If )it (had \w+ or more \w+ counters on it, )/m' => '$1CARDNAME $2',
+        // Living Lore.
+        '/(?<=^As CARDNAME enters, exile an instant or sorcery card from your graveyard\.\n)((?:.+\n)?.+\byou may cast )the exiled card\b/m' => '$1a card exiled with CARDNAME',
+        // Lukka, Coppercoat Outcast.
+        '/\bCreature cards exiled this way gain "You may cast CARDNAME from exile as long as you control a CARDNAME planeswalker\."/' => 'For as long as those cards remain exiled, you may cast creature spells from among them if you control a Lukka planeswalker.',
+        // Liliana of the Dark Realms.
+        '/^(\[[^\]\n]+\]: )(Target creature gets )(\+X\/\+X) or (-X\/-X)( until end of turn, where X is [^.\n]+\.)$/m' => "$1Choose one —\n• $2$3$5\n• $2$4$5",
+        // Living Inferno.
+        '/\bCARDNAME deals damage equal to its power (divided as you choose among any number of target creatures)\./' => 'CARDNAME deals X damage $1, where X is its power.',
+        // Lolth, Spider Queen.
+        '/\bWhenever an opponent is dealt combat damage by one or more creatures you control, /' => 'Whenever one or more creatures you control deal combat damage to a player, ',
+        // Luxior, Giada's Gift.
+        '/^Equipped permanent isn\'t a planeswalker and is a creature (in addition to its other types\.)$/m' => 'Equipped creature is a creature that\'s no longer a Planeswalker $1',
+        // Mark for Death.
+        '/^T(arget creature an opponent controls) (blocks this turn if able)\. Untap that creature\. Other creatures that player controls can\'t block this turn\./m' => 'Untap t$1. Each other creature that player controls can\'t block this turn. That creature $2.',
+        // Meathook Massacre II.
+        '/\breturn that card (?=under your control with )/' => 'return that card to the battlefield ',
+        // Melira, the Living Cure.
+        '/(?<=^Exile CARDNAME: Choose another target creature or artifact\. When )it\'s put into a graveyard this turn\b/m' => 'that permanent is put into a graveyard this turn',
+        // Medomai's Prophecy.
+        '/\bWhen you cast a spell with the chosen name for the first time this turn, /' => 'When you next cast a spell with the chosen name this turn, ',
+        // Maelstrom Djinn (rule 702.63).
+        '/\bput two time counters on it and it gains vanishing\./' => 'put two time counters on it. It gains vanishing.',
+        // Lolth, Spider Queen: with two players that player is the opponent.
+        '/\bif that player lost less than (\w+) life this turn, they lose life equal to the difference\b/' => 'if an opponent lost less than $1 life this turn, each opponent loses life equal to the difference',
+        // Maximum Carnage: with two players there is nobody else to attack.
+        '/\beach creature attacks each combat if able and attacks a player other than you if able\b/' => 'each creature attacks each combat if able',
+        // Lethal Throwdown.
+        '/, sacrifice a creature or sacrifice a modified creature\.\n(.*\bIf )the modified creature was sacrificed, /' => ", sacrifice a creature.\n$1the sacrificed creature was modified, ",
+        // Lightning, Army of One.
+        '/\bif a source would deal damage to that player or a permanent that player controls, it deals double that damage instead\./' => 'if a source would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.',
+        // Loot, the Anomaly.
+        '/^If CARDNAME\'s power is negative, (?:it|he|she) assigns combat damage as though (?:its|his|her) power were positive\.$/m' => 'CARDNAME assigns combat damage as though its power were positive.',
+        // Master Warcraft and Odric, Master Tactician: with two players the other one would.
+        '/^You choose which creatures attack this turn\./m' => 'Each opponent lets you choose which creatures attack this turn.',
+        '/^You choose which creatures block this (turn|combat) and how those creatures block\./m' => 'Each opponent lets you choose how creatures block this $1.',
+        '/\byou choose which creatures block this (turn|combat) and how those creatures block\./' => 'each opponent lets you choose how creatures block this $1.',
+        // Molten Disaster.
+        '/^If CARDNAME was kicked, it has split second\.$/m' => 'Split second if kicked',
+        // Molten Psyche.
+        '/\b(Each player shuffles )the cards from (their hand into their library, then draws that many cards\.)(?:(\n)Metalcraft — (?=If ))?/' => '$1$2$3',
+        // Moratorium Stone.
+        '/\b(Exile target nonland card from a graveyard), all other cards from graveyards (with the same name as that card), and all permanents with that name\./' => '$1. Exile all cards with the same name as THE TARGET from all graveyards. Then exile all permanents $2.',
+        // Monument to Perfection.
+        '/\bfor a basic, Sphere, or Locus land card\b/' => 'for a basic land card, a Sphere card, or a Locus card',
+        '/\bthere are (\w+) or more lands with different names among the basic, Sphere, and Locus lands you control\b/' => 'you control $1 or more lands that are basic, Sphere, or Locus with different names',
+        // Nacatl War-Pride.
+        '/^CARDNAME must be blocked by exactly one creature if able\.$/m' => "CARDNAME must be blocked if able.\nCARDNAME can't be blocked by more than one creature.",
+        // Nahiri, the Unforgiving: with two players there is only one to attack.
+        '/\bUntil your next turn, up to one (target creature attacks) a player (each combat if able)\./' => 'Up to one $1 $2 until your next turn.',
+        '/(?<=with mana value less than )CARDNAME\'s loyalty\b/' => 'the number of loyalty counters on CARDNAME',
+        // Lukka, Wayward Bonder.
+        '/\bIf you do, draw a card\. (If an? \w+ card was discarded this way, draw )two cards instead\./' => 'If you do, draw a card. $1another card.',
+        // Mjölnir, Hammer of Thor.
+        '/^Double all damage equipped creature would deal\.$/m' => 'If equipped creature would deal damage, it deals double that damage instead.',
+        '/^Equip worthy (?=\{)/m' => 'Equip legendary non-Villain red and/or white creature ',
+        // Mindstorm Crown.
+        '/\bdraw a card if (you had no cards in hand at the beginning of this turn)\. If you had a card in hand, /' => 'draw a card if $1. Otherwise, ',
+        // Monk Class.
+        '/\bFor as long as it remains exiled, it has "You may cast CARDNAME from exile as long as you\'ve cast another spell this turn\."/' => 'For as long as it remains exiled, you may cast it if you\'ve cast another spell this turn.',
+        // Mitotic Manipulation.
+        '/\bYou may put one of those cards onto the battlefield if it has the same name as a permanent\./' => 'You may put a card with the same name as a permanent from among them onto the battlefield.',
+        // Mycosynth Lattice, Painter's Servant.
+        '/^All cards that aren\'t on the battlefield, spells, and permanents are ([^.]+)\.$/m' => "All permanents are $1.\nOf all cards that aren't on the battlefield: they are $1.",
+        '/^Players may spend mana as though it were mana of any color\.$/m' => 'Each player may spend mana as though it were mana of any color.',
+        // Needle Drop.
+        '/\bto any target that was dealt damage this turn\b/' => 'to any wounded target',
         // From Father to Son.
         '/^Search your library for an? ([\w ]+ card), reveal it, and put it into your hand\. If CARDNAME was cast from a graveyard, put that card onto the battlefield instead\. Then shuffle\.$/m' => 'If CARDNAME was cast from a graveyard, search your library for a $1, put it onto the battlefield, then shuffle. Otherwise, search your library for a $1, reveal it, put it into your hand, then shuffle.',
         // Flame-Kin War Scout.
@@ -866,7 +942,6 @@ trait WordingText
         '/\bwith base power and toughness each equal to X plus 1\./' => 'with base power and toughness X/X, where X is 1 plus X.',
         '/^(Target opponent reveals their hand\. You may choose [^.]+ from it\. )If you do, that player discards that card\. If you don\'t, (?!that player )/m' => '$1That player discards that card. If no cards were discarded this way, ',
         '/^Whenever you cycle CARDNAME or cycle another card while CARDNAME is on the battlefield, ([^\n]+)$/m' => "When you cycle CARDNAME, $1\nWhenever you cycle another card, $1",
-        '/\bcreate a tapped Mutavault token\./' => 'create a tapped colorless land token named Mutavault with "{T}: Add {C}" and "{1}: CARDNAME becomes a 2/2 creature with all creature types until end of turn. It\'s still a land."',
         '/\bput two \+1\/\+1 counters on that token for each spell you\'ve cast this turn other than the first\./' => 'put X +1/+1 counters on that token, where X is twice the number of other spells you\'ve cast this turn.',
         '/\bIf you return (a [^.,]+ card) to your hand this way, /' => 'If you returned $1 to your hand this way, ',
         '/(?<!upkeep of )\benchanted artifact\'s controller\b/i' => 'the controller of enchanted artifact',

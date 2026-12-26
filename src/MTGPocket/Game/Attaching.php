@@ -98,7 +98,7 @@ trait Attaching
 
         return $gear->zone === GameObject::BATTLEFIELD && $host->zone === GameObject::BATTLEFIELD && $gear->id !== $host->id && match (true) {
             $card->isAura() => $gear->enchantedPlayer === null && $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $gear->controller, $gear),
-            $card->isEquipment() => $this->isCreature($host) && (! $this->isCreature($gear) || $this->reconfigures($gear)),
+            $card->isEquipment() => ($this->isCreature($host) || $host->definition()->isPlaneswalker() && str_contains($card->text, "quipped permanent isn't a planeswalker and is a creature")) && (! $this->isCreature($gear) || $this->reconfigures($gear)),
             default => false,
         } && ! $this->shedBy($host, $gear);
     }

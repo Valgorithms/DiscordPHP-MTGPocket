@@ -356,7 +356,10 @@ trait Costs
                 case 'exile_graveyard':
                 case 'craft':
                     $say("exiles {$names}");
+                    // `When CARDNAME is exiled from the battlefield while you're activating a craft ability, …`
+                    $this->crafting = $item['do'] === 'craft';
                     $each(GameObject::EXILE);
+                    $this->crafting = false;
                     break;
                 case 'return':
                     $say("returns {$names} to hand");
@@ -615,7 +618,9 @@ trait Costs
         $you = ($change['who'] ?? '') === 'self' ? $seat : $asker->controller;
         if (isset($change['if']) && ! $this->conditionMet($change['if'], $asker, $you) || ($change['offTurn'] ?? false) && $seat === $this->active
             // Before the targets are chosen: as cheap as it could be.
-            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $you, $targets))) {
+            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $you, $targets))
+            // `if it targets a creature whose controller has eight or more cards in their graveyard`
+            || isset($change['whose']) && array_filter($targets ?? [], fn ($target) => ($aimed = $this->targetObject((string) $target)) !== null && $this->conditionMet($change['whose'], $asker, $aimed->controller)) === []) {
             return [0, '', ''];
         }
         $times = match (true) {

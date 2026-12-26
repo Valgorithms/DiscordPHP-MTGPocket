@@ -277,6 +277,7 @@ trait TriggerText
         ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
         ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
         ['/^When ((?:you control|you have|there are|CARDNAME has) .+?), (.+)$/', 'readState'],
+        ["/^When CARDNAME is exiled from the battlefield while you're activating a craft ability, (.+)$/", 'crafted'],
         ['/^Whenever day becomes night or night becomes day, (.+)$/', 'day_night'],
         // Cards moving to and from a graveyard; see Game::moveTo() and Game::removeFromZone().
         ['/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? leaves? your graveyard, (.+)$/', 'left_graveyard_yours', ['not' => self::THEM.'|that card|those cards', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],

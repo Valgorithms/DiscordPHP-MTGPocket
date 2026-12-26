@@ -51,7 +51,7 @@ trait TopText
     private const string TOP_REST = '(?:the (?:rest|others?|remaining cards|other cards?|rest of (?:the|those) (?:revealed |exiled )?cards|rest of the cards revealed this way)|all other cards revealed this way)';
 
     /** Where a card can go. */
-    private const string TOP_PLACE = "(?:into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile(?! until)|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with \w+ [^.,]+? counters? on it)?"
+    private const string TOP_PLACE = "(?:into (?:their|your) library third from the top|into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile(?! until)|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with \w+ [^.,]+? counters? on it)?"
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
@@ -573,6 +573,7 @@ trait TopText
             $words === 'into exile' => ['to' => 'exile'],
             (bool) preg_match('/^into exile with an? (\w+) counter on it$/', $words, $m) => ['to' => 'exile', 'counters' => [$m[1] => 1]],
             str_contains($words, 'bottom') => ['to' => 'bottom'],
+            str_ends_with($words, ' third from the top') => ['to' => 'top', 'under' => 2],
             default => ['to' => 'top'],
         };
     }

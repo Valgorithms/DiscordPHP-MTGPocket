@@ -317,10 +317,14 @@ trait AbilityText
      */
     private static function spendsAnyMana(string $line): ?string
     {
-        if (! preg_match('/^(?:You may spend mana as though it were mana of any (?:color|type)|Mana of any type can be spent)(?: to (.+))?\.$/', $line, $m)) {
+        if (! preg_match('/^(?:(?:You|Each player) may spend mana as though it were mana of any (?:color|type)|Mana of any type can be spent)(?: to (.+))?\.$/', $line, $m)) {
             return null;
         }
         $for = $m[1] ?? '';
+        // Mycosynth Lattice
+        if (str_starts_with($line, 'Each player')) {
+            return $for === '' ? self::ANY_MANA.'everyone' : null;
+        }
         if ($for === '') {
             return self::ANY_MANA.'all';
         }

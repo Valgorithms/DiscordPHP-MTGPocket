@@ -43,6 +43,9 @@ trait XText
      */
     private static function paidX(string $sentence): ?array
     {
+        if (str_contains($sentence, '2ˣ')) {
+            return self::withStandIn(str_replace('2ˣ', 'X', $sentence), '2 ^ x');
+        }
         if (preg_match('/'.self::LONE_X.'/', $sentence) !== 1) {
             return null;
         }

@@ -307,6 +307,12 @@ trait ConditionText
             (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''), true)) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
             // `if you control three or more creatures that share a creature type`
             (bool) preg_match('/^you control (?:at least )?(\w+)(?: or more)? creatures that share a creature type$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} alike you {creature}",
+            // `eight or more artifacts with the same name as one another`
+            (bool) preg_match('/^you control (\w+) or more (\w+) with the same name as one another$/', $text, $m) && is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null => "counts {$n} namesakes you {{$what}}",
+            // `Exile CARDNAME: … If CARDNAME had seven or more verse counters on it, …`: as it left.
+            (bool) preg_match('/^CARDNAME had (\w+) or more (\S+) counters on it$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} counters self {$m[2]}",
+            // `if you had no cards in hand at the beginning of this turn`
+            $text === 'you had no cards in hand at the beginning of this turn' => 'began_empty',
             // Two players: each of them, or either.
             (bool) preg_match('/^each player has (\w+) or less life$/', $text, $m) && is_int($n = self::amount($m[1])) => "life_le {$n} AND opp_life_le {$n}",
             (bool) preg_match('/^a player has (\w+) or fewer cards in hand$/', $text, $m) => $with('any_hand_le', $m[1]),
@@ -494,7 +500,7 @@ trait ConditionText
         if (! preg_match('/^'.self::MANY."(?<what>.+?) (?:is|are|was|were) (?<deed>{$deeds}) this way$/", $text, $m) || ($many = self::many($m['many'])) === null) {
             return null;
         }
-        $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, str_replace('suspected', '', $what)) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
+        $count = self::quantity("the number of {$m['what']} {$m['deed']} this way") ?? (($what = self::whatFits($m['what'])) === null || preg_match(self::LIVE, str_replace(['suspected', ...($m['deed'] === 'sacrificed' ? ['modified'] : [])], '', $what)) ? null : 'did '.self::DEEDS_DONE[$m['deed']]." {{$what}}");
 
         // `another Desert was returned this way`
         if ($many['other']) {
@@ -828,7 +834,7 @@ trait ConditionText
 
                 continue;
             }
-            $if = self::ACTIVATION_WINDOWS[$limit] ?? (str_starts_with($limit, 'if ') ? self::interveningIf((string) preg_replace('/^if it has /', 'if CARDNAME has ', $limit).', x')[0] ?? null : null);
+            $if = self::ACTIVATION_WINDOWS[$limit] ?? (str_starts_with($limit, 'if ') ? self::wholeCondition((string) preg_replace('/^if it has /', 'if CARDNAME has ', $limit)) : null);
             // Alternatives beside another condition would not say which goes with it.
             if (! is_string($if) || $found['only'] !== null && str_contains("{$found['only']}{$if}", ' OR ')) {
                 return null;
@@ -837,6 +843,14 @@ trait ConditionText
         }
 
         return $found;
+    }
+
+    /** A condition with its `if` as {@see interveningIf()} reads it, all of it: also one with commas of its own. */
+    private static function wholeCondition(string $text): string|false|null
+    {
+        $read = self::interveningIf("{$text}, x");
+
+        return ($read[1] ?? '') === 'x' ? $read[0] : self::condition(substr($text, 3));
     }
 
     /** The opposite of a condition, as `unless` asks. */

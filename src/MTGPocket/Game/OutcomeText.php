@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\brecruits?\b|\blets? you control them during their next\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventure into\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\brecruits?\b|\blets? you (?:control them during their next|choose)\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -57,6 +57,10 @@ trait OutcomeText
         94031 => ['let you control them during their next turn with an extra turn after it', ['type' => 'steer', 'extra' => true]],
         94032 => ['let you control them during their next turn', ['type' => 'steer']],
         94033 => ['let you control them during their next combat phase', ['type' => 'steer', 'during' => 'combat']],
+        // `You choose which creatures block this turn and how those creatures block.`, said of whoever would.
+        94034 => ['let you choose which creatures attack this turn', ['type' => 'direct', 'what' => 'attack']],
+        94035 => ['let you choose how creatures block this turn', ['type' => 'direct', 'what' => 'block']],
+        94036 => ['let you choose how creatures block this combat', ['type' => 'direct', 'what' => 'block', 'during' => 'combat']],
         94020 => ['recruit', ['type' => 'done_by', 'says' => 'Draw a card, then discard a card. If you discarded a nonland card this way, create a 1/1 white Human Soldier creature token.']],
     ];
 

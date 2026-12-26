@@ -46,7 +46,7 @@ trait Endowing
                 $object = $this->objects[$id];
                 $lines = array_column($object->endowedNow, 'line');
                 foreach ($rules as [$rule, $source]) {
-                    if ($source->controller !== $seat || isset($rule['in']) && ! in_array($object->zone, $rule['in'], true)) {
+                    if ($source->controller !== $seat && ! ($rule['all'] ?? false) || isset($rule['in']) && ! in_array($object->zone, $rule['in'], true)) {
                         continue;
                     }
                     // `Each nonland card in your hand without foretell`: the card itself, not with what it is given here.

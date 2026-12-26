@@ -105,6 +105,10 @@ trait StandingText
         if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t get (?<poison>poison )?counters$/i', $line, $m)) {
             return (isset($m['poison']) ? 'counters poison ' : 'counters none ').$whose[strtolower($m['who'])];
         }
+        // `If you would get one or more poison counters, instead you get one poison counter and you can't get additional poison counters this turn.`
+        if (preg_match('/^If you would get one or more poison counters, instead you get one poison counter and you can\'t get additional poison counters this turn$/', $line)) {
+            return 'counters poison_once you';
+        }
         // `No more than two creatures can attack you each combat.`
         if (preg_match('/^No more than (?<n>\w+) creatures? can (?<what>attack|block)(?<you> you)? each combat$/', $line, $m) && is_int($n = self::amount($m['n'])) && ($m['what'] === 'attack' || ! isset($m['you']))) {
             return "most {$m['what']}ers ".(isset($m['you']) ? 'you' : 'any')." {$n}";

@@ -277,7 +277,7 @@ trait CounterText
         foreach (preg_split('/, and |, | and /', $text) as $part) {
             if ($any && preg_match('/^(\w+) counters?$/', $part, $m)) {
                 $m[2] = 'any';
-            } elseif (! preg_match('/^(\w+)(?: additional)? ([+-]\d\/[+-]\d|(?:first |double )?[a-z]+) counters?$/i', $part, $m) || ! in_array($m[2], ['+1/+1', '-1/-1'], true) && ! ctype_lower(str_replace(' ', '', $m[2]))) {
+            } elseif (! preg_match('/^(\w+)(?: additional)? ([+-]\d\/[+-]\d|(?:first |double )?[a-z]+) counters?$/i', $part, $m) || ! preg_match('/^(?:[+-]\d\/[+-]\d|[a-z ]+)$/', $m[2])) {
                 return null;
             }
             // Those are not put on objects, and `additional` ones are more than a line says.
@@ -393,6 +393,20 @@ trait CounterText
         }
         // `… for each Angel you already control`, `… with a number of additional +1/+1 counters on it equal to CARDNAME's power`, `Each creature you control that's a Wolf`
         $line = (string) preg_replace(['/ you already control$/', "/ enters with a number of (additional \\S+ counter)s on it equal to (?:(the number of )|(?=CARDNAME's ))/", "/^Each (\\w+) you control that's an? /"], [' you control', ' enters with an $1 on it for each ', 'Each $1 you control that is a '], $line);
+        // `… and as a Mutant in addition to its other types`
+        $as = [];
+        if (preg_match('/^(?<rest>.+?)(?: and as| and is|(?<alone> enters as)) an? (?<type>[A-Z][a-z]+) in addition to its other types$/', $line, $m) && ($type = self::subtypeOf($m['type'])) !== null) {
+            $which = self::whichPermanents(lcfirst((string) preg_replace(['/^Each /', '/ enters? .*$/'], '', $m['rest'])));
+            if ($which === null) {
+                return null;
+            }
+            $as = ["entering {{$which}} is {$type}"];
+            if ($m['alone'] !== '') {
+                return $as;
+            }
+            // `… equal to CARDNAME's power` is said before the rest of it.
+            $line = $m['rest'];
+        }
         [$does, $if] = self::underCondition($line, self::lastingCondition(...)) ?? [$line, null];
         if (! preg_match('/^(?:each )?(.+) enters? with (.+? counters?) on (?:it|them)(?: for each (.+))?$/i', $does, $m) || str_contains($m[1], 'CARDNAME') || ($kinds = self::counterList($m[2])) === null) {
             return null;
@@ -406,6 +420,6 @@ trait CounterText
             return null;
         }
 
-        return array_map(fn (array $kind) => "entering {{$which}} gets {$kind[0]} {$kind[1]}".($count === null ? '' : " for each {$count}").($if === null ? '' : " if {$if}"), $kinds);
+        return [...$as, ...array_map(fn (array $kind) => "entering {{$which}} gets {$kind[0]} {$kind[1]}".($count === null ? '' : " for each {$count}").($if === null ? '' : " if {$if}"), $kinds)];
     }
 }

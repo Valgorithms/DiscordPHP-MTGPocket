@@ -162,6 +162,11 @@ trait Turns
         $this->phases = ['next' => [], 'late' => [], 'now' => null, 'then' => null];
         [$this->combats, $this->mains, $this->upkeeps] = [0, 0, 0];
         $this->steersNow('turn');
+        foreach ($this->players as $seat => $player) {
+            if ($player->hand === []) {
+                $this->happened[] = ['began empty', $seat, 0, ''];
+            }
+        }
     }
 
     /** What a saved game keeps of this. */

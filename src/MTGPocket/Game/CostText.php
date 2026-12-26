@@ -918,6 +918,11 @@ trait CostText
         if (preg_match('/^for each (.+)$/', $when, $m)) {
             return $m[1] === 'target' ? $change + ['each' => 'targets'] : (($each = self::numberOf($m[1])) === null ? null : $change + ['each' => $each]);
         }
+        if (preg_match('/^if it targets (an? \w+) whose controller (has .+)$/', $when, $m)) {
+            $whose = self::condition('you '.str_replace([' their ', 'has '], [' your ', 'have '], $m[2]));
+
+            return $whose === null || ($aimed = self::costTarget($m[1])) === null ? null : $change + ['spellTargets' => $aimed, 'whose' => $whose];
+        }
         if (preg_match('/^if it targets (.+)$/', $when, $m)) {
             return ($aimed = self::costTarget($m[1])) === null ? null : $change + ['spellTargets' => $aimed];
         }
