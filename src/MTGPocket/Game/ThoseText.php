@@ -144,7 +144,7 @@ trait ThoseText
 
             return $aim === null || $does === null ? null : [...array_map(fn (array $effect) => ['type' => 'chosen'] + $effect, $aim), ['type' => 'each_done', 'did' => 'those', 'byLot' => true, 'effects' => $does]];
         }
-        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose an? (?<what>(?!card\b)[^.,]+? among [^.,]+|(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
+        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose (?:an?|(?<other>another)) (?<what>(?!card\b)[^.,]+? among [^.,]+|(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
             return null;
         }
         $kind = self::whatFits($m['what']);
@@ -155,7 +155,7 @@ trait ThoseText
         // `Destroy all other creatures and planeswalkers.`: than the one that is chosen.
         $does = array_map(fn (array $effect) => str_contains((string) ($effect['all'] ?? ''), 'one_is_#stays') ? ['sameTarget' => true] + $effect : $effect, array_slice($found, 1));
 
-        return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => $kind.self::whose($m['whose']), 'effects' => $does]];
+        return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => ($m['other'] === '' ? '' : 'other&').$kind.self::whose($m['whose']), 'effects' => $does]];
     }
 
     /**
@@ -188,6 +188,11 @@ trait ThoseText
         }
         $all = self::effects(implode('. ', [...$before, ucfirst($m['does'])]).'.');
         $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : [];
+        // `Tap target creature. You may put a stun counter on it.`: read as one with what came before, had it been no choice.
+        if ($then === [] && self::isObjectTarget($aimed[0]) && ! str_contains($aimed[0], 'card')) {
+            $all = self::effects('Choose target creature. '.ucfirst($m['does']).'.');
+            $then = ($all[0]['type'] ?? null) === 'chosen' ? array_slice($all, 1) : [];
+        }
 
         return $then === [] || array_filter($then, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition']) || $effect['type'] === 'optional_cost') !== [] ? null
             : [['type' => 'optional_cost', 'text' => $asked, 'mana' => '', 'items' => [], 'then' => $then, 'sameTarget' => true]];

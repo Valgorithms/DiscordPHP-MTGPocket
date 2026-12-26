@@ -496,7 +496,7 @@ trait ManaText
             return null;
         }
         $limits = [];
-        foreach ((array) preg_split('/(?:,? (?:and\/or|and|or) |, )(?:to )?(?=(?:cast|activate|unlock|turn|pay|foretell) )/', substr($text, 3)) as $part) {
+        foreach ((array) preg_split('/(?:,? (?:and\/or|and|or) |, )(?:to )?(?=(?:cast|activate|unlock|turn|pay|foretell|gain) )/', substr($text, 3)) as $part) {
             $read = self::manaPurpose((string) $part);
             if ($read === null) {
                 return null;
@@ -521,8 +521,11 @@ trait ManaText
         if (preg_match('/^(?:turn (?:an? |permanents|creatures|permanent|manifested|creature| )+face up|pay a mana cost to turn a manifested creature face up|pay a morph cost)$/', $text)) {
             return ['face up'];
         }
-        if (preg_match('/^(?:unlock (?:a door|doors)|foretell (?:a card|cards) from your hand)$/', $text)) {
+        if (preg_match('/^(?:unlock (?:a door|doors)|foretell (?:a card|cards)(?: from your hand)?)$/', $text)) {
             return ['other '.strtok($text, ' ')];
+        }
+        if ($text === 'gain a Class level') {
+            return ['level'];
         }
         if ($text === 'activate an equip ability' || $text === 'activate equip abilities') {
             return ['activate equip'];
@@ -576,6 +579,9 @@ trait ManaText
     {
         if (preg_match('/^spells? with (devoid|convoke|delve)$/', $text, $m)) {
             return "{kw:{$m[1]}}";
+        }
+        if (preg_match('/^spells? that ha(?:s|ve) foretell$/', $text)) {
+            return '{says:foretell}';
         }
         if (preg_match('/^spells? that ha(?:s|ve) freerunning$/', $text)) {
             return '{says:freerunning}';

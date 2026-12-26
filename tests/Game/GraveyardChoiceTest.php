@@ -258,7 +258,6 @@ final class GraveyardChoiceTest extends GameTestCase
     public static function unread(): array
     {
         return [
-            'of someone else\'s choice' => ['Mill two cards, then return a nonland card of an opponent\'s choice from your graveyard to your hand.'],
             'theirs, to the hand' => ['Return a creature card from a graveyard to your hand.'],
             'nothing was milled' => ['Draw a card. You may put a land card from among them into your hand.'],
             'lesser than what' => ['Return a creature card with lesser mana value from your graveyard to your hand.'],

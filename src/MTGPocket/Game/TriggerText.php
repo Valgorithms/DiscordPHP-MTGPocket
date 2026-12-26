@@ -404,7 +404,7 @@ trait TriggerText
      */
     private static function dealtByAnother(string $line, array &$result): bool
     {
-        if (! preg_match('/^(When(?:ever)? (?:an?|another|equipped|enchanted) (?:(?!CARDNAME)[^.,"])+, (?:you may have )?)(?:it|that [a-z]+|that [A-Z]\w+) (deals? [^"]+)$/', $line, $m)) {
+        if (! preg_match('/^(When(?:ever)? (?:(?:an?|another|equipped|enchanted) (?:(?!CARDNAME)[^.,"])+|you cast an? (?:(?!CARDNAME)[^.,"])*?spell(?: (?:(?!CARDNAME)[^.,"])+)?), (?:you may have )?)(?:it|that [a-z]+|that [A-Z]\w+) (deals? [^"]+)$/', $line, $m)) {
             return false;
         }
         [$found, $before, $hit] = [$result, count($result['triggered'] ?? []), 0];

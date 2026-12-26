@@ -236,6 +236,14 @@ trait PlayerEffects
         $this->log("{$this->players[$fx->controller]->name} now has {$pool->total()} unspent mana.");
     }
 
+    /** `drain_pool`: `Each player loses all unspent mana.` */
+    private function effectDrainPool(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $this->players[$seat]->manaPool->empty();
+        }
+    }
+
     /** `end_turn` */
     private function effectEndTurn(EffectContext $fx): void
     {

@@ -129,6 +129,10 @@ trait ReplaceText
      */
     private static function insteadOfLife(string $said, ?string &$holds): ?array
     {
+        // `If a spell or ability would cause its controller to gain life, …`: not the damage of what has lifelink.
+        if (preg_match('/^a spell or ability would cause its controller to gain life, that player loses that much life instead\.$/', $said)) {
+            return ['would' => 'gain', 'who' => 'any', 'caused' => true, 'turned' => true];
+        }
         if (! preg_match('/^(you|an opponent) would (gain|lose) life(?: (during your turn)| while ([^,]+))?, (?:you|they|that player) (gain|lose)s? (twice )?that much life instead\.$/', $said, $m) || ($m[2] === $m[5]) !== (($m[6] ?? '') !== '')) {
             return null;
         }

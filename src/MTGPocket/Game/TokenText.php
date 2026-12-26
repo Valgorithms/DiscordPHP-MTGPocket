@@ -97,6 +97,13 @@ trait TokenText
             // `Whenever a creature enters, its controller creates …`; see TriggerText::triggerBody().
             "cardname's controller" => ['self' => true, 'toController' => true],
         };
+        // `Create a Spellgorger Weird token.`: known by its name (rule 111.10).
+        if (preg_match('/^(an?|two|three) Spellgorger Weird tokens?$/', $m[2], $known)) {
+            return [['type' => 'token', 'amount' => (int) self::amount($known[1]), 'token' => [
+                'name' => 'Spellgorger Weird', 'type' => 'Token Creature — Weird', 'types' => ['Creature'], 'subtypes' => ['Weird'], 'colors' => ['R'], 'power' => '2', 'toughness' => '2',
+                'text' => 'Whenever you cast a noncreature spell, put a +1/+1 counter on this creature.', 'manaCost' => '{2}{R}',
+            ]] + $for];
+        }
         $effects = [];
         foreach (preg_split('/,? and (?=(?:'.self::TOKEN_COUNT.') )|, (?=(?:'.self::TOKEN_COUNT.') )/', $m[2]) as $index => $part) {
             // `Redwing, a legendary 1/1 blue Bird Scout creature token`: its name first.

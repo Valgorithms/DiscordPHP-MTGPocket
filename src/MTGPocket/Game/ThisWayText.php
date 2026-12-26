@@ -80,11 +80,15 @@ trait ThisWayText
             return preg_replace('/^did \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
         }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        // `cards with the chosen name revealed this way`
+        if (preg_match("/^cards? with the chosen name ({$deeds}) this way$/", $text, $m)) {
+            return 'did '.self::DEEDS_DONE[$m[1]].' {'.Selector::counted('called_is', 'names chosen').'}';
+        }
         // `cards of the chosen color milled this way`
         if (preg_match("/^cards? of the chosen (color|type|card type) ({$deeds}) this way$/", $text, $m)) {
             return 'did '.self::DEEDS_DONE[$m[2]].($m[1] === 'color' ? ' {hued_is_chosen}' : ' {kind_is_chosen}');
         }
-        if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|land)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
+        if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|enchantment|land|planeswalker)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
             // `Spirits sacrificed this way`
             return preg_match("/^([A-Z]\\w+) ({$deeds}) this way$/", $text, $m) && ($what = self::whatFits($m[1], false)) !== null ? 'did '.self::DEEDS_DONE[$m[2]]." {{$what}}" : null;
         }

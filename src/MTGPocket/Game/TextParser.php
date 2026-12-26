@@ -870,6 +870,12 @@ final class TextParser
             if (! $spell && self::replacing($line, $result)) {
                 continue;
             }
+            // `X can't be greater than the number of players in the game.`: see ChosenX::mostXToCast().
+            if ($spell && preg_match('/^X can\'t be greater than ([^.]+)\.$/', $line, $match) && ($most = self::quantity($match[1])) !== null) {
+                $result['keywords'][] = "most x {$most}";
+
+                continue;
+            }
             // Loxodon Smiter, Dodecapod; see Game::discardCards().
             if (! $spell && preg_match('/^If a spell or ability an opponent controls causes you to discard CARDNAME, put it onto the battlefield(?: with (\w+) \+1\/\+1 counters on it)? instead of putting it into your graveyard\.$/', $line, $match) && (! isset($match[1]) || is_int(self::amount($match[1])))) {
                 $result['keywords'][] = 'enters when discarded '.(isset($match[1]) ? self::amount($match[1]) : 0);
@@ -4280,7 +4286,7 @@ final class TextParser
     private static function doublesPower(string $sentence): ?array
     {
         $what = 'power and toughness|power|toughness';
-        if (! preg_match("/^(?<first>until end of turn, )?double (?:the (?<a>{$what}) of (?<of>(?:(?! until end of turn| and it gains ).)+)|(?<whose>.+?)(?:'s|(?<=s)') (?<b>{$what}))(?<and> and it gains .+?)?(?<last> until end of turn)?$/i", $sentence, $m)
+        if (! preg_match("/^(?<first>until end of turn, )?(?<much>double|triple) (?:the (?<a>{$what}) of (?<of>(?:(?! until end of turn| and it gains ).)+)|(?<whose>.+?)(?:'s|(?<=s)') (?<b>{$what}))(?<and> and it gains .+?)?(?<last> until end of turn)?$/i", $sentence, $m)
             || ($m['first'] !== '') === (($m['last'] ?? '') !== '')) {
             return null;
         }
@@ -4290,7 +4296,7 @@ final class TextParser
             return null;
         }
 
-        return [['double' => explode(' and ', $double), 'power' => 0, 'toughness' => 0] + $found[0]];
+        return [['double' => explode(' and ', $double)] + (strtolower($m['much']) === 'triple' ? ['tripled' => true] : []) + ['power' => 0, 'toughness' => 0] + $found[0]];
     }
 
     /** `One or two target creatures each get +2/+1 until end of turn.`: as up to two, but the first has to be chosen. */
@@ -4348,6 +4354,15 @@ final class TextParser
         // `You may attach target Equipment you control to target creature you control.`, `You may exchange control of …`: both are chosen first.
         if (count($then ?? []) === 2 && $then[0]['type'] === 'chosen' && in_array($then[1]['type'], ['attach', 'exchange', 'swap_life', 'control'], true)) {
             return self::optionalPair('You may '.$m[1], $then);
+        }
+        // `You may tap two target permanents.`: both of them, or neither.
+        if (count($then ?? []) === 2 && in_array($then[0]['type'], ['tap', 'untap'], true) && $then[0] == $then[1] + ['distinctTargets' => 2] && isset($then[1]['target'])) {
+            $does = ['type' => $then[0]['type'], 'sameTarget' => true];
+
+            return [
+                ['type' => 'chosen', 'target' => $then[0]['target'], 'distinctTargets' => 2],
+                ['type' => 'optional_cost', 'text' => 'You may '.$m[1], 'mana' => '', 'items' => [], 'with' => 'previous', 'then' => [$does, $does], 'target' => $then[1]['target']],
+            ];
         }
         $aimed = array_column($then ?? [], 'target');
         if ($then === null || count($aimed) > 1 || in_array('optional_cost', array_column($then, 'type'), true)) {
@@ -4622,7 +4637,8 @@ final class TextParser
         }
         // `The exiled card's owner creates an X/X blue Illusion creature token, where X is …`
         if (preg_match("/^the exiled (?:card|creature)'s owner (creates|draws|manifests dread|gains|loses) ?(.*)$/i", $sentence, $m)) {
-            $does = self::sentenceEffects(ucfirst(trim(preg_replace('/s\b/', '', $m[1], 1)." {$m[2]}")));
+            $said = ucfirst(trim(preg_replace('/s\b/', '', $m[1], 1)." {$m[2]}"));
+            $does = self::sentenceEffects($said) ?? self::effects("{$said}.");
 
             return $does === null || array_filter($does, fn (array $effect) => isset($effect['target']) || isset($effect['sameTarget'])) !== [] ? null : array_map(fn (array $effect) => $effect + ['byItsOwner' => true], $does);
         }
@@ -4681,6 +4697,10 @@ final class TextParser
             $found = self::sentenceEffects("Any number of target players {$m[2]}");
 
             return ($m[1] ?? '') !== '' || $found === null ? $found : array_map(fn (array $effect) => isset($effect['target']) ? ['target' => ltrim($effect['target'], '?')] + $effect : $effect, $found);
+        }
+        // `Exile any number of target players' graveyards.`
+        if (preg_match("/^exile any number of target players' graveyards$/i", $sentence)) {
+            return [['type' => 'exile_graveyard', 'target' => '?player', 'distinctTargets' => 2], ['type' => 'exile_graveyard', 'target' => '?player']];
         }
         // Strive: `any number of target creatures`, read as up to three (a choice the game offers as optional targets).
         if (preg_match('/(?<!among )\bany number of (?:other )?target /i', $sentence)) {
@@ -5392,7 +5412,7 @@ final class TextParser
     }
 
     /** Keywords that are abilities of their own, not something the engine asks a permanent for. */
-    private const string ABILITY_KEYWORDS = '/^(vanishing|annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+| (?:\{[\w\/]+\})+)?$/';
+    private const string ABILITY_KEYWORDS = '/^(vanishing|annihilator|firebending|afflict|afterlife|mobilize|soulshift|outlast|extort|mentor|training|ingest|equip|crew)(?: \d+|(?: [A-Z][a-z]+)? (?:\{[\w\/]+\})+)?$/';
 
     /**
      * `flying and first strike` => keywords, or null when one is not a keyword.
@@ -5541,6 +5561,10 @@ final class TextParser
             return ['type' => 'damage', 'amount' => $n, 'target' => self::TARGETS[strtolower($m[2])]];
         }
         // Serendib Efreet: "you" is the spell or ability's controller, without targeting them.
+        // `CARDNAME deals 2 damage to another creature you control`: whoever controls it chooses which.
+        if (preg_match('/^CARDNAME deals (\w+) damage to (?:an?|(another)) (.+ you control)$/i', $s, $m) && is_int($n = self::amount($m[1])) && ($which = self::whichPermanents($m[3])) !== null) {
+            return ['type' => 'damage', 'amount' => $n, 'among' => $which.($m[2] === '' ? '' : '&other')];
+        }
         if (preg_match('/^CARDNAME deals (\w+) damage to you$/i', $s, $m) && is_int($n = self::amount($m[1]))) {
             return ['type' => 'damage', 'amount' => $n, 'you' => true];
         }
@@ -5771,9 +5795,9 @@ final class TextParser
             return $gone;
         }
         // `Exile up to one target creature you own, then return it …`: any description of one target.
-        if (preg_match("/^(exile (?:up to one )?(?:another |other )?target [^,]+), then return (?:that card|it) to the battlefield (?<tapped>tapped )?under (its owner's|your) control$/i", $s, $m) && ($m['tapped'] !== '' || ! preg_match("/^exile {$targets}$/i", $m[1]))
+        if (preg_match("/^(exile (?:up to one )?(?:another |other )?target [^,]+), then return (?:that card|it) to the battlefield (?<tapped>tapped )?under (its owner's|your) control(?<attacks> tapped and attacking)?$/i", $s, $m) && ($m['tapped'].($m['attacks'] ?? '') !== '' || ! preg_match("/^exile {$targets}$/i", $m[1]))
             && count($exiled = self::plainSentence($m[1]) ?? []) === 1 && count($exiled[0]) === 2 && $exiled[0]['type'] === 'exile' && isset($exiled[0]['target']) && self::isObjectTarget($exiled[0]['target'])) {
-            return ['type' => 'flicker', 'target' => $exiled[0]['target']] + ($m[3] === 'your' ? ['yours' => true] : []) + ($m['tapped'] === '' ? [] : ['tapped' => true]);
+            return ['type' => 'flicker', 'target' => $exiled[0]['target']] + ($m[3] === 'your' ? ['yours' => true] : []) + ($m['tapped'] === '' ? [] : ['tapped' => true]) + (($m['attacks'] ?? '') === '' ? [] : ['tapped' => true, 'attacking' => true]);
         }
         // Flicker: `Exile target creature you control, then return that card to the battlefield under its owner's control.`
         if (preg_match("/^exile ({$targets}), then return (?:that card|it) to the battlefield under (its owner's|your) control$/i", $s, $m) && self::isPermanentTarget($m[1])) {

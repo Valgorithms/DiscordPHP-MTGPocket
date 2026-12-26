@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid ';
+    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |lethal by power \{';
 
     /**
      * A line that is such a rule.
@@ -53,6 +53,9 @@ trait StandingText
             $which = self::whichPermanents(lcfirst($m['which'])) ?? self::whichPermanents($m['which']);
 
             return $which === null ? null : "enter {$m['how']} {{$which}}";
+        }
+        if (preg_match('/^Lethal damage dealt to (?<which>.+?) is determined by their power rather than their toughness$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'])) === null ? null : "lethal by power {{$which}}";
         }
         // `Nontoken creatures you control have riot.`: asked as each of them enters; see Entering.
         if (preg_match('/^(?<which>.+?) have riot$/', $line, $m)) {

@@ -295,9 +295,10 @@ trait Searches
     {
         $effect = $fx->effect;
         [$ids, $seat, $owner] = [$effect['ids'], $effect['by'], $effect['of']];
-        // Which of the two enters, or whether the one goes to hand.
-        if (! isset($effect['picked']) && ($effect['to'] === 'split' && count($ids) > 1 || $effect['to'] === 'either' && $ids !== [])) {
-            $this->askToFind($seat, $ids, 1, $effect['to'] === 'either', $effect['to'] === 'either' ? 'hand' : 'tapped', ['type' => 'find', 'first' => $ids] + array_diff_key($effect, ['ids' => true]), $fx->target);
+        // Which of the two enters, or whether the one goes to hand; `put two onto the battlefield tapped and the other into your hand`.
+        $entering = $effect['entering'] ?? 1;
+        if (! isset($effect['picked']) && ($effect['to'] === 'split' && count($ids) > $entering || $effect['to'] === 'either' && $ids !== [])) {
+            $this->askToFind($seat, $ids, $entering, $effect['to'] === 'either', $effect['to'] === 'either' ? 'hand' : 'tapped', ['type' => 'find', 'first' => $ids] + array_diff_key($effect, ['ids' => true]), $fx->target);
 
             return;
         }
@@ -308,7 +309,7 @@ trait Searches
             $picked = in_array($id, $effect['picked'] ?? [], true);
             [$to, $tapped] = match (true) {
                 isset($effect['when']) && $this->matchesFilter($card->printed(), $effect['when']['filter']) => [$effect['when']['to'], $effect['when']['tapped'] ?? false],
-                $effect['to'] === 'split' => $picked || count($ids) === 1 ? ['battlefield', true] : ['hand', false],
+                $effect['to'] === 'split' => $picked || count($ids) <= $entering ? ['battlefield', true] : ['hand', false],
                 $effect['to'] === 'either' => [$picked ? 'hand' : 'graveyard', false],
                 default => [$effect['to'], $effect['tapped'] ?? false],
             };

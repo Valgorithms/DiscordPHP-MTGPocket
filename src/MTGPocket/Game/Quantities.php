@@ -340,7 +340,8 @@ trait Quantities
         $player = $this->players[$controller];
 
         return match ($word) {
-            'did' => count($this->done($first, $second, $controller)),
+            // With what it asks worked out: `each card with the chosen name revealed this way`.
+            'did' => count($this->done($first, str_contains($second, '#') ? $this->countedOut($second, $source, $controller, null, $incarnation, $target) : $second, $controller)),
             // Of the players, whoever did the most of it.
             'did_most' => max(array_map(fn (int $seat) => count($this->done("{$first}:you", $second, $seat)), array_keys($this->players))),
             'way' => $this->muchDone($first, $second, $controller),

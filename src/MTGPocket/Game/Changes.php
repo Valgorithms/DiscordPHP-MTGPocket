@@ -86,7 +86,11 @@ trait Changes
     private function changesOf(GameObject $object, array $keywords): array
     {
         return array_map(
-            fn (array $change) => array_map(fn (mixed $value) => $value === '#own mv' ? $object->battlefieldManaValue() : $value, $change),
+            fn (array $change) => array_map(fn (mixed $value) => match (true) {
+                $value === '#own mv' => $object->battlefieldManaValue(),
+                is_string($value) && str_starts_with($value, '#own counters ') => $object->counter(substr($value, 14)),
+                default => $value,
+            }, $change),
             TextParser::changesAmong($keywords)
         );
     }
@@ -125,7 +129,7 @@ trait Changes
             }
             $change = TextParser::changesAmong([$keyword])[0];
             foreach (['power', 'toughness'] as $stat) {
-                if (is_string($change[$stat] ?? null) && $change[$stat] !== '#own mv') {
+                if (is_string($change[$stat] ?? null) && ! str_starts_with($change[$stat], '#own ')) {
                     $change[$stat] = max(0, $change[$stat] === '#x' ? $x : $this->quantity(substr($change[$stat], 1), $source, $controller, $incarnation));
                 }
             }

@@ -377,6 +377,87 @@ trait WordingText
         '/^Players may spend mana as though it were mana of any color\.$/m' => 'Each player may spend mana as though it were mana of any color.',
         // Needle Drop.
         '/\bto any target that was dealt damage this turn\b/' => 'to any wounded target',
+        // Nissa's Pilgrimage.
+        '/^Search (your library for up to )(\w+)( [^.,]+)(, [^.]+)\. Then shuffle\.\nSpell mastery — If ([^.,]+), search \1(\w+)\3 instead of \2\.$/m' => 'If $5, search $1$6$3$4, then shuffle. Otherwise, search $1$2$3$4, then shuffle.',
+        // Nissa's Triumph.
+        '/\bSearch (your library for [^.]+)\. If ([^.,]+), instead search (your library for [^.]+)\. Reveal those cards, put them into your hand, then shuffle\./' => 'If $2, search $3, reveal those cards, put them into your hand, then shuffle. Otherwise, search $1, reveal those cards, put them into your hand, then shuffle.',
+        // Patron of the Nezumi: a permanent is only on the battlefield.
+        '/^(Whenever a permanent is put into (?:an opponent\'s|your) graveyard)(?=, )/m' => '$1 from the battlefield',
+        // Relive the Past.
+        '/\bReturn (up to one target [^.,]+ card), (up to one target [^.,]+ card), and (up to one target [^.,]+ card) from your graveyard to the battlefield\. They are (an? )?(\S+ [A-Z]\w+) creatures in addition to their other types\./' => 'Return $1 from your graveyard to the battlefield. Return $2 from your graveyard to the battlefield. Return $3 from your graveyard to the battlefield. Each of them is a $5 creature in addition to its other types.',
+        // Realmbreaker, the Invasion Tree.
+        '/\b([Tt]arget opponent mills \w+ cards\. Put an? \w+ card from )their (?=graveyard onto the battlefield )/' => '$1an opponent\'s ',
+        // Rocco, Street Chef.
+        '/^(Whenever [^,\n]+, )you (?=put a \+1\/\+1 counter on target creature\b)/m' => '$1',
+        '/\beach player may play the card they exiled this way(?=\.)/' => 'each card\'s owner may play it',
+        // Scheming Symmetry: with two players, both of them.
+        '/^Choose two target players\. Each of them (?=searches )/m' => 'Choose target opponent. Each player ',
+        // Selective Snare.
+        '/\b(X target creatures) of the creature type of your choice(?= to )/' => '$1 that share a creature type',
+        // Sage's Reverie.
+        '/\b(Auras? you control) that(?:\'s|\'re| are) (?=attached to )/' => '$1 ',
+        // Serpentine Spike.
+        '/\bCARDNAME deals (\d+) damage to target creature, (\d+) damage to another target creature, and (\d+) damage to a third target creature\./' => 'CARDNAME deals $1 damage to target creature. CARDNAME deals $2 damage to another target creature. CARDNAME deals $3 damage to another target creature.',
+        // Silvan Reveler.
+        '/\bIf you discard a land card this way, put it from your graveyard onto the battlefield tapped\./' => 'Put a land card discarded this way onto the battlefield tapped.',
+        // Turncoat Kunoichi.
+        '/\bchoose (target creature an opponent controls)\. Exile that creature (until CARDNAME leaves the battlefield\. If CARDNAME\'s sneak cost was paid, instead exile )the chosen creature\./' => 'exile $1 $2that creature.',
+        // Ugin, the Ineffable.
+        '/\bExile the top card of your library face down and look at it\./' => 'Look at the top card of your library, then exile it face down.',
+        // Vaan, Street Thief.
+        '/^(Whenever one or more \w+, \w+, and\/or \w+ you control deal combat damage to a player, exile the top card of that player\'s library\. You may cast )it\./m' => '$1that card.',
+        // Valgavoth's Onslaught.
+        '/\b(Manifest dread) (X) times, then put (X \+1\/\+1 counters on each) of those creatures\./' => "Repeat the following process $2 times. $1.\nPut $3 creature put onto the battlefield this way.",
+        // Vraska, the Silencer.
+        '/(\. It\'s a Treasure artifact with [^,.]+?),? and it (loses all other card types\.)/' => '$1 and $2',
+        // Way of the Mind Sculptor.
+        '/^Whenever you activate a loyalty ability, if you removed (two or more loyalty counters to activate )it, /m' => 'Whenever you remove $1a loyalty ability, ',
+        // World War Hulk.
+        '/\bChoose (target creature you control)\. Until end of turn, double (?:the power and toughness of it|its power and toughness) and it gains (\w+)\./' => 'Double the power and toughness of $1 until end of turn. That creature gains $2 until end of turn.',
+        // Vhati il-Dal.
+        '/^(\{T\}: )Until end of turn, (target creature has base )(power \d+) or (base )(toughness \d+)\.$/m' => "$1Choose one —\n• Until end of turn, $2$3.\n• Until end of turn, $2$5.",
+        // `during their turn`: of two players, whose turn it is not.
+        '/^(Whenever an opponent casts a spell) during their turn, /m' => '$1, if it\'s not your turn, ',
+        '/^(Whenever an opponent casts a spell, if it\'s not your turn, )they can\'t attack you /m' => '$1creatures can\'t attack you ',
+        // Uvilda, Dean of Perfection.
+        '/\bexile the top card of each opponent\'s library\. Until end of turn, you may cast spells from among those exiled cards, and you may spend mana as though it were mana of any color to cast those spells\./' => 'each opponent exiles the top card of their library. Until end of turn, you may cast that card, and you may spend mana as though it were mana of any color to cast it.',
+        // Viewpoint Synchronization.
+        '/\b(Search your library for up to three [^.]+? cards) and reveal them\. Put two of them onto the battlefield tapped and the other into your hand, then shuffle\./' => '$1, reveal them, put two onto the battlefield tapped and the other into your hand, then shuffle.',
+        // Void: more than that no card costs.
+        '/^Choose a number\. (Destroy all artifacts and creatures with mana value equal to )that number\. (Then target player reveals their hand and discards all nonland cards with mana value equal to )the number\./m' => 'Choose a number between 0 and 20. $1the chosen number. $2the chosen number.',
+        // Thought Hemorrhage.
+        '/(?<=\. )(CARDNAME deals )3 (damage to that player )for each card with the chosen name revealed this way\./' => '$1$2equal to three times the number of cards with the chosen name revealed this way.',
+        // From any graveyard is from a graveyard.
+        '/\b([Pp]ut an? [\w ]*?card from )any graveyard (onto the battlefield under your control\b)/' => '$1a graveyard $2',
+        // The Eagles Are Coming!
+        '/\bChoose (target creature you own)\. If (CARDNAME|this spell) was kicked, instead choose (any number of target creatures you own)\. Return each chosen creature to your hand\./' => 'Return $1 to your hand. If $2 was kicked, instead return $3 to your hand.',
+        // Too Evil to Stay Dead.
+        '/\bChoose (target creature card in your graveyard)( with mana value \d+ or less)\. If (CARDNAME|this spell) was cast using teamwork, instead choose target creature card in your graveyard\. Return the chosen card to the battlefield\./' => 'Return target creature card$2 from your graveyard to the battlefield. If $3 was cast using teamwork, instead return target creature card from your graveyard to the battlefield.',
+        // The Fall of Kroog.
+        '/\bChoose target opponent\. (Destroy target land) that player controls\. (CARDNAME deals \d+ damage to) that player (and \d+ damage to each creature) they control\./' => '$1 an opponent controls. $2 target opponent $3 your opponents control.',
+        // The Last Ronin's Technique.
+        '/(?<=^|\n)Create (\w+ [^.\n]+? creature tokens)\. If (CARDNAME|this spell)\'s sneak cost was paid, they enter tapped and attacking\./' => 'If $2\'s sneak cost was paid, create $1 that are tapped and attacking. Otherwise, create $1.',
+        // The Last Agni Kai.
+        '/\bIf the creature the opponent controls is dealt excess damage this way, add that much (\{\w\})\./' => 'Add an amount of $1 equal to the excess damage dealt this way.',
+        // The Misty Mountains Cold.
+        '/\bCreate (a Treasure token)\. Then (if you control \w+ or more Treasures, )sacrifice CARDNAME\. If you do, (create )/' => 'Create $1. Then $2sacrifice CARDNAME and $3',
+        // The Neutrinos: more than one, under one name.
+        '/(?<!other than )\bCARDNAME get (?=[+-]\d)/' => 'CARDNAME gets ',
+        '/\bWhenever CARDNAME attack, /' => 'Whenever CARDNAME attacks, ',
+        // Teferi, Temporal Pilgrim.
+        '/\bTarget opponent chooses a permanent they control and returns it to its owner\'s hand\. Then they shuffle each nonland permanent they control into its owner\'s library\./' => 'Target opponent returns a permanent they control to its owner\'s hand. Shuffle all nonland permanents that player controls into their owners\' libraries.',
+        // Teferi, Who Slows the Sunset.
+        '/(?<=^|\n)You draw a card during each opponent\'s draw step\./' => 'At the beginning of each opponent\'s draw step, you draw a card.',
+        // Stargaze.
+        '/\bLook at twice X cards from the top of your library\./' => 'Look at the top twice X cards of your library.',
+        // Soul Ransom: only an opponent of its controller activates it.
+        '/^(Discard two cards: CARDNAME\'s controller sacrifices it), then draws two cards\. (?=Only your opponents may activate this ability\.$)/m' => '$1. Each opponent draws two cards. ',
+        // Savage Summoning.
+        '/\b(The next creature spell you cast this turn can be cast as though it had flash\.) That spell can\'t be countered\. That (creature enters with an additional \+1\/\+1 counter on it)\./' => '$1 The next creature spell you cast this turn can\'t be countered. When you next cast a creature spell this turn, that $2.',
+        // Saw.
+        '/^(Whenever equipped creature attacks, you may sacrifice a permanent other than )that creature or CARDNAME(?=\.)/m' => '$1equipped creature or CARDNAME',
+        // Pure Intentions: each of those cards, one by one.
+        '/^(Whenever a spell or ability an opponent controls causes you to discard )cards( this turn, return )those cards from your graveyard to your hand\.$/m' => '$1a card$2that card to your hand.',
         // From Father to Son.
         '/^Search your library for an? ([\w ]+ card), reveal it, and put it into your hand\. If CARDNAME was cast from a graveyard, put that card onto the battlefield instead\. Then shuffle\.$/m' => 'If CARDNAME was cast from a graveyard, search your library for a $1, put it onto the battlefield, then shuffle. Otherwise, search your library for a $1, reveal it, put it into your hand, then shuffle.',
         // Flame-Kin War Scout.

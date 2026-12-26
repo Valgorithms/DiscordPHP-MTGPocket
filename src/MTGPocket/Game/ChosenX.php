@@ -266,6 +266,14 @@ trait ChosenX
         return preg_match('/^[^:\n—]+\. X can\'t be 0\.$/m', $card->text);
     }
 
+    /** The highest X a card can be cast with: `X can't be greater than the number of players in the game.` */
+    private function mostXToCast(int $seat, GameObject $object): int
+    {
+        $most = array_map(fn (string $limit) => $this->quantity(substr($limit, 7), $object, $seat), preg_grep('/^most x /', $object->printed()->keywords) ?: []);
+
+        return min([self::MOST_X, ...$most]);
+    }
+
     /** The mana cost of what else can be done with a card and may have an X: cycling and suspend. */
     private static function specialCost(CardDefinition $card, string $how): string
     {
@@ -336,6 +344,7 @@ trait ChosenX
         $gaps = self::cheaperByX($this->objects[$id]->printed()) || self::itemsLeaveX(self::itemsToCast($this->objects[$id]->printed(), $options), true);
         $aims = self::aimsByX($this->objects[$id]->printed(), $options);
         $found = $aimed = [];
+        $limit = min($limit, $this->mostXToCast($seat, $this->objects[$id]));
         for ($x = self::leastXToCast($this->objects[$id]->printed()); $x <= $limit; $x++) {
             if ($this->costPlan($seat, $this->objects[$id], $this->castItems($seat, $this->objects[$id], $options, $x)) !== null && $this->paymentFor($seat, $id, $x, $options) !== null) {
                 if (! $aims || $this->hasTargetsFor($seat, $id, self::effectsCast($this->objects[$id]->printed(), $options, $x), $x, $aimed)) {

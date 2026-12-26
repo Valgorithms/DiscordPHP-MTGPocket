@@ -15,6 +15,7 @@ namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\Selector;
+use MTGPocket\Game\TextParser;
 
 /**
  * Permanents that stay on the battlefield: size, tapping, control, attaching and transforming.
@@ -119,13 +120,19 @@ trait PermanentEffects
             }
             // `Double its power and toughness`: +X/+X, where X is as much as each has of it (rule 701.10).
             $doubles = fn (string $what): bool => in_array($what, $fx->effect['double'] ?? [], true);
-            $effect = $this->lastingEffect(['power' => $doubles('power') ? $this->power($object) : $fx->effect['power'], 'toughness' => $doubles('toughness') ? $this->toughness($object) : $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
+            // `Triple …`: as much again, twice.
+            $times = ($fx->effect['tripled'] ?? false) ? 2 : 1;
+            $effect = $this->lastingEffect(['power' => $doubles('power') ? $times * $this->power($object) : $fx->effect['power'], 'toughness' => $doubles('toughness') ? $times * $this->toughness($object) : $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
             if ($effect !== null) {
                 // `Target creature can't be the target of spells your opponents control this turn.`: opponents of who said so, whoever controls it.
                 $effect['keywords'] = preg_replace('/^(untargetable \w+) opp /', '$1 seat:'.$this->opponent($fx->controller).' ', $effect['keywords']);
                 $object->untilEndOfTurn[] = $effect;
             }
             $this->group[] = $object->id;
+        }
+        // An ability it gains now is there for what the same spell does next: `… gains "Whenever this creature is dealt damage, …"`.
+        if (preg_grep('/^(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.')/', $fx->effect['keywords']) !== []) {
+            $this->giveAbilities();
         }
     }
 

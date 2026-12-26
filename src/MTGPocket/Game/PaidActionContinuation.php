@@ -163,14 +163,16 @@ trait PaidActionContinuation
                 $way = $after['way'];
                 $this->payWay($seat, $object, $way);
                 $this->moveTo($object, GameObject::EXILE);
-                $this->pushAbility([
+                $committed = $this->pushAbility([
                     'source' => $object->id,
                     'incarnation' => $object->incarnation,
                     'controller' => $seat,
                     'effects' => [$way === 'scavenge' ? ['type' => 'scavenge', 'amount' => max(0, (int) ($card->card['power'] ?? 0))] : ['type' => 'embalm', 'way' => $way]],
                     'kinds' => [],
                     'label' => "{$card->name}'s {$way}",
+                    'how' => ['activated', $way],
                 ], [], 'is activated', "{$way} {$card->name}");
+                $this->whileCaused($committed, fn () => $this->tell('one:activated', $seat, $object, ['how' => [$way]]));
                 $this->settle();
 
                 return;

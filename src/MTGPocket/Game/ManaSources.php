@@ -83,6 +83,7 @@ trait ManaSources
                 $what === 'x' => str_contains($on['mana'] ?? '', '{X}'),
                 $what === 'c' => str_contains($on['mana'] ?? '', '{C}'),
                 $what === 'face up' => $does === 'activate' && self::isSpecialAction($on['ability']),
+                $what === 'level' => ($on['ability']['effects'][0]['type'] ?? null) === 'class_level',
                 $verb === 'other' => $how === '' ? $does === 'other' : $does === $how,
                 $verb !== $does => false,
                 $verb === 'activate' => ! self::isSpecialAction($on['ability']) && ($how === '' || ($on['ability']['effects'][0]['type'] ?? '') === 'attach'),

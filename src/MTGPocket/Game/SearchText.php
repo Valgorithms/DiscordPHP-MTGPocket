@@ -205,8 +205,8 @@ trait SearchText
             return null;
         }
         $several = count($what['slots']) > 1 || $what['slots'][0]['count'] !== 1;
-        // The second place of a split is for two cards, and a card finds only one place to be attached.
-        if ($then['to'] === 'split' && ($what['slots'][0]['count'] !== 2 || count($what['slots']) > 1) || $then['to'] === 'either' && $several) {
+        // The second place of a split is for all but one card, and a card finds only one place to be attached.
+        if ($then['to'] === 'split' && ($what['slots'][0]['count'] < 2 || count($what['slots']) > 1) || $then['to'] === 'either' && $several) {
             return null;
         }
         // Only a permanent card can enter the battlefield (rule 110.4).
@@ -466,7 +466,7 @@ trait SearchText
                 // From outside the game: the library stays as it was.
                 (bool) preg_match("/^puts? {$card} on top of (?:your|their) library$/i", $then, $m) => $goes('top'),
                 (bool) preg_match("/^puts? {$card} into (?:your|their|its owner's) (hand|graveyard)/i", $then, $m) => $goes($m[1]),
-                (bool) preg_match('/^puts? one (?:of them )?onto the battlefield tapped and the other into (?:your|their) hand/i', $then, $m) => $goes('split'),
+                (bool) preg_match('/^puts? (one|two) (?:of them )?onto the battlefield tapped and the (?:others?|rest) into (?:your|their) hand/i', $then, $m) => $goes('split') && (strtolower($m[1]) === 'one' || ($found['entering'] = 2)),
                 // For what is said about them next; see topInWords().
                 $then === 'set them aside, then shuffle' && ($m = [$then]) !== [] => $goes('aside'),
                 (bool) preg_match("/^exiles? {$card}( face down)?/i", $then, $m) => $goes('exile') && (($m[1] ?? '') === '' || ($found['down'] = true)),

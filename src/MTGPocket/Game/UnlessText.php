@@ -78,6 +78,13 @@ trait UnlessText
         if (($read = self::unlessOfEach($sentence)) !== null) {
             return $read;
         }
+        // `for each blight counter on CARDNAME, each opponent loses 4 life unless …`
+        if (preg_match('/^(?:Then )?for each ([^,]+), ([^,]+ unless .+)$/i', $sentence, $m)) {
+            $rounds = self::numberOf($m[1]);
+            $each = $rounds === null ? null : self::unlessPaid(ucfirst($m[2]), $asked);
+
+            return count($each ?? []) !== 1 || ! isset($each[0]['each']) ? null : [['rounds' => $rounds] + $each[0]];
+        }
         if (! preg_match(self::UNLESS_PAYS, $sentence, $m) || ($ways = self::waysToPay($m['pays'])) === null) {
             return null;
         }

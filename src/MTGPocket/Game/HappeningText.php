@@ -185,12 +185,16 @@ trait HappeningText
         ['play an? (?<kind>.+)', 'one:played'],
         ['activate a loyalty ability(?: of an? (?<kind>.+))?', 'one:activated', ['how' => ['loyalty']]],
         ['activate an? (?<how>exhaust|boast) ability', 'one:activated'],
+        // `…, if you removed two or more loyalty counters to activate it, …`: said of the event itself.
+        ['remove two or more loyalty counters to activate a loyalty ability', 'one:activated', ['how' => ['downward']]],
+        ['activate an eternalize or embalm ability', 'one:activated', ['how' => ['eternalize|embalm']]],
         ['activate CARDNAME\'s (?<how>exhaust|boast) ability', 'one:activated', ['is' => 'self']],
         ['activate an ability(?: of an? (?<kind>.+?))?(?<how> that isn\'t a mana ability)', 'one:activated'],
         ['activate an ability of an? (?<kind>.+)', 'one:activated'],
         ['activate an? (?<stack>(?:.+ )?ability(?: .+)?)', 'one:activated'],
         // With two players they are those of the other one.
         ['attack one or more planeswalkers you control', 'did:besieged'],
+        ['attack an? (?<kind>planeswalker) you control with one or more creatures', 'one:besieged'],
         ['attack with (?<crowd>.+)', 'did:attacked'],
         ['attack a player(?: or planeswalker)? with (?<crowd>.+)', 'did:attacked'],
         ['become the target of (?<what>a spell or ability|a spell|an ability)(?<whose> you control| an opponent controls)?', 'did:targeted'],
@@ -422,12 +426,15 @@ trait HappeningText
             return ['event' => 'one:tapped', 'extra' => ['by' => 'opp', 'kind' => $kind, 'how' => ['yours']] + ($m['some'] === '' ? [] : ['batch' => true]), 'player' => 'opp'];
         }
         // `When a spell or ability an opponent controls causes you to discard CARDNAME, …`
-        if (preg_match('/^a spell or ability(?<whose> you control| an opponent controls)? (?<does>causes you to discard CARDNAME|counters a spell|causes a player to shuffle their library)$/', $words, $m)) {
+        if (preg_match('/^a spell or ability(?<whose> you control| an opponent controls)? (?<does>causes you to discard (?:CARDNAME|a card)|causes a land to be put into your graveyard from the battlefield|counters a spell|causes a player to shuffle their library)$/', $words, $m)) {
             $whose = ['' => [], ' you control' => ['how' => ['yours']], ' an opponent controls' => ['how' => ['theirs']]][$m['whose']];
 
             return match ($m['does']) {
                 'counters a spell' => ['event' => 'one:countered', 'extra' => $whose, 'player' => null],
                 'causes a player to shuffle their library' => ['event' => 'did:shuffled', 'extra' => ['how' => ['caused', ...$whose['how'] ?? []]], 'player' => 'any'],
+                'causes you to discard a card' => ['event' => 'one:discarded', 'extra' => ['by' => 'you'] + $whose, 'player' => null],
+                // `… causes a land to be put into your graveyard from the battlefield`
+                'causes a land to be put into your graveyard from the battlefield' => ['event' => 'one:buried', 'extra' => ['kind' => '{land}', 'how' => ['to:your graveyard', ...$whose['how'] ?? []]], 'player' => null],
                 default => ['event' => 'one:discarded', 'extra' => ['is' => 'self'] + $whose, 'player' => null],
             };
         }

@@ -90,6 +90,7 @@ trait ConditionText
         "it's your main phase" => 'main_phase',
         "it isn't your main phase" => 'NOT main_phase',
         "it's your combat phase" => 'combat AND your_turn',
+        "it's the first end step of the turn" => 'first_end',
         "it's an extra turn" => 'extra_turn',
         'an opponent has the initiative' => 'initiative opp',
         // Two players: whoever attacks attacks the other.
@@ -569,6 +570,7 @@ trait ConditionText
             (bool) preg_match("/^(?:it's|{$it} (?:is|was))( not)? (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|renowned|enchanted|equipped|basic|nonbasic|multicolored|colorless|white|blue|black|red|green|enchanted or equipped)$/", $text, $m) => ["{$m[2]} permanent", $m[1] !== ''],
             (bool) preg_match("/^{$it} (?:isn't|wasn't) (tapped|untapped|attacking|blocking|suspected|legendary|historic|modified|renowned|enchanted|equipped|basic|nonbasic|multicolored|colorless|white|blue|black|red|green)$/", $text, $m) => ["{$m[1]} permanent", true],
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
+            (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (attacking a battle)$/", $text, $m) => ["permanent {$m[1]}", false],
             // `If that creature wasn't dealt damage this turn, …`
             (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
             (bool) preg_match("/^{$it} was (enchanted by an Aura you control)$/", $text, $m) => ["permanent that is {$m[1]}", false],
@@ -719,6 +721,10 @@ trait ConditionText
             (bool) preg_match('/^(?<who>you|an opponent) cast '.self::MANY.'(?:(?<what>.+) )?spells? this turn$/', $text, $m) => [$m['who'] === 'you' ? 'you' : 'opp', 'cast'],
             default => [null, null],
         };
+        // `you've cast a spell named Peer Through Depths this turn`
+        if (preg_match('/^you(?:\'ve)? cast a spell( named [^,]+) this turn$/', $text, $named) && ($name = NameText::limit($named[1])) !== null && $name[1] === strlen($named[1])) {
+            return 'happened you cast - 1 {'.$name[0][0].'}';
+        }
         // `an opponent cast a red instant or sorcery spell this turn`: the color is said of both.
         if ($did === 'cast' && preg_match('/^(white|blue|black|red|green) (instant or sorcery)$/', $m['what'] ?? '', $both) && ($m['with'] ?? '') === '') {
             return "happened {$who} cast - 1 {color:".self::colorLetter($both[1]).'&instant|sorcery}';
@@ -739,8 +745,8 @@ trait ConditionText
         // `you control an artifact and an enchantment`, `you control a Forest or a Plains`: the subject counts for both.
         if (preg_match('/^(you control|you cast|you\'ve cast(?: both)?) ((?:an?|another) [\w\' -]+?) (and|or) (an? [\w\' -]+)$/', $text, $m)) {
             $subject = str_replace(' both', '', $m[1]);
-            $end = preg_match('/ spell this turn$/', $m[4]) ? ' this turn' : '';
-            $sides = [self::describedOnly("{$subject} {$m[2]}".($end !== '' && ! str_ends_with($m[2], ' spell') ? ' spell' : '').$end), self::describedOnly("{$subject} {$m[4]}")];
+            $end = preg_match('/ spell(?: named [^,]+)? this turn$/', $m[4]) ? ' this turn' : '';
+            $sides = [self::describedOnly("{$subject} {$m[2]}".($end !== '' && ! preg_match('/ spell(?: named |$)/', $m[2]) ? ' spell' : '').$end), self::describedOnly("{$subject} {$m[4]}")];
             if (! in_array(null, $sides, true)) {
                 return implode($m[3] === 'and' ? ' AND ' : ' OR ', $sides);
             }
