@@ -82,6 +82,18 @@ trait HandText
         } else {
             return null;
         }
+        // `You choose a nonland card from it or a card from their graveyard. Exile that card.`, `…, then choose an artifact card from their graveyard. Exile the chosen cards.`
+        if (preg_match('/^\. You choose an? (?<held>[^.]*?)cards? from it(?<or> or |, then choose )an? (?<buried>[^.]*?)cards? from their graveyard\. Exile (?:that card|the chosen cards)(?<then>.*)$/s', $m['then'], $both)) {
+            [$held, $buried] = array_map(fn (string $words) => $words === '' ? 'any' : self::searchedKind("{$words}card"), [$both['held'], $both['buried']]);
+            if ($held === null || $buried === null) {
+                return null;
+            }
+            $slot = fn (array $in): array => ['filter' => 'any', 'count' => 1, 'in' => $in];
+            $first = ['to' => 'exile', 'slots' => $both['or'] === ' or ' ? [$slot([GameObject::HAND => $held, GameObject::GRAVEYARD => $buried])]
+                : [$slot([GameObject::HAND => $held]), $slot([GameObject::GRAVEYARD => $buried])]];
+            $m['then'] = $both['then'];
+            $top['also'] = 'graveyard';
+        }
         $then = self::handInWords($m['then'], $top);
 
         return [$top, ['may' => $m['may'] ?? '', 'then' => $then, 'acts' => isset($first) ? [$first] : []] + $said];

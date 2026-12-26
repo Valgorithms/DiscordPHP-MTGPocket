@@ -69,7 +69,7 @@ trait ObjectSelection
                 // Who chooses this target; see OnStack::theirsToChoose().
                 Selector::THEIRS_TO_CHOOSE => true,
                 'attacking' => isset($this->attackers[$object->id]),
-                'attacks' => $value === 'battle' ? isset($this->attackers[$object->id]) && ($this->attackedBy($object->id) ?: null)?->definition()->is('Battle') === true : isset($this->attackers[$object->id]) && ($object->controller !== $controller) === ($value === 'you') && $this->attackedBy($object->id) === null,
+                'attacks' => $value === 'battle' ? isset($this->attackers[$object->id]) && ($this->attackedBy($object->id) ?: null)?->definition()->is('Battle') === true : isset($this->attackers[$object->id]) && ($value === 'worn' ? $source?->enchantedPlayer === $this->opponent($object->controller) : ($object->controller !== $controller) === ($value === 'you')) && $this->attackedBy($object->id) === null,
                 'lone' => count($this->attackers) === 1,
                 'blocking' => isset($this->blockers[$object->id]),
                 // Once blockers are declared (rule 509.1h).

@@ -48,10 +48,12 @@ trait DoneBy
         };
         // `Each player who controls a creature draws a card.`: who that is, before anyone does it.
         $seats = array_filter($seats, fn (int $seat) => ! isset($effect['who']) || $this->conditionMet($effect['who'], $source, $seat));
+        // `Each player loses life equal to the number of cards they own exiled this way.`: whoever exiled them.
+        $all = preg_match('/exile now \{[^}]*\bowned\b/', (string) json_encode($effect['does'])) === 1 ? ['all' => true] : [];
         $steps = [];
         foreach ($seats as $seat) {
             if (! $this->players[$seat]->lost) {
-                $steps = [...$steps, [['type' => 'acting', 'seat' => $seat], null], ...$this->stepsFor($effect['does'], null)];
+                $steps = [...$steps, [['type' => 'acting', 'seat' => $seat] + $all, null], ...$this->stepsFor($effect['does'], null)];
             }
         }
 
@@ -72,8 +74,9 @@ trait DoneBy
         $this->happenedFirst = $effect['since'] ?? count($this->happened);
         // `Each player exiles all cards from their hand, then draws that many cards.`: as many as they exiled; afterwards it is all of them again.
         $apart = [...$item['apart'] ?? [], ...$this->exiledNow];
-        $this->exiledNow = isset($effect['since']) ? $apart : [];
+        $all = isset($effect['since']) || isset($effect['all']);
+        $this->exiledNow = $all ? $apart : [];
 
-        return ['controller' => $effect['seat'], 'by' => $item['by'] ?? $item['controller'], 'apart' => isset($effect['since']) ? [] : $apart] + $item;
+        return ['controller' => $effect['seat'], 'by' => $item['by'] ?? $item['controller'], 'apart' => $all ? [] : $apart] + $item;
     }
 }

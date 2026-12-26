@@ -114,9 +114,13 @@ trait Permissions
             }
         }
         $group = isset($rule['most']) && $rule['most'] < count($cards) ? ['group' => $this->nextChoiceId++, 'most' => $rule['most']] : [];
-        $owner = $rule['owner'] ?? false;
+        $whose = fn (GameObject $card): int => match ($rule['owner'] ?? false) {
+            false => $fx->controller,
+            'opp' => $this->opponent($card->owner),
+            default => $card->owner,
+        };
         foreach ($cards as $card) {
-            $by = $owner ? $card->owner : $fx->controller;
+            $by = $whose($card);
             $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, in_array($lasts, ['end step', 'before your turn'], true) ? $fx->controller : $by)
                 + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'energyValue' => true, 'items' => true, 'turned' => true, 'as' => true, 'mana' => true, 'follows' => true, 'tapped' => true, 'hasty' => true]) + $group;
             $dearer = $by === $fx->controller ? 0 : $rule['moreForOthers'] ?? 0;
@@ -132,7 +136,7 @@ trait Permissions
         }
         if ($cards !== []) {
             $names = implode(', ', array_map(self::openName(...), $cards));
-            $this->log("{$this->players[$owner ? $cards[0]->owner : $fx->controller]->name} may ".(($rule['cast'] ?? false) ? 'cast ' : 'play ').($group === [] ? '' : "{$rule['most']} of ").$names.(($rule['free'] ?? false) ? ' for free' : '').([
+            $this->log("{$this->players[$whose($cards[0])]->name} may ".(($rule['cast'] ?? false) ? 'cast ' : 'play ').($group === [] ? '' : "{$rule['most']} of ").$names.(($rule['free'] ?? false) ? ' for free' : '').([
                 'turn' => ' this turn', 'next turn' => ' until the end of their next turn', 'end step' => ' until their next end step', 'before your turn' => ' until their next turn', 'your turn' => ' during their next turn',
                 'controls' => " while they control {$fx->source->name()}", 'stays' => " while {$fx->source->name()} stays", 'another' => " until {$fx->source->name()} exiles another card",
             ][$lasts] ?? '').'.');
@@ -334,6 +338,22 @@ trait Permissions
         });
     }
 
+    /** Whether a rule that is for one card each turn, or for one of a sort, has let someone play it. */
+    private function wasUsed(array $rule, GameObject $holder, int $seat): bool
+    {
+        return match (true) {
+            ! ($rule['once'] ?? false) => false,
+            is_string($rule['once']) => in_array([self::usedFor($rule['once'], $holder), $seat, $holder->id, ''], $this->happened, true),
+            default => $holder->playedWith === $this->turn,
+        };
+    }
+
+    /** The fact that a permanent let its controller play a card of a sort this turn: that permanent, not what it is once it has come back. */
+    private static function usedFor(string $sort, GameObject $holder): string
+    {
+        return "used {$holder->incarnation} {$sort}";
+    }
+
     /** Whether such a rule is about a card, where it is now. */
     private function standsFor(array $rule, GameObject $holder, GameObject $card, int $seat): bool
     {
@@ -350,7 +370,7 @@ trait Permissions
             'linked' => $this->isLinked($card, $holder) && (! ($rule['owned'] ?? false) || $card->owner === $seat) && (! ($rule['new'] ?? false) || $card->exiledWith['turn'] === $this->turn),
             default => false,
         }) !== [];
-        if (! $there || ($rule['yours'] ?? false) && $this->active !== $seat || ($rule['once'] ?? false) && $holder->playedWith === $this->turn || isset($rule['if']) && ! $this->conditionMet($rule['if'], $holder, $seat)) {
+        if (! $there || ($rule['yours'] ?? false) && $this->active !== $seat || $this->wasUsed($rule, $holder, $seat) || isset($rule['if']) && ! $this->conditionMet($rule['if'], $holder, $seat)) {
             return false;
         }
         if ($card->printed()->isLand() && ($rule['filter'] ?? null) !== 'land') {
@@ -472,7 +492,9 @@ trait Permissions
     private function usePermission(int $seat, int $id, ?string $how = null): ?array
     {
         $rule = $this->permission($seat, $id, $how);
-        if ($rule['once'] ?? false) {
+        if (is_string($rule['once'] ?? false)) {
+            $this->happened[] = [self::usedFor($rule['once'], $this->objects[$rule['holder']]), $seat, $rule['holder'], ''];
+        } elseif ($rule['once'] ?? false) {
             $this->objects[$rule['holder']]->playedWith = $this->turn;
         }
         if (($rule['lasts'] ?? null) === self::WHILE_PREPARED) {

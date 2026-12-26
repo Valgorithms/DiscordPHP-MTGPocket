@@ -45,8 +45,8 @@ trait TopCards
         // `If CARDNAME was kicked, put two of those cards into your hand instead.`: asked once, before anything is done.
         $entered = false;
         $effect['acts'] = array_values(array_filter(array_map(function (array $act) use ($fx, &$entered): ?array {
-            // `Then if you control nine or more Gates, …`: what entered counts, so it is asked later.
-            if (! is_string($act['if'] ?? null) || $entered) {
+            // `Then if you control nine or more Gates, …`: what entered counts, so it is asked later, as is `if you exiled four or more cards this way`.
+            if (! is_string($act['if'] ?? null) || $entered || str_contains($act['if'], ' exile now ')) {
                 $entered = $entered || ($act['to'] ?? null) === 'battlefield';
 
                 return $act;

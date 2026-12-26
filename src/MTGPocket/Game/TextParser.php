@@ -518,9 +518,7 @@ final class TextParser
             // `CARDNAME deals damage to target spell's controller equal to that spell's mana value.`: the target, and then what is done to its controller.
             "/^CARDNAME (deals (?:\d+ )?damage) to (target \w+)'s controller( equal to )that \w+'s (mana value|power|toughness)\./",
             "/^CARDNAME (deals \d+ damage) to (target \w+)'s controller\./",
-            '/\b([Ii]f) you controlled (?:it|that \w+)(?=,)/',
-            '/\b([Ii]f) an opponent controlled (?:it|that \w+)(?=,)/',
-        ], ['Choose $2. CARDNAME $1 to its controller$3its $4.', 'Choose $2. CARDNAME $1 to its controller.', '$1 it was under your control', "$1 it was under an opponent's control"], $lines);
+        ], ['Choose $2. CARDNAME $1 to its controller$3its $4.', 'Choose $2. CARDNAME $1 to its controller.'], $lines);
         // A flip card that comes back `flipped`, and `that graveyard` of the only opponent.
         $lines = preg_replace(['/\b(return it to the battlefield) flipped\b/', '/(?<=from an opponent\'s graveyard\. If )no cards are in that graveyard/'], ["$1 transformed under its owner's control", "there are no cards in your opponents' graveyards"], $lines);
         $lines = preg_replace('/\b([Dd]iscards?) all (?:of )?the cards in (your|their) hand\b/', '$1 $2 hand', $lines);
@@ -1100,7 +1098,7 @@ final class TextParser
                 || (! $spell && self::anthem($line, $result))
                 || self::additionalCost($line, $result)
                 || (($card->isAura() || $result['bestow'] !== null || str_contains($card->text, self::BECOMES_AN_AURA)) && self::aura($line, $result))
-                || ($card->isEquipment() && self::equipment($line, $result))
+                || (($card->isEquipment() || $card->isFortification()) && self::equipment($line, $result))
                 || (($card->isPlaneswalker() || $card->loyalty !== null) && self::loyalty($line, $result))
                 || (in_array('Saga', $card->subtypes, true) && self::chapter($line, $result))
                 || ((! $spell || preg_match('/^(?:[A-Z][\w ]* — )?When you cast CARDNAME\b/u', $line)) && self::triggered($line, $result))
@@ -1111,6 +1109,11 @@ final class TextParser
             // `You may cast creature spells from the top of your library.`, `You may cast CARDNAME from your graveyard.`; see PlayText.
             if (! $spell && ($about = self::aboutExiled($line) ?? self::spendsAnyMana($line) ?? self::lentAbilities($line)) !== null) {
                 array_push($result['keywords'], ...(array) $about);
+
+                continue;
+            }
+            if (! $spell && ($elsewhere = self::isElsewhere($line)) !== null) {
+                $result['keywords'][] = $elsewhere;
 
                 continue;
             }
@@ -1903,9 +1906,10 @@ final class TextParser
 
             return true;
         }
-        // Emerge (rule 702.119): cast for this cost by sacrificing a creature, less that creature's mana value; see Game::emergeFodder().
-        if (preg_match('/^Emerge '.self::COST.'\.?$/u', $line, $m) && ! str_contains($m[1], 'X')) {
-            $result['altCosts']['emerge'] = $m[1];
+        // Emerge (rule 702.119): cast for this cost by sacrificing a creature, or an artifact when it is from those, less its mana value; see Game::emergeFodder().
+        if (preg_match('/^Emerge (?:from (?<from>artifact) )?'.self::COST.'\.?$/u', $line, $m) && ! str_contains($m[2], 'X')) {
+            $result['altCosts']['emerge'] = $m[2];
+            array_push($result['keywords'], ...$m['from'] === '' ? [] : ["emerge from {$m['from']}"]);
 
             return true;
         }
@@ -2064,6 +2068,8 @@ final class TextParser
             } elseif (preg_match('/^protection from (white|blue|black|red|green|artifacts|creatures|enchantments|instants|sorceries|planeswalkers)$/', $word) && ! $spell) {
                 // Protection from a color or a card type (rule 702.16): see Game::protectedFrom().
                 $found['keywords'][] = $word;
+            } elseif ($word === 'hexproof from activated and triggered abilities' && ! $spell) {
+                $found['keywords'][] = 'untargetable ability opp {any}';
             } elseif (preg_match('/^hexproof from (.+)$/', $word, $m) && ! $spell && ($from = self::fromWhat($m[1])) !== null) {
                 // Hexproof from a quality (rule 702.11d): see Game::hexproofFrom().
                 $found['keywords'][] = "hexproof from {{$from}}";
@@ -6208,6 +6214,10 @@ final class TextParser
         }
         if (preg_match('/^(untap|tap|destroy|regenerate) (that (?:creature|permanent|artifact|land|planeswalker|Vehicle)|it)$/i', $s, $m)) {
             return ['type' => strtolower($m[1]), 'sameTarget' => true];
+        }
+        // What was just taken: only its controller can sacrifice it (rule 701.21a).
+        if (preg_match('/^sacrifice that (?:creature|permanent|artifact|land)$/i', $s)) {
+            return ['type' => 'sacrifice', 'sameTarget' => true, 'ifYours' => true];
         }
         // `For each kind of counter on target permanent or player, give that permanent or player another counter of that kind.`
         if (preg_match('/^for each kind of counter on (target permanent(?: or player)?), (?:give that permanent or player another counter of that kind|put another counter of that kind on (?:it|that permanent))$/i', $s, $m)) {

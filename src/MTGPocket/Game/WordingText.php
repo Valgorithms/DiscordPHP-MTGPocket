@@ -1304,6 +1304,7 @@ trait WordingText
         '/\b([Cc]hoose an? [\w ]+?) you don\'t control\./' => '$1 an opponent controls.',
         '/\bland token named (\w+) that is every basic land type\b/' => 'Plains Island Swamp Mountain Forest land token named $1',
         '/\b([Aa]s long as )you\'ve put one or more (\S+) counters on CARDNAME this turn\b/' => '$1you put a $2 counter on CARDNAME this turn',
+        '/^(Each enchantment deals \d damage to its controller), then each Aura /m' => '$1. Then each Aura ',
         '/\bEach (creature|enchantment) deals (\d+) damage to its controller\./' => 'Each $1 you control deals $2 damage to you. Each $1 an opponent controls deals $2 damage to each opponent.',
         '/\bPut twice X (\w+) counters on it\./' => 'Put X $1 counters on it. Put X $1 counters on it.',
         // `Remove two +1/+1 counters from CARDNAME: It gets …`: the cost names it.
@@ -1575,6 +1576,38 @@ trait WordingText
         '/^(\{T\}, Exile CARDNAME: Each player exiles the top seven cards of their library\. )Until your next turn, players may play cards they exiled this way, and they can\'t play cards from their hand\./m' => '$1Each card\'s owner may play those cards until your next turn. Until your next turn, players can\'t play lands or cast spells from their hands.',
         '/\bFor each color pair, choose a card that\'s exactly those colors from among them\. Put the chosen cards into your hand and /' => 'Put a card of each color pair from among them into your hand and ',
         '/(?<=^At the beginning of your upkeep, )if (there are five colors among permanents you control), there are (six or more card types among [^,]+), and (?=your life total is )/m' => 'if $1 and there are $2 and ',
+        '/\bexile (up to one target creature you own), then search your library for (a basic land card)\. Put both cards onto the battlefield under your control, then shuffle\./' => 'exile $1, then return it to the battlefield under your control. Search your library for $2, put it onto the battlefield, then shuffle.',
+        '/(: Creatures your opponents control block this turn if able), and you choose how those creatures block\./' => '$1. Each opponent lets you choose how creatures block this turn.',
+        '/^(Choose target artifact or creature\. You get (?:\{E\})+), then you may pay (X \{E\}, where X is that permanent\'s mana value\. If you do, gain control of )it\./m' => '$1. You may pay $2that permanent.',
+        '/^Choose (any number of target creature and\/or planeswalker cards) in graveyards\. (CARDNAME deals damage to you equal to the total mana value of )those cards\. Put them (onto the battlefield under your control)\./m' => 'Put $1 from graveyards $3. $2cards put onto the battlefield this way.',
+        '/^(Take an extra turn after this one\. )During that turn, damage can\'t be prevented\./m' => '$1At the beginning of that turn\'s upkeep, damage can\'t be prevented this turn.',
+        '/\bfor each color, (put a \+1\/\+1 counter on a )(Dragon you control) of that color\. /' => '$1white $2. $1blue $2. $1black $2. $1red $2. $1green $2. ',
+        '/^Exile (X target cards from )target player\'s graveyard\. For each card exiled this way, that player loses 1 life and you gain 1 life\./m' => 'Exile $1a single graveyard. Each player loses life equal to the number of cards they own exiled this way. You gain 1 life for each card exiled this way.',
+        '/\bFor each (\w+ mana symbol)( in the mana costs of )the revealed cards, (target opponent mills) a card\. Then put the cards you revealed this way (on the bottom)/' => '$3 X cards, where X is the number of $1s$2cards revealed this way. Put the revealed cards $4',
+        '/\b(Reveal any number of cards )in your hand\. You gain 2 life for each (\w+ mana symbol) in those cards\' mana costs\./' => '$1from your hand. You gain X life, where X is twice the number of $2s in the mana costs of cards revealed this way.',
+        '/( and put it onto the battlefield with X additional \+1\/\+1 counters on it\. If X is 4 or greater, )it (gains haste until end of turn\.) If you search your library this way, shuffle\./' => '$1that creature $2',
+        '/^(At the beginning of your upkeep, target opponent reveals the top three cards of their library), (may put a creature card from among them onto the battlefield, then )puts (the rest into )their graveyard\. You do the same with the top three cards of your library\. If two creatures are (put onto the battlefield this way), those creatures fight each other\./m' => '$1. That player $2puts $3their graveyard. Reveal the top three cards of your library. You $2put $3your graveyard. If two or more creatures were $4, the creatures $4 fight each other.',
+        '/(\bexchange control of CARDNAME and target creature an opponent controls\. If you do, you get (?:\{E\})+), then (sacrifice that creature unless you pay )an amount of \{E\} equal to its mana value\./' => '$1. Then $2X {E}, where X is that creature\'s mana value.',
+        '/(\bPut the rest into your graveyard\. )You may cast a spell from among the exiled cards without paying its mana cost if you exiled four or more cards this way\. Then /' => '$1If four or more cards were exiled this way, you may cast a spell from among cards exiled this way without paying its mana cost. Then ',
+        // A Fortification is to a land what an Equipment is to a creature (rule 301.6).
+        '/^Fortified land has /m' => 'Equipped creature has ',
+        '/^Whenever fortified land /m' => 'Whenever equipped creature ',
+        '/^Fortify ((?:\{\w+\})+)$/m' => '$1: Attach CARDNAME to target land you control. Activate only as a sorcery.',
+        // Quicksilver Fountain: one ability for its controller's upkeep, and one for that of their opponent, who chooses then.
+        '/^At the beginning of each player\'s upkeep, that player puts (a flood counter) on target (non-Island land) they control of their choice\. (That land is an Island for as long as it has a flood counter on it\.)$/m' => "At the beginning of your upkeep, put $1 on target $2 you control. $3\nAt the beginning of each opponent's upkeep, put $1 on target $2 an opponent controls of an opponent's choice. $3",
+        '/^(At the beginning of each end step, )if all lands on the battlefield are Islands, remove all flood counters from them\.$/m' => '$1if there are no non-Island lands on the battlefield, remove all flood counters from all lands.',
+        // Muldrotha: one permission for each permanent type, used once each turn.
+        '/^During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard\.$/m' => "Once for lands during each of your turns, you may play a land from your graveyard.\nOnce for creatures during each of your turns, you may cast a creature spell from your graveyard.\nOnce for artifacts during each of your turns, you may cast an artifact spell from your graveyard.\nOnce for enchantments during each of your turns, you may cast an enchantment spell from your graveyard.\nOnce for planeswalkers during each of your turns, you may cast a planeswalker spell from your graveyard.\nOnce for battles during each of your turns, you may cast a battle spell from your graveyard.",
+        '/^Choose up to two\. (Return )those cards( from your graveyard to your hand\.)\n• T(arget artifact card)\.\n• T(arget creature card)\.\n• T(arget enchantment card)\.\n• T(arget land card)\.$/m' => "Choose one or both —\n• $1t$3$2\n• $1t$4$2\n• $1t$5$2\n• $1t$6$2",
+        '/( You draw cards equal to that creature\'s power\.)( At the beginning of your next upkeep, return that card to the battlefield under its owner\'s control)\. If you do, discard cards equal to that creature\'s toughness\./' => '$2 and discard X cards, where X is the total toughness of creatures put onto the battlefield this way.$1',
+        // Vincent's Limit Break and Wild Shape: what is said of all modes is said in each.
+        '/^Until end of turn, (target creature you control) (gains (?:"[^"]+"|zq\w+)) and has the chosen base power and toughness\.\n• ([^—\n]+) — (\{\d\}) — (\d\/\d)\.\n• ([^—\n]+) — (\{\d\}) — (\d\/\d)\.\n• ([^—\n]+) — (\{\d\}) — (\d\/\d)\.$/m' => "• $3 — $4 — Until end of turn, $1 has base power and toughness $5 and $2.\n• $6 — $7 — Until end of turn, $1 has base power and toughness $8 and $2.\n• $9 — $10 — Until end of turn, $1 has base power and toughness $11 and $2.",
+        '/^Choose one\. (Until end of turn, target creature you control )has that base power and toughness, becomes that creature type, and gains that ability\.\n• (\d\/\d) (\w+) with (\w+)\.\n• (\d\/\d) (\w+) with (\w+)\.\n• (\d\/\d) (\w+) with (\w+)\.$/m' => "Choose one —\n• $1becomes a $3 with base power and toughness $2 and gains $4.\n• $1becomes a $6 with base power and toughness $5 and gains $7.\n• $1becomes a $9 with base power and toughness $8 and gains $10.",
+        '/^(Once during each of your turns, you may play a land) from your graveyard (or cast a permanent spell with mana value 3 or less from your graveyard\.)/m' => '$1 $2',
+        // Crabomination, Light Up the Night, Curse of Hospitality.
+        '/\btarget opponent exiles the top card of their library, a card at random from their graveyard, and a card at random from their hand\./' => 'target opponent exiles the top card of their library. That player exiles a card at random from their graveyard. That player exiles a card from their hand at random.',
+        '/^(Flashback—[^\n]*\bX [^\n.]+\.) If you cast CARDNAME this way, X can\'t be 0\.$/m' => '$1',
+        '/(?<= damage to enchanted player, that player exiles the top card of their library\. )Until end of turn, that creature\'s controller may play that card and they may spend/' => 'Until end of turn, its owner\'s opponent may play that card and you may spend',
     ];
 
     /** A text said in the words that are read. */
@@ -1588,7 +1621,7 @@ trait WordingText
 
         $text = str_replace('Rreturn ', 'Return ', $text);
         // `you may pay {1}{G} any number of times. When you pay this cost one or more times, put that many …`: an X, each for that much mana.
-        $text = (string) preg_replace_callback('/\byou may pay ((?:\{[\dWUBRGC]+\})+) any number of times\. When you pay this cost one or more times, (.+)$/m', fn (array $m) => "you may pay {X} as {$m[1]}. When you do, ".str_replace('that many', 'X', $m[2]), $text);
+        $text = (string) preg_replace_callback('/\byou may pay ((?:\{[\dWUBRGC]+\})+) (?:any number of|(up to \w+)) times\. When you (?:pay this cost one or more times|do), (.+)$/m', fn (array $m) => "you may pay {X} as {$m[1]}".($m[2] === '' ? '' : " {$m[2]} times").'. When you do, '.str_replace('that many', 'X', $m[3]), $text);
 
         // `You mill two cards.` begins a sentence as `Mill two cards.`
         return (string) preg_replace_callback('/(?<=^|\. |: )You ('.self::YOURS.')\b/m', fn (array $m) => ucfirst($m[1]), $text);

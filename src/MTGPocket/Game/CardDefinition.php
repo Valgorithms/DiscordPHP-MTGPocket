@@ -261,6 +261,9 @@ final class CardDefinition
     /** Asked for once; see {@see letsCastAtOnce()}. */
     private ?bool $atOnce = null;
 
+    /** What it is anywhere but on the battlefield, `false` when that is the same; see {@see elsewhere()}. */
+    private self|false|null $elsewhere = null;
+
     /** Whether it is a Room card, with two doors. */
     public function isRoom(): bool
     {
@@ -731,6 +734,26 @@ final class CardDefinition
     public function isEquipment(): bool
     {
         return $this->is('Artifact') && in_array('Equipment', $this->subtypes, true);
+    }
+
+    /** The card as it is anywhere but on the battlefield: `As long as CARDNAME isn't on the battlefield, it's a 1/1 Insect creature …`. */
+    public function elsewhere(): self
+    {
+        if ($this->elsewhere === null) {
+            $changes = TextParser::changesAmong(array_map(
+                fn (string $keyword) => str_starts_with($keyword, TextParser::ELSEWHERE) ? substr($keyword, strlen(TextParser::ELSEWHERE)) : '',
+                $this->keywords
+            ));
+            $this->elsewhere = $changes === [] ? false : $this->changed($changes);
+        }
+
+        return $this->elsewhere ?: $this;
+    }
+
+    /** Whether it is attached to lands, as an Equipment is to creatures (rule 301.6). */
+    public function isFortification(): bool
+    {
+        return $this->is('Artifact') && in_array('Fortification', $this->subtypes, true);
     }
 
     /** Whether it may let someone cast something as though it had flash; asked for every card a player could cast. */

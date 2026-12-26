@@ -262,10 +262,10 @@ trait ChosenX
         return ManaCost::parse(self::castCost($card, $options))->xCount > 0 || self::itemsLeaveX(self::itemsToCast($card, $options));
     }
 
-    /** The lowest X a card can be cast with: `X can't be 0.` */
-    private static function leastXToCast(CardDefinition $card): int
+    /** The lowest X a card can be cast with: `X can't be 0.`, or only `If you cast this spell this way`, with flashback. */
+    private static function leastXToCast(CardDefinition $card, bool $flashback): int
     {
-        return preg_match('/^[^:\n—]+\. X can\'t be 0\.$/m', $card->text);
+        return preg_match($flashback ? '/^Flashback\b[^\n]*\bX can\'t be 0\.|^[^:\n—]+\. X can\'t be 0\.$/m' : '/^[^:\n—]+\. X can\'t be 0\.$/m', $card->text);
     }
 
     /** The highest X a card can be cast with: `X can't be greater than the number of players in the game.` */
@@ -347,7 +347,7 @@ trait ChosenX
         $aims = self::aimsByX($this->objects[$id]->printed(), $options);
         $found = $aimed = [];
         $limit = min($limit, $this->mostXToCast($seat, $this->objects[$id]));
-        for ($x = self::leastXToCast($this->objects[$id]->printed()); $x <= $limit; $x++) {
+        for ($x = self::leastXToCast($this->objects[$id]->printed(), $options['flashback']); $x <= $limit; $x++) {
             if ($this->costPlan($seat, $this->objects[$id], $this->castItems($seat, $this->objects[$id], $options, $x)) !== null && $this->paymentFor($seat, $id, $x, $options) !== null) {
                 if (! $aims || $this->hasTargetsFor($seat, $id, self::effectsCast($this->objects[$id]->printed(), $options, $x), $x, $aimed)) {
                     $found[] = $x;

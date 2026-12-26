@@ -152,7 +152,9 @@ trait Later
             'source' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation, 'controller' => $fx->controller,
             'when' => $fx->effect['when'], 'text' => $fx->effect['text'], 'turn' => $this->turn,
             // `Copy that spell X times.`: the X that was paid for what said so.
-        ] + array_intersect_key($fx->effect, ['lasts' => true]) + ($fx->x > 0 ? ['x' => $fx->x] : []);
+        ] + array_intersect_key($fx->effect, ['lasts' => true]) + ($fx->x > 0 ? ['x' => $fx->x] : [])
+            // `at the beginning of that player's next end step`: of whoever owns what comes back.
+            + (str_starts_with($fx->effect['when'] ?? '', 'their ') && $objects !== [] ? ['seat' => $objects[0]->owner] : []);
         if (isset($fx->effect['ability'])) {
             $about = $fx->effect['those'] ?? false;
             if (! $about || $objects !== []) {
@@ -233,7 +235,7 @@ trait Later
     private function nowIs(string $when): void
     {
         foreach ($this->later as $index => $entry) {
-            $is = $entry['when'] === $when || $entry['when'] === "owner's {$when}" && $this->objects[$entry['source']]->owner === $this->active || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
+            $is = $entry['when'] === $when || $entry['when'] === "owner's {$when}" && $this->objects[$entry['source']]->owner === $this->active || $entry['when'] === "their {$when}" && $entry['seat'] === $this->active || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
             // `Exile those tokens when CARDNAME leaves the battlefield.`
             $is = $is || in_array($entry['when'], ['gone', 'gone this turn', 'gone or untapped'], true) && $when === "gone {$entry['source']}:{$entry['incarnation']}"
                 || $entry['when'] === 'gone or untapped' && $when === "untapped {$entry['source']}:{$entry['incarnation']}";
@@ -330,7 +332,7 @@ trait Later
         }
         foreach ($saved as $entry) {
             if (! is_array($entry) || ! isset($this->objects[$entry['source'] ?? -1]) || ! is_int($entry['incarnation'] ?? null) || ! isset($this->players[$entry['controller'] ?? -1])
-                || ! is_int($entry['x'] ?? 0) || ! is_string($entry['when'] ?? null) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn', 'always'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
+                || ! is_int($entry['x'] ?? 0) || ! isset($this->players[$entry['seat'] ?? 0]) || ! is_string($entry['when'] ?? null) || str_starts_with($entry['when'], 'their ') !== isset($entry['seat']) || ! is_string($entry['text'] ?? null) || ! in_array($entry['lasts'] ?? 'next turn', ['next turn', 'end of next turn', 'always'], true) || ! is_array($entry['effects'] ?? $entry['ability']['effects'] ?? null)) {
                 throw new GameException('Invalid saved delayed ability.');
             }
         }

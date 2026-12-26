@@ -117,6 +117,8 @@ trait Searches
     private function fitsSearch(GameObject $card, array $slot): bool
     {
         return (! isset($slot['names']) || in_array($card->printed()->name, $slot['names'], true))
+            // `a nonland card from it or a card from their graveyard`: what fits depends on where it is.
+            && (! isset($slot['in']) || isset($slot['in'][$card->zone]) && $this->matchesFilter($card->printed(), $slot['in'][$card->zone]))
             // `a card you put into your graveyard this way`: one of those; see SearchText::searchedKind().
             && (preg_match('/^one_is_([\d+]+)/', $slot['filter'], $m) === 1 ? in_array((string) $card->id, explode('+', $m[1]), true) : $this->matchesFilter($card->printed(), $slot['filter']) || isset($slot['or']) && $this->matchesFilter($card->printed(), $slot['or']));
     }

@@ -176,6 +176,10 @@ trait AmountText
         if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in the mana costs of cards in your graveyard$/', $text, $m)) {
             return 'pips grave '.self::colorLetter($m[1]);
         }
+        // `the number of green mana symbols in the mana costs of cards revealed this way`
+        if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in the mana costs of cards revealed this way$/', $text, $m)) {
+            return 'total pips_'.self::colorLetter($m[1]).' did revealed {any}';
+        }
         // `the number of blue mana symbols in that spell's mana cost`
         if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in (CARDNAME|THAT|that spell|the sacrificed \w+)\'s mana cost$/', $text, $m)) {
             return (['CARDNAME' => 'self', 'THAT' => 'that', 'that spell' => 'its:spell'][$m[2]] ?? 'sacrificed').' pips_'.self::colorLetter($m[1]);
