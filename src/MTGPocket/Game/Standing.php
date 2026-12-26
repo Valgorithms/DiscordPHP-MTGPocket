@@ -66,6 +66,18 @@ trait Standing
         return $seat !== $by && $this->isRuled("spared {$deed}", $seat);
     }
 
+    /** Whether a permanent can be sacrificed at all, whatever for. */
+    private function canBeSacrificed(GameObject $object): bool
+    {
+        return ! $this->hasKeyword($object, "can't be sacrificed") && ! $this->isAmong('unsacrificed', $object);
+    }
+
+    /** Whether the ward of a permanent doesn't trigger, or it has lost it. */
+    private function wardSleeps(GameObject $object): bool
+    {
+        return $this->isAmong('ward sleeps', $object) || $this->hasKeyword($object, self::NO_WARD);
+    }
+
     /** Whether a creature may be tapped for its abilities although it has just come: haste, or as though it had it. */
     private function actsAtOnce(GameObject $object): bool
     {
@@ -197,6 +209,9 @@ trait Standing
      */
     private function isUnpaid(string $what, ?GameObject $object = null, bool $makesMana = false): bool
     {
+        if ($what === 'sacrifice' && $object !== null && ! $this->canBeSacrificed($object)) {
+            return true;
+        }
         // What is paid while something resolves is neither cast nor activated.
         if ($this->applying || $this->pendingChoice !== null) {
             return false;

@@ -41,6 +41,7 @@ trait LaterText
         'at the beginning of the next combat this turn' => 'combat',
         'at the beginning of the next combat phase this turn' => 'combat',
         'at the beginning of your next main phase' => 'your main phase',
+        'at the beginning of your next main phase this turn' => 'your main phase',
         'at the beginning of your next first main phase' => 'your first main phase',
         'at end of combat' => 'end of combat',
         "at this turn's next end of combat" => 'end of combat',

@@ -68,6 +68,8 @@ trait SpellEffects
                     if (($fx->effect['said'] ?? null) === 'bottom') {
                         $this->toTheBottom($item['object']);
                     }
+                    // `If that spell is countered this way, …`
+                    $this->happened[] = ['countered_all', $item['controller'], 1, ''];
                     // `Its controller loses 2 life.` after it: that player.
                     $this->followed[(string) $fx->target] = "p:{$item['controller']}";
                 }

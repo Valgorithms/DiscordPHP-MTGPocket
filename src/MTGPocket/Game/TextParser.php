@@ -871,6 +871,10 @@ final class TextParser
                 continue;
             }
             // `X can't be greater than the number of players in the game.`: see ChosenX::mostXToCast().
+            // `A deck can have any number of cards named CARDNAME.`: read by GameMode::problems().
+            if ($spell && preg_match('/^A deck can have (?:any number of|up to \w+) cards named CARDNAME\.$/', $line)) {
+                continue;
+            }
             if ($spell && preg_match('/^X can\'t be greater than ([^.]+)\.$/', $line, $match) && ($most = self::quantity($match[1])) !== null) {
                 $result['keywords'][] = "most x {$most}";
 
@@ -1118,7 +1122,7 @@ final class TextParser
 
             // A haunt spell's `When the creature CARDNAME haunts dies, …`, from exile.
             // `When you cycle CARDNAME, …`, `When CARDNAME is put into your graveyard from your library, …`: of an instant or sorcery, too.
-            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME|CARDNAME is put into your graveyard from your library|a spell or ability an opponent controls causes you to discard CARDNAME), /', $line) && self::triggered($line, $result)) {
+            if (preg_match('/^When (?:the creature CARDNAME haunts dies|you cycle CARDNAME|CARDNAME is put into your graveyard from your library|a spell or ability an opponent controls causes you to discard CARDNAME|you discard CARDNAME), /', $line) && self::triggered($line, $result)) {
                 continue;
             }
             // Punishing Fire: `Whenever an opponent gains life, you may pay {R}. If you do, return CARDNAME from your graveyard to your hand.`
@@ -3269,6 +3273,12 @@ final class TextParser
 
             return true;
         }
+        // `You can't choose an untapped creature as CARDNAME's target as you cast it.`: untapping it later changes nothing.
+        if (isset($result['aura']['enchant']) && preg_match("/^You can't choose an untapped (?:creature|permanent) as CARDNAME's target as you cast it\\.$/", $line)) {
+            $result['aura']['cast'] = $result['aura']['enchant'].'&tapped';
+
+            return true;
+        }
         // "You control enchanted creature.": see Game::updateControl().
         if (preg_match('/^You control enchanted (?:creature|permanent|artifact|land|planeswalker|Equipment)\.?$/', $line)) {
             $result['aura'] ??= ['enchant' => 'creature', 'power' => 0, 'toughness' => 0, 'keywords' => []];
@@ -5133,8 +5143,21 @@ final class TextParser
 
             return true;
         }
+        if ($effects[$last]['type'] === 'each_done' && array_column($effects[$last]['effects'], 'type') === ['copy_token'] && preg_match('/^(?:They|Those tokens) gain haste$/', $sentence)) {
+            $effects[$last]['effects'][0]['haste'] = true;
+
+            return true;
+        }
         // "It gains haste. Exile it at the beginning of the next end step." after a token or a creature returned to the battlefield.
-        for ($made = $last; $made > 0 && $effects[$made]['type'] === 'pump' && ($effects[$made]['sameTarget'] ?? false); $made--);
+        $isPump = fn (array $effect): bool => $effect['type'] === 'pump' && ($effect['sameTarget'] ?? $effect['those'] ?? false) || $effect['type'] === 'each_done' && array_column($effect['effects'], 'type') === ['pump'];
+        for ($made = $last; $made > 0 && $isPump($effects[$made]); $made--);
+        // `For each of them, create a token that's a copy of it. … Exile them at the beginning of the next end step.`
+        if ($effects[$made]['type'] === 'each_done' && array_column($effects[$made]['effects'], 'type') === ['copy_token']
+            && preg_match('/^(Exile|Sacrifice) (?:them|those tokens|the tokens) at the beginning of the next end step$|^At the beginning of the next end step, (exile|sacrifice) (?:them|those tokens|the tokens)$/', $sentence, $m)) {
+            $effects[$made]['effects'][0]['endStep'] = strtolower($m[2] ?? $m[1]);
+
+            return true;
+        }
         if (in_array($effects[$made]['type'], ['token', 'reanimate', 'copy_token', 'from_hand', ...(($effects[$made]['to'] ?? '') === 'battlefield' ? ['find', 'from_exile'] : [])], true)
             && preg_match('/^(Exile|Sacrifice) (?:it|them|that token|those tokens|the tokens?|that (?:creature|permanent|artifact)) at the beginning of the next end step$|^At the beginning of the next end step, (exile|sacrifice) (?:it|them|that (?:creature|permanent|artifact|token))$/', $sentence, $m)) {
             $effects[$made]['endStep'] = strtolower($m[2] ?? $m[1]);

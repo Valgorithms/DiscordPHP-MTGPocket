@@ -90,7 +90,7 @@ trait ThoseText
         // `… and they gain vigilance until end of turn`: said of them, too.
         $said = [];
         foreach (preg_split('/ and (?=(?:they|those creatures) )/', $sentence) as $part) {
-            $part = self::saidOfOne(ucfirst($part), in_array(end($effects)['type'], self::MADE, true));
+            $part = self::saidOfOne(ucfirst($part), in_array(end($effects)['type'], [...self::MADE, 'pump'], true) && $did === 'those');
             if ($part === null) {
                 return null;
             }
@@ -110,6 +110,10 @@ trait ThoseText
         }
         if ($last['type'] === 'each_done') {
             return in_array($last['did'], ['those', 'group'], true) ? $last['did'] : null;
+        }
+        // `That land becomes a 0/0 … creature. Put a +1/+1 counter on it …`: still what was found before it.
+        if ($last['type'] === 'pump' && ($last['those'] ?? false)) {
+            return 'those';
         }
         if (in_array($last['type'], self::MADE, true)) {
             return ($last['to'] ?? 'battlefield') === 'battlefield' ? 'those' : null;
@@ -147,8 +151,10 @@ trait ThoseText
         if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose (?:an?|(?<other>another)) (?<what>(?!card\b)[^.,]+? among [^.,]+|(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
             return null;
         }
-        $kind = self::whatFits($m['what']);
-        $found = $kind === null ? null : self::effects("Choose target {$m['what']}{$m['whose']}. ".implode('. ', $after).'.');
+        // `… with power equal to the least power among creatures on the battlefield`
+        $measured = $m['whose'] === '' && str_contains($m['what'], ' among ') ? ObjectText::read((string) preg_replace('/ on the battlefield$/', '', $m['what']).' on the battlefield', true) : null;
+        $kind = $measured !== null ? ($measured['rest'] === '' && $measured['noun'] === '' ? $measured['selector'] : null) : self::whatFits($m['what']);
+        $found = $kind === null ? null : self::effects('Choose target '.(string) preg_replace('/ with [^,]+ among .+$/', '', $m['what'])."{$m['whose']}. ".implode('. ', $after).'.');
         if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2) {
             return null;
         }

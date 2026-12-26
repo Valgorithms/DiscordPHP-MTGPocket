@@ -414,6 +414,113 @@ trait WordingText
         '/^Whenever you activate a loyalty ability, if you removed (two or more loyalty counters to activate )it, /m' => 'Whenever you remove $1a loyalty ability, ',
         // World War Hulk.
         '/\bChoose (target creature you control)\. Until end of turn, double (?:the power and toughness of it|its power and toughness) and it gains (\w+)\./' => 'Double the power and toughness of $1 until end of turn. That creature gains $2 until end of turn.',
+        // Blast of Genius, Riddle of Lightning.
+        '/^Choose any target\. ([^\n]*\bCARDNAME deals damage equal to [^.\n]+) to that permanent or player\.$/m' => '$1 to any target.',
+        // Airtight Alibi.
+        '/^(When CARDNAME enters, untap enchanted creature\. )It (gains hexproof until end of turn\. )If it\'s suspected, it\'s( no longer suspected\.)$/m' => '$1Enchanted creature $2Enchanted creature is$3',
+        // Doors of Durin.
+        '/\bUntil your next turn, it gains (\w+) if (you control an? \w+) and (\w+) if (you control an? \w+)\./' => 'If $2, it gains $1 until your next turn. If $4, it gains $3 until your next turn.',
+        // Brood Birthing.
+        '/\b(create )(\w+)( [^.\n]+ creature token)s with (zq[a-p]{12})\. Otherwise, create one of those tokens\./' => '$1$2$3s with $4. Otherwise, create a$3 with $4.',
+        // Hallowed Respite: it is still there, so whoever controls it now is under whose control it entered.
+        '/(\bExile target nonlegendary creature, then return it to the battlefield under its owner\'s control\. )If it entered under your control, /' => '$1If you control it, ',
+        // Chocobo Kick.
+        '/^(Target creature you control deals damage equal to )((its power to target creature an opponent controls)\.) If CARDNAME was kicked, the creature you control deals twice that much damage instead\.$/m' => '$1$2 If CARDNAME was kicked, target creature you control deals damage equal to twice $3 instead.',
+        // Deathmist Raptor.
+        '/( you may return CARDNAME from your graveyard to the battlefield) face up or face down\./' => '$1. If you don\'t,$1 face down.',
+        // Analyze the Pollen.
+        '/^Search your library for (a basic land card)\. If evidence was collected, instead search your library for ([^.\n]+)\. Reveal that card, put it into your hand, then shuffle\.$/m' => 'If evidence was collected, search your library for $2, reveal it, put it into your hand, then shuffle. If CARDNAME wasn\'t kicked, search your library for $1, reveal it, put it into your hand, then shuffle.',
+        // Aang's Journey.
+        '/(?<=^|\n)(If CARDNAME was kicked, search [^.\n]+\.) Otherwise, (?=search )/' => '$1 If CARDNAME wasn\'t kicked, ',
+        // Flood of Tears.
+        '/(?<= )If you return (\w+ or more nontoken permanents) you control this way, /' => 'If $1 you controlled were returned this way, ',
+        // Magus of the Abyss: whoever's upkeep it is chooses among their own.
+        '/^At the beginning of each player\'s upkeep, destroy target (nonartifact creature) that player controls of their choice\. It can\'t be regenerated\.$/m' => "At the beginning of your upkeep, destroy target $1 you control. It can't be regenerated.\nAt the beginning of each opponent's upkeep, destroy target $1 an opponent controls of an opponent's choice. It can't be regenerated.",
+        // Hibernation's End.
+        '/^Whenever you pay CARDNAME\'s cumulative upkeep, /m' => 'Whenever CARDNAME\'s cumulative upkeep is paid, ',
+        // Harness Infinity, Mordenkainen.
+        '/\bExchange your hand and (graveyard|library), then shuffle\b/' => 'You exchange hand and $1. Shuffle your library',
+        '/\bExchange your hand and (graveyard|library)\b/' => 'You exchange hand and $1',
+        // Determined: it has left the stack once it is done.
+        '/^Other s(pells you control can\'t be countered this turn)/' => 'S$1',
+        // Aura Graft: there are no others.
+        '/\btarget Aura that\'s attached to a permanent\b/' => 'target Aura',
+        // Ashiok, Nightmare Weaver.
+        '/\bExile all cards from all opponents\' hands and graveyards\b/' => 'Each opponent exiles their hand. Exile each opponent\'s graveyard',
+        // Azog, Moria's Ruin.
+        '/\. If it was under your control, /' => '. If you controlled it, ',
+        // Aura Graft.
+        '/\bAttach it to another permanent it can enchant\b/' => 'Attach it to another permanent',
+        // Hustle.
+        '/\b([Yy]ou may turn a )(creature you control face up)\b/' => '$1face-down $2',
+        // Gandalf, Wandering Wizard.
+        '/\bCARDNAME\'s owner shuffles (?:it|him|her) into their library and draws (\w+) cards\b/' => 'CARDNAME\'s owner shuffles it into their library. CARDNAME\'s owner draws $1 cards',
+        // Fblthp, Impossibly Lost.
+        '/\bCARDNAME\'s owner shuffles (?:him|her) into their library\b/' => 'CARDNAME\'s owner shuffles it into their library',
+        // Display of Power.
+        '/\b(any number of target instant )and\/(or sorcery spells)\b/' => '$1$2',
+        // Haphazard Bombardment.
+        '/\bif two or more permanents you don\'t control have an? (\w+) counter on them, destroy one of those permanents at random\b/' => 'if your opponents control two or more permanents with a $1 counter on them, destroy a permanent with a $1 counter on it an opponent controls chosen at random',
+        // Atemsis, All-Seeing: all of them are.
+        '/\bIf cards with at least (\w+) different mana values are revealed this way, /' => 'If there are $1 or more different mana values among cards in your hand, ',
+        // Avatar Destiny.
+        '/\b(Return CARDNAME to its owner\'s hand) and (up to one creature card milled this way to the battlefield under your control\.)/' => '$1. Return $2',
+        // Dovescape: one for each of the two players.
+        '/^Whenever a player casts (a noncreature spell, counter that spell\.) That player creates ([^\n]+)$/m' => "Whenever you cast $1 You create $2\nWhenever an opponent casts $1 That player creates $2",
+        // Aurelia's Fury.
+        '/\bPlayers dealt damage this way (can\'t cast [\w ]+ this turn)\./' => 'If you were dealt damage this way, you $1. If an opponent was dealt damage this way, each opponent $1.',
+        // Kambal, Profiteering Mayor.
+        '/^(Whenever one or more tokens your opponents control enter, for each )of them(, create a tapped token that\'s a copy of )it\b/m' => '$1permanent of that crowd$2that permanent',
+        // Krenko's Buzzcrusher.
+        '/\bfor each player, destroy up to one (nonbasic land) that player controls\. For each land destroyed this way, its controller may /' => 'for each player, choose up to one $1 that player controls. Destroy those lands. Each player who controlled a land destroyed this way may ',
+        // Alexios, Deimos of Kosmos.
+        '/^(CARDNAME attacks each combat if able), (can\'t be sacrificed), and (can\'t attack its owner)\.$/m' => "$1.\nCARDNAME $2.\nCARDNAME $3.",
+        // Trepanation Blade: which creature, and where the cards go, may as well be said first.
+        '/^(Whenever equipped creature attacks, defending player reveals cards from the top of their library until they reveal a land card)\. The creature (gets \+1\/\+0 until end of turn for each card revealed this way)\. That player puts the revealed cards into their graveyard\.$/m' => '$1, then puts all cards revealed this way into their graveyard. Equipped creature $2.',
+        // Treacherous Urge.
+        '/^(Target opponent reveals their hand\. You may) put (a creature card from it) onto (the battlefield under your control\.)/m' => '$1 choose $2. Put that card onto $3',
+        // Thelon of Havenwood: where else.
+        '/\b([Pp]ut an? \S+ counter on each [\w ]+?) on the battlefield(?=[.,])/' => '$1',
+        // Volatile Arsonist: one of each, whichever there are.
+        '/\b(deals \d+ damage to )each of (up to one target creature, up to one target player, and)\/or (up to one target planeswalker)\b/' => '$1$2 $3',
+        // Widespread Brutality.
+        '/^(Amass \w+ \d+), then the Army you amassed deals damage equal to its power to /m' => '$1, then CARDNAME deals damage equal to the amassed Army\'s power to ',
+        // Zimone, All-Questioning.
+        '/\b(you control a prime number of lands, create [^.]+?), then put that many (\+1\/\+1) counters on it\./' => '$1, then put a number of $2 counters on it equal to the number of lands you control.',
+        // Vindictive Triumph: what it was exiled as is known.
+        '/^(Exile target [^.]+\. If )that permanent\'s (mana value was \d+ or less, return )it (to the battlefield tapped under your control\.)/m' => '$1its $2the exiled card $3',
+        // Peace in Our Time.
+        '/\bIf they do, they can\'t attack this turn and you put\b/' => 'If they do, creatures they control can\'t attack this turn and you put',
+        // Psychic Rebuttal.
+        '/\byou may copy the spell countered this way\b/' => 'you may copy it',
+        // Porphyry Nodes: chosen as it resolves, whether there is a tie or not.
+        '/\b([Dd])estroy the creature with (?:the least power|power equal to the least power among creatures on the battlefield)\. It can\'t be regenerated\. If two or more creatures are tied for least power, you choose one of them\./' => 'choose a creature with power equal to the least power among creatures on the battlefield. Destroy it. It can\'t be regenerated.',
+        // Madame Null, Power Broker: as many as life was paid.
+        '/(\byou may pay life equal to its power\. If you do, put )that many (\+1\/\+1 counters on it\.)/' => '$1X $2',
+        // Souls of the Faultless, a defender: the attacking player is an opponent.
+        '/^(Whenever CARDNAME is dealt combat damage, you gain that much life and )attacking player( loses that much life\.)$/m' => '$1each opponent$2',
+        // Ignorant Bliss.
+        '/\b(Exile all cards from your hand face down\. At the beginning of the next end step, return )those cards( to your hand)/' => '$1each card exiled with CARDNAME$2',
+        // Dead Reckoning: whether to is decided as the card is chosen.
+        '/^You may put (target creature card) from (your graveyard) on top of your library\. If you do, (CARDNAME deals damage equal to that card\'s power to target creature\.)$/m' => 'Choose up to one $1 in $2. Put it on top of your library. $3',
+        // Expel the Unworthy.
+        '/^Choose (target creature)( with mana value \d+ or less)\. If CARDNAME was kicked, instead choose \1\. Exile the chosen creature, (then its controller gains life equal to its mana value)\.$/m' => 'Exile $1$2, $3. If CARDNAME was kicked, exile $1, $3 instead.',
+        // Emergent Sequence.
+        '/\bPut a (\+1\/\+1) counter on it for each land that entered the battlefield under your control this turn\./' => 'Put X $1 counters on it, where X is the number of lands that entered the battlefield under your control this turn.',
+        // Kai Winn, Faithless Leader: whatever it is of.
+        '/\b(activates an ability of a )source( with the chosen name)\b/' => '$1permanent$2',
+        // Slime Against Humanity, which is no Ooze itself.
+        '/\bthe total number of cards you own in exile and in your graveyard that are ([A-Z][a-z]+)s or are named CARDNAME\b/' => 'the number of $1 cards you own in exile and in your graveyard plus the number of cards named CARDNAME you own in exile and in your graveyard',
+        // Searing Blaze: each of the two instead of its own.
+        '/^(CARDNAME deals \w+ damage to target player or planeswalker) and (\w+ damage to target creature that player or that planeswalker\'s controller controls)\.\n(?:Landfall — )?(If you had a land enter the battlefield under your control this turn), CARDNAME deals (\w+ damage to that player or planeswalker) and (\w+ damage to that creature) instead\.$/mu' => '$1. $3, it deals $4 instead. CARDNAME deals $2. $3, it deals $5 instead.',
+        // Furnace-Blessed Conqueror: which of the two is said first doesn't matter.
+        '/\bPut X (\+1\/\+1) counters on that token, where X is the number of \1 counters on CARDNAME\. (Sacrifice that token at the beginning of the next end step\.)/' => '$2 Put X $1 counters on that token, where X is the number of $1 counters on CARDNAME.',
+        // `Sacrifice a creature. Return up to X cards …, where X is the number of colors that creature was.`: the one that was sacrificed.
+        '/^(Sacrifice a (creature)\. [^.]*\bwhere X is the number of colors )that creature was\b/m' => '$1the $2 sacrificed this way was',
+        // Sadistic Shell Game.
+        '/(\beach player chooses a creature you don\'t control\. Destroy )the chosen creatures\.$/m' => '$1each creature chosen this way.',
+        // Etched Slith: which kind it is, is asked with how many.
+        '/\byou may remove a counter from (another target permanent or opponent)\b/' => 'remove up to one counter from $1',
         // Vhati il-Dal.
         '/^(\{T\}: )Until end of turn, (target creature has base )(power \d+) or (base )(toughness \d+)\.$/m' => "$1Choose one —\n• Until end of turn, $2$3.\n• Until end of turn, $2$5.",
         // `during their turn`: of two players, whose turn it is not.
@@ -917,7 +1024,7 @@ trait WordingText
         '/\b([Cc]hoose an? [\w ]+?) you don\'t control\./' => '$1 an opponent controls.',
         '/\bland token named (\w+) that is every basic land type\b/' => 'Plains Island Swamp Mountain Forest land token named $1',
         '/\b([Aa]s long as )you\'ve put one or more (\S+) counters on CARDNAME this turn\b/' => '$1you put a $2 counter on CARDNAME this turn',
-        '/\bEach creature deals (\d+) damage to its controller\./' => 'Each creature you control deals $1 damage to you. Each creature an opponent controls deals $1 damage to each opponent.',
+        '/\bEach (creature|enchantment) deals (\d+) damage to its controller\./' => 'Each $1 you control deals $2 damage to you. Each $1 an opponent controls deals $2 damage to each opponent.',
         '/\bPut twice X (\w+) counters on it\./' => 'Put X $1 counters on it. Put X $1 counters on it.',
         // `Remove two +1/+1 counters from CARDNAME: It gets …`: the cost names it.
         '/^([^:\n"]*\bCARDNAME: )It (?=gets |gains )/m' => '$1CARDNAME ',

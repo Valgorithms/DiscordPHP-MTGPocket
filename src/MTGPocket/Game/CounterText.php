@@ -48,7 +48,10 @@ trait CounterText
 
             return [...($another ? [['distinctTargets' => 2] + $one[0]] : $one), ...$two];
         }
-        $where = self::countersWhere($m[4]);
+        $where = self::countersWhere((string) preg_replace('/(\btarget permanent) or opponent$/', '$1', $m[4], 1, $either));
+        if ($either > 0 && isset($where[0]['target'])) {
+            $where[0]['target'] = "oneof{{$where[0]['target']} // opponent}";
+        }
         $kinds = self::counterList($m[2], strtolower($m[1]) === 'remove');
         if ($where === null || $kinds === null) {
             return null;
@@ -90,6 +93,7 @@ trait CounterText
             $where = match (true) {
                 $m[5] !== '' => ($which = self::whichPermanents($m[5])) === null ? null : ['all' => $which],
                 str_ends_with($m[6], ', or opponent') => ($found = $on((string) preg_replace('/, (\w+), or opponent$/', ', or $1', $m[6]))) === null ? null : ['target' => "oneof{{$found['target']} // opponent}"],
+                str_ends_with($m[6], ' or opponent') => ($found = $on(substr($m[6], 0, -12))) === null ? null : ['target' => "oneof{{$found['target']} // opponent}"],
                 default => $on($m[6]),
             };
             $n = $m[1] !== '' ? 'all' : ($m[2] !== '' ? Game::MOST_COUNTERS : self::amount($m[3]));

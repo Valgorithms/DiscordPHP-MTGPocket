@@ -48,6 +48,8 @@ trait Unless
         $order = array_values(array_filter(
             array_map(fn (int $after) => ($this->active + $after) % count($this->players), array_keys($this->players)),
             fn (int $seat) => ! $this->players[$seat]->lost && (($effect['each'] ?? $effect['any'] ?? 'player') !== 'opponent' || $seat !== $controller)
+                // `Each player who controlled a land destroyed this way may …`
+                && (! isset($effect['who']) || $this->conditionMet($effect['who'], $source, $seat))
         ));
         if (isset($effect['over'])) {
             $about = [];

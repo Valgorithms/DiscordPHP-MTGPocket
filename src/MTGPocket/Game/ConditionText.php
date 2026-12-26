@@ -89,6 +89,7 @@ trait ConditionText
         "it's the first combat phase of your turn" => 'first_combat AND your_turn',
         "it's your main phase" => 'main_phase',
         "it isn't your main phase" => 'NOT main_phase',
+        "it's your end step" => 'step end AND your_turn',
         "it's your combat phase" => 'combat AND your_turn',
         "it's the first end step of the turn" => 'first_end',
         "it's an extra turn" => 'extra_turn',
@@ -281,6 +282,7 @@ trait ConditionText
             // `an opponent has at least as much life as you`: you don't have more.
             (bool) preg_match('/^(you|an opponent) ha(?:s|ve) (more|less|at least as much) life (?:than|as) (?:you|an opponent|each opponent)$/', $text, $m) => ($m[2] === 'at least as much' ? 'NOT ' : '')
                 .(($m[1] === 'you') === ($m[2] === 'more') ? 'counts 1 lives most you less lives most opp' : 'counts 1 lives most opp less lives most you'),
+            (bool) preg_match('/^you control a prime number of (.+)$/', $text, $m) && ($what = self::whatFits($m[1])) !== null => "parity prime board you {{$what}}",
             (bool) preg_match('/^(?:CARDNAME|it) has an (even|odd) number of (?:(\S+) )?counters on it$/', $text, $m) => "parity {$m[1]} counters self ".(($m[2] ?? '') === '' ? 'any' : $m[2]),
             $text === 'you have the most life or are tied for most life' => 'NOT counts 1 lives most opp less lives most you',
             $text === "CARDNAME isn't attacking or blocking" => 'NOT self {attacking|blocking}',
@@ -309,7 +311,7 @@ trait ConditionText
             // `if you control three or more creatures that share a creature type`
             (bool) preg_match('/^you control (?:at least )?(\w+)(?: or more)? creatures that share a creature type$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} alike you {creature}",
             // `eight or more artifacts with the same name as one another`
-            (bool) preg_match('/^you control (\w+) or more (\w+) with the same name as one another$/', $text, $m) && is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null => "counts {$n} namesakes you {{$what}}",
+            (bool) preg_match('/^you control (\w+) or more ([\w, ]+?) with the same name as one another$/', $text, $m) && is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null => "counts {$n} namesakes you {{$what}}",
             // `Exile CARDNAME: … If CARDNAME had seven or more verse counters on it, …`: as it left.
             (bool) preg_match('/^CARDNAME had (\w+) or more (\S+) counters on it$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} counters self {$m[2]}",
             // `if you had no cards in hand at the beginning of this turn`
@@ -418,6 +420,8 @@ trait ConditionText
             (bool) preg_match("/^you(?:'ve)? (scried|surveilled)( or surveilled)? this turn$/", $text, $m) => "fact you {$m[1]}".(isset($m[2]) ? ' OR fact you surveilled' : ''),
             $text === 'CARDNAME is attached to a creature' => 'worn {creature}',
             $text === "you've activated a loyalty ability this turn" => 'happened you loyal - 1 {any}',
+            // `if the Ring has tempted you four or more times this game`
+            (bool) preg_match('/^the Ring has tempted you (\w+) or more times this game$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} tempted",
             (bool) preg_match("/^you've paid or lost (\\w+) or more \\{E\\} this turn$/", $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} used you",
             // `if an Assassin crewed it this turn`
             (bool) preg_match('/^an? (.+) (crewed|saddled) (?:it|CARDNAME) this turn$/', $text, $m) => ($what = self::whatFits($m[1])) === null ? null : "counts 1 board all {crewer:self&{$what}}",
@@ -495,6 +499,9 @@ trait ConditionText
         $text = (string) preg_replace('/^you put (.+) into your hand this way$/', '$1 were returned this way', $text);
         $text = (string) preg_replace('/^you (?:draw|drew) (.+) this way$/', '$1 was drawn this way', $text);
         // `you don't discard a card this way`
+        if ($text === 'a spell was countered this way') {
+            return 'counts 1 way countered_all any';
+        }
         $text = (string) preg_replace('/^you (?:don\'t|didn\'t) (discard|mill|reveal|sacrifice|destroy|return|remove|draw) an? (.+) this way$/', 'you $1 no $2 this way', $text);
         $text = (string) preg_replace('/^you draw (.+) this way$/', '$1 was drawn this way', $text);
         $text = (string) preg_replace_callback('/^you (discard|mill|reveal|sacrifice|destroy|return|remove)(?:e?d)? (.+) this way$/', fn (array $m) => "{$m[2]} was ".(str_ends_with($m[1], 'e') || $m[1] === 'reveal' ? $m[1] : $m[1]).(str_ends_with($m[1], 'e') ? 'd' : 'ed').' this way', $text);
@@ -572,7 +579,7 @@ trait ConditionText
             (bool) preg_match("/^{$it} (has|had|doesn't have|didn't have) ([^,]+)$/", $text, $m) && ! preg_match('/ or (?!more |greater$|less$)/', $m[2]) => ["permanent with {$m[2]}", str_contains($m[1], "n't")],
             (bool) preg_match("/^(?:it's|{$it} (?:is|was)) (attacking a battle)$/", $text, $m) => ["permanent {$m[1]}", false],
             // `If that creature wasn't dealt damage this turn, …`
-            (bool) preg_match("/^{$it} (was(n't)? dealt damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
+            (bool) preg_match("/^{$it} (was(n't)? dealt (?:noncombat )?damage|dealt damage|attacked|entered|blocked|attacked or blocked) this turn$/", $text, $m) => ['permanent that '.str_replace("n't", '', $m[1]).' this turn', ($m[2] ?? '') !== ''],
             (bool) preg_match("/^{$it} was (enchanted by an Aura you control)$/", $text, $m) => ["permanent that is {$m[1]}", false],
             (bool) preg_match("/^{$it} was (cast for its \w+ cost)$/", $text, $m) => ["permanent that was {$m[1]}", false],
             // `… if it entered from your graveyard or you cast it from your graveyard`
@@ -916,8 +923,8 @@ trait ConditionText
     private static function conditional(string $line, array &$result, CardDefinition $card): bool
     {
         $line = (string) preg_replace(
-            ['/^(?:'.self::ABILITY_WORDS.'|Adamant) — /u', '/\.$/', '/^During your turn, /', '/^During turns other than yours, /', '/^If (?=[^,]+, damage that would reduce your life total )/'],
-            ['', '', "As long as it's your turn, ", "As long as it's not your turn, ", 'As long as '],
+            ['/^(?:'.self::ABILITY_WORDS.'|Adamant) — /u', '/\.$/', '/^During your (?=(?:turn|end step), )/', '/^During turns other than yours, /', '/^If (?=[^,]+, damage that would reduce your life total )/'],
+            ['', '', "As long as it's your ", "As long as it's not your turn, ", 'As long as '],
             $line
         );
         if (str_contains($line, '. ')) {

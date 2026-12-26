@@ -78,6 +78,8 @@ trait StackText
                 [$words, $all[]] = [$m[1], 'copied'];
             } elseif (preg_match("/^(.*?spells?) (?:that (?<not>wasn't|was) )?cast from (?:(?<zone>exile)|an? (?<any>graveyard)|its owner's (?<own>hand|graveyard))$/", $words, $m)) {
                 [$words, $all[]] = [$m[1], ($m['not'] === "wasn't" ? 'not:' : '').'cast:'.($m['own'] ?? $m['any'] ?? $m['zone'])];
+            } elseif (preg_match("/^(.*?spell) that's the (second|third|fourth) spell cast this turn$/", $words, $m)) {
+                [$words, $all[]] = [$m[1], 'nth:'.self::amount(['second' => 'two', 'third' => 'three', 'fourth' => 'four'][$m[2]])];
             } elseif (preg_match("/^(.*?) that (?:isn't a mana ability|aren't mana abilities)$/", $words, $m)) {
                 // Mana abilities do not use the stack.
                 $words = $m[1];

@@ -48,10 +48,10 @@ trait ZoneEffects
     private function effectExploit(EffectContext $fx): void
     {
         // The game exploits a token or a creature with total power and toughness 2 or less.
-        $fodder = $fx->affected === null ? null : $this->weakest($fx->controller, fn (GameObject $o) => $o->id !== $fx->affected->id && $this->isCreature($o));
+        $fodder = $fx->affected === null ? null : $this->weakest($fx->controller, fn (GameObject $o) => $o->id !== $fx->affected->id && $this->isCreature($o) && $this->canBeSacrificed($o));
         if ($fodder !== null && ($fodder->definition()->isToken() || $this->power($fodder) + $this->toughness($fodder) <= 2)) {
             $this->log("{$fx->affected->name()} exploits {$fodder->name()}.");
-            $this->moveTo($fodder, GameObject::GRAVEYARD);
+            $this->sacrifice($fodder);
             $this->trigger($fx->affected, 'exploits', $fx->controller);
             $this->tell('one:exploits', $fx->controller, $fx->affected, ['to' => $fodder]);
         }
@@ -191,6 +191,7 @@ trait ZoneEffects
             $library = &$this->players[$fx->affected->owner]->library;
             if ($fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {
                 array_unshift($library, array_pop($library));
+                $this->happens('tucked', $fx->affected->owner, $fx->affected);
             }
             unset($library);
         }
@@ -389,6 +390,8 @@ trait ZoneEffects
                     default => $fx->affected->owner,
                 }, tapped: $fx->effect['tapped'] ?? false, entryState: array_intersect_key($fx->effect, ['down' => true])
                     + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : []));
+                // `If it's a Spirit, put a +1/+1 counter on it.` after it: the one that came back.
+                $this->followed[(string) $fx->target] = "o:{$fx->affected->id}:{$fx->affected->incarnation}";
                 $this->log("{$fx->affected->name()} is exiled and returns to the battlefield.");
             }
         }

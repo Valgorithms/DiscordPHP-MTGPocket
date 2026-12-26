@@ -139,7 +139,7 @@ trait ExileText
                 return "exile {$who} {".($is[1] === 'color' ? 'hued' : 'kind').'_is_chosen}';
             }
             // `a card with flying`: any that has it.
-            $read = ObjectText::read((string) preg_replace('/^cards? with (?=[a-z ]+$)/', 'permanent card with ', $what));
+            $read = ObjectText::read((string) preg_replace('/^cards? with (?=[a-z ]+$)/', 'permanent card with ', $what), str_ends_with($what, ' named CARDNAME'));
             if ($read === null || $read['rest'] !== '' || preg_match(self::MOVING, $read['selector']) || preg_match('/&(?:you|opp)$/', $read['selector']) || $read['noun'] === '' && preg_match(self::LIVE, $read['selector'])) {
                 return null;
             }

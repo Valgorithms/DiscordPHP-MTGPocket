@@ -132,7 +132,7 @@ trait Exiled
             'all' => $this->exile,
             default => array_filter($this->exile, fn (int $id) => ctype_digit($who) ? $this->objects[$id]->owner === (int) $who : ($this->objects[$id]->owner === $controller) === ($who === 'you')),
         };
-        $selector = Selector::described($kind) ?? 'none';
+        $selector = Selector::described(str_contains($kind, '_#') ? $this->countedOut($kind, $source, $controller) : $kind) ?? 'none';
 
         return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => match (true) {
             str_starts_with($term, 'counter:') => Selector::hasCounters($o->counters, substr($term, 8)),

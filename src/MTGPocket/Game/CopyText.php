@@ -99,6 +99,10 @@ trait CopyText
             if (str_starts_with((string) $did, 'did ')) {
                 return ['type' => 'each_done', 'did' => $did, 'effects' => [['sameTarget' => true] + array_diff_key($one, ['self' => true])]];
             }
+            // `Whenever one or more tokens your opponents control enter, for each of them, …`
+            if (preg_match('/^(\w+) of that crowd$/', $m[1], $crowd) && ($which = self::whatFits($crowd[1])) !== null) {
+                return $one === null ? null : ['of' => "{{$which}&one_is_#crowd}"] + array_diff_key($one, ['self' => true]);
+            }
             // `for each other nonland permanent you control`
             $each = $did ?? self::whatIsCopied((string) preg_replace('/^other /', '', $m[1], 1, $other)) ?? self::oneCopied($m[1]);
             $each = ($other ?? 0) === 1 && $each !== null && ! str_contains($each, 'other') ? "other&{$each}" : $each;

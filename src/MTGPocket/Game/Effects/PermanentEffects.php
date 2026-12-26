@@ -232,7 +232,7 @@ trait PermanentEffects
         };
         $on = ! ($fx->effect['off'] ?? false);
         foreach ($suspects as $object) {
-            if ($object?->zone === GameObject::BATTLEFIELD && $object->suspected !== $on && ($this->isCreature($object) || ! $on)) {
+            if ($object?->zone === GameObject::BATTLEFIELD && $object->suspected !== $on && ($this->isCreature($object) && ! $this->hasKeyword($object, "can't become suspected") || ! $on)) {
                 $object->suspected = $on;
                 $this->log("{$object->name()} ".($on ? 'is suspected.' : 'is no longer suspected.'));
             }

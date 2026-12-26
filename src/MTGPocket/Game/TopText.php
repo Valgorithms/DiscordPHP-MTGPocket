@@ -204,6 +204,8 @@ trait TopText
                 return null;
             }
             $top = ($count === '#X' ? ['xIs' => $m['n'] === 'twice X' ? '2 * x' : 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => true]);
+        } elseif (preg_match("/^{$who}(?<how>exile)s? cards from the top of (?<whose>your|their|that player's) library until (?:you|they|that player) (?:exiles?|have exiled|has exiled) cards with total mana value (?<total>\\d+) or (?:greater|more)(?: this way)?(?<then>(?:[.,].*)?)\$/i", $text, $m)) {
+            $top = ['type' => 'top', 'how' => 'exile', 'until' => ['filter' => 'any', 'count' => (int) $m['total'], 'total' => true]];
         } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+)\$/i", $text, $m)) {
             $count = in_array($m['n'], ['a', 'an'], true) ? 1 : ($m['n'] === 'that many' ? ['xIs' => 'that_many'] : self::amount($m['n']));
             if ($m['x'] !== '') {
@@ -297,7 +299,7 @@ trait TopText
                 continue;
             }
             // `If it's a land card, …`, `If you don't put the card into your hand, …`: what the next act waits for.
-            $held = ($top['until']['count'] ?? null) === 1 || array_filter($acts, self::holdsOne(...)) !== [];
+            $held = ($top['until']['count'] ?? null) === 1 && ! isset($top['until']['total']) || array_filter($acts, self::holdsOne(...)) !== [];
             if ($waits === []) {
                 $chosen = $last !== null && isset($acts[$last]['slots']);
                 if ($held && ($about = self::aboutHeld($then, $m, $fits)) !== null) {

@@ -438,6 +438,10 @@ trait HappeningText
                 default => ['event' => 'one:discarded', 'extra' => ['is' => 'self'] + $whose, 'player' => null],
             };
         }
+        // `Whenever you pay CARDNAME's cumulative upkeep, …`
+        if (preg_match('/^CARDNAME\'s (cumulative upkeep|echo cost) is paid$/', $words, $m)) {
+            return ['event' => $m[1] === 'echo cost' ? 'one:echoed' : 'one:upkept', 'extra' => ['is' => 'self'], 'player' => null];
+        }
         // `Whenever the first noncreature spell of a turn is cast, …`: whoever cast those before it.
         if (preg_match('/^the (?<n>first|second|third|fourth|fifth) (?:(?<kind>[a-z ]+) )?spell of a turn is cast$/', $words, $m) && ($kind = ($m['kind'] ?? '') === '' ? '{any}' : self::spellKind($m['kind'], '')) !== null) {
             return ['event' => 'one:cast', 'extra' => ['nth' => 1 + array_search($m['n'], ['first', 'second', 'third', 'fourth', 'fifth'], true), 'inAll' => true, 'kind' => $kind], 'player' => null];

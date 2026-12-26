@@ -280,7 +280,9 @@ trait GraveyardText
      */
     private static function ofEitherSide(string $sentence): ?array
     {
-        if (! preg_match('/^(?<before>.*\btarget )(?<one>[^.,{]+? (?:an opponent controls|you control)|[^.,{]+? that player controls) or (?<two>[^.,{]+? (?:an opponent controls|you control))(?<after>[^.]*)$/i', $sentence, $m)) {
+        // Cut Short: `target planeswalker that was activated this turn or tapped creature`
+        if (! preg_match('/^(?<before>.*\btarget )(?<one>[^.,{]+? that (?:was|were) [a-z ]+? this turn) or (?<two>[^.,{]+)(?<after>)$/i', $sentence, $m)
+            && ! preg_match('/^(?<before>.*\btarget )(?<one>[^.,{]+? (?:an opponent controls|you control)|[^.,{]+? that player controls) or (?<two>[^.,{]+? (?:an opponent controls|you control))(?<after>[^.]*)$/i', $sentence, $m)) {
             return null;
         }
         $kinds = array_map(fn (string $kind) => self::whichPermanents(str_replace(' that player controls', ' an opponent controls', $kind)), [$m['one'], $m['two']]);

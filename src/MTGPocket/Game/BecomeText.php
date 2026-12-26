@@ -283,7 +283,7 @@ trait BecomeText
                 $found['change']['creatureTypes'] = false;
             } elseif (preg_match('/^(loses?|can\'t have or gain) ((?:[a-z ]+(?:,? and |, )?)+)$/', $clause, $m)) {
                 $lost = preg_split('/,? and |, /', $m[2]);
-                if (array_diff($lost, CardDefinition::KEYWORDS) !== []) {
+                if (array_diff($lost, CardDefinition::KEYWORDS, ['protection', 'ward']) !== []) {
                     return null;
                 }
                 $found['keywords'][] = ($m[1][0] === 'l' ? self::LOSES : self::NEVER_HAS).implode('|', $lost);

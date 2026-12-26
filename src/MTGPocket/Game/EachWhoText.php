@@ -109,6 +109,12 @@ trait EachWhoText
             }
             $found = self::doneBy('doing each '.strtolower($m['who']).' '.implode(' ', array_slice($words, $n)).'.');
 
+            // `… may search their library for a basic land card, …`: each of them is asked; see OfferText.
+            if ($found === null && $words[$n] === 'may') {
+                $found = self::sentenceEffects('Each '.strtolower($m['who']).' '.implode(' ', array_slice($words, $n)));
+                $found = $found !== null && count($found) === 1 && $found[0]['type'] === 'unless' && isset($found[0]['each']) && ! isset($found[0]['over'], $found[0]['any']) ? $found : null;
+            }
+
             return $found === null ? null : [$found[0] + ['who' => $if]];
         }
 

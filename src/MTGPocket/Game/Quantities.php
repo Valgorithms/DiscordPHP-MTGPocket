@@ -405,6 +405,9 @@ trait Quantities
             'pips' => array_sum(array_map(fn (int $id) => self::symbolsOf($this->objects[$id], [$second]), $this->players[$controller]->graveyard)),
             // Domain: a land with more than one of the types counts for each.
             'ring' => $player->ringBearer === null ? 0 : $this->statistic($rest, $player->ringBearer),
+            // The facts say how many each time; see Counters::countersWerePut().
+            'given' => array_sum(array_map(fn (array $fact) => $fact[0] === "given {$first}" && $fact[1] === $controller ? $fact[2] : 0, $this->happened)),
+            'tempted' => $player->ring,
             'used' => array_sum(array_map(fn (array $fact) => $fact[0] === 'used_energy' && $fact[1] === $controller ? $fact[2] : 0, $this->happened)),
             'domain' => count(array_intersect(
                 ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
@@ -484,8 +487,8 @@ trait Quantities
 
             return array_filter($tops, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term)));
         }
-        if ($where === 'grave') {
-            $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $this->players[$seat]->graveyard, $seats)));
+        if ($where === 'grave' || $where === 'held') {
+            $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $where === 'held' ? $this->players[$seat]->hand : $this->players[$seat]->graveyard, $seats)));
 
             return array_filter($cards, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term)));
         }
@@ -507,7 +510,7 @@ trait Quantities
     private function statistics(string $statistic, string $among, int $controller, GameObject $source, \Closure $which): array
     {
         $words = explode(' ', $among, 3);
-        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile', 'did'], true) ? $words : ['board', ...explode(' ', $among, 2)];
+        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile', 'held', 'did'], true) ? $words : ['board', ...explode(' ', $among, 2)];
         if ($where === 'did') {
             // As it was when it left the battlefield, if it did.
             return array_map(fn (GameObject $o) => $this->statistic($statistic, in_array($who, ['left', 'sacrificed', 'back'], true) && $o->lastKnownStatistics !== [] ? "o:{$o->id}:".array_key_last($o->lastKnownStatistics) : "o:{$o->id}"), $this->done($who, $kind, $controller));
