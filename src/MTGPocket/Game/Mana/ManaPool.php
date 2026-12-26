@@ -35,6 +35,9 @@ final class ManaPool
     /** @var array<string, int> How much of each type a snow source made, in what {@see usable()} says can be spent. */
     private array $snow = [];
 
+    /** @var array<string, int> How much of each type can't pay for generic mana, in the same. */
+    private array $strict = [];
+
     /**
      * @param array<string, int> $mana
      */
@@ -134,6 +137,9 @@ final class ManaPool
         foreach ($this->limited as $mana) {
             if ($fits($mana)) {
                 $usable->add($mana['type'], $mana['amount']);
+                if (in_array('symbols', $mana['only'] ?? [], true)) {
+                    $usable->strict[$mana['type']] = $usable->strict($mana['type']) + $mana['amount'];
+                }
                 if ($snow !== null && $snow($mana)) {
                     $usable->snow[$mana['type']] = $usable->snow($mana['type']) + $mana['amount'];
                 }
@@ -149,6 +155,12 @@ final class ManaPool
         return $this->snow[$type] ?? 0;
     }
 
+    /** How much mana of a type can't pay for generic mana, of what {@see usable()} found. */
+    public function strict(string $type): int
+    {
+        return $this->strict[$type] ?? 0;
+    }
+
     /**
      * Where an amount of each type is taken from, limited mana first.
      *
@@ -156,10 +168,11 @@ final class ManaPool
      * @param callable(array): bool $fits
      * @param array<string, int>    $snow    How much of each type has to be from a snow source.
      * @param callable|null         $isSnow  Whether limited mana is.
+     * @param array<string, int>    $symbols How much of each type is not for generic mana.
      *
      * @return array{0: array<string, int>, 1: array<int, int>} From the rest, and from the limited by index.
      */
-    public function split(array $amounts, callable $fits, array $snow = [], ?callable $isSnow = null): array
+    public function split(array $amounts, callable $fits, array $snow = [], ?callable $isSnow = null, array $symbols = []): array
     {
         $limited = [];
         foreach ($snow === [] || $isSnow === null ? [] : $this->limited as $index => $mana) {
@@ -172,6 +185,10 @@ final class ManaPool
         }
         foreach ($this->limited as $index => $mana) {
             $taken = min($mana['amount'] - ($limited[$index] ?? 0), $amounts[$mana['type']] ?? 0);
+            if (in_array('symbols', $mana['only'] ?? [], true)) {
+                $taken = min($taken, $symbols[$mana['type']] ?? 0);
+                $symbols[$mana['type']] = ($symbols[$mana['type']] ?? 0) - $taken;
+            }
             if ($taken > 0 && $fits($mana)) {
                 $limited[$index] = ($limited[$index] ?? 0) + $taken;
                 $amounts[$mana['type']] -= $taken;

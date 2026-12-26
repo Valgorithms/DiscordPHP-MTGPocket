@@ -54,6 +54,7 @@ trait ZoneEffects
         $fodder = $fx->affected === null ? null : $this->weakest($fx->controller, fn (GameObject $o) => $o->id !== $fx->affected->id && $this->isCreature($o) && $this->canBeSacrificed($o));
         if ($fodder !== null && ($fodder->definition()->isToken() || $this->power($fodder) + $this->toughness($fodder) <= 2)) {
             $this->log("{$fx->affected->name()} exploits {$fodder->name()}.");
+            $this->happens("exploited by {$fx->affected->id}/{$fx->affected->incarnation}", $fx->controller, $fodder);
             $this->sacrifice($fodder);
             $this->trigger($fx->affected, 'exploits', $fx->controller);
             $this->tell('one:exploits', $fx->controller, $fx->affected, ['to' => $fodder]);
@@ -534,6 +535,7 @@ trait ZoneEffects
         $self = $fx->self ?? ((isset($fx->effect['from']) || in_array($fx->effect['event'] ?? null, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true)) && $fx->source->zone === GameObject::GRAVEYARD ? $fx->source : null);
         if ($self !== null && $self->zone !== GameObject::LIBRARY && $self->zone !== GameObject::STACK) {
             $this->log("{$self->name()} is shuffled into {$this->players[$self->owner]->name}'s library.");
+            $this->happens('shuffled_in', $self->owner, $self);
             $this->moveTo($self, GameObject::LIBRARY);
             $this->shuffle($self->owner);
         }

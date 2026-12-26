@@ -183,7 +183,7 @@ trait TopText
         if (str_contains($text, 'with lesser ')) {
             return null;
         }
-        $who = "(?<may>you may )?(?:(?<who>target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?";
+        $who = "(?<may>you may )?(?:(?<who>target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|CARDNAME's owner|that \\w+'s controller) )?";
         $text = (string) preg_replace('/\bthat many cards from the (top|bottom) of /i', 'the $1 that_many cards of ', $text);
         if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the (?<end>top|bottom) (?:card|(?<n>X plus one|twice X|\\w+) cards) of (?<whose>your|their|that player's|an opponent's|target opponent's|target player's|each player's|that|its (?:owner|controller)'s) library(?<down> face down(?: SEEN)?)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
             if ($m['down'] !== '' && stripos($m['how'], 'exile') !== 0) {
@@ -206,16 +206,18 @@ trait TopText
             $top = ($count === '#X' ? ['xIs' => $m['n'] === 'twice X' ? '2 * x' : 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => str_ends_with($m['down'], 'SEEN') ? 'seen' : true]) + (strtolower($m['end']) === 'bottom' ? ['bottom' => true] : []);
         } elseif (preg_match("/^{$who}(?<how>exile)s? cards from the top of (?<whose>your|their|that player's) library until (?:you|they|that player) (?:exiles?|have exiled|has exiled) cards with total mana value (?<total>\\d+) or (?:greater|more)(?: this way)?(?<then>(?:[.,].*)?)\$/i", $text, $m)) {
             $top = ['type' => 'top', 'how' => 'exile', 'until' => ['filter' => 'any', 'count' => (int) $m['total'], 'total' => true]];
-        } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+|\\.?)\$/i", $text, $m)) {
+        } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+? )?cards?(?: with [^.,]+?)?)(?: or (?<most>\\w+) cards)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+|\\.?)\$/i", $text, $m)) {
             $count = in_array($m['n'], ['a', 'an'], true) ? 1 : ($m['n'] === 'that many' ? ['xIs' => 'that_many'] : self::amount($m['n']));
             if ($m['x'] !== '') {
                 $x = $count === 'X' && ($x = self::quantity($m['x'])) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
                 $count = $x === null ? null : ['xIs' => $x[0]['xIs']];
             }
-            if ($count === null || $count === 0 || ($kind = self::searchedCard($m['kind'])) === null || isset($kind['same'])) {
+            // `until they reveal an artifact card or X cards`, whichever comes first.
+            $most = $m['most'] === '' ? null : self::amount($m['most']);
+            if ($count === null || $count === 0 || $m['most'] !== '' && $most === null || ($kind = self::searchedCard($m['kind'])) === null || isset($kind['same'])) {
                 return null;
             }
-            $top = ['type' => 'top', 'how' => strtolower($m['how']), 'until' => $kind + ['count' => $count]];
+            $top = ['type' => 'top', 'how' => strtolower($m['how']), 'until' => $kind + ['count' => $count] + ($m['most'] === '' ? [] : ['most' => $most])];
         } elseif (preg_match('/^look at (your graveyard|a graveyard|an opponent\'s graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)(\..+)$/i', $text, $m)) {
             // See graveyardWords().
             $m = ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $m[2], 'grave' => explode(' ', strtolower($m[1]))[0], 'of' => strtolower($m[1])];
@@ -240,6 +242,7 @@ trait TopText
             $who === 'each player', $who === 'each opponent' => ['who' => substr($who, 5)],
             // With two players there is only one.
             $who === 'defending player' => ['who' => 'opponent'],
+            $who === "cardname's owner" => ['who' => 'owner'],
             $who === 'target player', $who === 'target opponent' => ['who' => 'target', 'target' => self::TARGETS[$who]],
             default => ['who' => 'target', 'sameTarget' => true],
         };
@@ -407,6 +410,10 @@ trait TopText
                 // `Then put the exiled cards that weren't cast this way on the bottom of your library.`: those that never could be, too.
                 // `If you don't cast it, put it into your hand.`: also when it was not of the kind that could be.
                 $after = ($rule['rest'] ?? false) || $waits !== [] && isset($rule['else']) ? ['to' => $rule['else']] : null;
+            } elseif (preg_match('/^put a card of each color pair from among them into your hand(?=$|[.,] | and )/i', $then, $m)) {
+                // Niv-Mizzet Reborn: one that is exactly those two colors, for each two.
+                $pairs = array_merge(...array_map(fn (int $i) => array_map(fn (string $other) => 'hues:2&color:'.'WUBRG'[$i].'&color:'.$other, array_slice(str_split('WUBRG'), $i + 1)), range(0, 3)));
+                $act = ['to' => 'hand', 'slots' => array_map(fn (string $pair) => ['filter' => $pair, 'count' => 1], $pairs)];
             } elseif (preg_match("/^(you may |(?:that player|they) may )?(reveal|put|choose|exile)s? (?!all\\b|the \\w+ cards )(a random |)([^.]+?) {$among}( with (?:mana value|power|toughness) .+?)?(?: and puts? {$card} ({$place})| ({$place}))?(?=\$|[.,] | and )/i", $then, $m)
                 && ! preg_match("/^{$card}$/i", $m[4])) {
                 $m += [5 => '', 6 => '', 7 => ''];

@@ -83,7 +83,6 @@ final class RandomTextTest extends GameTestCase
     public static function unread(): array
     {
         return [
-            'a player would name the target' => ['Creature', '{T}: This creature deals 2 damage to any target chosen at random.'],
             'a spell at random' => ['Sorcery', 'This spell deals 2 damage to any target chosen at random.'],
             'nothing to destroy' => ['Sorcery', 'Destroy it.'],
             'nothing to tap' => ['Creature', '{1}: Tap that creature.'],

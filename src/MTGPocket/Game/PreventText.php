@@ -712,6 +712,12 @@ trait PreventText
      */
     private static function afterPrevented(string $text, array $found): ?array
     {
+        // `If damage from a red source is prevented this way, …`
+        if (preg_match('/\bIf damage from an? (\w+) source (?=is prevented this way, )/', $text, $m) && ($of = self::sourceKind($m[1])) !== null) {
+            $then = self::afterPrevented(str_replace($m[0], 'If damage ', $text), $found);
+
+            return $then === null ? null : $then + ['of' => "{{$of}}"];
+        }
         $to = $found['rule']['to'] ?? [];
         $creature = $to !== [] && array_intersect($to, ['you', 'opp', 'player', 'self']) === [];
         $much = ' (?:equal to the damage prevented this way|for each 1 damage prevented this way)';

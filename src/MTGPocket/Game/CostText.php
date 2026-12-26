@@ -643,6 +643,15 @@ trait CostText
 
             return true;
         }
+        // Aurelia's Vindicator, Fugitive Codebreaker: what turning it face up costs is that of an ability; see CardDefinition::faceDownCard().
+        if (preg_match('/^(Morph|Megamorph|Disguise) ((?:\{[^}]+\})+)(?:\. This cost is reduced by \{1\} for each ([^.]+)\.)?$/', $line, $m) && (isset($m[3]) || str_contains($m[2], '{X}'))) {
+            if (! self::keywords("{$m[1]} {0}", $result, $spell)) {
+                return false;
+            }
+            $result['morph'] = ['cost' => $m[2]] + (isset($m[3]) ? ['less' => $m[3]] : []) + $result['morph'];
+
+            return true;
+        }
         [$whole, $atOnce] = [$line, false];
         if (preg_match('/^(Flashback|Buyback|Kicker|Replicate|Evoke|Entwine|Echo|Cumulative upkeep|Cycling|Morph|Megamorph|Disguise|Embalm|Eternalize|Dash|Warp|Blitz|Surge|Spectacle|Freerunning|Prowl|Bestow|Escalate|Splice onto Arcane|Splice onto instant or sorcery)—(.+?)\.?$/iu', $line, $m) && ($cost = self::costOf($m[2], strtolower($m[1]) === 'flashback')) !== null) {
             $way = ['cumulative upkeep' => 'cumulative', 'megamorph' => 'morph', 'disguise' => 'morph'][strtolower($m[1])] ?? strtolower($m[1]);

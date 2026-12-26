@@ -70,6 +70,12 @@ trait Attaching
             $fx->affected === null => [],
             default => array_filter($this->permanents(), fn (GameObject $object) => $object->attachedTo === $fx->affected->id && $object->definition()->isEquipment()),
         };
+        // Which one of several, its player chooses.
+        if (($fx->effect['single'] ?? false) && count($gear) > 1) {
+            array_unshift($this->nextSteps, [['type' => 'unattach', 'among' => 'one_is_'.implode('+', array_map(fn (GameObject $one) => $one->id, array_values($gear)))], $fx->target]);
+
+            return;
+        }
         array_map($this->unattach(...), $gear);
     }
 

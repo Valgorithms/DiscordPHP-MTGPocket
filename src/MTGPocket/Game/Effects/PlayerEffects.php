@@ -261,6 +261,20 @@ trait PlayerEffects
     }
 
     /** `slow`: the speed of a player who is faster than everyone else goes down by one, never below 1. */
+    private function effectShedCounters(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $player = $this->players[$seat];
+            [$player->poison, $player->energy] = [0, 0];
+            $this->log("{$player->name} loses all counters.");
+            // For as long as what says so remains on the battlefield, whoever controls it.
+            if ($fx->source->zone === GameObject::BATTLEFIELD && $fx->source->incarnation === ($fx->sourceIncarnation ?? $fx->source->incarnation)) {
+                $this->putInCommand($seat, $fx->source->definition()->name, 'Emblem', "You can't get counters.", ['lasts' => 'stays', 'since' => $this->turn, 'with' => [$fx->source->id, $fx->source->incarnation]]);
+            }
+        }
+    }
+
+    /** `slow` */
     private function effectSlow(EffectContext $fx): void
     {
         foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {

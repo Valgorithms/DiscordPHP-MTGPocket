@@ -80,6 +80,8 @@ trait ManaSources
             [$what, $kind] = preg_match('/^([^{]*?) ?(\{.+\})$/', $limit, $m) ? [$m[1], $m[2]] : [$limit, null];
             [$verb, $how] = explode(' ', $what, 2) + [1 => ''];
             $fits = match (true) {
+                // Jegantha: how much of it is for generic mana, ManaPayer sees to.
+                $what === 'symbols' => true,
                 $what === 'x' => str_contains($on['mana'] ?? '', '{X}'),
                 $what === 'c' => str_contains($on['mana'] ?? '', '{C}'),
                 $what === 'face up' => $does === 'activate' && self::isSpecialAction($on['ability']),
@@ -143,12 +145,12 @@ trait ManaSources
         foreach (preg_grep('/^x paid /', $own) as $keyword) {
             $mana = str_replace('{X}', str_repeat(substr($keyword, 7), $x), $mana);
         }
-        $only = array_values(preg_grep('/^paid by /', $own));
+        $only = array_values(preg_grep(($this->spending['options']['alt'] ?? null) === 'conditional' ? '/^(?:instead )?paid by /' : '/^paid by /', $own));
         $mana = $this->lifeForMana($seat, $mana);
         $player = $this->players[$seat];
         $sources = [];
         foreach (array_diff_key($this->manaSources($seat), array_flip($without)) as $id => $source) {
-            if ($only !== [] && ! $this->objectFits($this->objects[$id], substr($only[0], 8), null, $this->objects[$id])) {
+            if ($only !== [] && ! $this->objectFits($this->objects[$id], strstr($only[0], '{'), null, $this->objects[$id])) {
                 continue;
             }
             $ways = [array_diff_key($source, ['alts' => true]), ...$source['alts'] ?? []];
@@ -197,7 +199,7 @@ trait ManaSources
                 if ($total > 0 && $total > $player->life || $unpaid && $payment['life'] > 0 || array_sum(array_column($chosen, 'energy')) > $player->energy) {
                     continue;
                 }
-                [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits, $plan['snow'], $snow);
+                [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits, $plan['snow'], $snow, $plan['symbols']);
                 $riders = [];
                 foreach ([...array_map(fn (int $id) => [$chosen[$id]['riders'] ?? [], $id], array_keys($chosen)), ...array_map(fn (int $index) => [$player->manaPool->limited()[$index]['riders'], $player->manaPool->limited()[$index]['source']], array_keys($plan['limited']))] as [$all, $id]) {
                     foreach ($all as $rider) {
@@ -450,6 +452,10 @@ trait ManaSources
      */
     private function readyWays(array $ability, GameObject $object, int $seat, array $tapping, ?int &$helpers): array
     {
+        // Thran Portal: `Mana abilities of CARDNAME cost an additional 1 life to activate.`
+        foreach (preg_grep('/^mana abilities take \d+ life$/', $this->keywords($object)) as $keyword) {
+            $ability['life'] = ($ability['life'] ?? 0) + (int) substr($keyword, 20);
+        }
         if (isset($ability['counter']) && $object->counter($ability['counter']) <= 0
             || isset($ability['if']) && ! $this->conditionMet($ability['if'], $object, $seat) || isset($ability['unless']) && $this->conditionMet($ability['unless'], $object, $seat)
             || ($ability['energy'] ?? 0) > $this->players[$seat]->energy || ($ability['life'] ?? 0) >= $this->players[$seat]->life

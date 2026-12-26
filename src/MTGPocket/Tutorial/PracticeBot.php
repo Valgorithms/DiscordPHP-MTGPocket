@@ -604,6 +604,9 @@ final class PracticeBot
                 $at[$id] = $target;
                 $left -= $n;
                 unset($power[$id]);
+                if ($game->hasKeyword($object, 'attacked by one')) {
+                    break;
+                }
             }
         }
 

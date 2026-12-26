@@ -3620,6 +3620,9 @@ final class TextParser
             } elseif (preg_match('/^[Ww]aterbend (\{(?:\d+|X)\})$/', $part, $water) && ! isset($cost['mana'])) {
                 // Waterbend (TLA): untapped artifacts and creatures can be tapped for {1} each; see Game::abilityPayment().
                 [$cost['mana'], $cost['waterbend']] = [$water[1], true];
+            } elseif (preg_match('/^convoke (\{\d+\})$/', $part, $water) && ! isset($cost['mana'])) {
+                // Heirloom Epic: `For each mana in this ability's activation cost, you may tap an untapped creature you control rather than pay that mana.`
+                [$cost['mana'], $cost['convoke']] = [$water[1], true];
             } elseif ($part === 'Sacrifice CARDNAME') {
                 $cost['sacrifice'] = true;
             } elseif (preg_match('/^Remove (a quest counter|(?:three|four|five) quest counters) from CARDNAME and sacrifice it$/', $part, $quest)) {
@@ -3656,9 +3659,9 @@ final class TextParser
             } elseif (preg_match("/^Return (an?|another) (untapped )?(creature|artifact|enchantment|land|[A-Z][a-z]+) you control to its owner's hand$/", $part, $bounce)) {
                 // Paid with a tapped one first; see Game::bounceFodder().
                 $cost['bounce'] = [($bounce[1] === 'another' ? 'other' : 'any').' '.$bounce[3], $bounce[2] !== ''];
-            } elseif (preg_match('/^Remove (a|an|one|two|three) ([+-]\d\/[+-]\d|\w+) counters? from (a|another) (creature|artifact|permanent) you control$/', $part, $remove) && is_int($n = in_array($remove[1], ['a', 'an'], true) ? 1 : self::amount($remove[1]))) {
+            } elseif (preg_match('/^Remove (a|an|one|two|three) ([+-]\d\/[+-]\d|\w+) counters? from (a|another) (creature|artifact|permanent) you control(?<suspended> or suspended card you own)?$/', $part, $remove) && is_int($n = in_array($remove[1], ['a', 'an'], true) ? 1 : self::amount($remove[1]))) {
                 // From the permanent with the most of them; see Game::counterHost().
-                $cost['removeAny'] = [$remove[2], $n, $remove[4], $remove[3] === 'another'];
+                $cost['removeAny'] = [$remove[2], $n, $remove[4].(isset($remove['suspended']) ? ' or suspended' : ''), $remove[3] === 'another'];
             } elseif ($part === 'Forage') {
                 // Forage (Bloomburrow): exile three cards from your graveyard or sacrifice a Food.
                 $cost['forage'] = true;
@@ -3752,9 +3755,10 @@ final class TextParser
         $text = $fixedX === null ? $text : $m[1];
         $effects = self::effects($text);
         // An X that nothing says is no number, and one that is paid does something.
-        if ($effects === null || self::aimless($effects) || preg_match($xCost ? '/"distinctTargets":"X","targets"/' : '/"distinctTargets":"X"|"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects))
+        if ($effects === null || self::aimless($effects, true) || preg_match($xCost ? '/"distinctTargets":"X","targets"/' : '/"distinctTargets":"X"|"type":"(?:add_)?mana",[^{}]*"amount":"X"/', (string) json_encode($effects))
             || ! $xCost && in_array('X', array_column($effects, 'amount'), true)
-            || $xCost && $fixedX === null && ! self::saysX($effects) && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
+            // `Morph {X}{B}{B}`: what follows says what X does; see Game::activate().
+            || $xCost && $fixedX === null && ! self::saysX($effects) && ($effects[0]['type'] ?? null) !== 'face_up' && ! (self::$swapped !== null && preg_match('/\bZz[a-z]\b/', $text))
             // `the sacrificed creature's power`: of the one it costs.
             || self::asksFor($effects, 'sacrificed') && (isset($cost['fodder']) ? ($cost['fodderCount'] ?? 1) !== 1 : ! self::sacrificesOne($cost['items'] ?? []))) {
             return false;

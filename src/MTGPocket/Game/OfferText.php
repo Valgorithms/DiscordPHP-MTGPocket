@@ -115,7 +115,7 @@ trait OfferText
                 return null;
             }
             $part = preg_match("/n't, $|^Otherwise|^If no /", $m['if']) ? 'else' : 'paid';
-            if ($follows[$part] !== [] || ($effects = self::doneByOther($m['does'])) === null) {
+            if ($follows[$part] !== [] || ($effects = self::doneByOther($m['does']) ?? self::doneByOther($m['does'], true)) === null) {
                 return null;
             }
             $follows[$part] = $effects;

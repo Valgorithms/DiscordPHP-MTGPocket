@@ -57,7 +57,7 @@ final class EffectTable
         'flip' => 'effectFlip', 'roll' => 'effectRoll',
         'extra_land' => 'effectExtraLand',
         'end_turn' => 'effectEndTurn',
-        'double_mana' => 'effectDoubleMana', 'drain_pool' => 'effectDrainPool', 'slow' => 'effectSlow', 'exchange_zones' => 'effectExchangeZones',
+        'double_mana' => 'effectDoubleMana', 'drain_pool' => 'effectDrainPool', 'slow' => 'effectSlow', 'shed_counters' => 'effectShedCounters', 'exchange_zones' => 'effectExchangeZones',
         'ring' => 'effectRing',
 
         // {@see LibraryEffects}
