@@ -239,6 +239,8 @@ trait Searches
     {
         $ids = match ($what) {
             'graveyard' => $this->players[$fx->controller]->graveyard,
+            // `Reveal a card from your hand. Search your library for a card with the same name as that card.`
+            'revealed' => array_map(fn (GameObject $o) => $o->id, $this->done('revealed', '{any}', $fx->controller)),
             'creature' => array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->isCreature($o) && $o->id !== $fx->source->id)),
             default => str_starts_with((string) $fx->target, 'o:') ? [(int) explode(':', (string) $fx->target)[1]] : [],
         };
@@ -316,7 +318,7 @@ trait Searches
                 default => [$effect['to'], $effect['tapped'] ?? false],
             };
             if ($to === 'battlefield') {
-                $this->putOntoBattlefield($card, $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed]) + $this->arrival(['attached' => false] + $effect, $fx));
+                $this->putOntoBattlefield($card, $effect['gives'] ?? false ? $this->targetOwner($fx->target) ?? $seat : $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed]) + $this->arrival(['attached' => false] + $effect, $fx));
             } elseif ($to === 'aside') {
                 // `… and reveal them. An opponent chooses two of those cards.`: it stays where it is until then.
                 $this->happens('found', $card->owner, $card);

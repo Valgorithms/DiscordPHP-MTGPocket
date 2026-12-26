@@ -176,7 +176,8 @@ trait Later
             $way = ($asks['then'] ?? []) === [] ? 'else' : 'then';
             $effect = $asks[$way][0] ?? $effect;
             if (! ($effect['self'] ?? false)) {
-                $effects[] = $asks ?? $effect;
+                // `itself` is the one with the ability, not what the step before was done to.
+                $effects[] = $asks ?? (isset($effect['itself']) ? ['self' => true] + array_diff_key($effect, ['itself' => true]) : $effect);
 
                 continue;
             }
@@ -184,7 +185,12 @@ trait Later
                 // Only its controller can sacrifice it (rule 701.21a).
                 $then = ($effect['type'] === 'sacrifice' ? ['ifYours' => true] : [])
                     // A card can be moved from wherever it still is; anything else is done to a permanent.
-                    + ['thatObject' => $object->id, in_array($effect['type'], ['return_self', 'bounce', 'exile'], true) ? 'thatCard' : 'thatIncarnation' => $object->incarnation] + array_diff_key($effect, ['self' => true]);
+                    + ['thatObject' => $object->id, match (true) {
+                        in_array($effect['type'], ['return_self', 'bounce', 'exile'], true) => 'thatCard',
+                        // Esoteric Duplicator: a copy of what was sacrificed, also of a token that is gone.
+                        in_array($effect['type'], self::COPIES, true) && $object->zone !== GameObject::BATTLEFIELD => 'thatGone',
+                        default => 'thatIncarnation',
+                    } => $object->incarnation] + array_diff_key($effect, ['self' => true]);
                 $effects[] = $asks === null ? $then : [$way => [$then]] + ['text' => str_replace('CARDNAME', $object->name(), $asks['text'])] + $this->telling([$asks], 'self', "o:{$object->id}:{$object->incarnation}")[0];
             }
         }
@@ -203,7 +209,8 @@ trait Later
         foreach ($this->later as $index => $entry) {
             $is = $entry['when'] === $when || $entry['when'] === "owner's {$when}" && $this->objects[$entry['source']]->owner === $this->active || $entry['controller'] === $this->active && ($entry['when'] === "your {$when}" || $entry['when'] === "next turn's {$when}" && $entry['turn'] < $this->turn);
             // `Exile those tokens when CARDNAME leaves the battlefield.`
-            $is = $is || in_array($entry['when'], ['gone', 'gone this turn'], true) && $when === "gone {$entry['source']}:{$entry['incarnation']}";
+            $is = $is || in_array($entry['when'], ['gone', 'gone this turn', 'gone or untapped'], true) && $when === "gone {$entry['source']}:{$entry['incarnation']}"
+                || $entry['when'] === 'gone or untapped' && $when === "untapped {$entry['source']}:{$entry['incarnation']}";
             if (! $is) {
                 continue;
             }

@@ -69,10 +69,12 @@ trait OwnChoices
             // Not what is entering from there.
             GameObject::HAND => array_map(fn (int $id) => $this->objects[$id], array_values(array_diff($this->players[$seat]->hand, array_column($this->pendingEntries, 'object')))),
             GameObject::GRAVEYARD => array_map(fn (int $id) => $this->objects[$id], array_merge(...array_map(fn (int $one) => $this->players[$one]->graveyard, $of === null ? array_keys($this->players) : [$of]))),
+            // Also what is not on the battlefield.
+            'own' => [...$this->permanents($of), ...array_map(fn (int $id) => $this->objects[$id], $this->players[$seat]->hand)],
             default => $does === 'sacrifice' ? array_filter($this->permanents($of), $this->canBeSacrificed(...)) : $this->permanents($of),
         };
-        $among = fn (string $kind): array => array_values(array_filter($all, fn (GameObject $o) => $zone === GameObject::BATTLEFIELD
-            ? $this->selects($o, Selector::group($kind), $fx->controller, $fx->source) : $this->matchesFilter($o->printed(), $kind)));
+        $among = fn (string $kind): array => $zone === 'own' ? array_values($all) : array_values(array_filter($all, fn (GameObject $o) => $zone === GameObject::BATTLEFIELD
+            ? $this->selects($o, Selector::group($kind), $fx->controller, $fx->source) : Selector::fits(Selector::cards($kind), fn (string $term) => Selector::isOneOf($o->id, $term) || Selector::cardTerm($o->printed(), $term))));
         $ids = fn (array $objects): array => array_map(fn (GameObject $o) => $o->id, $objects);
         $kinds = isset($effect['kinds']) ? array_map(fn (string $kind) => $ids($among($kind)), $effect['kinds']) : null;
         $eligible = $kinds === null ? $among($effect['kind'] ?? 'permanent') : array_values(array_filter($all, fn (GameObject $o) => in_array($o->id, array_merge(...$kinds), true)));
@@ -250,7 +252,7 @@ trait OwnChoices
             $seats[$seat] = true;
             foreach ($cards as $id) {
                 $object = is_int($id) ? ($this->objects[$id] ?? null) : null;
-                if ($object === null || isset($seen[$id]) && ! $free || $object->zone !== $zone || ! $free && ($zone === GameObject::BATTLEFIELD ? $object->controller : $object->owner) !== $owner
+                if ($object === null || isset($seen[$id]) && ! $free || ! in_array($object->zone, $zone === 'own' ? [GameObject::BATTLEFIELD, GameObject::HAND] : [$zone], true) || ! $free && ($object->zone === GameObject::BATTLEFIELD ? $object->controller : $object->owner) !== $owner
                     || $object->incarnation !== ($group['incarnations'][$id] ?? null)) {
                     throw new GameException('That sacrifice selection is no longer legal.');
                 }
@@ -295,8 +297,8 @@ trait OwnChoices
      */
     private function doToChosen(array $chosen, array $does): void
     {
-        $name = fn (GameObject $o): string => $this->players[($does['zone'] ?? null) === null ? $o->controller : $o->owner]->name;
-        $from = isset($does['zone']) ? " from their {$does['zone']}" : '';
+        $name = fn (GameObject $o): string => $this->players[in_array($does['zone'] ?? null, [null, 'own'], true) ? $o->controller : $o->owner]->name;
+        $from = isset($does['zone']) && $does['zone'] !== 'own' ? " from their {$does['zone']}" : '';
         $act = match ($does['do']) {
             'exile' => function (GameObject $o) use ($name, $from, $does): void {
                 $down = $does['down'] ?? false;
@@ -375,7 +377,7 @@ trait OwnChoices
         $does = $choice['does'] ?? ['do' => 'sacrifice'];
         if ($version < 5 || $this->stage !== self::PLAYING || ! is_array($group) || ! is_int($choice['id'] ?? null) || $choice['id'] < 1 || $this->nextChoiceId <= $choice['id'] ||
             ! is_array($does) || ! in_array($does['do'] ?? null, ['choose', 'reveal', 'sacrifice', 'devour', 'destroy', 'exile', 'hand', 'battlefield', 'tap', 'untap', 'top', 'bottom', 'library', 'blight', 'discard'], true) || $does['do'] === 'blight' && (! is_int($does['counters'] ?? null) || $does['counters'] < 1) ||
-            ! in_array($does['zone'] ?? null, in_array($does['do'], ['battlefield', 'top', 'bottom', 'library'], true) ? [GameObject::HAND, GameObject::GRAVEYARD] : [null, GameObject::HAND, GameObject::GRAVEYARD], true) ||
+            ! in_array($does['zone'] ?? null, in_array($does['do'], ['battlefield', 'top', 'bottom', 'library'], true) ? [GameObject::HAND, GameObject::GRAVEYARD] : [null, GameObject::HAND, GameObject::GRAVEYARD, ...($does['do'] === 'exile' ? ['own'] : [])], true) ||
             ! is_int($choice['count'] ?? null) || $choice['count'] < 1 ||
             ! array_key_exists('selected', $group) || $group['selected'] !== null || ($choice['seat'] ?? null) !== ($group['seat'] ?? null) ||
             ($choice['cards'] ?? null) !== ($group['cards'] ?? null) || $choice['count'] !== ($group['count'] ?? null) ||

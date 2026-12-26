@@ -489,7 +489,7 @@ final class PlayTextTest extends GameTestCase
     {
         return [
             'nothing was exiled' => ['Instant', 'You may play that card this turn.'],
-            'colorless mana only' => ['Instant', 'Exile target creature. You may cast that card for as long as it remains exiled, and you may spend colorless mana as though it were mana of any color to cast that spell.'],
+            'black mana only' => ['Instant', 'Exile target creature. You may cast that card for as long as it remains exiled, and you may spend black mana as though it were mana of any color to cast that spell.'],
             'later from a library' => ['Instant', 'Reveal the top card of your library. You may play that card this turn.'],
             'unknown price' => ['Creature — Elf', 'You may cast CARDNAME from your graveyard by singing in addition to paying its other costs.'],
             'unknown condition' => ['Creature — Elf', 'You may cast CARDNAME from your graveyard if the moon is full.'],

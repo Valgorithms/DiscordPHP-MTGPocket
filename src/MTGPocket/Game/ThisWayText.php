@@ -92,6 +92,12 @@ trait ThisWayText
         if (preg_match("/^cards? of the chosen (color|type|card type) ({$deeds}) this way$/", $text, $m)) {
             return 'did '.self::DEEDS_DONE[$m[2]].($m[1] === 'color' ? ' {hued_is_chosen}' : ' {kind_is_chosen}');
         }
+        // `cards with mana value 4 or greater discarded this way`
+        if (preg_match("/^(.*\\bcards? with .+) ({$deeds}) this way$/", $text, $m)) {
+            $read = ObjectText::read($m[1], true);
+
+            return $read === null || $read['rest'] !== '' || preg_match(self::LIVE, $read['selector']) ? null : 'did '.self::DEEDS_DONE[$m[2]]." {{$read['selector']}}";
+        }
         if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|enchantment|land|planeswalker)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
             // `Spirits sacrificed this way`
             return preg_match("/^([A-Z]\\w+) ({$deeds}) this way$/", $text, $m) && ($what = self::whatFits($m[1], false)) !== null ? 'did '.self::DEEDS_DONE[$m[2]]." {{$what}}" : null;
@@ -192,6 +198,8 @@ trait ThisWayText
         }
         $sure = (bool) preg_match('/^(?:it|CARDNAME) connives$|^you search your library$/', $m['what']);
         $if = $sure ? null : self::exileCondition((string) preg_replace('/^you exile (.+)$/', '$1 was exiled', $m['what']).' this way') ?? self::doneCondition("{$m['what']} this way");
+        // Inferno of the Star Mounts: `When its power becomes 20 this way, …`
+        $if ??= preg_match('/^its power becomes (\d+)$/', $m['what'], $power) ? "self {pow_ge_{$power[1]}&pow_le_{$power[1]}}" : null;
         if ($if === null && ! $sure) {
             return null;
         }

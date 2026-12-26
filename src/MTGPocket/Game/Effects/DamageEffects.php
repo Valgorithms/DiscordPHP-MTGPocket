@@ -41,7 +41,7 @@ trait DamageEffects
             return;
         }
         if (array_key_exists('with', $fx->effect)) {
-            $dealer = $fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']);
+            $dealer = $this->striker($fx->effect['with'] ?? null, $fx->controller);
             $loyal = ($fx->effect['stat'] ?? null) === 'loyalty';
             if ($dealer?->zone !== GameObject::BATTLEFIELD || ! ($loyal ? $dealer->definition()->isPlaneswalker() : $this->isCreature($dealer))) {
                 return;
@@ -115,6 +115,16 @@ trait DamageEffects
         $this->log('Combat damage is prevented this turn.');
     }
 
+    /** Whichever creature deals its power as damage: a target, or the one that was chosen just now. */
+    private function striker(?string $with, int $controller): ?GameObject
+    {
+        return match ($with) {
+            null => null,
+            'picked' => $this->done('chosen', '{any}', $controller)[0] ?? null,
+            default => $this->targetObject($with),
+        };
+    }
+
     /** `no_prevention` */
     private function effectNoPrevention(EffectContext $fx): void
     {
@@ -126,7 +136,7 @@ trait DamageEffects
     private function effectFight(EffectContext $fx): void
     {
         // `it fights target creature`: the source itself.
-        $fighter = ($fx->effect['selfFight'] ?? false) ? $fx->source : ($fx->effect['with'] === null ? null : $this->targetObject($fx->effect['with']));
+        $fighter = ($fx->effect['selfFight'] ?? false) ? $fx->source : $this->striker($fx->effect['with'] ?? null, $fx->controller);
         if ($fighter !== null && $fx->affected !== null && $fighter->zone === GameObject::BATTLEFIELD && $fx->affected->zone === GameObject::BATTLEFIELD && $this->isCreature($fighter)) {
             // `Each of those creatures deals damage equal to its toughness to the other.`: that is no fight.
             $stat = $fx->effect['stat'] ?? null;

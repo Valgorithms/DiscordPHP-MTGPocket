@@ -359,7 +359,6 @@ final class OwnChoiceTest extends GameTestCase
     public static function notRead(): array
     {
         return [
-            'both places' => ['When CARDNAME enters, each opponent exiles a card from their hand or a permanent they control.'],
             'whose' => ['When CARDNAME enters, each opponent exiles a creature you control of their choice.'],
             'another limit' => ['When CARDNAME enters, each opponent sacrifices a creature of their choice that lost a race.'],
             'not theirs' => ['When CARDNAME enters, each opponent taps a creature.'],

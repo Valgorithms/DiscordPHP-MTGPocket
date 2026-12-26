@@ -75,6 +75,33 @@ trait UntapText
         return 'each '.preg_replace(['/^(?:all|each) /', '/\b(creature|land|artifact|permanent|planeswalker|enchantment)s\b/'], ['', '$1'], lcfirst($group)).$whose;
     }
 
+    /**
+     * `Choose up to one target artifact and up to one target land. Untap the
+     * chosen permanents you control. Tap the chosen permanents you don't
+     * control.`: one or the other is done to each target.
+     *
+     * @param string   $sentence
+     * @param string[] $after    The sentences that follow.
+     *
+     * @return array[]|null
+     */
+    private static function untapsMine(string $sentence, array $after): ?array
+    {
+        if (! preg_match('/^Choose (.*\btarget .+)$/', rtrim($sentence, '.'), $m) || rtrim($after[0] ?? '', '.') !== 'Untap the chosen permanents you control' || rtrim($after[1] ?? '', '.') !== "Tap the chosen permanents you don't control"
+            || ($untap = self::sentenceEffects("Untap {$m[1]}")) === null || array_filter($untap, fn (array $effect) => $effect['type'] !== 'untap' || ! isset($effect['target'])) !== []) {
+            return null;
+        }
+        $effects = [];
+        foreach ($untap as $effect) {
+            $effects[] = ['type' => 'chosen'] + $effect;
+            $effects[] = ['type' => 'untap', 'sameTarget' => true, 'ifCondition' => 'prior {permanent&you}'];
+            $effects[] = ['type' => 'tap', 'sameTarget' => true, 'ifCondition' => 'prior {permanent&not:you}'];
+        }
+        $rest = implode('. ', array_slice($after, 2));
+
+        return $rest === '' ? $effects : (($then = self::effects($rest)) === null ? null : [...$effects, ...$then]);
+    }
+
     /** What was read, with what the made-up counters stand for. */
     private static function withUntapping(array $read): array
     {

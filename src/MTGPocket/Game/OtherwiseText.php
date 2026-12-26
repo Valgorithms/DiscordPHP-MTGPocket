@@ -140,7 +140,7 @@ trait OtherwiseText
                 $if = self::whoThat($m['does']);
 
                 // What was done `this way`, and who is poisoned, is asked in its own way.
-                return $if === null || preg_match('/[,.]| OR |\bdid |\bpoison /', $if) ? $m[0]
+                return $if === null || preg_match('/[,.]| OR |^(?!NOT ).*\bdid |\bpoison /', $if) ? $m[0]
                     // Nobody has more than themselves: `than you` is about another player.
                     : 'prior seat is '.str_replace(' AND ', ' AND prior seat ', (str_ends_with($m['does'], ' than you') ? 'apart ' : '').$if);
             }, $text);

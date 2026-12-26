@@ -44,8 +44,8 @@ trait PilesText
 
         // `Exile target nontoken creature you own and the top two cards of your library in a face-down pile, shuffle that pile, then cloak those cards.`
         $text = (string) preg_replace_callback(
-            '/\b(exile) ([^.]+?)( and the top (?:card|\w+ cards) of your library)? in a face-down pile, shuffle that pile, then (cloak|manifest) (?:those cards|them)\./i',
-            fn (array $m) => "{$m[1]} {$m[2]}. ".($m[3] === '' ? '' : 'Exile'.substr($m[3], 4).' face down. ')."Shuffle and {$m[4]} the exiled pile.",
+            '/\b(exile) ([^.]+?)( and the top (?:card|\w+ cards) of your library)? in a face-down pile, shuffle that pile, then (cloak|manifest) (?:those cards|them)\.(?<tapped> They enter tapped\.)?/i',
+            fn (array $m) => "{$m[1]} {$m[2]}. ".($m[3] === '' ? '' : 'Exile'.substr($m[3], 4).' face down. ')."Shuffle and {$m[4]} the exiled pile".(isset($m['tapped']) ? ' tapped.' : '.'),
             $text
         );
 
@@ -85,7 +85,7 @@ trait PilesText
      */
     private static function pileFaceDown(string $sentence): ?array
     {
-        return preg_match('/^shuffle and (cloak|manifest) the exiled pile$/i', $sentence, $m) ? [['type' => 'pile_down', 'down' => $m[1] === 'cloak' ? 'cloak' : 'manifest']] : null;
+        return preg_match('/^shuffle and (cloak|manifest) the exiled pile( tapped)?$/i', $sentence, $m) ? [['type' => 'pile_down', 'down' => $m[1] === 'cloak' ? 'cloak' : 'manifest'] + (isset($m[2]) ? ['tapped' => true] : [])] : null;
     }
 
     /**
@@ -101,6 +101,10 @@ trait PilesText
     {
         if (preg_match('/^((?:you|an opponent) separates? those cards into two piles\..+)$/i', $text, $m)) {
             return [['type' => 'top', 'how' => 'exiled', 'count' => 0], ". {$m[1]}"];
+        }
+        // Oblivion Sower: whichever those are, only what lies there face up can be chosen by its type.
+        if (preg_match('/^take the cards they own from exile(\..+)$/i', $text, $m)) {
+            return [['type' => 'top', 'how' => 'exiled', 'of' => 'opp {faceup}', 'count' => 0], $m[1]];
         }
         // Those a search has found; see topInWords().
         if (preg_match('/^take the (found|exiled) cards(\..+)$/i', $text, $m)) {

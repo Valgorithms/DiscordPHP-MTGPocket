@@ -11347,9 +11347,10 @@ final class ModernCardTextTest extends GameTestCase
         $this->lands(0, 'Mountain', 2);
         $game->cast(0, $this->put(0, 'Sac Bolt Lite', GameObject::HAND));
         $this->resolve();
-        $game->chooseTriggerTargets(0, ["o:{$giant}"]);
         $this->resolveAndPay();
-        $this->assertSame(GameObject::GRAVEYARD, $this->zone($elves), 'The Elves are sacrificed.');
+        $this->assertSame(GameObject::GRAVEYARD, $this->zone($elves), 'The Elves are sacrificed, before a target is chosen.');
+        $game->chooseTriggerTargets(0, ["o:{$giant}"]);
+        $this->resolve();
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($giant), 'Three damage to the Giant.');
     }
 

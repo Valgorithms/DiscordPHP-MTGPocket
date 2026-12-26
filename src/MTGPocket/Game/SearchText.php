@@ -354,6 +354,7 @@ trait SearchText
                 'that card', 'that creature', 'that permanent', 'the exiled card' => 'target',
                 'a card in your graveyard' => 'graveyard',
                 'another creature you control' => 'creature',
+                'the revealed card' => 'revealed',
                 default => null,
             };
 
@@ -513,6 +514,10 @@ trait SearchText
                 $m[2] === 'enchanted player', $m[2] === 'that player' => ['attached' => true, 'wearer' => true],
                 default => ['attached' => true, 'target' => self::TARGETS[$m[2]]],
             };
+        }
+        if (preg_match("/^(.*) under target (player|opponent)'s control$/", $how, $m)) {
+            $how = $m[1];
+            $found += ['gives' => true, 'target' => self::TARGETS["target {$m[2]}"]];
         }
         $how = self::howItEnters($how);
         if ($how === null || ($how['under'] ?? 'you') !== 'you') {

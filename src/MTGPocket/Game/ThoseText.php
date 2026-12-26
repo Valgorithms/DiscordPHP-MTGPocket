@@ -44,6 +44,13 @@ trait ThoseText
      */
     private static function aboutThose(string $sentence, array $effects): ?array
     {
+        // `If there are two or more instant and/or sorcery cards in your graveyard, untap each land put onto the battlefield this way.`
+        if (preg_match('/^(?:Spell mastery — )?If (?<if>[^,]+), (?<does>.+ this way)$/', $sentence, $m) && ! preg_match('/\b(?:it|they|them|that|those|this way)\b/', $m['if'])) {
+            $if = self::condition($m['if']);
+            $done = $if === null ? null : self::aboutThose(ucfirst($m['does']), $effects);
+
+            return $done === null ? null : array_map(fn (array $effect) => $effect + ['ifCondition' => $if], $done);
+        }
         // `Untap all Forests put onto the battlefield this way.`
         if (preg_match('/^(?<does>Tap|Untap|Put .+ counters? on) (?:all|each) (?:of the )?(?<what>\w+(?: \w+)?) (?:put|returned) onto the battlefield this way$/', str_replace('returned to the', 'returned onto the', $sentence), $m)) {
             $found = ObjectText::read($m['what']);
@@ -164,6 +171,29 @@ trait ThoseText
         $does = array_map(fn (array $effect) => str_contains((string) ($effect['all'] ?? ''), 'one_is_#stays') ? ['sameTarget' => true] + $effect : $effect, array_slice($found, 1));
 
         return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => ($m['other'] === '' ? '' : 'other&').$kind.self::whose($m['whose']), 'effects' => $does]];
+    }
+
+    /**
+     * `For each attacking creature, its owner puts it on their choice of the
+     * top or bottom of their library.`: to each of them, one after the other.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function doneToEvery(string $sentence): ?array
+    {
+        if (! preg_match('/^(?:Then )?for each (?<what>[^.,"]+?)(?<whose> you control| an opponent controls|), (?<does>.*\b(?:it|its|that \w+)\b.*)$/i', rtrim($sentence, '.'), $m) || preg_match('/ (?:this way|chosen|exiled with|that)\b/', $m['what'])
+            || ($kind = self::whatFits($m['what'])) === null) {
+            return null;
+        }
+        $found = self::effects("Choose target {$m['what']}{$m['whose']}. ".ucfirst($m['does']).'.');
+        $does = array_slice($found ?? [], 1);
+        if (($found[0]['type'] ?? null) !== 'chosen' || $does === [] || array_filter($does, fn (array $effect) => ! ($effect['sameTarget'] ?? false)) !== [] || array_column($does, 'target') !== []) {
+            return null;
+        }
+
+        return [['type' => 'each_done', 'did' => "all {$kind}".self::whose($m['whose']), 'effects' => $does]];
     }
 
     /**

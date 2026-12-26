@@ -177,6 +177,8 @@ trait CopyText
             (bool) preg_match('/^an? (.+ exiled with (?:CARDNAME|it))$/', $words, $m) => ($of = self::exiledCards($m[1])) === null ? null : ['exiled' => substr($of, 6)],
             (bool) preg_match('/^(?:enchanted|equipped) (?:creature|artifact|permanent|enchantment|land)$/', $words) => ['enchanted' => true],
             ($kind = self::TARGETS[strtolower($words)] ?? null) !== null => self::isPermanentTarget($words) || preg_match('/_card_(?:yours|graveyard)/', $kind) ? ['target' => $kind] : null,
+            // `target creature card exiled with it`
+            (bool) preg_match('/^target (.+ card exiled with (?:CARDNAME|it))$/', $words, $m) => ($kind = self::inExile($m[1])) === null ? null : ['target' => $kind],
             // `target creature card in exile with a memory counter on it`
             (bool) preg_match('/^target (.+ card)( you own)? in exile( with .+)?$/', $words, $m) => ($kind = self::inExile("{$m[1]}".($m[2] ?? '').($m[3] ?? '').' from exile')) === null ? null : ['target' => $kind],
             // `a creature you control`, `another creature you control`: chosen, but not targeted.
@@ -423,7 +425,7 @@ trait CopyText
      *
      * @param string $text After `except`.
      *
-     * @return array{name?: string, power?: string, toughness?: string, colors?: string[], addColors?: string[], types?: string[], subtypes?: string[], onlySubtypes?: string[], legendary?: bool, this?: bool, counters?: int|string, with?: array[], loyalty?: string, onlyTypes?: string[], text?: string}|null
+     * @return array{name?: string, power?: string, toughness?: string, colors?: string[], addColors?: string[], types?: string[], subtypes?: string[], onlySubtypes?: string[], legendary?: bool, snow?: bool, creatureText?: string, this?: bool, counters?: int|string, with?: array[], loyalty?: string, onlyTypes?: string[], text?: string}|null
      */
     private static function copyExceptions(string $text): ?array
     {
@@ -431,6 +433,8 @@ trait CopyText
         $except = [];
         // A trigger about another object calls that CARDNAME while it is read; see TriggerText::triggerBody().
         $rest = (string) preg_replace("/(^|, | and )CARDNAME(?='s an? |'s \\d|'s legendary| isn't | has | enters )/", '$1it', $text);
+        // `… and, if it's a creature, it enters with two additional +1/+1 counters on it and has changeling`
+        $rest = (string) preg_replace("/(?:,| and),? if it's a creature, (it enters with [^,]+? on it) and has (\\w+)$/", " and \$1 if it's a creature and it has \$2 if it's a creature", $rest);
         $rest = self::oneException($rest);
         while ($rest !== '') {
             if (preg_match("/^it enters with (?<n>\w+)(?: additional)? (?<kind>\S+) counters? on it if (?:it's an? (?<type>creature|planeswalker)|you control that creature)(?=, | and |$)/", $rest, $m) && is_int($n = self::amount($m['n']))) {
@@ -444,6 +448,9 @@ trait CopyText
                 // Said with what it is.
             } elseif (preg_match("/^(?:it|they|the tokens?|he|she) (?:isn't|aren't) legendary|^(?:it's|they're|he's|she's) not legendary/", $rest, $m)) {
                 $except['legendary'] = false;
+            } elseif (preg_match("/^it's (?:legendary and )?snow in addition to its other types/", $rest, $m)) {
+                $except['snow'] = true;
+                $except += str_contains($m[0], 'legendary') ? ['legendary' => true] : [];
             } elseif (preg_match("/^(?:it|he|she)'s legendary(?: in addition to (?:its|his|her) other types)?/", $rest, $m)) {
                 $except['legendary'] = true;
             } elseif (preg_match('/^it enters with (\w+) additional \+1\/\+1 counters? on it/', $rest, $m) && ($n = self::amount($m[1])) !== null) {
@@ -473,15 +480,17 @@ trait CopyText
                 // Everything to the end, or up to the next `and it …`.
                 $has = preg_split("/,? and (?=(?:it|he|she|its)(?:'s| ))|, (?=(?:it|he|she|its)(?:'s| ))/", $m[1], 2)[0];
                 // `it has flying and this ability`: see copyingItself().
-                $given = (string) preg_replace('/(?:^|,? and )this ability$/', '', $has);
-                if ($given !== $has) {
+                // `it has changeling if it's a creature`
+                $given = (string) preg_replace("/ if it's a creature$/", '', (string) preg_replace('/(?:^|,? and )this ability$/', '', $has), 1, $creature);
+                if (str_ends_with($has, 'this ability')) {
                     $except['this'] = true;
                 }
                 if ($given !== '') {
                     if (($keywords = self::keywordList($given)) === null) {
                         return null;
                     }
-                    $except['text'] = trim(($except['text'] ?? '')."\n".self::tokenText($keywords));
+                    $where = $creature > 0 ? 'creatureText' : 'text';
+                    $except[$where] = trim(($except[$where] ?? '')."\n".self::tokenText($keywords));
                 }
                 $m[0] = substr($rest, 0, strlen($m[0]) - strlen($m[1]) + strlen($has));
             } else {

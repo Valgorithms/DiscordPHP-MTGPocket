@@ -315,7 +315,9 @@ trait ZoneEffects
             $card = $this->objects[$id];
             $before = "o:{$id}:{$card->incarnation}";
             $from = $card->zone === GameObject::GRAVEYARD ? 'graveyard' : 'hand';
-            $this->putOntoBattlefield($card, $fx->controller, tapped: $effect['tapped'] ?? false, entryState: $this->arrival($fx->effect, $fx));
+            // Summoner's Grimoire: only some of them enter tapped and attacking.
+            $charges = isset($effect['charges']) && $this->matchesFilter($card->printed(), $effect['charges']);
+            $this->putOntoBattlefield($card, $fx->controller, tapped: $charges || ($effect['tapped'] ?? false), entryState: $this->arrival(($charges ? ['attacking' => true] : []) + $fx->effect, $fx));
             $this->log("{$this->players[$fx->controller]->name} puts {$card->name()} onto the battlefield from their {$from}.");
             $this->followed[$before] = "o:{$id}:{$card->incarnation}";
         }

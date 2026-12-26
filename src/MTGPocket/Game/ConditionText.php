@@ -71,6 +71,7 @@ trait ConditionText
         'CARDNAME was cast' => 'cast_it',
         'CARDNAME is saddled' => 'self {kw:saddled}',
         'you don\'t own CARDNAME' => 'self {not:owned}',
+        'an opponent controls CARDNAME' => 'self {not:you}',
         "CARDNAME isn't saddled" => 'NOT self {kw:saddled}',
         'CARDNAME is your Ring-bearer' => 'ring_bearer',
         'you control a Ring-bearer' => 'has_ring_bearer',
@@ -308,6 +309,11 @@ trait ConditionText
             (bool) preg_match('/^(?:defending player|an opponent) has (\w+) or (fewer|more) cards in hand$/', $text, $m) => $with($m[2] === 'fewer' ? 'opp_hand_le' : 'opp_hand_ge', $m[1]),
             in_array($text, ['defending player has no cards in hand', 'an opponent has no cards in hand'], true) => 'opp_hand_le 0',
             (bool) preg_match('/^you have at least (\w+) life more than your starting life total$/', $text, $m) || preg_match('/^your life total is at least (\w+) greater than your starting life total$/', $text, $m) => $with('life_over', $m[1]),
+            // `you have seven or more land cards in your hand`
+            (bool) preg_match('/^you have '.self::MANY.'(?<what>.+?) cards? in (?:your )?hand$/', $text, $m) && ($many = self::many($m['many'])) !== null && ! $many['other']
+                => ($count = self::quantity("the number of {$m['what']} cards in your hand")) === null ? null : self::counted(fn (int $n) => "counts {$n} {$count}", $many),
+            $text === 'you own a card named CARDNAME in exile, in your hand, in your graveyard, and on the battlefield'
+                => implode(' AND ', array_map(fn (string $where) => "counts 1 {$where} {called_is_#self,named".($where === 'board all' ? '&owned' : '').'}', ['exile you', 'held you', 'grave you', 'board all'])),
             // `you own a card in exile that has an Adventure`
             (bool) preg_match('/^you own an? (.*?)card in exile( that has an Adventure)?$/', $text, $m) && ($read = ObjectText::read("{$m[1]}card".($m[2] ?? ''), true)) !== null && $read['rest'] === '' => "counts 1 exile you {{$read['selector']}}",
             // `if you control three or more creatures that share a creature type`

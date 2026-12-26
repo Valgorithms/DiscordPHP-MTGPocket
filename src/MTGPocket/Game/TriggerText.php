@@ -316,8 +316,8 @@ trait TriggerText
         // Only created tokens enter in batches, so nontoken creatures entering together each trigger it.
         ['/^Whenever one or more other nontoken creatures you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['not' => self::THEM, 'extra' => ['objectKind' => 'nontoken creature', 'other' => true]]],
         ['/^Whenever one or more nontoken creatures you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['on' => 'noncreature', 'not' => self::THEM, 'extra' => ['objectKind' => 'nontoken creature', 'other' => true]]],
-        ['/^Whenever one or more other creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['not' => self::THEM]],
-        ['/^Whenever one or more creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['on' => 'noncreature', 'not' => self::THEM]],
+        ['/^Whenever one or more other creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['not' => self::THEM.'|of that crowd']],
+        ['/^Whenever one or more creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['on' => 'noncreature', 'not' => self::THEM.'|of that crowd']],
         ['/^Whenever another creature you control enters(?: the battlefield)?, (.+)$/', 'creature_enters_other'],
         // On a noncreature it is any other creature; on a creature, itself too.
         ['/^Whenever a creature you control enters(?: the battlefield)?, (.+)$/', 'creature_enters_other', ['on' => 'noncreature']],
@@ -409,10 +409,12 @@ trait TriggerText
             return false;
         }
         [$found, $before, $hit] = [$result, count($result['triggered'] ?? []), 0];
+        // `it deals that much damage to each other creature`: other than the one that deals it.
+        $m[2] = (string) preg_replace('/\beach other creature\b(?! you control)/', 'each creature', $m[2], count: $other);
         if (! self::triggered($m[1].'CARDNAME '.preg_replace("/\bits (power|controller)\b/", "that creature's $1", $m[2]), $found)) {
             return false;
         }
-        $mark = function (array $effects) use (&$mark, &$hit): array {
+        $mark = function (array $effects) use (&$mark, &$hit, $other): array {
             foreach ($effects as $i => $effect) {
                 foreach (array_intersect_key($effect, ['then' => true, 'else' => true, 'does' => true]) as $key => $more) {
                     $effect[$key] = is_array($more) ? $mark($more) : $more;
@@ -420,6 +422,7 @@ trait TriggerText
                 if (($effect['type'] ?? null) === 'damage' && ! isset($effect['with'])) {
                     $hit++;
                     $effect['dealtBy'] = 'event';
+                    $effect = $other > 0 && ($effect['each'] ?? null) === 'creature' ? ['each' => 'creature_other'] + $effect : $effect;
                 } elseif (($effect['type'] ?? null) === 'optional_cost') {
                     $effect['text'] = str_replace('You may have CARDNAME deal ', 'You may have it deal ', $effect['text']);
                 }
@@ -431,7 +434,9 @@ trait TriggerText
         for ($i = $before; $i < count($found['triggered']); $i++) {
             $found['triggered'][$i] = ['text' => $line, 'effects' => $mark($found['triggered'][$i]['effects'])] + $found['triggered'][$i];
         }
-        if ($hit !== count($found['triggered']) - $before) {
+        // `… to each creature and each player` is damage twice, all of it by the same one.
+        $many = count($found['triggered']) - $before;
+        if ($hit !== $many && ($hit !== 2 * $many || preg_match('/\bCARDNAME\b|\. /', $m[2]) === 1)) {
             return false;
         }
         $result = $found;
@@ -1445,8 +1450,10 @@ trait TriggerText
             // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
             $aimed = array_unique(array_column($effects[0]['then'], 'target'));
             $divided = count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1;
-            if ((count($aimed) > 1 || $divided) && str_contains($line, ' When you do, ') && ($after = self::effects("afterwards: {$text}")) !== null) {
-                [$effects[0]['then'], $aimed, $divided] = [$after, [], false];
+            // `When you do, …`: its targets are chosen once it is paid (rule 603.12).
+            if ($aimed !== [] && str_contains($line, ' When you do, ')) {
+                [$effects[0]['then'], $aimed, $divided] = [self::onceItIsPaid($effects[0]['then'], $text), [], false];
+                $effects[0] = isset($effects[0]['text']) ? ['text' => str_replace('. If you do, ', '. When you do, ', $effects[0]['text'])] + $effects[0] : $effects[0];
             }
             if (count($aimed) > 1 || $divided) {
                 return false;

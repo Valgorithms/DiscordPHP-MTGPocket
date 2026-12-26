@@ -580,6 +580,12 @@ trait PreventText
      */
     private static function aimedAt(string $words): ?array
     {
+        // Cautery Sliver: `target player, planeswalker, or Sliver creature`
+        if (preg_match('/^target (player|opponent),? (?:or )?(?=\w+(?: \w+)*$|(?:\w+ ?)+, or )(.+)$/', $words, $m) && ! isset(TextParser::TARGETS[$words])) {
+            $kind = self::whatFits((string) preg_replace('/^(\w+), or /', '$1 or ', $m[2]));
+
+            return $kind === null ? null : [['target' => "oneof{{$kind} // {$m[1]}}"]];
+        }
         $read = self::effects("Destroy {$words}") ?? self::effects("CARDNAME deals 1 damage to {$words}");
         if ($read === null || array_filter($read, fn (array $effect) => ! in_array($effect['type'], ['destroy', 'damage'], true)) !== []) {
             // `target nonland permanent you control and up to two target nonland permanents you don't control`: each on its own.

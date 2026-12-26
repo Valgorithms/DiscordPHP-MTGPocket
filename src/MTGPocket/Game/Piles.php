@@ -92,7 +92,7 @@ trait Piles
         $cards = array_values(array_filter($this->exiledCards('now {any}', $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => $card->zone === GameObject::EXILE && ! $card->definition()->isToken()));
         $this->log("{$this->players[$fx->controller]->name} shuffles ".(count($cards) === 1 ? '1 card' : count($cards).' cards').' and puts them onto the battlefield face down.');
         foreach ($this->random()->shuffleArray($cards) as $card) {
-            $this->putOntoBattlefield($card, $fx->controller, entryState: $this->arrival(['down' => $fx->effect['down']], $fx));
+            $this->putOntoBattlefield($card, $fx->controller, tapped: $fx->effect['tapped'] ?? false, entryState: $this->arrival(['down' => $fx->effect['down']], $fx));
         }
     }
 

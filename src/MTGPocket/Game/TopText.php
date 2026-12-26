@@ -55,7 +55,7 @@ trait TopText
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the (?:top|bottom) |that many cards from the (?:top|bottom) )|(?:reveals?|exiles?) cards from the top of ))"
+    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled |cards they own )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the (?:top|bottom) |that many cards from the (?:top|bottom) )|(?:reveals?|exiles?) cards from the top of ))"
         .'|'.self::HAND_STARTS.')';
 
     /**
@@ -112,8 +112,8 @@ trait TopText
         $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of|all) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
         $where = '(?:from (?<whose>your|a|an opponent\'s) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way)|(?<done>put into (?:a|your) graveyard|discarded) this way)';
         // `exile a card from a graveyard`
-        if (preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?exile {$what} from a graveyard\$/is", $sentence, $m) && stripos($m['what'], 'all ') !== 0) {
-            return ($m['start'] === 'Then ' ? '' : $m['start']).'look at '.(stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '').'a graveyard. '.($m['may'] === '' ? 'Exile' : 'You may exile').' '.preg_replace('/^another /i', 'a ', $m['what']).' from among them';
+        if (preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?exile {$what} from (?<of>a|an opponent's) graveyard\$/is", $sentence, $m) && stripos($m['what'], 'all ') !== 0) {
+            return ($m['start'] === 'Then ' ? '' : $m['start']).'look at '.(stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '')."{$m['of']} graveyard. ".($m['may'] === '' ? 'Exile' : 'You may exile').' '.preg_replace('/^another /i', 'a ', $m['what']).' from among them';
         }
         if (! preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?(?:you )?(?:return|put) {$what} {$where} (?:to|onto|into|on) (?<to>.+)$/is", $sentence, $m)) {
             return $sentence;
@@ -370,8 +370,12 @@ trait TopText
             }
             $act = $after = null;
             $then = (string) preg_replace("/^discards? ({$card})/i", 'put $1 as discarded', $then);
+            // `Exile one of them face down with a hatching counter on it`
+            $then = (string) preg_replace('/^((?:you may )?)exiles? ([^.,]+?)( face down)? (with an? \w+ counter on it)(?=$|[.,] | and )/i', '$1put $2 into exile $4$3', $then);
+            $then = (string) preg_replace('/^((?:you may )?puts? [^.,]+? into exile with an? \w+ counter on it) face down(?=$|[.,] | and )/i', '$1', $then, 1, $hidden);
             // `Exile one of them face down`
             $then = (string) preg_replace('/^((?:you may )?exiles? [^.,]+?) face down(?=$|[.,] | and )/i', '$1', $then, 1, $down);
+            $down += $hidden;
             // `You may play one of those cards this turn.`, once they are exiled; see PlayText.
             $play = self::mayPlay($then);
             if (($each = self::topForEach($then)) !== null) {
@@ -403,13 +407,13 @@ trait TopText
                     return null;
                 }
                 $act = $to + ['slots' => [$kind + ['count' => 'any']], 'every' => true];
-            } elseif (preg_match("/^(you may )?(put|exile|choose)s? (up to )?(any number|\\w+)(?: of (?:them|those cards|the revealed cards|(those \\w+ cards)))?(?: ({$place}))?(?=\$|[.,] | and )/i", $then, $m) && ! preg_match('/^(?:it|them|that|those|the|all|your|their|cards?)$/i', $m[4])
+            } elseif (preg_match("/^(you may )?(put|exile|choose)s? (up to )?(any number|\\w+)(?: of (?:them|those cards|the revealed cards|(those \\w+ cards)))?(?<lot> at random)?(?: (?<place>{$place}))?(?=\$|[.,] | and )/i", $then, $m) && ! preg_match('/^(?:it|them|that|those|the|all|your|their|cards?)$/i', $m[4])
                 && ($count = strtolower($m[4]) === 'any number' ? 'any' : self::amount($m[4])) !== null && $count !== 0) {
-                $to = self::topPlace(($m[6] ?? '') !== '' ? $m[6] : (strtolower($m[2]) === 'exile' ? 'into exile' : ''));
+                $to = self::topPlace(($m['place'] ?? '') !== '' ? $m['place'] : (strtolower($m[2]) === 'exile' ? 'into exile' : ''));
                 if ($to === null || $to['to'] === 'stay' && strtolower($m[2]) === 'put') {
                     return null;
                 }
-                $act = $to + ['slots' => [['filter' => 'any', 'count' => $count]]] + (($m[5] ?? '') !== '' && isset($top['until']) ? ['of' => 'hits'] : []) + ($m[1].$m[3] !== '' || $count === 'any' ? ['may' => true] : []);
+                $act = $to + ['slots' => [['filter' => 'any', 'count' => $count]]] + (($m['lot'] ?? '') === '' ? [] : ['random' => true]) + (($m[5] ?? '') !== '' && isset($top['until']) ? ['of' => 'hits'] : []) + ($m[1].$m[3] !== '' || $count === 'any' ? ['may' => true] : []);
             } elseif (preg_match("/^(you may |(?:the|that) player may )?(?:(reveal) {$card} and )?(?:puts? {$card} ({$place})|exile {$card}|(reveal) {$card})(?: if (?:it's|it is) (an? [^.]+?cards?(?: with [^.,]+)?))?(?=\$|[.,] | and )/i", $then, $m)) {
                 $m += [1 => '', 2 => '', 3 => '', 4 => '', 5 => ''];
                 $to = self::topPlace($m[3] !== '' ? $m[3] : ($m[4] === '' ? 'into exile' : ''));
@@ -641,7 +645,8 @@ trait TopText
                 return [['do' => array_slice($does, 1)], $end, false];
             }
             $said = (string) preg_replace("/\\bthe (?:revealed |exiled )?card's\\b/", "that card's", $said);
-            if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', str_replace("CARDNAME to its owner's", '', $said))) {
+            // `target creature you control deals damage equal to its power`: not the card's.
+            if (! preg_match('/\b(?:it|its|that card|that creature|that permanent)\b/i', (string) preg_replace(["/CARDNAME to its owner's/", '/\btarget creature you control deals damage equal to its power\b/'], '', $said))) {
                 // `CARDNAME deals damage equal to the number of nonland cards revealed this way to any target. Put the revealed cards …`: about all of them, before what is left goes.
                 if (($waits || $end < strlen(rtrim($text, '.')) && preg_match('/\b(?:revealed|exiled) this way\b/', $said) && (! str_contains($said, '. ') || preg_match('/^[^.]+\. If [^.]+ instead$/', $said))) && ($does = self::effects("{$said}.")) !== null) {
                     return [['do' => $does], $end, false];

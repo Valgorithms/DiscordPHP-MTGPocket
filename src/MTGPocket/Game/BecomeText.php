@@ -178,7 +178,7 @@ trait BecomeText
         preg_match_all('/ (?='.self::CHANGE_VERBS.' )/', $clause, $verbs, PREG_OFFSET_CAPTURE);
         foreach ($verbs[0] as [, $at]) {
             $who = substr($clause, 0, $at);
-            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|or|put|choose)\b/iu', (string) preg_replace('/ without \w[\w ]*, \w[\w ]*, or /', ' without ', $who))) {
+            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|or|put|choose)\b/iu', (string) preg_replace(['/ without \w[\w ]*, \w[\w ]*, or /', '/\btarget \w+, (?:\w+, )*or (?=\w)/i'], [' without ', 'target '], $who))) {
                 return null;
             }
             if (($found = self::changesIn(substr($clause, $at + 1), $still, $where)) !== null) {

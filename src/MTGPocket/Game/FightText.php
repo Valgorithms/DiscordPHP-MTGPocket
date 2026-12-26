@@ -68,6 +68,10 @@ trait FightText
             case $who === 'tHATONE':
                 $with = 'that';
                 break;
+                // The one its controller chose just now; see ChosenText.
+            case $who === 'the chosen creature':
+                $with = 'picked';
+                break;
             case in_array($who, ['enchanted creature', 'equipped creature'], true):
                 $with = 'host';
                 break;

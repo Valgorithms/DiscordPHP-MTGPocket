@@ -134,6 +134,7 @@ final class EffectTable
         'endure' => 'effectEndure',
         'proliferate' => 'effectProliferate',
         'more_of_each' => 'effectMoreOfEach',
+        'missing_counter' => 'effectMissingCounter',
         'scavenge' => 'effectScavenge',
         'backup' => 'effectBackup',
         'bolster' => 'effectBolster',

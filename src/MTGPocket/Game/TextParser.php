@@ -447,7 +447,7 @@ final class TextParser
      * Ability words (rule 207.2c), which have no rules meaning: the text after the dash says everything.
      * Not saga chapters, `Solved`, `Max speed` or keywords such as Exhaust, whose dash does mean something.
      */
-    private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strange new worlds|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Vivid|Void|Will of the council|Repartee|Infusion|Opus|Disappear|Federation'
+    private const ABILITY_WORDS = 'Adamant|Addendum|Alliance|Battalion|Celebration|Sensational Save|Channel|Chroma|Cohort|Constellation|Converge|Corrupted|Council\'s dilemma|Coven|Delirium|Descend \d+|Domain|Eerie|Eminence|Enrage|Fateful hour|Fathomless descent|Ferocious|Flurry|Formidable|Grandeur|Hellbent|Heroic|Imprint|Inspired|Join forces|Kinship|Landfall|Lieutenant|Magecraft|Metalcraft|Morbid|Pack tactics|Paradox|Parley|Radiance|Raid|Rally|Renew|Revolt|Spell mastery|Strange new worlds|Strive|Survival|Sweep|Tempting offer|Threshold|Undergrowth|Valiant|Vivid|Void|Will of the council|Repartee|Infusion|Opus|Disappear|Federation'
         // A name an ability has for its story only: `Fear Gas — CARDNAME can\'t be blocked.`
         .'|(?!(?:Exhaust|Channel|Max speed|Power-up|Boast|Bloodrush|Renew|To solve|Solved|Forecast|Cohort|Companion|Strive|Teamwork|[IVX]+(?:, [IVX]+)*) — )[A-Z][\w\',!-]*(?: [\w\',!-]+){0,5}';
 
@@ -1201,7 +1201,7 @@ final class TextParser
                     }
                     // `If CARDNAME was kicked, those creatures gain trample until end of turn.`
                     $effects ??= self::underPrior((string) preg_replace('/^(If CARDNAME was kicked)(?=, )/', '$1 at all', $sentence), array_column($said, 0), $result['effects'])
-                        ?? self::aboutThose($sentence, $result['effects']);
+                        ?? self::aboutThose($sentence, $result['effects']) ?? self::doneToEvery($sentence);
                     if ($effects === null) {
                         $result['unsupported'][] = $sentence.'.';
                     } else {
@@ -1280,7 +1280,7 @@ final class TextParser
                 });
             }
 
-            return self::castCounted($result, $card);
+            return self::sayingIt(self::castCounted($result, $card));
         }
         if (self::$swapped === null) {
             $result = self::castCounted($result, $card);
@@ -1293,6 +1293,25 @@ final class TextParser
         if (preg_match('/'.self::GIVER.'/', $card->text)) {
             array_walk_recursive($result, function (mixed &$value, int|string $key): void {
                 $value = $key === 'text' ? self::sayingGiver($value) : $value;
+            });
+        }
+
+        return self::sayingIt($result);
+    }
+
+    /**
+     * The one a trigger is about is `THATONE` only in here: players are told
+     * `it`.
+     *
+     * @param array<string, mixed> $result
+     *
+     * @return array<string, mixed>
+     */
+    private static function sayingIt(array $result): array
+    {
+        if (self::$swapped === null) {
+            array_walk_recursive($result['triggered'], function (mixed &$value, int|string $key): void {
+                $value = $key === 'text' && is_string($value) ? (string) preg_replace(['/\bTHATONE\b/', '/\ban? [\w ]+ of (?:that crowd|those just now|that pair just now)\b/'], ['it', 'one of them'], $value) : $value;
             });
         }
 
@@ -3906,6 +3925,19 @@ final class TextParser
     }
 
     /**
+     * What follows a payment with `When you do`, as a trigger of its own.
+     *
+     * @param array[] $effects What it does.
+     * @param string  $text
+     *
+     * @return array[]
+     */
+    private static function onceItIsPaid(array $effects, string $text): array
+    {
+        return [['type' => 'reflexive', 'text' => ucfirst(rtrim(str_replace('afterwards: ', '', $text), '.')).'.', 'effects' => $effects]];
+    }
+
+    /**
      * `Mill four cards. When you do, return target creature card …`: a
      * triggered ability of its own (rule 603.12), whose targets are chosen
      * once the first part is done.
@@ -4120,7 +4152,7 @@ final class TextParser
             if (($chosen = self::doneToChosenOne($sentence, array_slice($sentences, $index + 1))) !== null) {
                 return [...$effects, ...$chosen];
             }
-            if (($chosen = self::chosenOnes($sentence, array_slice($sentences, $index + 1))) !== null) {
+            if (($chosen = self::chosenOnes($sentence, array_slice($sentences, $index + 1)) ?? self::untapsMine($sentence, array_slice($sentences, $index + 1))) !== null) {
                 return [...$effects, ...$chosen];
             }
             $following = isset($sentences[$index + 1]);
@@ -4172,6 +4204,7 @@ final class TextParser
             $found ??= self::targetOfTheirs($sentence, $effects) ?? self::underPrior($sentence, array_slice($sentences, 0, $index), $effects) ?? self::aboutTheFirst($sentence, $effects);
             // `Choose target creature card in your graveyard. … Return it to the battlefield.`
             $found ??= self::withThatCard($sentence, $effects) ?? self::attachesThat($sentence, $effects) ?? self::aboutThose($sentence, $effects) ?? self::doneToThat($sentence, array_slice($sentences, 0, $index), $effects) ?? self::getsToo($sentence, $effects) ?? self::countersThat($sentence, $effects);
+            $found ??= self::doneToEvery($sentence);
             if ($found === null) {
                 // `It gains flying and you gain 2 life.`: each part after what was said before; see CompoundText.
                 foreach ($effects === [] ? [] : self::takenApart($sentence) as $apart) {
@@ -4459,7 +4492,7 @@ final class TextParser
             return $pile;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe (?:top|bottom) |^separate all |^take the (?:found|exiled) cards|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from a graveyard$|\blook at (?:your graveyard|a graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe (?:top|bottom) |^separate all |^take the (?:(?:found|exiled) cards|cards they own )|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from (?:a|an opponent\'s) graveyard$|\blook at (?:your graveyard|a graveyard|an opponent\'s graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.
@@ -4914,6 +4947,12 @@ final class TextParser
             return false;
         }
         if (self::aboutMana($sentence, $effects) || self::aboutFound($sentence, $effects) || self::insteadSearch($sentence, $effects) || self::aboutPrevented($sentence, $effects) || self::aboutThisWay($sentence, $effects)) {
+            return true;
+        }
+        // `You may put a creature card from your hand onto the battlefield. If that card is an enchantment card, it enters tapped and attacking.`
+        if ($effects[$last]['type'] === 'from_hand' && ! isset($effects[$last]['attacking']) && preg_match('/^If (?:that card is|it\'s) an? (.+ card), it enters tapped and attacking$/', $sentence, $m) && ($kind = self::searchedKind($m[1])) !== null) {
+            $effects[$last]['charges'] = $kind;
+
             return true;
         }
         // `Tap target creature. If that creature is a Zombie, exile it.`

@@ -366,7 +366,7 @@ trait Quantities
             'namesakes' => max([0, ...array_count_values(array_filter(array_map(fn (GameObject $o) => $o->definition()->name, $this->among('board', $first, $second, $controller, $source, $which)), fn (string $name) => $name !== ''))]),
             // As the spell that says so was cast; see Game::hadAsCast().
             'as_cast' => preg_match('/(?<= |^)count:'.crc32($count).'=(\d+)/', $source->castAs, $m) ? (int) $m[1] : 0,
-            'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
+            'board', 'grave', 'exile', 'held' => count($this->among($word, $first, $second, $controller, $source, $which)),
             'named' => count(array_filter(
                 $second === 'grave' ? $this->among('grave', $first, '{any}', $controller, $source, $which) : $this->among('board', $first, $second, $controller, $source, $which),
                 fn (GameObject $o) => $o->definition()->name === $source->printed()->name
@@ -531,10 +531,19 @@ trait Quantities
             'name' => array_map(fn (GameObject $o) => $o->name(), $objects),
             'cost' => array_map(fn (GameObject $o) => (string) $o->definition()->cost, $objects),
             'colors' => array_merge([], ...array_map(fn (GameObject $o) => $o->definition()->colors, $objects)),
+            'pair' => array_map(fn (GameObject $o) => self::inOrder($o->definition()->colors), array_values(array_filter($objects, fn (GameObject $o) => count($o->definition()->colors) === 2))),
             'subtypes' => array_merge([], ...array_map(fn (GameObject $o) => $this->isCreature($o) ? self::creatureTypesOf($o) : $o->definition()->subtypes, $objects)),
             'size' => array_merge([], ...array_map(fn (GameObject $o) => [$this->power($o), $this->toughness($o)], $objects)),
             default => array_map(fn (GameObject $o) => $this->statistic($statistic, "o:{$o->id}"), $objects),
         };
+    }
+
+    /** Two colors as one word, the same whichever of them is named first. */
+    private static function inOrder(array $colors): string
+    {
+        sort($colors);
+
+        return implode('', $colors);
     }
 
     /** @return string[] The creature types that are written on it. */

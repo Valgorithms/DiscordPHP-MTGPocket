@@ -165,7 +165,7 @@ trait Endowing
                 $this->stack[$index]['riders'] = [...($item['riders'] ?? []), ...array_map(fn (string $keyword) => "has {$keyword}", $effect['keywords'] ?? [])];
             }
         }
-        $this->log("{$spell->name()} gains ".lcfirst(str_replace(' #COST', '', implode(', ', $effect['lines']))).'.');
+        $this->log("{$spell->name()} gains ".lcfirst(rtrim(str_replace(' #COST', '', implode(', ', $effect['lines'])), '.')).'.');
     }
 
     /** What cards were given until end of turn ends. */

@@ -145,7 +145,7 @@ trait GraveyardText
      */
     private static function fromHand(string $sentence): ?array
     {
-        if (! preg_match('/^(?:then )?(you may )?put (an?|up to \w+|any number of)(?: (.+?))? cards? from your hand( (?:or|and\/or) graveyard)? onto the battlefield\b(.*)$/i', $sentence, $m)
+        if (! preg_match('/^(?:then )?(you may )?put (an?|up to \w+|any number of|two(?=.* face down)|three(?=.* face down))(?: (.+?))? cards? from your hand( (?:or|and\/or) graveyard)? onto the battlefield\b(.*)$/i', $sentence, $m)
             || ($card = $m[3] === '' ? 'any' : self::cardKind($m[3])) === null) {
             return null;
         }
@@ -154,11 +154,11 @@ trait GraveyardText
         $count = match (true) {
             str_starts_with($m[2], 'any') => 'any',
             str_starts_with($m[2], 'up to ') => self::amount(substr($m[2], 6)),
-            default => 1,
+            default => self::amount($m[2]),
         };
 
         return $how === null || isset($how['under']) || $count === null || $count === 'X' ? null
-            : ['type' => 'from_hand', 'filter' => $card, 'may' => $m[1] !== '' || $m[2][0] !== 'a' || $count === 'any'] + ($m[4] === '' ? [] : ['grave' => true]) + ($count === 1 ? [] : ['count' => $count]) + $how + ($attached ? ['attached' => true] : []);
+            : ['type' => 'from_hand', 'filter' => $card, 'may' => $m[1] !== '' || ! in_array($m[2], ['a', 'an', 'two', 'three'], true)] + ($m[4] === '' ? [] : ['grave' => true]) + ($count === 1 ? [] : ['count' => $count]) + $how + ($attached ? ['attached' => true] : []);
     }
 
     /**
