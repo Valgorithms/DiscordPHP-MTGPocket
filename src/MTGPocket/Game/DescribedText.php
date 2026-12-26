@@ -362,7 +362,7 @@ trait DescribedText
                     }
                     $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))
-                        && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! str_contains($count, 'sacrificed '));
+                        && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! preg_match('/(?<!did )\bsacrificed /', $count));
 
                     return str_replace('event ', 'that ', $count);
                 });
@@ -608,7 +608,7 @@ trait DescribedText
         if (! preg_match('/^(?:(each|all) )?(other )?(.+)$/i', $text, $m)
             || ($found = ObjectText::read($m[3], true)) === null || $found['noun'] !== '' || $found['plural'] === (strtolower($m[1]) === 'each')
             // What only an event or a choice says is not known here.
-            || preg_match('/lesser |#.*\b(?:that|event|that_many|its|sacrificed)\b/', $found['selector'])
+            || preg_match('/lesser |#.*\b(?:that|event|that_many|its|(?<!did,)sacrificed)\b/', $found['selector'])
             || ! preg_match('/^(?: (you control|(?:your opponents|an opponent|defending player|enchanted player|target player|target opponent) controls?))?(?: that(?:\'s| is| are) (enchanted|equipped|modified|tapped|attacking|blocking))? ((?:gets?|ha(?:s|ve)|gains?) .+)$/', $found['rest'], $after)) {
             return null;
         }

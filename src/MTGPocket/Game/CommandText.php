@@ -47,6 +47,9 @@ trait CommandText
         if (preg_match('/^(?<who>(?:target|that) (?:player|opponent)) can\'t gain life (?<for>for the rest of the game|this turn)$/i', $sentence, $m)) {
             $m['text'] = "You can't gain life.";
             $for = $m['for'] === 'this turn' ? ['lasts' => 'turn'] : [];
+        } elseif (preg_match('/^until end of turn, if (?<who>target player) would draw a card, instead that player skips that draw and you draw a card$/i', $sentence, $m)) {
+            // Plagiarize: with two players you are that player's opponent, or that player, for whom nothing changes.
+            [$m['text'], $for] = ['If you would draw a card, instead you skip that draw and each opponent draws a card.', ['lasts' => 'turn', 'others' => true]];
         } elseif (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
             return null;
         }

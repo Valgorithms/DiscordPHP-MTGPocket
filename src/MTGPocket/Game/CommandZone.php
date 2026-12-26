@@ -118,6 +118,9 @@ trait CommandZone
         if (isset($fx->effect['lasts'])) {
             // `That player can't gain life this turn.`: whoever that is.
             foreach (isset($fx->effect['you']) ? [$fx->controller] : $this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+                if (($fx->effect['others'] ?? false) && $seat === $fx->controller) {
+                    continue;
+                }
                 $this->putInCommand($seat, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn]);
             }
 

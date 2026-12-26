@@ -228,7 +228,7 @@ trait PlayText
             // What a player exiles of their own still stands as life lost; see OwnChoiceText.
             $deed = ($part['type'] ?? null) === 'lose_life' && is_int($part['amount'] ?? null) ? self::deedOfLife($part['amount'])[1] ?? [] : $part;
             $from = match (true) {
-                in_array('exile', [$part['type'] ?? null, $part['to'] ?? null, $part['how'] ?? null, $deed['do'] ?? null], true) || ($part['exile'] ?? false) === true || ($part['counteredTo'] ?? null) === GameObject::EXILE => 'exiled',
+                in_array('exile', [$part['type'] ?? null, $part['to'] ?? null, $part['how'] ?? null, $deed['do'] ?? null], true) || ($part['type'] ?? null) === 'exile_graveyard' || ($part['exile'] ?? false) === true || ($part['counteredTo'] ?? null) === GameObject::EXILE => 'exiled',
                 ($part['type'] ?? null) === 'mill' => 'milled',
                 ($part['type'] ?? null) === 'draw' && array_diff_key($part, ['type' => true, 'amount' => true, 'shows' => true]) === [] => 'drawn',
                 default => $from,
@@ -267,7 +267,7 @@ trait PlayText
     private static function mayPlay(string $text): ?array
     {
         $while = self::playWhile();
-        if (! preg_match("/^(?:(?<first>{$while}), |during any turn (?<during>you [^,.]+), )?(?<who>you|its owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b| as an Adventure\\b| {$while}))?(?<as> as an Adventure)?(?: (?<second>{$while}))?"
+        if (! preg_match("/^(?:(?<first>{$while}), |during any turn (?<during>you [^,.]+), )?(?<who>you|its owner|each card's owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b| as an Adventure\\b| {$while}))?(?<as> as an Adventure)?(?: (?<second>{$while}))?"
             ."(?<free> without paying (?:its|their) mana costs?)?(?: by (?:(?<more>[^.]+?) in addition to paying its other costs|(?<else>[^.]+?) rather than paying its mana cost))?(?: (?<third>{$while}))?(?: if (?:(?:(?:that|the) spell's|its) (?<mv>mana value is [^.,]+?)|it's (?<kind>an? [^.,]+? spell|a spell with [^.,]+?)|(?<cond>you control [^.,]+?)))?"
             .'(?<any>,? and (?:mana of any type can be spent|you may spend mana as though it were mana of any (?:color|type)) to cast (?:it|them|that spell|those spells|that card))?(?=$|\.(?: |$)|, )/i', $text, $m)) {
             return null;

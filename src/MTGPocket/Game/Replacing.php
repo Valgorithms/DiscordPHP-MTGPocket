@@ -47,13 +47,19 @@ trait Replacing
                         'you' => $holder->controller === $seat,
                         'opp' => $holder->controller !== $seat,
                         default => true,
-                    } && (! isset($rule['holds']) || $this->conditionMet($rule['holds'], $holder, $holder->controller))) {
+                    } && (! ($rule['caused'] ?? false) || $this->causedBy($seat)) && (! isset($rule['holds']) || $this->conditionMet($rule['holds'], $holder, $holder->controller))) {
                     $rules[$key] = [$holder, $rule];
                 }
             }
         }
 
         return $rules;
+    }
+
+    /** Whether what happens now is done by a spell or ability of this player, also one that has another player do it. */
+    private function causedBy(int $seat): bool
+    {
+        return $this->doer !== null && ($this->resolving['by'] ?? $this->resolving['controller'] ?? $this->doer) === $seat;
     }
 
     /**

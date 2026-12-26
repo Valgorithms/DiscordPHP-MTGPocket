@@ -75,7 +75,7 @@ trait OfferText
             }
         }
         $before = ($m['before'] ?? '') === '' ? [] : self::effects($m['before']);
-        if ($before === null || isset($effect['whose']) && array_column($before, 'target') === []) {
+        if ($before === null || isset($effect['whose']) && array_column($before, 'target') === [] || ! isset($effect['whose']) && str_ends_with($m['does'], ' damage to it')) {
             return null;
         }
 
@@ -163,6 +163,10 @@ trait OfferText
         }
         if (! preg_match('/^have |^draw |^put /', $does) && ($ways = self::waysToPay(str_replace('their life, rounded up', 'their life rounded up', $does))) !== null) {
             return $ways;
+        }
+        // `Its controller may have CARDNAME deal 1 damage to it.`: see offered(), which asks that player about it.
+        if (preg_match('/^have CARDNAME deal (\w+) damage to it$/', $does, $m) && is_int($n = self::amount($m[1]))) {
+            return [['text' => $does, 'mana' => '', 'items' => [], 'done' => [['type' => 'damage', 'amount' => $n, 'sameTarget' => true]]]];
         }
         $done = match (true) {
             // `have you draw a card`, `have you put that card into your graveyard`

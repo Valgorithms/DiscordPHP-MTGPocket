@@ -72,6 +72,6 @@ trait DoneBy
         $apart = [...$item['apart'] ?? [], ...$this->exiledNow];
         $this->exiledNow = isset($effect['since']) ? $apart : [];
 
-        return ['controller' => $effect['seat'], 'apart' => isset($effect['since']) ? [] : $apart] + $item;
+        return ['controller' => $effect['seat'], 'by' => $item['by'] ?? $item['controller'], 'apart' => isset($effect['since']) ? [] : $apart] + $item;
     }
 }

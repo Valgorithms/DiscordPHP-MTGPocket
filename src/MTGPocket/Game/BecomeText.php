@@ -378,6 +378,10 @@ trait BecomeText
         if (in_array($text, ['its mana value', 'their mana values'], true)) {
             return '#own mv';
         }
+        // `Each planeswalker … is a creature with power and toughness each equal to the number of loyalty counters on it.`
+        if (preg_match('/^the number of (\S+) counters on it$/', $text, $m)) {
+            return "#own counters {$m[1]}";
+        }
         $count = self::quantity($text === 'X' ? (string) $where : $text);
 
         // What only an event, a target or a choice says is not known where the change is made.

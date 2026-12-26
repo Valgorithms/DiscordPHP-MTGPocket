@@ -32,6 +32,7 @@ trait Turns
         'main' => [Step::PostcombatMain, Step::PostcombatMain],
         'beginning' => [Step::Untap, Step::Draw],
         'upkeep' => [Step::Upkeep, Step::Upkeep],
+        'end step' => [Step::End, Step::End],
     ];
 
     /**
@@ -93,7 +94,11 @@ trait Turns
             return;
         }
         $this->phases[$late ? 'late' : 'next'] = [...array_merge(...array_fill(0, $many, $fx->effect['phases'])), ...$this->phases[$late ? 'late' : 'next']];
-        $this->log('There will be an additional '.implode(' and an additional ', array_map(fn (string $phase) => $phase.($phase === 'upkeep' ? ' step' : ' phase'), $fx->effect['phases'])).'.');
+        $this->log('There will be an additional '.implode(' and an additional ', array_map(fn (string $phase) => match ($phase) {
+            'upkeep' => 'upkeep step',
+            'end step' => $phase,
+            default => "{$phase} phase",
+        }, $fx->effect['phases'])).'.');
     }
 
     /** Whether the active player skips what they would begin now; they do so once for each time it was said. */
@@ -125,6 +130,7 @@ trait Turns
         }
         $over = match (true) {
             $now !== null => $this->step === self::PHASES[$now][1],
+            $this->step === Step::End => ($this->phases['next'][0] ?? null) === 'end step',
             // An additional upkeep step comes after this step; anything else, after this phase.
             $this->step === Step::Upkeep => ($this->phases['next'][0] ?? null) === 'upkeep',
             default => in_array($this->step, [Step::Draw, Step::PrecombatMain, Step::EndCombat, Step::PostcombatMain], true),

@@ -55,7 +55,7 @@ trait TopText
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))"
+    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the top |that many cards from the top )|(?:reveals?|exiles?) cards from the top of ))"
         .'|'.self::HAND_STARTS.')';
 
     /**
@@ -104,8 +104,13 @@ trait TopText
      */
     private static function graveyardWords(string $sentence, string $before = ''): string
     {
+        // `return a nonland card of an opponent's choice from your graveyard to your hand`
+        $theirs = (string) preg_replace("/^(.*?\\b(?:then |, )|)return (an? (?:[\\w-]+ )*?card) of an opponent's choice from your graveyard to your hand\$/i", '$1look at your graveyard. An opponent chooses $2 from among them. Put that card into your hand', $sentence, 1, $chosen);
+        if ($chosen > 0) {
+            return $theirs;
+        }
         $what = '(?<what>(?:an?|another|up to \w+|two|three|any number of|all) (?:(?!\btarget|\bfrom\b|\brandom\b)[^."])*?\bcards?\b(?:(?!\bfrom\b)[^."])*?)';
-        $where = '(?:from (?<whose>your|a) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way)|(?<done>put into (?:a|your) graveyard|discarded) this way)';
+        $where = '(?:from (?<whose>your|a|an opponent\'s) graveyard|(?<milled>from among (?:them|the milled cards|(?:the )?cards milled this way|those cards)|milled this way)|(?<done>put into (?:a|your) graveyard|discarded) this way)';
         // `exile a card from a graveyard`
         if (preg_match("/^(?<start>.*?\\b(?:then |do, |, )|(?:.+, )?)(?<may>you may )?exile {$what} from a graveyard\$/is", $sentence, $m) && stripos($m['what'], 'all ') !== 0) {
             return ($m['start'] === 'Then ' ? '' : $m['start']).'look at '.(stripos($m['what'], 'another ') === 0 ? 'other cards in ' : '').'a graveyard. '.($m['may'] === '' ? 'Exile' : 'You may exile').' '.preg_replace('/^another /i', 'a ', $m['what']).' from among them';
@@ -119,7 +124,7 @@ trait TopText
             return $sentence;
         }
         // Whatever is in the graveyard of someone else is theirs, but on the battlefield.
-        if ($m['whose'] === 'a' && ! preg_match('/^the battlefield\b.* under your control\b/', $m['to'])) {
+        if (in_array($m['whose'], ['a', 'an opponent\'s'], true) && ! preg_match('/^the battlefield\b.* under your control\b/', $m['to'])) {
             return $sentence;
         }
         if (($m['milled'] ?? '') !== '' && ! preg_match('/\bmills? /i', str_contains($m['milled'], 'mill') ? 'mill ' : $m['start'].$before)) {
@@ -180,7 +185,7 @@ trait TopText
         }
         $who = "(?<may>you may )?(?:(?<who>target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?";
         $text = (string) preg_replace('/\bthat many cards from the top of /i', 'the top that_many cards of ', $text);
-        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the top (?:card|(?<n>X plus one|\\w+) cards) of (?<whose>your|their|that player's|an opponent's|target opponent's|target player's|each player's|that|its (?:owner|controller)'s) library(?<down> face down)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
+        if (preg_match("/^{$who}(?<how>look(?:s)? at|reveals?|exiles?) the top (?:card|(?<n>X plus one|twice X|\\w+) cards) of (?<whose>your|their|that player's|an opponent's|target opponent's|target player's|each player's|that|its (?:owner|controller)'s) library(?<down> face down)?(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>.*)\$/i", $text, $m)) {
             if ($m['down'] !== '' && stripos($m['how'], 'exile') !== 0) {
                 return null;
             }
@@ -192,13 +197,13 @@ trait TopText
                 $x = $count === 'X' && ($x = self::quantity($m['x'])) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
                 $count = $x === null ? null : ['xIs' => $x[0]['xIs']];
             }
-            if ($m['n'] === 'X plus one') {
+            if (in_array($m['n'], ['X plus one', 'twice X'], true)) {
                 $count = '#X';
             }
             if ($count === null || $count === 0) {
                 return null;
             }
-            $top = ($count === '#X' ? ['xIs' => 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => true]);
+            $top = ($count === '#X' ? ['xIs' => $m['n'] === 'twice X' ? '2 * x' : 'x + 1'] : []) + ['type' => 'top', 'how' => strtolower(rtrim(explode(' ', $m['how'])[0], 's')), 'count' => $count] + ($m['down'] === '' ? [] : ['down' => true]);
         } elseif (preg_match("/^{$who}(?<how>reveal|exile)s? cards from the top of (?<whose>your|their|that player's|that) library until (?:you|they|that player) (?:reveal|exile)s? (?<n>an?|that many|\\w+) (?<kind>(?:[^.]+ )?cards?(?: with [^.,]+?)?)(?:, where X is (?<x>.+?)(?=\$|\\. |, then ))?(?<then>(?:[.,] | and ).+)\$/i", $text, $m)) {
             $count = in_array($m['n'], ['a', 'an'], true) ? 1 : ($m['n'] === 'that many' ? ['xIs' => 'that_many'] : self::amount($m['n']));
             if ($m['x'] !== '') {
@@ -209,10 +214,10 @@ trait TopText
                 return null;
             }
             $top = ['type' => 'top', 'how' => strtolower($m['how']), 'until' => $kind + ['count' => $count]];
-        } elseif (preg_match('/^look at (your graveyard|a graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)(\..+)$/i', $text, $m)) {
+        } elseif (preg_match('/^look at (your graveyard|a graveyard|an opponent\'s graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)(\..+)$/i', $text, $m)) {
             // See graveyardWords().
             $m = ['may' => '', 'who' => '', 'whose' => 'your', 'then' => $m[2], 'grave' => explode(' ', strtolower($m[1]))[0], 'of' => strtolower($m[1])];
-            $top = ['type' => 'top', 'how' => 'grave', 'count' => 0] + ['your' => [], 'a' => ['any' => true], 'the' => ['milled' => true], 'what' => ['done' => str_ends_with(strtolower($m['of'] ?? ''), 'discarded') ? 'discarded' : 'binned', 'any' => true], 'own' => ['done' => 'binned'], 'other' => ['other' => true] + (str_ends_with($m['of'], 'a graveyard') ? ['any' => true] : [])][$m['grave']];
+            $top = ['type' => 'top', 'how' => 'grave', 'count' => 0] + ['your' => [], 'a' => ['any' => true], 'an' => ['any' => true, 'theirs' => true], 'the' => ['milled' => true], 'what' => ['done' => str_ends_with(strtolower($m['of'] ?? ''), 'discarded') ? 'discarded' : 'binned', 'any' => true], 'own' => ['done' => 'binned'], 'other' => ['other' => true] + (str_ends_with($m['of'], 'a graveyard') ? ['any' => true] : [])][$m['grave']];
         } elseif (($hand = self::handSeen($text)) !== null) {
             [$top, $m] = $hand;
         } elseif (($piles = self::separated($text)) !== null) {
@@ -542,6 +547,13 @@ trait TopText
         // `If it has the same name as a card in your graveyard, …`
         if (preg_match('/^a card( with the same name as .+)$/', $words, $m) && ($named = NameText::limit($m[1])) !== null && $named[1] === strlen($m[1])) {
             return ['fits' => implode('&', $named[0])];
+        }
+        // `a land card or a creature card with mana value less than or equal to the number of loyalty counters on CARDNAME`
+        if (preg_match('/^an? (\w+) card or an? (\w+) card with mana value less than or equal to (.+)$/', $words, $m)) {
+            [$one, $other, $count] = [self::topKind("a {$m[1]} card"), self::topKind("a {$m[2]} card"), self::quantity($m[3])];
+
+            return $one === null || $other === null || $count === null || str_contains($count, 'its:') || preg_match('/[&|]/', $one['fits'].$other['fits']) ? null
+                : ['fits' => "{$one['fits']}|{$other['fits']}&{$one['fits']}|mv_le_#{$count}"];
         }
         $filter = self::searchedKind((string) preg_replace('/^an? /', '', $words));
 

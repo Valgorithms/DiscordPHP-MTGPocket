@@ -2727,7 +2727,7 @@ final class Game
         if ($x < 0 || ($x > 0 && $xCount === 0)) {
             throw new GameException("{$card->name} has no X to choose.");
         }
-        if ($xCount > 0 && $x < self::leastXToCast($card)) {
+        if ($xCount > 0 && ($x < self::leastXToCast($card) || $x > $this->mostXToCast($seat, $this->objects[$id]))) {
             throw new GameException("X can't be {$x} for {$card->name}.");
         }
 
@@ -4398,6 +4398,12 @@ final class Game
             if ($previous !== null && (isset($effect['xIs']) || isset($effect['times']) || isset($effect['ifCondition']))) {
                 [$effect] = $this->telling([$effect], 'prior', $this->objectOf($previous));
             }
+            // `You may tap two target permanents.`: the first of them, if it is still legal.
+            if (in_array($effect['type'], ['tap', 'untap'], true) && array_key_exists('with', $effect)) {
+                $steps = $effect['with'] === null ? $steps : [...$steps, [array_diff_key($effect, ['with' => true]), $effect['with']]];
+
+                continue;
+            }
             if (isset($effect['target'])) {
                 $previous = $aim;
                 $effect = $this->askingItsTarget($effect, $aim);
@@ -4652,7 +4658,7 @@ final class Game
             }
             // Excess damage (rule 120.4a): beyond lethal damage, which is 1 from a deathtouch source.
             if (isset($effect['excess']) && is_int($effect['amount']) && ($hurt = $this->targetObject((string) $target)) !== null && $this->isCreature($hurt)) {
-                $lethal = max(0, $this->toughness($hurt) - $hurt->damage);
+                $lethal = max(0, $this->diesOf($hurt) - $hurt->damage);
                 $excess = max(0, $effect['amount'] - ($this->hasKeyword($source, 'deathtouch') ? min(1, $lethal) : $lethal));
                 $item['excess'] = $excess > 0;
                 if ($effect['excess'] === 'controller' && $excess > 0) {
@@ -5735,6 +5741,7 @@ final class Game
             'combat' => $this->step->isCombat(),
             // Of the turn, not of each player; see Turns.
             'first_combat' => $this->combats === 1 && $this->step->isCombat(),
+            'first_end' => $this->step === Step::End && $this->phases['now'] === null,
             'extra_turn' => $this->extraTurn,
             'before_blockers' => in_array($this->step, [Step::Untap, Step::Upkeep, Step::Draw, Step::PrecombatMain, Step::BeginCombat, Step::DeclareAttackers], true),
             'attacked' => $this->players[$controller]->attackedTurn === $this->turn,
@@ -7641,7 +7648,7 @@ final class Game
             'exiled' => $paidExile,
             'paid' => $this->paidDeeds(),
             'spent' => $this->spentOnThis,
-            'how' => ['activated', ...$how = [...(isset($cost['loyalty']) ? ['loyalty'] : []), ...($ability['exhaust'] ?? false ? ['exhaust'] : []), ...($ability['boast'] ?? false ? ['boast'] : []), ...(str_starts_with($ability['text'], 'Outlast') ? ['outlast'] : [])]],
+            'how' => ['activated', ...$how = [...(isset($cost['loyalty']) ? ['loyalty'] : []), ...((int) ($cost['loyalty'] ?? 0) <= -2 ? ['downward'] : []), ...($ability['exhaust'] ?? false ? ['exhaust'] : []), ...($ability['boast'] ?? false ? ['boast'] : []), ...(str_starts_with($ability['text'], 'Outlast') ? ['outlast'] : [])]],
         ], $targets, 'is activated', $object->name().'*'.($crew === [] ? '' : ' (crew '.implode(', ', array_map(fn (int $c) => $this->objects[$c]->name(), $crew)).')'), frozenTargets: $targets);
         $this->whileCaused($committed, function () use ($targets, $seat, $object, $how, $mana): void {
             $this->targetedTriggers($targets, $seat);
@@ -8235,6 +8242,10 @@ final class Game
         // `Whenever an opponent attacks one or more planeswalkers you control, …`
         if (array_filter($ids, fn (int $id) => ($at = $this->attackedBy($id)) instanceof GameObject && $at->definition()->isPlaneswalker()) !== []) {
             $this->tell('did:besieged', $seat);
+            // `Whenever an opponent attacks a planeswalker you control with one or more creatures, …`: once for each of them.
+            foreach (array_unique(array_filter(array_map(fn (int $id) => ($at = $this->attackedBy($id)) instanceof GameObject && $at->definition()->isPlaneswalker() ? $at->id : null, $ids))) as $attacked) {
+                $this->tell('one:besieged', $seat, $this->objects[$attacked]);
+            }
         }
         // `Whenever you attack, …`
         // `Whenever one or more creatures you control with power 4 or greater attack, …`: once, with the strongest attacker; see trigger()'s minPower.
@@ -8947,7 +8958,7 @@ final class Game
             $deathtouch = $this->hasKeyword($attacker, 'deathtouch');
             foreach ($blockers as $index => $blocker) {
                 $object = $this->objects[$blocker];
-                $lethal = $deathtouch ? 1 : max(0, $this->toughness($object) - $object->damage);
+                $lethal = $deathtouch ? 1 : max(0, $this->diesOf($object) - $object->damage);
                 $last = $index === count($blockers) - 1;
                 $amount = $last && (! $trample || $defender === null) ? $power : min($power, $lethal);
                 if ($amount > 0) {
@@ -8969,7 +8980,7 @@ final class Game
             $deathtouch = $this->hasKeyword($object, 'deathtouch');
             foreach ($blocked as $index => $id) {
                 $target = $this->objects[$id];
-                $amount = $index === count($blocked) - 1 ? $power : min($power, $deathtouch ? 1 : max(0, $this->toughness($target) - $target->damage));
+                $amount = $index === count($blocked) - 1 ? $power : min($power, $deathtouch ? 1 : max(0, $this->diesOf($target) - $target->damage));
                 if ($amount > 0) {
                     $assignments[] = [$object, "o:{$id}", $amount];
                 }
@@ -9320,12 +9331,18 @@ final class Game
         return $amount;
     }
 
+    /** How much damage is lethal to a creature: its toughness, or its power when a rule says so. */
+    private function diesOf(GameObject $object): int
+    {
+        return $this->isAmong('lethal by power', $object) ? max(1, $this->power($object)) : $this->toughness($object);
+    }
+
     /** How much more damage than lethal it is, or than its loyalty (rule 120.4a). */
     private function excessOf(GameObject $object, int $amount, bool $deathtouch): int
     {
         $needed = [];
         if ($this->isCreature($object)) {
-            $lethal = max(0, $this->toughness($object) - $object->damage);
+            $lethal = max(0, $this->diesOf($object) - $object->damage);
             $needed[] = $deathtouch ? min(1, $lethal) : $lethal;
         }
         if ($object->definition()->isPlaneswalker()) {
@@ -10608,7 +10625,7 @@ final class Game
             $this->draw($controller, 1);
         }
         if ($toGraveyard) {
-            $told = ['seat' => $controller, 'wearers' => $wearers, 'how' => ['to:graveyard']];
+            $told = ['seat' => $controller, 'wearers' => $wearers, 'how' => ['to:graveyard'], 'whose' => $this->doer];
             $this->trigger($object, 'to_graveyard', $controller, $incarnation, sourceDefinition: $departingDefinition);
             // Preserve existing family order; all-player observers use their own controller.
             $observers = $departureObservers ?? [$object, ...$this->watchers(null, $object->id)];
@@ -10946,7 +10963,7 @@ final class Game
                     $toughness = $this->toughness($object);
                     if ($toughness <= 0) {
                         $toGraveyard[$id] = "{$object->name()} has 0 toughness";
-                    } elseif (($object->damage >= $toughness || $object->deathtouched) && ! $this->hasKeyword($object, 'indestructible')) {
+                    } elseif (($object->damage >= $this->diesOf($object) || $object->deathtouched) && ! $this->hasKeyword($object, 'indestructible')) {
                         if ($this->regenerate($object) || $this->umbraArmor($object)) {
                             $this->bonuses = null;
                             $changed = true;

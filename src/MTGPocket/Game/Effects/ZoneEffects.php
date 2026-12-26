@@ -387,7 +387,8 @@ trait ZoneEffects
                     $fx->effect['yours'] ?? false => $fx->controller,
                     $fx->effect['under'] ?? false => $this->opponent($fx->controller),
                     default => $fx->affected->owner,
-                }, tapped: $fx->effect['tapped'] ?? false, entryState: array_intersect_key($fx->effect, ['down' => true]));
+                }, tapped: $fx->effect['tapped'] ?? false, entryState: array_intersect_key($fx->effect, ['down' => true])
+                    + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : []));
                 $this->log("{$fx->affected->name()} is exiled and returns to the battlefield.");
             }
         }

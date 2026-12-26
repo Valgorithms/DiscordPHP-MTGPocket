@@ -98,6 +98,7 @@ trait AmountText
         'dilemmas? you\'ve faced this turn' => 'happened you dilemma - {any}',
         'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',
+        'players in the game' => 'opponents + 1',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
         'times? that spell was kicked' => 'that kicked',
         'times? CARDNAME has mutated' => 'mutated',
@@ -438,7 +439,8 @@ trait AmountText
         if (preg_match('/^(.+?) you own that (your opponents control)$/', $text, $m)) {
             return ($all = self::countOf("{$m[1]} {$m[2]}")) === null ? null : substr($all, 0, -1).'&owned}';
         }
-        if (str_contains($text, 'exile')) {
+        // `for each land on the battlefield with the same name as the exiled card` is not about what is in exile.
+        if (str_contains($text, 'exile') && ! str_contains($text, ' with the same name as the exiled card')) {
             // `instant and sorcery cards you own in exile and in your graveyard`
             if (preg_match('/^(.+?) you own in exile and in your graveyard$/', $text, $m)) {
                 return ($exiled = self::exiledCards("{$m[1]} you own in exile")) === null || ($buried = self::countOf("{$m[1]} in your graveyard")) === null ? null : "{$exiled} + {$buried}";
@@ -472,7 +474,7 @@ trait AmountText
         // `attacking creatures you control`, `creatures you control with flying`: the controller stands before or after what else is said.
         $other = str_starts_with($text, 'other ');
         $text = $other ? substr($text, 6) : $text;
-        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? | the same name as CARDNAME/', $text) === 1);
+        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? | the same name as (?:CARDNAME|the exiled card)\b/', $text) === 1);
         if ($read === null || $read['noun'] !== '') {
             return null;
         }
@@ -841,6 +843,10 @@ trait AmountText
         }
         // `you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained.`
         $text = in_array($event, self::ABOUT_AMOUNT, true) ? (string) preg_replace('/(?<= X can\'t be greater than )the amount of life you gained(?=\.|$)/', 'THAT MANY', $text) : $text;
+        // `draw that many cards. You lose that much life.`: as much both times.
+        if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match('/^(draw) that many cards\. You lose that much life\.?$/', $text, $m)) {
+            return "{$m[1]} X cards, where X is THAT MANY. You lose X life, where X is THAT MANY.";
+        }
         if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && substr_count(rtrim($text, '.'), '.') === 0 && ! str_contains($text, 'where X')) {
             $text = preg_replace('/\bthat (?:many|much)\b/', 'X', rtrim($text, '.')).', where X is THAT MANY'.($after === '' ? '' : '.');
         } elseif (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && ! preg_match('/"[^"]*\bthat (?:many|much)\b|\bX\b|\bthat many cards from the top\b/', $text)) {
