@@ -242,8 +242,8 @@ trait Happenings
                 return false;
             }
         }
-        // `a spell that targets only CARDNAME`: which of them, as it is on the stack.
-        if (isset($ability['stack']) && ($this->causing === null || ! $this->fitsOnStack($this->causing, $ability['stack'], $controller, $source))) {
+        // `a spell that targets only CARDNAME`: which of them, as it is on the stack, also while it resolves.
+        if (isset($ability['stack']) && (($causing = $this->causing ?? $this->resolving) === null || ! $this->fitsOnStack($causing, $ability['stack'], $controller, $source))) {
             return false;
         }
         if (($ability['once'] ?? false) && in_array('again', $told['how'] ?? [], true)) {

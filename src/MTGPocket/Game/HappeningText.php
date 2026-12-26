@@ -89,6 +89,7 @@ trait HappeningText
         ['blocks (?<to>.+)', 'one:pairs', ['how' => ['blocker'], 'about' => 'to']],
         ['blocks two or more creatures', 'one:blocked', ['least' => 2]],
         ['becomes blocked', 'one:stopped'],
+        ['leaves your control', 'one:handed', ['by' => 'opp']],
         ['becomes blocked by (?<to>.+)', 'one:pairs', ['how' => ['attacker'], 'about' => 'to']],
         ['blocks or becomes blocked by (?<to>.+)', 'one:pairs', ['about' => 'to']],
         ['deals (?<how>combat |noncombat )?damage', 'one:hit'],
@@ -292,7 +293,7 @@ trait HappeningText
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
         // `each other player`, `each other creature`: other than one this does not say.
-        if (preg_match('/\beach other\b/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
+        if (preg_match('/\beach other\b(?! card exiled with )/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
             return false;
         }
         // Massacre Girl: `Whenever a creature dies this turn, each creature other than CARDNAME gets -1/-1 until end of turn.`
@@ -446,6 +447,14 @@ trait HappeningText
                 'causes a land to be put into your graveyard from the battlefield' => ['event' => 'one:buried', 'extra' => ['kind' => '{land}', 'how' => ['to:your graveyard', ...$whose['how'] ?? []]], 'player' => null],
                 default => ['event' => 'one:discarded', 'extra' => ['is' => 'self'] + $whose, 'player' => null],
             };
+        }
+        // `Whenever a white instant or sorcery spell causes you to gain life, …`
+        if (preg_match('/^an? (?<spell>[a-z ]+ spell) causes you to gain life$/', $words, $m) && ($spell = self::onStack($m['spell'])) !== null) {
+            return ['event' => 'did:gained', 'extra' => ['by' => 'you', 'stack' => $spell], 'player' => 'you'];
+        }
+        // `Whenever an instant or sorcery spell you control that targets only a single creature deals damage to that creature, …`
+        if (preg_match('/^an? (?<spell>[a-z ]+ spell you control that targets only a single (?<what>creature|permanent)) (?<does>deals damage to )that \k<what>$/', $words, $m) && ($spell = self::onStack($m['spell'])) !== null) {
+            return ['event' => 'one:hit', 'extra' => ['by' => 'you', 'to' => "{{$m['what']}}", 'about' => 'to', 'stack' => $spell], 'player' => null];
         }
         // `Whenever you pay CARDNAME's cumulative upkeep, …`
         if (preg_match('/^CARDNAME\'s (cumulative upkeep|echo cost) is paid$/', $words, $m)) {

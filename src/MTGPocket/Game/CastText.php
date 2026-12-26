@@ -99,6 +99,9 @@ trait CastText
         if (preg_match('/^You may cast CARDNAME as though it had flash if you pay \{(\d+)\} more to cast it$/', $line, $m)) {
             return "flash own pays {$m[1]}";
         }
+        if (preg_match('/^You may cast CARDNAME as though it had flash if you ([^.]+) as an additional cost to cast it$/', $line, $m)) {
+            return ($cost = self::costOf($m[1])) === null || $cost['mana'] !== '' ? null : 'flash own costs '.json_encode($cost['items']);
+        }
         if (preg_match('/^(?:You may cast CARDNAME as though it had|CARDNAME has) flash (?:if|as long as) (.+)$/', $line, $m) || preg_match('/^(?:If|As long as) (.+), you may cast CARDNAME as though it had flash$/', $line, $m)) {
             return ($if = self::condition($m[1])) === null ? null : "flash own if {$if}";
         }

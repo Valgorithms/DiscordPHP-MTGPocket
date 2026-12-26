@@ -68,9 +68,42 @@ trait Entering
         $this->advanceEntries();
     }
 
+    /** `keep_chosen`: the last object that was chosen, for the other abilities of what had it chosen; see {@see GameObject::$picked}. */
+    private function effectKeepChosen(EffectContext $fx): void
+    {
+        $chosen = $this->done('chosen', '{any}', $fx->controller);
+        $picked = $chosen === [] ? null : end($chosen)->id.':'.end($chosen)->incarnation;
+        if (($this->pendingEntries[0]['object'] ?? null) === $fx->source->id) {
+            $this->pendingEntries[0]['entryState']['picked'] = $picked;
+        } elseif (($fx->sourceIncarnation ?? $fx->source->incarnation) === $fx->source->incarnation) {
+            $fx->source->picked = $picked;
+        }
+    }
+
+    /**
+     * The id of what was chosen for an object, as long as it is still that
+     * one, or has just left the battlefield.
+     *
+     * @param string|null $picked As in {@see GameObject::$picked}.
+     *
+     * @return int -1 when there is none.
+     */
+    private function pickedNow(?string $picked): int
+    {
+        [$id, $incarnation] = array_map('intval', explode(':', $picked ?? '-1:0'));
+        $object = $this->objects[$id] ?? null;
+
+        return $object !== null && ($object->incarnation === $incarnation || $object->incarnation === $incarnation + 1 && $object->zone !== GameObject::BATTLEFIELD) ? $id : -1;
+    }
+
     /** `as_enters`: `It enters with twice that many +1/+1 counters on it.`, `… it enters tapped.` */
     private function effectAsEnters(EffectContext $fx): void
     {
+        if (isset($fx->effect['word'])) {
+            $this->pendingEntries[0]['entryState']['chosen'] = $fx->effect['word'];
+
+            return;
+        }
         if ($fx->effect['tapped'] ?? false) {
             $this->pendingEntries[0]['entryState']['tapped'] = true;
 

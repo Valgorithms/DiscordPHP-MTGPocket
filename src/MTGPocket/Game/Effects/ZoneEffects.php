@@ -39,8 +39,11 @@ trait ZoneEffects
             return;
         }
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && (! ($fx->effect['ifYours'] ?? false) || $fx->affected->controller === $fx->controller)) {
-            $this->log("{$this->players[$fx->affected->controller]->name} sacrifices {$fx->affected->name()}.");
+            $this->log("{$this->players[$seat = $fx->affected->controller]->name} sacrifices {$fx->affected->name()}.");
             $this->sacrifice($fx->affected);
+            if (isset($fx->effect['draws'])) {
+                $this->draw($seat, $fx->effect['draws']);
+            }
         }
     }
 
@@ -153,7 +156,7 @@ trait ZoneEffects
             $host = match ($fx->effect['attachTo'] ?? null) {
                 null => null,
                 'target' => $this->targetObject((string) $fx->target),
-                default => $this->objects[$fx->effect['attachTo']] ?? null,
+                default => is_string($fx->effect['attachTo']) ? $this->targetObject($fx->effect['attachTo']) : $this->objects[$fx->effect['attachTo']] ?? null,
             };
             $host = $host?->zone === GameObject::BATTLEFIELD ? $host : null;
             $card = ($fx->effect['transformed'] ?? false) ? $fx->affected->printed()->back : $fx->affected->printed();

@@ -231,7 +231,7 @@ trait ManaText
             $what === 'of any color' && $made === ['count' => 1], $what === 'of any one color' => $made + ['colors' => self::ANY_COLOR] + $one,
             $what === 'of different colors' && $made === ['count' => 2] => $made + ['colors' => self::ANY_COLOR, 'different' => true],
             $what === 'of the chosen color' && str_starts_with($result['chooses'] ?? '', 'color') => $made + ['colors' => self::ANY_COLOR, 'chosen' => true] + $one,
-            $made === ['count' => 1] && preg_match('/^of (?:any (color|type)|one of|any of) (.+)$/', $what, $m) && ($among = self::colorsOf($m[2])) !== null => $made + ['colors' => self::ANY_COLOR, 'among' => ($m[1] === 'type' ? 'types ' : '').$among],
+            preg_match($made === ['count' => 1] ? '/^of (?:any (color|type)|one of|any of) (.+)$/' : '/^of any one (color|type) (.+)$/', $what, $m) && ($among = self::colorsOf($m[2])) !== null => $made + ['colors' => self::ANY_COLOR, 'among' => ($m[1] === 'type' ? 'types ' : '').$among] + $one,
             default => null,
         };
     }
@@ -313,9 +313,16 @@ trait ManaText
         };
     }
 
+    /** The mana cost of the card itself, as what is paid; filled in as it is asked for. */
+    public const OWN_COST = '#COST';
+
     /** An effect that adds mana: `add one mana of any color`. */
     private static function manaEffect(string $text): ?array
     {
+        // Elemental Resonance
+        if ($text === "add mana equal to enchanted permanent's mana cost") {
+            return ['type' => 'mana', 'amount' => 1, 'colors' => [], 'how' => 'each', 'costOf' => 'host'];
+        }
         if (! preg_match('/^add (.+)$/i', $text, $m) || ($made = self::manaMade($m[1], [], true)) === null) {
             return null;
         }

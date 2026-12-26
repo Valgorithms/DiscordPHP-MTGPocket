@@ -43,6 +43,9 @@ namespace MTGPocket\Game;
 final class Selector
 {
     /** Kinds of target, by the names {@see TextParser::TARGETS} gives them. */
+    /** In a target kind: an opponent of its controller chooses that target; see {@see OnStack::theirsToChoose()}. */
+    public const string THEIRS_TO_CHOOSE = 'theirs_to_choose';
+
     public const array KINDS = [
         'any' => 'creature|planeswalker|battle',
         'any_other' => 'other&creature|planeswalker|battle',

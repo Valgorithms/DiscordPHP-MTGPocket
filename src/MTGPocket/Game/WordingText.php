@@ -36,6 +36,20 @@ trait WordingText
     private const array REWORDED = [
         // Ruric Thar, Magecrusher, who is they.
         '/^(CARDNAME has [^.]+ as long as )they haven\'t (dealt combat damage yet\.)$/m' => '$1it hasn\'t $2',
+        // Hauntwoods Shrieker.
+        "/\\b(Reveal target face-down permanent\\. If it's a creature card, you may turn )it( face up\\.)/" => '$1that permanent$2',
+        // Extraordinary Journey.
+        '/\bFor each of those cards, its owner may play it for as long as it remains exiled\./' => 'Each card\'s owner may play those cards for as long as they remain exiled.',
+        // Beseech the Mirror.
+        '/^(Search your library for a card, exile it face down, then shuffle\. If CARDNAME was )bargained, you may cast the exiled card without paying its mana cost if that spell\'s mana value is (\d+ or less)\. Put the exiled card into your hand if it wasn\'t cast this way\./m' => '$1kicked, you may cast a spell with mana value $2 from among cards exiled this way without paying its mana cost. If you don\'t, put it into your hand. If CARDNAME wasn\'t kicked, put the exiled card into your hand.',
+        // Enlightened Confidant.
+        '/\b(surveil 1\. )If you put a card (with mana value [^,.]+?) into your graveyard this way, put that card into your hand\./' => '$1Return a card $2 put into your graveyard this way to your hand.',
+        // Incubation Druid: one ability or the other.
+        '/^(\{T\}: Add )one( mana of any type that a land you control could produce\.) If CARDNAME has (a \+1\/\+1 counter) on it, add three mana of that type instead\.$/m' => "$1one$2 Activate only if CARDNAME doesn't have $3 on it.\n$1three mana of any one type that a land you control could produce. Activate only if CARDNAME has $3 on it.",
+        // Zack Fair.
+        '/\bTarget creature you control (gains indestructible until end of turn\. )(Put CARDNAME\'s counters on )that creature and attach an Equipment that was (attached to CARDNAME to that creature\.)/' => '$2target creature you control. It $1Attach an Equipment $3',
+        // Mimic Vat.
+        '/\breturn (each other card exiled with CARDNAME )to (its owner\'s graveyard)\b/' => 'put $1into $2',
         // Singularity Rupture.
         '/^(Destroy all creatures), then any (number of target players each mill )/m' => '$1. Any $2',
         // Shark Shredder.
@@ -752,6 +766,8 @@ trait WordingText
         '/\bchoose a kind of counter at random that CARDNAME doesn\'t have on it from among ([^.]+)\. Put a counter of that kind on CARDNAME\./' => 'put a missing counter at random from among $1 on CARDNAME.',
         // Cherished Hatchling: the two are said the other way round.
         '/\byou may cast (\w+ spells) this turn as though they had flash, and (whenever you cast an? \w+ spell this turn, )it (gains .+)$/m' => '$2that spell $3 You may cast $1 this turn as though they had flash.',
+        // Arena: what is chosen is tapped, and fights.
+        '/\bTap (target creature you control and target creature of an opponent\'s choice they control)\. Those creatures fight each other\./' => 'Choose $1. Tap those creatures. Then those creatures fight each other.',
         // Vhati il-Dal.
         '/^(\{T\}: )Until end of turn, (target creature has base )(power \d+) or (base )(toughness \d+)\.$/m' => "$1Choose one —\n• Until end of turn, $2$3.\n• Until end of turn, $2$5.",
         // `during their turn`: of two players, whose turn it is not.
@@ -1013,6 +1029,18 @@ trait WordingText
         '/\bIf you control fewer (\w+) than an opponent\b/' => 'If an opponent controls more $1 than you',
         '/\bif you control fewer (\w+) than an opponent\b/' => 'if an opponent controls more $1 than you',
         '/\bis all creature types\b/' => 'is every creature type',
+        // Curse of Surveillance: there is one other player.
+        '/^(At the beginning of enchanted player\'s [^,.]+, )any number of target players other than that player each draw (cards equal to the number of Curses attached to )that player\.$/m' => '$1up to one target player who isn\'t enchanted player draws $2enchanted player.',
+        // Instrument of the Bards
+        '/(\bsearch your library for [^."]+ put it into your hand)\. (If that card is [^."]+\.) Then shuffle\.$/im' => '$1, then shuffle. $2',
+        // Godsend
+        '/^(Whenever equipped creature blocks or becomes blocked by one or more creatures, you may (?:exile|destroy) one of )those creatures\.$/m' => '$1the creatures blocking or blocked by equipped creature.',
+        // Alpha Brawl
+        '/^(Target creature an opponent controls deals damage equal to its power to each other creature )that player controls, then each of those creatures (deals damage equal to its power to that creature\.)$/m' => "$1you don't control. Then each other creature you don't control $2",
+        // Random Encounter
+        '/\bPut each creature card milled this way onto the battlefield\./' => 'Return all creature cards milled this way to the battlefield.',
+        // Greenbelt Rampager
+        '/\bpay ((?:\{E\})+)\. If you can\'t, (?=return )/' => 'you must pay $1. If you don\'t, ',
         '/\b([Cc]reate \w+ [^.\n"]*creature tokens)\. They gain (haste)\. (?=Sacrifice them )/' => '$1 with $2. ',
         '/^(Whenever (?:a|another) permanent [^,\n"]+?) dies, /m' => '$1 is put into a graveyard from the battlefield, ',
         '/^(When CARDNAME is turned face up, )(target creature gets) ([+-]\d+\/[+-]\d+) or ([+-]\d+\/[+-]\d+) until end of turn\.$/m' => "$1choose one —\n• Target creature gets $3 until end of turn.\n• Target creature gets $4 until end of turn.",

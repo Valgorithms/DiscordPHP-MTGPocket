@@ -387,6 +387,26 @@ trait OnStack
         return true;
     }
 
+    /**
+     * Has an opponent choose the targets that are theirs to choose, such as
+     * `target creature of an opponent's choice they control`.
+     *
+     * @param array $item As it was put on the stack, with the first there is in their place.
+     *
+     * @return string[] The targets that stand already.
+     */
+    private function theirsToChoose(array $item): array
+    {
+        $slots = array_keys(array_filter(array_values($this->kindsOnStack($item)), fn (string $kind) => str_contains($kind, Selector::THEIRS_TO_CHOOSE)));
+        $ask = ['item' => $item['id'], 'seat' => $this->opponent($item['controller']), 'must' => false, 'copy' => false, 'theirs' => $slots];
+        if ($slots === [] || max(array_map(count(...), array_intersect_key($this->newTargets($ask), array_flip($slots)))) < 2) {
+            return $item['targets'];
+        }
+        $this->retargets[] = $ask;
+
+        return array_values(array_diff_key($item['targets'], array_flip($slots)));
+    }
+
     /** A target without which object it was, as players choose them. */
     private static function unpinned(string $target): string
     {
@@ -396,7 +416,7 @@ trait OnStack
     /**
      * What each target of a spell or ability may be changed to, itself included unless it must change.
      *
-     * @param array{item: int, seat: int, must: bool, copy: bool} $ask
+     * @param array{item: int, seat: int, must: bool, copy: bool, theirs?: int[]} $ask
      *
      * @return array<int, string[]>
      */
@@ -406,7 +426,13 @@ trait OnStack
         $options = [];
         foreach ($item === null ? [] : $this->kindsOnStack($item) as $slot => $kind) {
             $now = self::unpinned($item['targets'][$slot] ?? '-');
-            $legal = array_values(array_diff($this->targetOptions($item['controller'], ltrim($kind, '?'), $item['id'], $item['object']), [$now]));
+            if (isset($ask['theirs']) && ! in_array(count($options), $ask['theirs'], true)) {
+                $options[] = [$now];
+
+                continue;
+            }
+            $kind = str_replace('&'.Selector::THEIRS_TO_CHOOSE, '', ltrim($kind, '?'));
+            $legal = array_values(array_diff($this->targetOptions($item['controller'], $kind, $item['id'], $item['object']), [$now]));
             // How many targets there are does not change (rule 115.7d).
             $options[] = $now === '-' ? ['-'] : ($ask['must'] && $legal !== [] ? $legal : [$now, ...$legal]);
         }
@@ -423,7 +449,7 @@ trait OnStack
                 return [
                     'source' => $item['object'], 'incarnation' => $item['incarnation'], 'controller' => $ask['seat'], 'effects' => $this->effectsOnStack($item), 'kinds' => $this->kindsOnStack($item),
                     'label' => ($ask['copy'] && ! self::isAbility($item) ? 'the copy of ' : '').$this->describeStackItem($item['id']), 'text' => '',
-                    'options' => $this->newTargets($ask), 'keep' => $ask['must'] ? null : array_map(self::unpinned(...), $item['targets']),
+                    'options' => $this->newTargets($ask), 'theirs' => isset($ask['theirs']), 'keep' => $ask['must'] || isset($ask['theirs']) ? null : array_map(self::unpinned(...), $item['targets']),
                 ];
             }
             array_shift($this->retargets);
@@ -485,7 +511,7 @@ trait OnStack
         }
         $ask = array_shift($this->retargets);
 
-        return $this->aimAnew($ask['item'], $targets, $ask['copy']);
+        return $this->aimAnew($ask['item'], $targets, $ask['copy'], $ask['theirs'] ?? []);
     }
 
     /**
@@ -494,10 +520,11 @@ trait OnStack
      * @param int      $id
      * @param string[] $targets
      * @param bool     $copy    Whether it has had no targets yet, for what triggers on that.
+     * @param int[]    $first   Which of them are chosen only now.
      *
      * @return array|null
      */
-    private function aimAnew(int $id, array $targets, bool $copy = false): ?array
+    private function aimAnew(int $id, array $targets, bool $copy = false, array $first = []): ?array
     {
         foreach ($this->stack as $index => $item) {
             if ($item['id'] !== $id) {
@@ -508,10 +535,10 @@ trait OnStack
                 $this->stack[$index]['targets'][$slot] = $target === self::unpinned($before[$slot]) ? $before[$slot] : $this->pinTarget($target);
             }
             $now = $this->stack[$index];
-            if ($now['targets'] !== $before) {
+            if ($now['targets'] !== $before || $first !== []) {
                 $this->log("{$this->describeStackItem($id)} now targets ".implode(', ', array_map(fn (string $target) => $this->describeTarget($target), $now['targets'])).'.', $now['controller']);
             }
-            $this->aimed($now, $copy ? [] : $before);
+            $this->aimed($now, $copy ? [] : array_diff_key($before, array_flip($first)));
 
             return $now;
         }

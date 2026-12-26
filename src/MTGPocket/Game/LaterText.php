@@ -43,6 +43,7 @@ trait LaterText
         'at the beginning of your next main phase' => 'your main phase',
         'at the beginning of your next main phase this turn' => 'your main phase',
         'at the beginning of your next first main phase' => 'your first main phase',
+        'at the beginning of the declare attackers step on your next turn' => "next turn's declare attackers",
         'at end of combat' => 'end of combat',
         "at this turn's next end of combat" => 'end of combat',
         'when CARDNAME leaves the battlefield' => 'gone',
@@ -65,7 +66,7 @@ trait LaterText
      */
     private static function laterEffects(string $text): ?array
     {
-        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |when CARDNAME leaves |until (?:end of turn|your next turn|the end of your next turn), when|when that (?:token|creature) (?:dies|leaves the battlefield), )/i', $text)) {
+        if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |when CARDNAME leaves |until (?:end of turn|your next turn|the end of your next turn), when|when that (?:token|creature) (?:dies|leaves the battlefield), |when you lose control of )/i', $text)) {
             return null;
         }
         $sentences = self::sentences($text);
@@ -187,7 +188,9 @@ trait LaterText
         $last = end($effects);
 
         return $last !== false && (($last['self'] ?? false) || $last['type'] !== 'later' && ($last['those'] ?? false) || ($last['did'] ?? null) === 'those' || ($last['entering'] ?? false) || ($last['enchanted'] ?? false) || ($last['sameTarget'] ?? false)
-            || isset($last['target']) && ! preg_match('/^\??(?:player|opponent)/', $last['target']) || in_array($last['type'], self::MAKERS, true)
+            || isset($last['target']) && ! preg_match('/^\??(?:player|opponent)/', $last['target'])
+            // `Attach it to CARDNAME.`: still about the target before it.
+            || ($last['sameTarget'] ?? false) && ! isset($last['with']) && self::isObjectTarget((string) (array_column($effects, 'target')[0] ?? 'player')) || in_array($last['type'], self::MAKERS, true)
             || $last['type'] === 'top' && in_array('battlefield', array_column($last['acts'], 'to'), true)
             || $last['type'] === 'optional_cost' && self::leavesSomething($last['then']));
     }
@@ -268,6 +271,16 @@ trait LaterText
 
             return ($found['self'] ?? false) ? ['effects' => $found['effects'], 'entering' => true] : null;
         }
+        // Rescue from the Underworld
+        if (preg_match('/^(Return that card) and the sacrificed card (to the battlefield under your control)$/', $does, $m) && ($found = self::laterBody("{$m[1]} {$m[2]}")) !== null) {
+            $found['effects'][] = ['type' => 'return_self', 'yours' => true, 'sacrificed' => 'one_is_#sacrificed,id'];
+
+            return $found;
+        }
+        // Gift of Immortality: to what the sentence before has just returned.
+        if ($does === 'Return CARDNAME to the battlefield attached to that creature') {
+            return ['effects' => [['type' => 'return_self', 'self' => true, 'attachTo' => 'those']], 'self' => true];
+        }
         // Said of two things at once, only a player would know which is which.
         if ($about && str_contains($does, 'CARDNAME') || str_contains($does, 'THATONE')) {
             return null;
@@ -307,7 +320,8 @@ trait LaterText
         }
         // `… transformed under your control attached to target opponent`: said the other way around.
         $does = (string) preg_replace("/^(return CARDNAME to the battlefield[^.]*?)( under (?:its owner's|your) control)( attached to (?:that creature|target [^.]+))$/i", '$1$3$2', $does);
-        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped(?<attacking> and attacking)?)?(?<turned>(?: and)? transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
+        $does = (string) preg_replace("/^(return CARDNAME to the battlefield)( under (?:its owner's|your) control)( tapped(?: and attacking)?)$/i", '$1$3$2', $does);
+        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped(?<attacking> and attacking)?)?(?<turned>(?: and)? transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?|an? [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
             return null;
         }
         $counters = ($m['counters'] ?? '') === '' ? [] : self::counterList($m['counters']);
@@ -317,7 +331,9 @@ trait LaterText
             // The back of a card can be a Curse.
             'target opponent', 'target player' => ['attachTo' => 'target', 'target' => substr($m['host'], 7)],
             'that creature' => ['attachTo' => 'that'],
-            default => isset(($aimed = self::sentenceEffects("Destroy {$m['host']}") ?? [])[0]['target']) && count($aimed) === 1 ? ['attachTo' => 'target', 'target' => $aimed[0]['target']] : null,
+            default => isset(($aimed = self::sentenceEffects("Destroy {$m['host']}") ?? [])[0]['target']) && count($aimed) === 1 ? ['attachTo' => 'target', 'target' => $aimed[0]['target']]
+                // `… attached to a creature you control`: chosen as it returns.
+                : (preg_match('/^an? (.+)$/', $m['host'], $any) && ($which = self::whichPermanents($any[1])) !== null ? ['attachTo' => 'target', 'among' => $which] : null),
         };
         if ($counters === null || $host === null || array_filter($counters, fn (array $kind) => ! is_int($kind[0])) !== []) {
             return null;
@@ -360,9 +376,11 @@ trait LaterText
         }
         for ($at = strpos($m['rest'], ', '); $at !== false; $at = strpos($m['rest'], ', ', $at + 1)) {
             [$event, $does] = [substr($m['rest'], 0, $at), substr($m['rest'], $at + 2)];
+            // Ogre Geargrabber: `When you lose control of that Equipment, …`
+            $event = (string) preg_replace('/^you lose control of (?:it|that (?:Equipment|creature|permanent|artifact|Zz[a-z]))$/', 'that creature leaves your control', $event);
             // `Create a 5/5 token. When that token dies, …`: whenever that will be.
             if ($m['until'] === '' && ! str_ends_with($event, ' this turn')) {
-                if (! preg_match('/^that (?:token|creature) (?:dies|leaves the battlefield)$/', $event)) {
+                if (! preg_match('/^that (?:token|creature) (?:dies|leaves the battlefield|leaves your control)$/', $event)) {
                     continue;
                 }
                 $lasts = 'always';
@@ -385,6 +403,18 @@ trait LaterText
                     continue;
                 }
                 $event = "that creature {$it[2]}".($it[3] === '' ? '' : " {$it[3]}");
+            }
+            // Jaya, Fiery Negotiator: `Choose target creature. Whenever you attack this turn, CARDNAME deals damage to that creature.`: what is done to a target, about the one before.
+            if ($aimed === [] && preg_match('/^you attack\b/', $m['rest']) && preg_match('/\bthat creature\b/', $does) && ! str_contains($does, 'target ')) {
+                $found = self::waitingAbility(str_replace(['that creature', 'you attack this turn'], ['target creature', 'you attack with one or more creatures this turn'], $sentence));
+                $aims = array_column($found[0]['ability']['effects'] ?? [], 'target');
+                if ($found === null || count($found) !== 1 || $aims !== ['creature'] || isset($found[0]['those'])) {
+                    return null;
+                }
+                $found[0]['ability']['effects'] = array_map(fn (array $effect) => isset($effect['target']) ? ['ofThose' => true] + array_diff_key($effect, ['target' => true]) : $effect, $found[0]['ability']['effects']);
+                $found[0]['text'] = $found[0]['ability']['text'] = ucfirst($sentence).'.';
+
+                return [['those' => true] + $found[0]];
             }
             // Said of the creature it is about as of the one an Aura is on, which is then the one the effect was done to.
             $about = false;

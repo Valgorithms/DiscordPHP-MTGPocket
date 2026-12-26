@@ -66,6 +66,8 @@ trait ObjectSelection
                 'other' => $object->id !== $source?->id && ! ($source?->zone === GameObject::STACK && in_array($object->id, $this->handledLast(), true)),
                 'id' => $object->id === (int) $value,
                 'tapped' => $object->tapped,
+                // Who chooses this target; see OnStack::theirsToChoose().
+                Selector::THEIRS_TO_CHOOSE => true,
                 'attacking' => isset($this->attackers[$object->id]),
                 'attacks' => $value === 'battle' ? isset($this->attackers[$object->id]) && ($this->attackedBy($object->id) ?: null)?->definition()->is('Battle') === true : isset($this->attackers[$object->id]) && ($object->controller !== $controller) === ($value === 'you') && $this->attackedBy($object->id) === null,
                 'lone' => count($this->attackers) === 1,

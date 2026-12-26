@@ -171,6 +171,17 @@ trait PlayerEffects
      */
     private function effectMana(EffectContext $fx): void
     {
+        if (isset($fx->effect['costOf'])) {
+            $of = $this->objects[$fx->source->attachedTo ?? -1] ?? null;
+            preg_match_all('/\{([^}]+)\}/', (string) ($of?->printed()->card['manaCost'] ?? ''), $m);
+            foreach (array_diff($m[1], ['X', 'Y', 'Z']) as $symbol) {
+                // Of a hybrid symbol its player chooses a half.
+                $colors = preg_grep('/^[WUBRGC]$/', explode('/', $symbol)) ?: ['C'];
+                $this->nextSteps[] = [['type' => 'mana', 'amount' => ctype_digit($symbol) ? (int) $symbol : 1, 'colors' => array_values($colors), 'how' => 'one'], null];
+            }
+
+            return;
+        }
         $colors = isset($fx->effect['among']) ? $this->colorsAmong($fx->effect['among'], $fx->source, $fx->controller) : $fx->effect['colors'];
         $how = $fx->effect['how'];
         if ($colors === [] || $fx->amount <= 0) {

@@ -92,6 +92,7 @@ final class TextParser
     use ThoseText;
     use RandomText;
     use InGraveyardText;
+    use RewordText;
     use SuspectText;
     use OutcomeText;
     use RepeatText;
@@ -1520,7 +1521,7 @@ final class TextParser
         $text = (string) preg_replace_callback('/^CARDNAME and ((?:enchanted|equipped) creature) each get ((?!.* and )[^.\n"]+\.)$/m', fn (array $m) => "CARDNAME gets {$m[2]}\n".ucfirst($m[1])." gets {$m[2]}", $text);
         // `Whenever CARDNAME transforms into CARDNAME, it deals 2 damage to target opponent and 2 damage to target creature that player controls.`
         $text = (string) preg_replace('/^((?:When|Whenever) CARDNAME [^,.:"\n]+, |[^:"\n]*\bCARDNAME\b[^:"\n]*: )it (?=deals \w+ damage to target [^."\n]+ that player controls\.)/mi', '$1CARDNAME ', $text);
-        $text = self::entersInWords($text);
+        $text = self::pickedInWords(self::entersInWords($text));
         // `CARDNAME enters tapped with two +1/+1 counters on it.`
         $text = (string) preg_replace('/^(CARDNAME enters) tapped (?:and )?(with [^.\n]+\.)$/m', "$1 tapped.\n$1 $2", $text);
         // `put X counters on CARDNAME, where X is …. If X is 4 or more, …`: what X was said to be.
@@ -1844,6 +1845,14 @@ final class TextParser
         if (preg_match('/^Escape—'.self::COST.', Exile (\w+) other cards? from your graveyard\.?$/u', $line, $m) && is_int($n = self::amount($m[2])) && ! str_contains($m[1], 'X')) {
             $result['altCosts']['escape'] = $m[1];
             $result['keywords'][] = "escape {$n}";
+
+            return true;
+        }
+        // Nethergoyf: `Escape—{2}{B}, Exile any number of other cards from your graveyard with four or more card types among them.`
+        if (preg_match('/^Escape—'.self::COST.', (Exile any number of other cards from your graveyard with .+?)\.?$/u', $line, $m) && ! str_contains($m[1], 'X') && ($item = self::costItem($m[2])) !== null) {
+            $result['altCosts']['escape'] = $m[1];
+            $result['costItems']['escape'] = [$item];
+            $result['keywords'][] = 'escape 0';
 
             return true;
         }
@@ -4063,7 +4072,7 @@ final class TextParser
      */
     private static function aboutTheFirst(string $sentence, array $effects): ?array
     {
-        $aims = array_column($effects, 'target');
+        $aims = array_map(fn (string $kind) => $kind === 'creature&opp&'.Selector::THEIRS_TO_CHOOSE ? 'creature_opponent' : $kind, array_column($effects, 'target'));
         // `Then those creatures fight each other.`, `Each of those creatures deals damage equal to its power to the other.`
         if (count($aims) === 2 && array_diff($aims, self::CREATURE_KINDS) === [] && array_column($effects, 'type')[0] === 'chosen'
             && preg_match('/^(?:Then )?(?:(?:those creatures|they) fight each other|each of those creatures deals damage equal to its (?<stat>power|toughness) to the other)$/i', $sentence, $m)) {
@@ -4335,6 +4344,18 @@ final class TextParser
         if (preg_match(self::UNLESS_PAYS, $sentence, $m) && str_contains($m['does'], ' and ')) {
             return self::unlessPaid($sentence);
         }
+        // Evangelize: `Gain control of target creature of an opponent's choice they control.`: only who chooses it differs.
+        if (substr_count($sentence, " of an opponent's choice they control") === 1 && preg_match("/\\btarget [^.,\"]* of an opponent's choice they control\\b/", $sentence)) {
+            $found = self::sentenceEffects(str_replace(" of an opponent's choice they control", ' an opponent controls', $sentence)) ?? [];
+            $theirs = array_keys(array_filter($found, fn (array $effect) => in_array('opp', explode('&', Selector::KINDS[$effect['target'] ?? ''] ?? $effect['target'] ?? ''), true)));
+            if (count($theirs) !== 1) {
+                return null;
+            }
+            $kind = $found[$theirs[0]]['target'];
+            $found[$theirs[0]]['target'] = (Selector::KINDS[$kind] ?? $kind).'&'.Selector::THEIRS_TO_CHOOSE;
+
+            return $found;
+        }
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
@@ -4395,7 +4416,7 @@ final class TextParser
         }
         // Which one "it" is depends on what the ability is about; see TriggerText::triggerBody().
         // `You may draw a card at the beginning of the next turn's upkeep.`: chosen then, not now.
-        if (preg_match('/^\w+ (?:it|that creature)\b| at the beginning of /', $m[1])) {
+        if (preg_match('/^\w+ (?:it\b|that creature\b|that permanent face )| at the beginning of /', $m[1])) {
             return null;
         }
         $then = null;
@@ -4654,7 +4675,7 @@ final class TextParser
 
             return count($found ?? []) !== 1 || array_keys($found[0]) !== ['type', 'target'] ? null : [['type' => 'chosen', 'target' => $found[0]['target']]];
         }
-        if (($picked = self::atRandom($sentence) ?? self::suspects($sentence)) !== null) {
+        if (($picked = self::atRandom($sentence) ?? self::suspects($sentence) ?? self::changesWords($sentence)) !== null) {
             return $picked;
         }
         // `Switch target creature's power and toughness until end of turn.`: a bonus of nothing that switches them.
@@ -5470,7 +5491,7 @@ final class TextParser
             }
         }
         // `Return it to the battlefield under your control. That creature becomes …`: what the step before made or moved.
-        if (in_array($effects[$last]['type'], self::MAKERS, true) && ! isset($effects[$last]['target']) && ! ($effects[$last]['sameTarget'] ?? false)
+        if ((in_array($effects[$last]['type'], self::MAKERS, true) || $effects[$last]['type'] === 'top' && in_array('battlefield', array_column($effects[$last]['acts'], 'to'), true)) && ! isset($effects[$last]['target']) && ! ($effects[$last]['sameTarget'] ?? false)
             && preg_match('/^(?:It|They|(?:That|The|Those) \w+|Each of (?:them|those \w+)) gains? (.+?) until end of turn$/', $sentence, $m) && ($keywords = self::keywordList($m[1])) !== null) {
             $effects[] = ['type' => 'pump', 'power' => 0, 'toughness' => 0, 'keywords' => $keywords, 'those' => true];
 
@@ -6133,6 +6154,14 @@ final class TextParser
         // Drifter il-Dal: `At the beginning of your upkeep, sacrifice CARDNAME unless you pay {U}.`
         if (preg_match('/^sacrifice (?:CARDNAME|it) unless you pay ((?:\{[0-9WUBRGC]\})+)$/i', $s, $m)) {
             return ['type' => 'optional_cost', 'text' => ucfirst((string) preg_replace('/^(sacrifice) it/i', '$1 CARDNAME', $s)), 'mana' => $m[1], 'items' => [], 'then' => [], 'else' => [['type' => 'sacrifice', 'self' => true]]];
+        }
+        // Godsend: chosen as it resolves, among those that face it.
+        if (preg_match('/^(exile|destroy) one of the creatures blocking or blocked by equipped creature$/i', $s, $m)) {
+            return ['type' => strtolower($m[1]), 'among' => 'creature&'.Selector::counted('one_is', 'host foes either now')];
+        }
+        // Disruption Aura
+        if ($s === 'sacrifice CARDNAME unless you pay its mana cost') {
+            return ['type' => 'optional_cost', 'text' => ucfirst($s), 'mana' => self::OWN_COST, 'items' => [], 'then' => [], 'else' => [['type' => 'sacrifice', 'self' => true]]];
         }
         // `When CARDNAME enters, it endures 2.`
         if (preg_match('/^(?:CARDNAME|it) endures (\w+)$/i', $s, $m) && is_int($n = self::amount($m[1]))) {

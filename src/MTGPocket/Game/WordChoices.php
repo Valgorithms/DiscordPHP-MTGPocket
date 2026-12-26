@@ -36,6 +36,8 @@ trait WordChoices
         'type' => [],
         'land type' => ['Plains' => 'Plains', 'Island' => 'Island', 'Swamp' => 'Swamp', 'Mountain' => 'Mountain', 'Forest' => 'Forest'],
         'card type' => ['Artifact' => 'Artifact', 'Battle' => 'Battle', 'Creature' => 'Creature', 'Enchantment' => 'Enchantment', 'Instant' => 'Instant', 'Land' => 'Land', 'Planeswalker' => 'Planeswalker', 'Sorcery' => 'Sorcery'],
+        // Which word of a text is replaced by which other; see RewordText.
+        'replaced' => [], 'replacement' => [],
         // One of the words, numbers or abilities the card names.
         'word' => [], 'number' => [], 'ability' => [],
         // How much of what is divided one target gets; see Dividing.
@@ -126,7 +128,12 @@ trait WordChoices
 
             return;
         }
-        preg_match('/^(colors?|type|land type|card type|word|number)(?: (.+))?$/', $what, $m);
+        preg_match('/^(colors?|type|land type|card type|word|number|replaced|replacement)(?: (.+))?$/', $what, $m);
+        if ($m[1] === 'replacement') {
+            // `one color word with another`: another one of the same sort.
+            $sort = isset(self::WORDS['land type'][$m[2]]) ? self::WORDS['land type'] : array_diff(self::WORDS['color'], ['Colorless']);
+            $m[2] = implode('|', array_diff($sort, [$m[2]]));
+        }
         $options = isset($m[2]) ? explode('|', $m[2]) : array_map('strval', array_keys(self::WORDS[$m[1]]));
         $known = match ($m[1]) {
             'colors' => [...$this->colorsOfCards($seat), ...array_diff(array_keys(self::WORDS['color']), $this->colorsOfCards($seat))],
@@ -198,6 +205,9 @@ trait WordChoices
         if ($why === 'ability') {
             return $left === $oneOf ? $word : $left;
         }
+        if (in_array($why, ['replaced', 'replacement'], true)) {
+            return str_replace("#{$why}", $word, $left);
+        }
         if ($why === 'number') {
             return str_replace('chosen_number', $word, $left);
         }
@@ -211,6 +221,10 @@ trait WordChoices
         }
         if ($why === 'colors') {
             return str_replace('"colors":["#chosen"]', '"colors":["'.implode('","', str_split($word)).'"]', $left);
+        }
+        if ($why === 'type') {
+            // `of a type chosen this way`: whoever chose it.
+            $left = preg_replace('/(card:)?kind_is_ever/', "\$1kind_is_{$word}|\$0", $left);
         }
         [$term, $change] = $why === 'color' ? ['hued', 'colors'] : [$why === 'word' ? 'parity' : 'kind', 'subtypes'];
 

@@ -39,7 +39,7 @@ trait ChoiceText
     private const string CARD_TYPES = 'Artifact|Battle|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery';
 
     /** Lines about a choice that are said in another way before they are read; see rechosen(). */
-    private const string CHOOSING = '/^• [A-Z][a-z]+ — |^As [^.\n]+ enters(?: the battlefield)?, (?:it becomes your choice of|choose an opponent|choose a player\.)|\benters(?: the battlefield)? with your choice of|^As [^.\n]+ enters(?: the battlefield)?, choose [^.]+\. /m';
+    private const string CHOOSING = '/^• [A-Z][a-z]+ — |^As [^.\n]+ enters(?: the battlefield)?, (?:it becomes your choice of|flip a coin|choose an opponent|choose a player\.)|\benters(?: the battlefield)? with your choice of|^As [^.\n]+ enters(?: the battlefield)?, choose [^.]+\. /m';
 
     /**
      * `choose a creature type`, `choose Khans or Dragons`, `choose a number
@@ -97,6 +97,10 @@ trait ChoiceText
     {
         if (preg_match('/^ with (?:an? )?mana values? of the chosen quality(?![\w\'-])/', $text, $m)) {
             return [['parity_is_chosen'], strlen($m[0]), false];
+        }
+        // `Each player chooses a creature type. …`: of any of these.
+        if (preg_match('/^ of a type chosen this way(?![\w\'-])/', $text, $m)) {
+            return [['kind_is_ever'], strlen($m[0]), false];
         }
 
         return preg_match('/^ (?:that(?:\'s| is| are|\'re|( isn\'t| aren\'t| is not| are not)) )?of the chosen (color|type|creature type|card type|land type|kind)(?![\w\'-])/', $text, $m)
@@ -362,6 +366,10 @@ trait ChoiceText
             $forms = array_map(fn (string $form) => (string) preg_replace('/^an? /', '', $form), preg_split('/, (?:or )?(?=an? )| or (?=an? )/', $m[2]));
 
             return "As {$m[1]} enters, choose from among ".implode('; ', $forms).".\n".implode("\n", array_map(fn (string $form) => $if($form, "{$m[1]} is a {$form} in addition to its other types."), $forms));
+        }, $text);
+        // Molten Sentry: which of them, a coin says; see EnteringText::asItEnters().
+        $text = (string) preg_replace_callback('/^(As [^.\n]+? enters, flip a coin[^.\n]*\. If the coin comes up heads, [^.\n]+? enters as an? )([^.\n]+)(\. If it comes up tails, )([^.\n]+?) enters as an? ([^.\n]+)\.$/m', function (array $m) use ($if): string {
+            return "{$m[0]}\n".implode("\n", array_map(fn (string $form) => $if($form, "{$m[4]} is a {$form} in addition to its other types."), [$m[2], $m[5]]));
         }, $text);
         $text = (string) preg_replace_callback('/^([^.\n]+?) enters(?: the battlefield)? with your choice of ([^.\n]+)\.$/m', function (array $m): string {
             $several = preg_match('/^two different counters on it from among (.+?), (.+?), and (.+)$/', $m[2], $n) === 1;

@@ -250,6 +250,14 @@ trait Permissions
         return $this->allowed($seat, $card, $how);
     }
 
+    /** How much more a spell costs because of the rule that lets it be cast: so much, or that `moreEach` of a count. */
+    private function dearerThisWay(int $seat, int $id, string $how): int
+    {
+        $rule = $this->permission($seat, $id, $how);
+
+        return ($rule['more'] ?? 0) * (isset($rule['moreEach']) ? $this->quantity($rule['moreEach'], $this->objects[$id], $seat) : 1);
+    }
+
     /** The rule that lets a player play a card now, whatever else it could cost; see {@see permission()}. */
     private function allowed(int $seat, GameObject $card, ?string $how): ?array
     {

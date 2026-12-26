@@ -1099,6 +1099,9 @@ final class Game
             case Step::DeclareAttackers:
                 if ($this->attackCandidates() === []) {
                     $this->declared['attack'] = true;
+                    if ($this->attackersDeclared()) {
+                        break;
+                    }
                     $this->enterStep(Step::EndCombat);
 
                     return;
@@ -2358,7 +2361,7 @@ final class Game
         $options = self::castOptions($options);
         $tax = $this->objects[$id]->zone === GameObject::COMMAND ? $this->commanderTax($id) : 0;
         // `A spell cast this way costs {2} more to cast.`
-        $tax += self::isPermitted($options['exiled']) ? ($this->permission($seat, $id, $options['exiled'])['more'] ?? 0) : 0;
+        $tax += self::isPermitted($options['exiled']) ? $this->dearerThisWay($seat, $id, $options['exiled']) : 0;
         // `You may cast CARDNAME as though it had flash if you pay {2} more to cast it.`: when it has to be.
         if (! $options['faceDown'] && $options['exiled'] === '' && ! $options['rebound'] && ! $this->objects[$id]->printed()->hasInstantSpeed() && ! $this->sorcerySpeed($seat)) {
             $tax += $this->flashFor($seat, $this->objects[$id]) ?? 0;
@@ -2971,9 +2974,9 @@ final class Game
         if ($options['modes'] !== []) {
             $this->facesDilemma($seat, $object);
         }
-        $this->whileCaused($committed, function () use ($seat, $object, $castFrom, $targets, $options): void {
+        $this->whileCaused($committed, function () use ($seat, $object, $castFrom, $committed, $options): void {
             $this->castTriggers($seat, $object, $castFrom);
-            $this->targetedTriggers($targets, $seat, true, $object);
+            $this->targetedTriggers($this->theirsToChoose($committed), $seat, true, $object);
             $card = $object->definition();
             if (! $options['faceDown'] && (isset($card->altCosts['waterbend']) || self::isKicked($options) && in_array('waterbend', $card->keywords, true))) {
                 $this->bends('water', $seat);
@@ -3117,7 +3120,9 @@ final class Game
             foreach ($exiled as $other) {
                 $this->moveTo($this->objects[$other], GameObject::EXILE);
             }
-            $this->log("{$player->name} exiles ".count($exiled).' other cards from their graveyard (escape).');
+            if ($exiled !== []) {
+                $this->log("{$player->name} exiles ".count($exiled).' other cards from their graveyard (escape).');
+            }
         } elseif ($options['grave'] === 'jumpstart') {
             $hand = $player->hand;
             usort($hand, fn (int $a, int $b) => $this->objects[$a]->definition()->cost->manaValue() <=> $this->objects[$b]->definition()->cost->manaValue());
@@ -4317,7 +4322,7 @@ final class Game
                 }
             }
             // What it was given as a spell (see Endowing::endowSpell()) it has as it enters: that may be about its entering.
-            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: (($item['copy'] ?? false) ? [] : ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? '']) + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id, 'gains' => array_values((array) preg_filter('/^has /', '', $item['riders'] ?? [])), 'riot' => (int) in_array('riot', $item['riders'] ?? [], true)]) + ['spell' => $item]);
+            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: (($item['copy'] ?? false) ? [] : ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? '']) + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id, 'gains' => array_values((array) preg_filter('/^has /', '', $item['riders'] ?? [])), 'gainsNow' => array_values((array) preg_filter('/^now /', '', $item['riders'] ?? [])), 'riot' => (int) in_array('riot', $item['riders'] ?? [], true)]) + ['spell' => $item]);
             return;
         }
 
@@ -4602,6 +4607,15 @@ final class Game
             }
             // A trigger that was on the stack as an older version saved the game.
             $effect = TextParser::olderPayment($effect);
+            // `unless you pay its mana cost`; what has none can't pay it.
+            if (($effect['mana'] ?? null) === TextParser::OWN_COST) {
+                if (($cost = (string) ($source->printed()->card['manaCost'] ?? '')) === '') {
+                    array_unshift($steps, ...$this->stepsFor($effect['else'] ?? [], $target));
+
+                    continue;
+                }
+                $effect['mana'] = $cost;
+            }
             // `you may pay {X}. If you do, …`: X was chosen, or `no`; see ChosenX.
             if ($effect['type'] === 'optional_cost' && isset($effect['said'])) {
                 if ($effect['said'] === 'no') {
@@ -4624,6 +4638,12 @@ final class Game
             }
             if ($effect['type'] === 'optional_cost' && (isset($effect['onlyIf']) && ! $this->conditionMet($effect['onlyIf'], $source, $item['controller']) || (self::leavesX($effect) ? $this->optionalXs($item['controller'], $source, $effect, $target) === [] : ! $this->canPayWithItself($source, $effect, $self) || ! $this->canPayChoice($effect['payer'] ?? $item['controller'], $source, $effect)))) {
                 array_unshift($steps, ...$this->stepsFor($effect['else'] ?? [], $target));
+
+                continue;
+            }
+            // `Pay {E}{E}. If you can't, …`: whoever can has no choice.
+            if ($effect['type'] === 'optional_cost' && ($effect['must'] ?? false)) {
+                array_unshift($steps, [['type' => 'paid_cost', 'seat' => $item['controller'], 'items' => $effect['items'], 'then' => $effect['then']], $target]);
 
                 continue;
             }
@@ -4773,6 +4793,8 @@ final class Game
         if (! self::isAbility($item) && $source->zone === GameObject::STACK) {
             $this->spellLeavesStack($source, $item, true);
         }
+        // What happens from here on is not caused by it.
+        $this->resolving = null;
     }
 
     /**
@@ -5184,9 +5206,10 @@ final class Game
             $cards = array_values(array_map(fn (GameObject $o) => $o->id, $this->selected(Selector::group($effect['among']), $controller, $source)));
             // `Attach target Aura attached to a creature to another creature.`
             if (isset($effect['apart'])) {
-                $gear = $this->targetObject((string) $target);
-                $host = $this->objects[$gear?->attachedTo ?? -1] ?? null;
-                $cards = array_values(array_filter($cards, fn (int $id) => $host !== null && $id !== $host->id && $this->canBeAttached($gear, $this->objects[$id])
+                $aimed = $this->targetObject((string) $target);
+                $host = $effect['apart'] === 'theirs' ? $aimed : $this->objects[$aimed?->attachedTo ?? -1] ?? null;
+                $gear = $effect['apart'] !== 'theirs' ? array_filter([$aimed]) : ($host === null ? [] : $this->gearOn($host, $effect['gear']));
+                $cards = array_values(array_filter($cards, fn (int $id) => $host !== null && $id !== $host->id && array_filter($gear, fn (GameObject $one) => $this->canBeAttached($one, $this->objects[$id])) !== []
                     && ($effect['apart'] === 'any' || $this->objects[$id]->controller === $host->controller)));
             }
             // `Tap any number of untapped creatures you control.`: one after another, until its player stops.
@@ -5741,6 +5764,9 @@ final class Game
 
             return $bearer !== null && $this->targetObject($bearer)?->id !== $source->id;
         }
+        if ($condition === 'cursed') {
+            return $source->enchantedPlayer === $controller;
+        }
         if (preg_match('/^lost_life (you|opp) (\d+)$/', $condition, $m)) {
             return array_sum(array_map(fn (array $fact) => $fact[0] === 'lost_life' && ($fact[1] === $controller) === ($m[1] === 'you') ? $fact[2] : 0, $this->happened)) >= (int) $m[2];
         }
@@ -6093,6 +6119,12 @@ final class Game
                 $value = is_string($value) ? str_replace('that_excess', (string) ($this->told['excess'] ?? 0), $value) : $value;
             });
         }
+        if (isset($this->told['spent']) && str_contains($said, 'paid spent')) {
+            // `Whenever CARDNAME's cumulative upkeep is paid, … for each {B} or {R} spent this way.`
+            array_walk_recursive($effects, function (&$value): void {
+                $value = is_string($value) ? (string) preg_replace_callback('/\bpaid (spent\w*)/', fn (array $m) => (string) GameObject::manaSpent($this->told['spent'], $m[1]), $value) : $value;
+            });
+        }
         if (str_contains($said, 'that_wore')) {
             // `Whenever an enchanted creature dies, draw a card for each Aura you controlled that was attached to it.`
             $wore = $this->wore($this->objects[$context], 'Aura+yours', $source);
@@ -6100,7 +6132,7 @@ final class Game
                 $value = is_string($value) ? str_replace('that_wore', (string) $wore, $value) : $value;
             });
         }
-        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|pips_\w|kicked|spent\w*|named|id|seat|foes)\b|\bcounters that\b|\bthat \{/', $said)) {
+        if (preg_match('/\bthat[ ,](?:power|toughness|mv|colors|pips_\w|kicked|spent\w*|named|id|seat|foes|types|kins|hues|lands)\b|\bcounters that\b|\bthat \{/', $said)) {
             // `Whenever a creature you control dies, …`: this one is a creature of its own.
             $id = match (true) {
                 $event === 'dies' => $source->id,
@@ -7729,8 +7761,8 @@ final class Game
         if ($ability['cost']['waterbend'] ?? false) {
             $this->bends('water', $seat);
         }
-        $this->whileCaused($committed, function () use ($targets, $seat, $object, $how, $mana): void {
-            $this->targetedTriggers($targets, $seat);
+        $this->whileCaused($committed, function () use ($committed, $seat, $object, $how, $mana): void {
+            $this->targetedTriggers($this->theirsToChoose($committed), $seat);
             if ($mana) {
                 $this->happens('activated for mana', $seat, $object);
 
@@ -7923,8 +7955,11 @@ final class Game
             $options[] = '-';
         }
 
-        return array_values(array_filter($options, fn (string $target) => $this->isLegalTarget($kind, $target, $seat, $self, $from)
+        $options = array_values(array_filter($options, fn (string $target) => $this->isLegalTarget($kind, $target, $seat, $self, $from)
             && ($from === null || ! $this->protectedFrom($this->targetObject($target), $from))));
+
+        // Who casts it only says that there is one.
+        return str_contains($kind, Selector::THEIRS_TO_CHOOSE) ? array_slice($options, 0, 1) : $options;
     }
 
     /**
@@ -8260,14 +8295,14 @@ final class Game
             if (($whom = $this->hasToAttack($this->objects[$id], $at[$id] ?? true)) === null) {
                 continue;
             }
-            if (in_array($id, $ids, true) || count($ids) < $most && $this->combatCost([$id], 'attack') === '') {
+            if (in_array($id, $ids, true) || count($ids) < $most && $this->combatPrice([$id], 'attack') === '') {
                 $ids = array_values(array_unique([...$ids, $id]));
                 $attacks[$id] = $whom === true ? true : $this->pinTarget("o:{$whom}");
             }
         }
         // `If a creature an opponent controls attacks, all creatures that opponent controls attack if able.`
         if ($ids !== [] && $this->isRuled('attack all', $seat)) {
-            $ids = array_values(array_unique([...$ids, ...array_filter($candidates, fn (int $id) => $this->combatCost([$id], 'attack') === '')]));
+            $ids = array_values(array_unique([...$ids, ...array_filter($candidates, fn (int $id) => $this->combatPrice([$id], 'attack') === '')]));
             $ids = array_slice($ids, 0, $most);
         }
         if ($ids === [] && $this->oneMustAttack() !== []) {
@@ -8421,10 +8456,15 @@ final class Game
             }
         }
 
+        $waited = $this->attackersDeclared();
         if ($ids === []) {
             $this->log("{$this->players[$seat]->name} does not attack.", $seat);
-            // No attackers: the blockers and damage steps are skipped (rule 508.8).
-            $this->enterStep(Step::EndCombat);
+            // No attackers: the blockers and damage steps are skipped (rule 508.8), unless something may yet be put there attacking.
+            if ($waited) {
+                $this->priority = $this->active;
+            } else {
+                $this->enterStep(Step::EndCombat);
+            }
         } else {
             $attacking = implode(', ', array_map(fn ($id) => $this->objects[$id]->name().(($attacked = $this->attackedBy($id) ?: null) === null ? '' : " (at {$attacked->name()})"), $ids));
             $this->log("{$this->players[$seat]->name} attacks with {$attacking}.", $seat, "atk {$attacking}");
@@ -8808,7 +8848,7 @@ final class Game
         }
         // `CARDNAME blocks each combat if able.`: any attacker it can block alone, unless that costs something.
         foreach ($this->blockCandidates() as $candidate) {
-            if (isset($blocks[$candidate]) || ! $this->hasKeyword($this->objects[$candidate], 'blocks each combat if able') || $this->combatCost([$candidate], 'block') !== '') {
+            if (isset($blocks[$candidate]) || ! $this->hasKeyword($this->objects[$candidate], 'blocks each combat if able') || $this->combatPrice([$candidate], 'block') !== '') {
                 continue;
             }
             foreach (array_keys($this->attackers) as $attacker) {
@@ -9320,7 +9360,7 @@ final class Game
             $this->hasDealt($source, $combat, $amount);
             // `target creature that dealt damage to you this turn`
             $this->happens("hitter of {$parts[1]}", $source->controller, $source);
-            array_push($this->happened, ["hits by {$source->id}", (int) $parts[1], $amount, ''], ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], ...($combat ? [] : [['burned', (int) $parts[1], $amount, '']]));
+            array_push($this->happened, ["hits by {$source->id}", (int) $parts[1], $amount, ''], ['dealt', (int) $parts[1], $amount, ''], ['hurt_player', (int) $parts[1], $amount, ''], [$combat ? 'combat_hurt' : 'burned', (int) $parts[1], $amount, '']);
             // `Whenever an opponent is dealt noncombat damage, …`, `Whenever you're dealt damage, …`
             $this->eventAmount = $amount;
             $yours = $this->permanents((int) $parts[1]);
@@ -9608,6 +9648,10 @@ final class Game
         if (($regenerates && $this->regenerate($object)) || $this->umbraArmor($object)) {
             return;
         }
+        if (($this->resolving['controller'] ?? $object->controller) !== $object->controller) {
+            // `… was destroyed this turn by a spell or ability an opponent controlled`
+            $this->happens('ravaged', $object->controller, $object);
+        }
         $this->moveTo($object, GameObject::GRAVEYARD);
     }
 
@@ -9839,7 +9883,7 @@ final class Game
         $card = $object->printed();
         $faceDown = $faceDown || isset($entryState['down']);
         if ($payLife === null && $this->stage === self::PLAYING &&
-            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] || (! $faceDown && ($this->asItEnters($card, $controller, $entryState) !== [] || isset($entryState['puton']) && $card->isEquipment() || $card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
+            (in_array($this->pendingChoice['type'] ?? null, ['entry_life', 'pick'], true) || $this->pendingEntries !== [] || (! $faceDown && ($this->asItEnters($card, $controller, $entryState) !== [] || (isset($entryState['puton']) || in_array('enters attached', $card->keywords, true)) && $card->isEquipment() || $card->entersAs !== null || ! isset($entryState['copy']) && $this->mustEnterAs($card, $controller) !== null || self::asksWord($card, $entryState) || $triggers && ! $transformed && self::entersUnattached($object, $card, $entryState) || $card->isLand() && isset($card->entersTappedUnless['life']))))) {
             $this->pendingEntries[] = [
                 'object' => $object->id, 'incarnation' => $object->incarnation, 'zone' => $object->zone,
                 'controller' => $controller, 'triggers' => $triggers, 'faceDown' => $faceDown,
@@ -9883,6 +9927,7 @@ final class Game
         }
         [$object->spent, $object->kicks, $object->castX] = [$spent, $kicks, $x];
         $object->chosen = $entryState['chosen'] ?? null;
+        $object->picked = $entryState['picked'] ?? null;
         // Celebration: nonland permanents that entered under each player's control this turn.
         if ($faceDown || ! $card->isLand()) {
             $entrant = $this->players[$controller];
@@ -9990,6 +10035,9 @@ final class Game
         $object->unearthed = $entryState['unearthed'] ?? false;
         if ($object->unearthed || ($entryState['haste'] ?? false)) {
             $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']];
+        }
+        if (($entryState['gainsNow'] ?? []) !== []) {
+            $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => $entryState['gainsNow']];
         }
         foreach ($entryState['gains'] ?? [] as $keyword) {
             $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => [$keyword], 'lasts' => ['until' => 'always', 'seat' => $controller, 'by' => $object->id, 'incarnation' => $object->incarnation]];
@@ -10290,6 +10338,9 @@ final class Game
                 if ($choice['waterbend'] ?? false) {
                     $this->bends('water', $seat);
                 }
+                if ($payment !== null && self::isAbility($resume['item'])) {
+                    $resume['item']['spent'] = $payment['spent'];
+                }
                 // Mana first; its damage, if any, waits until the rest is paid.
                 $source = $this->objects[$choice['object']];
                 $steps = [[['type' => 'paid_cost', 'seat' => $seat, 'items' => $choice['items'], 'then' => $choice['then']], $choice['aim']], ...$steps];
@@ -10381,6 +10432,10 @@ final class Game
                 $this->log("{$object->name()} has nothing to enchant.");
 
                 continue;
+            }
+            // Grifter's Blade says it of itself.
+            if (in_array('enters attached', $card->keywords, true) && ! isset($entry['entryState']['puton'])) {
+                $this->pendingEntries[0]['entryState']['puton'] = $entry['entryState']['puton'] = ['creature&you', $entry['controller'], $object->id];
             }
             // `Return target Equipment card … attached to a creature you control.`: it enters all the same when there is none.
             if (! $entry['faceDown'] && isset($entry['entryState']['puton']) && ! isset($entry['entryState']['attachedTo']) && $card->isEquipment() && ($cards = $this->mayBePutOn($card, $entry)) !== []) {
@@ -12496,7 +12551,7 @@ final class Game
             'copy' => (bool) ($item['copy'] ?? false),
             'uncounterable' => (bool) ($item['uncounterable'] ?? false),
         ])), (array) $data['stack']));
-        $game->retargets = array_values(array_map(fn (array $ask) => ['item' => (int) $ask['item'], 'seat' => (int) $ask['seat'], 'must' => (bool) $ask['must'], 'copy' => (bool) $ask['copy']], (array) ($data['retargets'] ?? [])));
+        $game->retargets = array_values(array_map(fn (array $ask) => ['item' => (int) $ask['item'], 'seat' => (int) $ask['seat'], 'must' => (bool) $ask['must'], 'copy' => (bool) $ask['copy']] + (isset($ask['theirs']) ? ['theirs' => array_values(array_map('intval', (array) $ask['theirs']))] : []), (array) ($data['retargets'] ?? [])));
         $game->pendingTriggers = array_values(array_map(fn ($trigger) => [
             'source' => (int) $trigger['source'],
             'incarnation' => (int) $trigger['incarnation'],

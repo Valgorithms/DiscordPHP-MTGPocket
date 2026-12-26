@@ -163,6 +163,10 @@ trait ExileText
         if (preg_match('/^(?:it|CARDNAME) devoured an? (.+)$/', $text, $m) && ($what = self::whatFits($m[1], false)) !== null) {
             return "counts 1 devoured {{$what}}";
         }
+        // All Good Things: for one of the types, none is of another.
+        if ($text === 'all cards exiled with CARDNAME share a card type') {
+            return implode(' OR ', array_map(fn (string $type) => "NOT counts 1 exile with {not:{$type}}", ['artifact', 'battle', 'creature', 'enchantment', 'instant', 'kindred', 'land', 'planeswalker', 'sorcery']));
+        }
         $text = (string) preg_replace('/^there are (?=cards exiled )/', 'there are one or more ', $text);
         // Each way to say it is one of these: `there are MANY WHAT`.
         $text = (string) preg_replace([

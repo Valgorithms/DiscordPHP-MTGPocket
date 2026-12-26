@@ -500,7 +500,7 @@ trait Quantities
         if ($where === 'grave' || $where === 'held') {
             $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $where === 'held' ? $this->players[$seat]->hand : $this->players[$seat]->graveyard, $seats)));
 
-            return array_filter($cards, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term)));
+            return array_filter($cards, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => $term === 'other' ? $o->id !== $source->id : Selector::cardTerm($o->definition(), $term)));
         }
 
         return array_filter($this->permanents(), fn (GameObject $o) => in_array($o->controller, $seats, true) && $this->selects($o, $selector, $controller, $source));
@@ -696,6 +696,8 @@ trait Quantities
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
+            // What was chosen as it entered.
+            'picked' => $this->pickedNow($object->lastKnownDamage[(int) $incarnation]['object']['picked'] ?? $object->picked),
             'kicked' => $object->kicks,
             // `4 or more damage was dealt to it this turn`
             'dealt_out' => array_sum(array_map(fn (array $fact) => $fact[0] === "dealt by {$object->id}" ? $fact[2] : 0, $this->happened)),

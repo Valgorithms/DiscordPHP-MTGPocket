@@ -33,9 +33,23 @@ trait Attaching
             is_int($with) => $this->objects[$with],
             default => $this->targetObject((string) $with),
         };
-        if ($gear !== null && $fx->affected !== null) {
-            $this->attachTo($gear, $fx->affected);
+        if ($gear === null || $fx->affected === null) {
+            return;
         }
+        // `attach all Auras enchanting target permanent to another permanent`: what is on it, and not itself.
+        foreach (isset($fx->effect['gear']) ? $this->gearOn($gear, $fx->effect['gear']) : [$gear] as $one) {
+            $this->attachTo($one, $fx->affected);
+        }
+    }
+
+    /**
+     * What of some kind is attached to a permanent.
+     *
+     * @return GameObject[]
+     */
+    private function gearOn(GameObject $host, string $what): array
+    {
+        return array_values(array_filter($this->permanents(), fn (GameObject $object) => $object->attachedTo === $host->id && $this->objectFits($object, "{{$what}}")));
     }
 
     /** `attach_to`: what the effect is about goes to the card itself or to `onto`. */

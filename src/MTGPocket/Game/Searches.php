@@ -356,7 +356,8 @@ trait Searches
             // The first one chosen is the first to be drawn.
             $this->players[$owner]->library = [...array_values(array_diff($this->players[$owner]->library, $ids)), ...array_reverse($ids)];
         }
-        $follows = $this->stepsFor($effect[$ids === [] ? 'else' : 'then'] ?? [], $ids === [] ? null : "o:{$ids[0]}:{$this->objects[$ids[0]]->incarnation}");
+        $found = $ids === [] ? null : "o:{$ids[0]}:{$this->objects[$ids[0]]->incarnation}";
+        $follows = $this->stepsFor($found === null ? $effect['else'] ?? [] : $this->telling($effect['then'] ?? [], 'aimed', $found), $found);
         if (isset($effect['attach']) && $ids !== []) {
             array_unshift($follows, [['type' => 'attach', 'with' => $ids[0], 'among' => $effect['attach']], null]);
         }

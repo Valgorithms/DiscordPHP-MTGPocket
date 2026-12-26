@@ -166,18 +166,28 @@ final class PracticeBot
                 return true;
             case 'trigger':
                 $trigger = $game->triggerAwaitingTargets();
-                if ($trigger['controller'] !== $seat) {
+                $legal = array_values($game->awaitedTargets());
+                $targets = $trigger['controller'] !== $seat || ($trigger['theirs'] ?? false) ? null : self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true, isset($trigger['options']) ? $legal : null) ?? [];
+                if ($targets !== null && isset($trigger['options']) && (count($targets) !== count($legal) || array_filter($targets, fn (string $target, int $slot) => ! in_array($target, $legal[$slot], true), ARRAY_FILTER_USE_BOTH) !== [])) {
+                    if (isset($trigger['keep'])) {
+                        $game->keepTargets($seat);
+
+                        return true;
+                    }
+                    $targets = null;
+                }
+                if ($targets === null) {
                     // `target creature of an opponent's choice`: what is worth least to whoever wants it.
                     $worth = fn (string $target): float => $target[0] === 'o' && ($object = $game->objects[(int) explode(':', $target)[1]] ?? null) !== null ? 1 + $object->printed()->cost->manaValue() : ($target === "p:{$seat}" ? 99 : 0);
                     $game->chooseTriggerTargets($seat, array_map(function (array $options) use ($worth): string {
                         usort($options, fn (string $a, string $b) => $worth($a) <=> $worth($b));
 
                         return $options[0];
-                    }, array_values($game->awaitedTargets())));
+                    }, $legal));
 
                     return true;
                 }
-                $game->chooseTriggerTargets($seat, self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true) ?? []);
+                $game->chooseTriggerTargets($seat, $targets);
 
                 return true;
             case 'sacrifice':
@@ -590,7 +600,7 @@ final class PracticeBot
         }
         // `Creatures can't attack you unless their controller pays {2} for each …`: as many as it can pay for, the strongest first.
         while (! $game->canPayCombat($seat, $chosen, 'attack')) {
-            $taxed = array_filter($chosen, fn (int $id) => $game->combatCost([$id], 'attack') !== '');
+            $taxed = array_filter($chosen, fn (int $id) => $game->combatPrice([$id], 'attack') !== '');
             usort($taxed, fn (int $a, int $b) => $game->power($game->objects[$a]) <=> $game->power($game->objects[$b]));
             $chosen = array_values(array_diff($chosen, [$taxed[0]]));
         }

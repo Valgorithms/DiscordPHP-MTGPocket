@@ -134,17 +134,17 @@ trait AgreeText
         $words = explode(' ', $m['rest']);
         for ($n = count($words) - 1; $n > 1; $n--) {
             $so = rtrim((string) preg_replace(
-                ['/^(?:was )?dealt (combat )?damage by CARDNAME( this turn)$/', '/^(?:has|had)(?= )/', '/^controls(?= )/', '/ than you do(?: as you activate this ability)?$/', '/^(?=\w+ )(?!CARDNAME )/'],
-                ['CARDNAME dealt $1damage to you$2', 'have', 'control', ' than an opponent', 'you '],
+                ['/^(is|was)n\'t (?=enchanted player$)/', '/^(?:was )?dealt (combat )?damage by CARDNAME( this turn)$/', '/^(?:has|had)(?= )/', '/^controls(?= )/', '/ than you do(?: as you activate this ability)?$/', '/^(?=\w+ )(?!CARDNAME |you )/'],
+                ['you aren\'t ', 'CARDNAME dealt $1damage to you$2', 'have', 'control', ' than an opponent', 'you '],
                 implode(' ', array_slice($words, 0, $n))
             ), ',');
             if (($if = self::condition($so)) === null) {
                 continue;
             }
             $found = self::sentenceEffects("{$m['before']} ".implode(' ', array_slice($words, $n)));
-            $at = array_key_first(array_filter($found ?? [], fn (array $effect) => ($effect['target'] ?? null) === strtolower($m['who'])));
+            $at = array_key_first(array_filter($found ?? [], fn (array $effect) => ltrim($effect['target'] ?? '', '?') === strtolower($m['who'])));
 
-            return $at === null ? null : array_replace($found, [$at => ['target' => strtolower($m['who'])."{{$if}}"] + $found[$at]]);
+            return $at === null ? null : array_replace($found, [$at => ['target' => $found[$at]['target']."{{$if}}"] + $found[$at]]);
         }
 
         return null;

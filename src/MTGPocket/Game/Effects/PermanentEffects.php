@@ -78,6 +78,16 @@ trait PermanentEffects
     /** `pump`, `base_pt` */
     private function effectPump(EffectContext $fx): void
     {
+        // `Target spell or permanent becomes white until end of turn.`
+        if (str_starts_with((string) $fx->target, 's:')) {
+            $item = $this->stackItem((int) substr((string) $fx->target, 2));
+            if ($item !== null && ! self::isAbility($item)) {
+                $lines = array_values(preg_grep('/^'.TextParser::LASTS.'/', $fx->effect['keywords'], PREG_GREP_INVERT));
+                $this->endowSpell($this->objects[$item['object']], ['lines' => $lines, 'keywords' => $lines, 'now' => $lines === $fx->effect['keywords']]);
+            }
+
+            return;
+        }
         // Goblin Piledriver: `… for each other attacking Goblin.`
         if (isset($fx->effect['perAttacking'])) {
             $times = count(array_filter(array_keys($this->attackers), fn (int $id) => $id !== $fx->source->id && isset($this->objects[$id])

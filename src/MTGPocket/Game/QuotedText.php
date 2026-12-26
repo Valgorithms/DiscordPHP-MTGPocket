@@ -209,6 +209,10 @@ trait QuotedText
         if (! preg_match('/'.self::GIVER.'/', $sentence, $m) || str_contains($sentence, 'CARDNAME')) {
             return null;
         }
+        // Hold for Ransom: whoever controls the creature.
+        if (preg_match('/^'.self::GIVER.'\'s controller sacrifices it and draws a card$/', $sentence)) {
+            return [['type' => 'sacrifice', 'thatObject' => (int) $m[1], 'draws' => 1]];
+        }
         // `Then if it has no task counters on it, destroy Heliod's Punishment.`
         $sentence = (string) preg_replace('/^(?:Then )?(i)f it has (?=[^,]+ on it, )/i', '$1f CARDNAME has ', (string) preg_replace('/'.self::GIVER.'/', 'CARDNAME', $sentence));
         $found = self::sentenceEffects($sentence) ?? (str_starts_with(strtolower($sentence), 'if ') ? self::effects("{$sentence}.") : null);

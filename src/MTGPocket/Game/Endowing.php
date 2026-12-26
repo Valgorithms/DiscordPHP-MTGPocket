@@ -162,10 +162,13 @@ trait Endowing
                 $this->stack[$index]['sunburst'] = ($item['sunburst'] ?? 0) + GameObject::manaSpent($spell->spent, 'spent_colors');
             }
             if ($spell->printed()->isPermanentCard()) {
-                $this->stack[$index]['riders'] = [...($item['riders'] ?? []), ...array_map(fn (string $keyword) => "has {$keyword}", $effect['keywords'] ?? [])];
+                $this->stack[$index]['riders'] = [...($item['riders'] ?? []), ...array_map(fn (string $keyword) => (($effect['now'] ?? false) ? 'now ' : 'has ').$keyword, $effect['keywords'] ?? [])];
             }
         }
-        $this->log("{$spell->name()} gains ".lcfirst(rtrim(str_replace(' #COST', '', implode(', ', $effect['lines'])), '.')).'.');
+        $said = preg_grep('/^'.TextParser::BECOMES.'/', $effect['lines'], PREG_GREP_INVERT);
+        if ($said !== []) {
+            $this->log("{$spell->name()} gains ".lcfirst(rtrim(str_replace(' #COST', '', implode(', ', $said)), '.')).'.');
+        }
     }
 
     /** What cards were given until end of turn ends. */

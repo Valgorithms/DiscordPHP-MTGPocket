@@ -51,6 +51,42 @@ trait Combat
     }
 
     /**
+     * What attacking or blocking with these creatures takes besides mana
+     * (`can't attack unless you sacrifice two Islands`), as the items of a cost.
+     *
+     * @param int[]  $ids
+     * @param string $what `attack` or `block`.
+     *
+     * @return array[]
+     */
+    private function combatItems(array $ids, string $what): array
+    {
+        $items = [];
+        foreach ($ids as $id) {
+            foreach ($this->keywords($this->objects[$id]) as $keyword) {
+                if (str_starts_with($keyword, "{$what} takes ")) {
+                    $items = [...$items, ...(array) json_decode(substr($keyword, strlen("{$what} takes ")), true)];
+                }
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * All that it costs to attack or block with these creatures, in words, or nothing.
+     *
+     * @param int[]  $ids
+     * @param string $what `attack` or `block`.
+     *
+     * @return string
+     */
+    public function combatPrice(array $ids, string $what): string
+    {
+        return implode(' and ', array_filter([$this->combatCost($ids, $what), self::sayItems($this->combatItems($ids, $what))]));
+    }
+
+    /**
      * The creatures that block another, or that it blocks: now, or at any time this combat or this turn.
      * And what is attached to it, what convoked it, and what it is paired with.
      *
@@ -120,6 +156,9 @@ trait Combat
     public function canPayCombat(int $seat, array $ids, string $what): bool
     {
         $cost = $this->combatCost($ids, $what);
+        if (($items = $this->combatItems($ids, $what)) !== [] && $this->costPlan($seat, $this->objects[$ids[0]], $items) === null) {
+            return false;
+        }
 
         return $cost === '' || $this->combatPayment($seat, $ids, $what, $cost) !== null;
     }
@@ -135,12 +174,16 @@ trait Combat
     /** Pays for attacking or blocking with these creatures. */
     private function payCombat(int $seat, array $ids, string $what): void
     {
-        if (($cost = $this->combatCost($ids, $what)) === '') {
-            return;
+        if (! $this->canPayCombat($seat, $ids = array_values($ids), $what)) {
+            throw new GameException('You cannot '.(($cost = $this->combatCost($ids, $what)) === '' ? '' : "pay {$cost}").($cost !== '' && $this->combatItems($ids, $what) !== [] ? ' and ' : '').self::sayItems($this->combatItems($ids, $what))." to {$what} with those creatures.");
         }
-        $payment = $this->combatPayment($seat, $ids, $what, $cost) ?? throw new GameException("You cannot pay {$cost} to {$what} with those creatures.");
-        $this->pay($seat, $payment);
-        $this->log("{$this->players[$seat]->name} pays {$cost} to {$what}.", $seat);
+        if (($cost = $this->combatCost($ids, $what)) !== '') {
+            $this->pay($seat, (array) $this->combatPayment($seat, $ids, $what, $cost));
+            $this->log("{$this->players[$seat]->name} pays {$cost} to {$what}.", $seat);
+        }
+        if (($items = $this->combatItems($ids, $what)) !== []) {
+            $this->payItems($seat, $this->objects[$ids[0]], $items, $what === 'attack' ? 'attacking' : 'blocking');
+        }
     }
 
     /**

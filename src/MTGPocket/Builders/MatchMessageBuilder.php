@@ -96,6 +96,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'type' => ['status' => 'choose a creature type for', 'select' => 'Choose a creature type…', 'prompt' => 'choose a creature type.'],
         'land type' => ['status' => 'choose a basic land type for', 'select' => 'Choose a basic land type…', 'prompt' => 'choose a basic land type.'],
         'card type' => ['status' => 'choose a card type for', 'select' => 'Choose a card type…', 'prompt' => 'choose a card type.'],
+        'replaced' => ['status' => 'choose which word to replace with', 'select' => 'Replace this word…', 'prompt' => 'choose the word that is replaced.'],
+        'replacement' => ['status' => 'choose the new word for', 'select' => 'With this word…', 'prompt' => 'choose the word that stands there instead.'],
         'word' => ['status' => 'choose for', 'select' => 'Choose one…', 'prompt' => 'choose one of these. What it does depends on it.'],
         'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
@@ -780,7 +782,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     ));
                 }
                 $message->addComponent(ActionRow::new()
-                    ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen).(($cost = $game->combatCost($chosen, 'attack')) === '' ? '' : Text::clip(" (pay {$cost})", 40)))->setDisabled($chosen === []))
+                    ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen).(($cost = $game->combatPrice($chosen, 'attack')) === '' ? '' : Text::clip(($game->combatCost($chosen, 'attack') === '' ? ' (' : ' (pay ')."{$cost})", 40)))->setDisabled($chosen === []))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noatk'))->setLabel('No attack')));
                 break;
 
@@ -803,7 +805,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     ));
                 }
                 $message->addComponent(ActionRow::new()
-                    ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('blkgo'))->setLabel('Confirm blocks'.(($cost = $game->combatCost(array_values(array_intersect($game->blockCandidates(), array_map('intval', array_merge(...array_map(fn (mixed $ids) => (array) $ids, array_values($blocks)))))), 'block')) === '' ? '' : Text::clip(" (pay {$cost})", 40))))
+                    ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('blkgo'))->setLabel('Confirm blocks'.(($cost = $game->combatPrice(array_values(array_intersect($game->blockCandidates(), array_map('intval', array_merge(...array_map(fn (mixed $ids) => (array) $ids, array_values($blocks)))))), 'block')) === '' ? '' : Text::clip(" (pay {$cost})", 40))))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noblk'))->setLabel('No blocks')));
                 break;
 
