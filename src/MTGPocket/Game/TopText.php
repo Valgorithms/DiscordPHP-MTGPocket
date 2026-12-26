@@ -455,6 +455,10 @@ trait TopText
                     return null;
                 }
                 $act = $to + ($m[1] === '' ? ['all' => $those] : ['slots' => [['filter' => 'any', 'count' => 1]], 'may' => true] + ($held && ! $one ? ['of' => 'held'] : [])) + ($m[2].$m[4] !== '' ? ['reveal' => true] : []);
+            } elseif (preg_match('/^put the rest of the exiled cards into your hand(?=$|[.,] )/i', $then, $m) && isset($acts[array_key_last($acts) ?? -1]['play'], $acts[array_key_last($acts)]['if'])) {
+                // What could be cast and was not goes there afterwards, and all of them at once when none could be.
+                $acts[array_key_last($acts)]['play']['else'] = 'hand';
+                $act = ['do' => [['type' => 'from_exile', 'of' => 'now {any}', 'to' => 'hand', 'ifCondition' => 'NOT '.$acts[array_key_last($acts)]['if']]]];
             } elseif (preg_match("/^(you may )?puts? (?:{$rest}|(all cards revealed this way|the revealed cards)) ({$place})(?=\$|[.,] )/i", $then, $m)) {
                 $act = ($m[1] !== '' ? null : self::topPlace($m[3]));
                 $act = $act === null ? null : $act + ['all' => 'left', 'rest' => true];

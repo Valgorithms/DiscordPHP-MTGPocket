@@ -534,6 +534,10 @@ trait ConditionText
         // `you put no cards into your hand this way`
         $text = (string) preg_replace('/^you put (.+) into your hand this way$/', '$1 were returned this way', $text);
         $text = (string) preg_replace('/^you (?:draw|drew) (.+) this way$/', '$1 was drawn this way', $text);
+        // `you put +1/+1 counters on five Dragons this way`
+        if (preg_match('/^you put \+1\/\+1 counters on (\w+) (\w+) this way$/', $text, $m) && is_int($n = self::amount($m[1])) && ($what = self::whatFits($m[2])) !== null) {
+            return "counts {$n} did countered:you {{$what}}";
+        }
         // `you don't discard a card this way`
         if ($text === 'a spell was countered this way') {
             return 'counts 1 way countered_all any';
@@ -589,8 +593,9 @@ trait ConditionText
 
             return $is === null || str_contains($is, '|') && str_contains($is, '&') ? null : substr($is, 0, -1).'&other}';
         }
-        if (preg_match("/^{$it} was under (your|an opponent's) control$/", $text, $m)) {
-            return $m[1] === 'your' ? '{you}' : '{opp}';
+        // `If you controlled that creature`, `if it was under an opponent's control`
+        if (preg_match("/^(?:{$it} was under (your|an opponent's) control|(you|an opponent) controlled {$it})$/", $text, $m)) {
+            return str_starts_with($m[2] ?? $m[1], 'you') ? '{you}' : '{opp}';
         }
         // `it doesn't have the same name as another creature you control or a creature card in your graveyard`: neither.
         if (preg_match("/^({$it} doesn't have the same name as )(an?(?:other)? [^,]+?) or (an?(?:other)? [^,]+)$/", $text, $m)) {

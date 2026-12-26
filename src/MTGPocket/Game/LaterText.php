@@ -35,6 +35,9 @@ trait LaterText
         'at the beginning of the end step on your next turn' => "next turn's end step",
         // Last Chance: `Take an extra turn after this one. …`, which is its player's next one.
         "at the beginning of that turn's end step" => "next turn's end step",
+        "at the beginning of that turn's upkeep" => "next turn's upkeep",
+        // Whoever owns what waits to come back.
+        "at the beginning of that player's next end step" => 'their end step',
         'at the beginning of your next upkeep' => 'your upkeep',
         "at the beginning of its owner's next upkeep" => "owner's upkeep",
         'at the beginning of the next combat' => 'combat',

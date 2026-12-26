@@ -189,6 +189,12 @@ trait ModesText
             ? null : $probe['triggered'][0]['effects'];
     }
 
+    /** Whether all that is done is choosing modes, while they are not put back yet. */
+    private static function choosesModes(array $effects): bool
+    {
+        return count($effects) === 1 && $effects[0]['type'] === 'reflexive' ? self::choosesModes($effects[0]['effects']) : count($effects) === 1 && $effects[0]['type'] === 'gain_life' && is_int($effects[0]['amount'] ?? null) && $effects[0]['amount'] > self::CHOOSES_MODES;
+    }
+
     /** `You may pay {1}. When you do, choose one —`: a trigger of its own, with modes. */
     private static function choosingThen(array $effects, int $place, array $chosen): array
     {
@@ -200,7 +206,7 @@ trait ModesText
                 $effect += $effect['type'] === 'reflexive' && $effect[$key] === [] ? $chosen : [];
             }
             if (isset($effect['text'])) {
-                $effect['text'] = str_replace("you gain {$place} life", 'choose', $effect['text']);
+                $effect['text'] = str_replace(["you gain {$place} life", "You gain {$place} life"], ['choose', 'Choose'], $effect['text']);
             }
 
             return $effect;

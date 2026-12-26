@@ -116,7 +116,7 @@ trait ExileText
      */
     private static function exiledCards(string $text): ?string
     {
-        if (preg_match('/^(.+?) you own (exiled with .+)$/', $text, $m)) {
+        if (preg_match('/^(.+?) you own (exiled (?:with .+|this way))$/', $text, $m)) {
             return ($read = self::exiledCards("{$m[1]} {$m[2]}")) === null ? null : substr($read, 0, -1).'&owned}';
         }
         foreach (self::EXILED_HOW as $how => $who) {

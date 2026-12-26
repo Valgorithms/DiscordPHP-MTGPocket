@@ -51,6 +51,10 @@ trait FightText
         if (preg_match('/^CARDNAME fights THATONE$/', $sentence)) {
             return [['type' => 'fight', 'mutual' => true, 'selfFight' => true, 'entering' => true]];
         }
+        // `If two creatures were put onto the battlefield this way, the creatures put onto the battlefield this way fight each other.`; see WordingText.
+        if (preg_match('/^the creatures put onto the battlefield this way fight each other$/i', $sentence)) {
+            return [['type' => 'fight', 'mutual' => true, 'pair' => '{creature}']];
+        }
         if (($blocks = self::madeToBlock($sentence, $before)) !== null) {
             return $blocks;
         }

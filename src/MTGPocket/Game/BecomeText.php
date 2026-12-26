@@ -32,6 +32,9 @@ trait BecomeText
     /** What a keyword that changes what its permanent is starts with; the change follows, as JSON. */
     public const string BECOMES = 'becomes: ';
 
+    /** Before {@see self::BECOMES}, for what a card is only while it is not on the battlefield. */
+    public const string ELSEWHERE = 'elsewhere ';
+
     /** What a card says that is an Aura only once it has entered, such as Lightform. */
     public const string BECOMES_AN_AURA = 'it becomes an Aura with enchant creature';
 
@@ -491,6 +494,23 @@ trait BecomeText
         preg_match_all('/'.self::RULED.'/', $effects, $rules);
 
         return array_filter($rules[0], fn (string $rule) => str_contains(implode(self::$rules[$rule]['keywords'] ?? []), '"#x"')) !== [];
+    }
+
+    /**
+     * `As long as CARDNAME isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.`
+     *
+     * @param string $line
+     *
+     * @return string|null A made-up keyword; see {@see CardDefinition::elsewhere()}.
+     */
+    private static function isElsewhere(string $line): ?string
+    {
+        if (! preg_match("/^As long as CARDNAME isn't on the battlefield, it's (.+ in addition to its other types)\\.$/", $line, $m)) {
+            return null;
+        }
+        $is = preg_match('/^CARDNAME has ('.self::RULED.')\.$/', self::withoutChanges("CARDNAME is {$m[1]}."), $m) ? self::$rules[$m[1]]['keywords'] ?? [] : [];
+
+        return count($is) === 1 && str_starts_with($is[0], self::BECOMES) ? self::ELSEWHERE.$is[0] : null;
     }
 
     /**

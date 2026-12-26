@@ -146,7 +146,7 @@ trait OtherwiseText
             }, $text);
         }
 
-        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|an opponent controls) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($text, $who): string {
+        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|you controlled|an opponent control(?:s|led)) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($text, $who): string {
             $what = self::aboutIt($m['if']);
             // `If that creature has haste and CARDNAME doesn't have haste, …`: the rest is asked on its own.
             if ($what === null && preg_match('/^(?<it>.+?)(?<also> and (?:CARDNAME|you|the gift|an opponent) .+)$/', $m['if'], $two) && ($what = self::aboutIt($two['it'])) !== null) {

@@ -260,13 +260,15 @@ trait CompoundText
             || ($whose = ['' => '', ' you control' => '&you', ' an opponent controls' => '&opp'][$who['rest']] ?? null) === null || $who['noun'] !== '') {
             return null;
         }
-        $itself = $m['whom'] === 'itself';
+        // `each Aura attached to a creature deals 2 damage to the creature it's attached to`
+        $host = $m['whom'] === "the creature it's attached to";
+        $itself = $m['whom'] === 'itself' || $host;
         $found = self::sentenceEffects('CARDNAME deals '.($m['n'] === 'power' ? 'one' : $m['n']).' damage to '.($itself ? 'each opponent' : $m['whom']));
         if ($found === null || count($found) !== 1 || $found[0]['type'] !== 'damage' || ! is_int($found[0]['amount'] ?? null)) {
             return null;
         }
 
-        return [['dealers' => '{'.$who['selector'].$whose.($m['other'] !== '' ? '&other' : '').'}'] + ($m['n'] === 'power' ? ['byPower' => true] : []) + ($itself ? ['each' => 'itself'] : []) + $found[0]];
+        return [['dealers' => '{'.$who['selector'].$whose.($m['other'] !== '' ? '&other' : '').'}'] + ($m['n'] === 'power' ? ['byPower' => true] : []) + ($itself ? ['each' => $host ? 'its host' : 'itself'] : []) + $found[0]];
     }
 
     /**

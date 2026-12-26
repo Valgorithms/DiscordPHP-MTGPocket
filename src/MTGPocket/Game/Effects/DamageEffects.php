@@ -90,8 +90,11 @@ trait DamageEffects
                 $dealers = array_filter($dealers, fn (GameObject $one) => $one !== $fx->affected);
             }
             $deals = fn (GameObject $one, string $hit) => [$one, $hit, ($fx->effect['byPower'] ?? false) ? max(0, $this->power($one)) : $fx->amount, false];
-            $damage = $each === 'itself' ? array_map(fn (GameObject $one) => $deals($one, "o:{$one->id}"), array_values($dealers))
-                : array_merge(...array_map(fn (string $hit) => array_map(fn (GameObject $one) => $deals($one, $hit), array_values($dealers)), array_map('strval', array_column($damage, 1))));
+            if ($each === 'its host') {
+                $dealers = array_filter($dealers, fn (GameObject $one) => ($this->objects[$one->attachedTo] ?? null)?->zone === GameObject::BATTLEFIELD);
+            }
+            $damage = $each === 'its host' ? array_map(fn (GameObject $one) => $deals($one, "o:{$one->attachedTo}"), array_values($dealers)) : ($each === 'itself' ? array_map(fn (GameObject $one) => $deals($one, "o:{$one->id}"), array_values($dealers))
+                : array_merge(...array_map(fn (string $hit) => array_map(fn (GameObject $one) => $deals($one, $hit), array_values($dealers)), array_map('strval', array_column($damage, 1)))));
         }
         $this->startDamageBatch($damage);
     }
@@ -140,22 +143,28 @@ trait DamageEffects
     {
         // `it fights target creature`: the source itself.
         $fighter = ($fx->effect['selfFight'] ?? false) ? $fx->source : $this->striker($fx->effect['with'] ?? null, $fx->controller);
-        if ($fighter !== null && $fx->affected !== null && $fighter->zone === GameObject::BATTLEFIELD && $fx->affected->zone === GameObject::BATTLEFIELD && $this->isCreature($fighter)) {
+        $foe = $fx->affected;
+        if (isset($fx->effect['pair'])) {
+            // `Those creatures fight each other`: the two there are, and none when there are more or fewer.
+            $both = array_values(array_filter($this->done('entered', $fx->effect['pair'], $fx->controller), fn (GameObject $one) => $one->zone === GameObject::BATTLEFIELD));
+            [$fighter, $foe] = count($both) === 2 ? $both : [null, null];
+        }
+        if ($fighter !== null && $foe !== null && $fighter->zone === GameObject::BATTLEFIELD && $foe->zone === GameObject::BATTLEFIELD && $this->isCreature($fighter)) {
             // `Each of those creatures deals damage equal to its toughness to the other.`: that is no fight.
             $stat = $fx->effect['stat'] ?? null;
             $much = fn (GameObject $one): int => max(0, $stat === 'toughness' ? $this->toughness($one) : $this->power($one));
-            $damage = [[$fighter, "o:{$fx->affected->id}", $much($fighter), false]];
-            if ($fx->effect['mutual'] && $this->isCreature($fx->affected)) {
-                $damage[] = [$fx->affected, "o:{$fighter->id}", $much($fx->affected), false];
+            $damage = [[$fighter, "o:{$foe->id}", $much($fighter), false]];
+            if ($fx->effect['mutual'] && $this->isCreature($foe)) {
+                $damage[] = [$foe, "o:{$fighter->id}", $much($foe), false];
             }
             $this->startDamageBatch($damage);
             if ($stat !== null) {
-                $this->log("{$fighter->name()} and {$fx->affected->name()} deal damage equal to their {$stat} to each other.");
+                $this->log("{$fighter->name()} and {$foe->name()} deal damage equal to their {$stat} to each other.");
 
                 return;
             }
-            $this->log("{$fighter->name()} ".($fx->effect['mutual'] ? 'fights' : 'deals damage equal to its power to')." {$fx->affected->name()}.");
-            foreach ($fx->effect['mutual'] && $this->isCreature($fx->affected) ? [$fighter, $fx->affected] : [] as $one) {
+            $this->log("{$fighter->name()} ".($fx->effect['mutual'] ? 'fights' : 'deals damage equal to its power to')." {$foe->name()}.");
+            foreach ($fx->effect['mutual'] && $this->isCreature($foe) ? [$fighter, $foe] : [] as $one) {
                 $this->tell('one:fought', $one->controller, $one);
             }
         }

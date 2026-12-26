@@ -30,7 +30,7 @@ namespace MTGPocket\Game;
  * - `cast` when lands are left out, `free`, `any` for mana of any type, `more`
  *   for what it costs besides, `filter` for which of them, and `most` for how
  *   many of them.
- * - `owner` when each card's owner may play it, not who controls the effect.
+ * - `owner` when each card's owner may play it, not who controls the effect; `opp` for that player's opponent.
  * - `as`: the one face it can be cast as, its Adventure.
  * - `after`: `exile` when the spell goes there and not to a graveyard.
  * - `else`: where a card goes that was not played, with `now` only.
@@ -284,7 +284,7 @@ trait PlayText
     private static function mayPlay(string $text): ?array
     {
         $while = self::playWhile();
-        if (! preg_match("/^(?:(?<first>{$while}), |during any turn (?<during>you [^,.]+), )?(?<who>you|its owner|each card's owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b| as an Adventure\\b| {$while}))?(?<as> as an Adventure)?(?: (?<second>{$while}))?"
+        if (! preg_match("/^(?:(?<first>{$while}), |during any turn (?<during>you [^,.]+), )?(?<who>you|its owner(?:'s opponent)?|each card's owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b| as an Adventure\\b| {$while}))?(?<as> as an Adventure)?(?: (?<second>{$while}))?"
             ."(?<free> without paying (?:its|their) mana costs?)?(?: by (?:(?<more>[^.]+?) in addition to paying its other costs|(?<else>[^.]+?) rather than paying its mana cost))?(?: (?<third>{$while}))?(?: if (?:(?:(?:that|the) spell's|its) (?<mv>mana value is [^.,]+?)|it's (?<kind>an? [^.,]+? spell|a spell with [^.,]+?)|(?<must>you must)|(?<cond>you control [^.,]+?)))?"
             .'(?<any>,? and (?:mana of any type can be spent|you may spend (?:mana|mana from snow sources|colorless mana) as though it were mana of any (?:color|type)) to cast (?:it|them|that spell|those spells|that card))?(?=$|\.(?: |$)|, )/i', $text, $m)) {
             return null;
@@ -329,7 +329,7 @@ trait PlayText
                 return null;
             }
         }
-        $rule += ($m['free'] !== '' ? ['free' => true] : []) + ($m['any'] !== '' ? ['any' => self::spentAsAny($m['any'])] : []) + (strcasecmp($m['who'], 'you') !== 0 ? ['owner' => true] : []);
+        $rule += ($m['free'] !== '' ? ['free' => true] : []) + ($m['any'] !== '' ? ['any' => self::spentAsAny($m['any'])] : []) + (strcasecmp($m['who'], 'you') !== 0 ? ['owner' => str_ends_with($m['who'], 'opponent') ? 'opp' : true] : []);
         // `Cast it if able`, as WordingText has it.
         $rule += ($m['must'] ?? '') !== '' ? ['must' => true] : [];
         $length = strlen($m[0]);
@@ -518,9 +518,11 @@ trait PlayText
         }
         [$text, $after] = explode('. ', $text, 2) + [1 => ''];
         $rule = [];
-        if (preg_match('/^(once each turn|once during each of your turns|during (?:each of )?your turns?), (.+)$/i', $text, $m)) {
-            $rule = (stripos($m[1], 'once') === 0 ? ['once' => true] : []) + (stripos($m[1], 'your turn') !== false ? ['yours' => true] : []);
-            $text = (string) preg_replace(isset($rule['once']) ? '/^You may play a land(?: or cast a ((?:permanent )?)spell)? from /' : '/(?!)/', ['You may play lands from ', 'You may play lands and cast $1spells from '][(int) str_contains($m[2], ' or cast a ')], ucfirst($m[2]));
+        // `Once for artifacts during each of your turns, …`: once for each of those; see WordingText.
+        if (preg_match('/^(once each turn|once(?: for (?<sort>\w+))? during each of your turns|during (?:each of )?your turns?), (?<then>.+)$/i', $text, $m)) {
+            $m[2] = $m['then'];
+            $rule = (stripos($m[1], 'once') === 0 ? ['once' => $m['sort'] === '' ? true : $m['sort']] : []) + (stripos($m[1], 'your turn') !== false ? ['yours' => true] : []);
+            $text = (string) preg_replace(isset($rule['once']) ? '/^You may play a land(?: or cast a ((?:permanent )?)spell((?: with mana value \d+ or less)?))? from /' : '/(?!)/', ['You may play lands from ', 'You may play lands and cast $1spells$2 from '][(int) str_contains($m[2], ' or cast a ')], ucfirst($m[2]));
         }
         // `… play cards you don't own with stash counters on them from exile`, `… a card from exile with a collection counter on it if it was exiled by an ability you controlled`
         $text = (string) preg_replace(
@@ -599,6 +601,8 @@ trait PlayText
                 (bool) preg_match('/^If a spell cast this way would be put into (?:your|a) graveyard, exile (?:it|that spell) instead$/', $sentence) => ['after' => 'exile'],
                 (bool) preg_match('/^If you cast a spell this way, pay life equal to its mana value rather than pay(?:ing)? its mana cost$/', $sentence) => ['free' => true, 'lifeValue' => true],
                 (bool) preg_match('/^If you (?:do|cast a (?:creature )?spell this way), (?:it|CARDNAME|that (?:artifact |creature )*(?:artifact|creature|permanent)) enters with (.+ counters?) on it(?: and is an? ([A-Z]\w+) in addition to its other types)?$/', $sentence, $m) => self::entersThisWay($m[1], $m[2] ?? ''),
+                // `If you do, it gains "When this permanent is put into a graveyard from the battlefield, exile it and you gain 2 life."`
+                (bool) preg_match('/^If you do, it gains (.+)$/', $sentence, $m) => ($gains = self::keywordList($m[1])) === null ? null : ['gains' => array_map(self::unquoted(...), $gains)],
                 $sentence === "You can't cast more than one spell this way each turn" => ['once' => true],
                 $sentence === 'If you cast a spell this way, you may cast it as though it had flash' => ['flash' => true],
                 (bool) preg_match('/^Mana of any type can be spent to cast (?:those spells|spells this way)$/', $sentence) => ['any' => true],
@@ -610,7 +614,8 @@ trait PlayText
             $rule += $also;
         }
 
-        return self::MAY_PLAY.json_encode(['text' => rtrim($line, '.')] + $rule, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        // A quote is no part of what it says of itself.
+        return self::MAY_PLAY.json_encode(['text' => isset($rule['gains']) ? strstr($line, '. ', true) : rtrim($line, '.')] + $rule, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /** `discarding a card` as the cost it is: `discard a card`. */

@@ -288,7 +288,7 @@ trait CopyText
         // `Target creature you control gains hexproof until end of turn. Untap that creature. Until end of turn, it becomes a copy of …`
         for ($aimed = $last; ! isset($effects[$aimed]['target']) && $aimed > 0; $aimed--);
         // `You may have creatures you control become copies of that creature until end of turn.`
-        if (preg_match('/^You may have ((?!CARDNAME)[^,]+? become (?:a copy|copies) of that (?:creature|artifact|permanent|land)\b.*)$/', $sentence, $m)) {
+        if (preg_match('/^You may have ((?!CARDNAME)[^,]+? become (?:a copy|copies) of that (?:creature|artifact|permanent|land|card)\b.*)$/', $sentence, $m)) {
             $copy = self::becomesCopy(ucfirst((string) preg_replace('/ of \Kthat \w+/', 'THATONE', $m[1], 1)));
             if ($copy === null) {
                 return false;

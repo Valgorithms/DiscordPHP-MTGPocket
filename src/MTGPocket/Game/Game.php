@@ -1809,7 +1809,7 @@ final class Game
         $from = $object->zone;
         $linked = self::linkedAs($object);
         $rule = $this->usePermission($seat, $id);
-        $this->putOntoBattlefield($object, $seat, tapped: $rule['tapped'] ?? false);
+        $this->putOntoBattlefield($object, $seat, tapped: $rule['tapped'] ?? false, entryState: isset($rule['gains']) ? ['gains' => $rule['gains']] : []);
         $this->players[$seat]->landsPlayed++;
         $this->happens('played', $seat, $this->objects[$id]);
         if ($from !== GameObject::HAND) {
@@ -1840,7 +1840,7 @@ final class Game
         $options = self::castOptions($how);
 
         return $this->withFace($id, $options['face'], fn (): bool => $this->whyNotCast($seat, $id, $options) === null && $this->hasCastTargets($seat, $id, $options)
-            && $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::cheaperByX($card) || self::aimsByX($card, $options) ? self::MOST_X : 0) !== []);
+            && $this->castXs($seat, $id, $options, self::itemsLeaveX(self::itemsToCast($card = $this->objects[$id]->printed(), $options), true) || self::cheaperByX($card) || self::aimsByX($card, $options) ? self::MOST_X : self::leastXToCast($card, $options['flashback'])) !== []);
     }
 
     /** Whether each target of a spell has something to choose; for `mana value X`, with an X its caster can pay. */
@@ -1938,7 +1938,7 @@ final class Game
             return "Web-slinging {$card->name} needs a tapped creature you control to return to your hand.";
         }
         if ($options['alt'] === 'emerge' && $this->emergeFodder($seat, $id) === null) {
-            return "{$card->name} needs a creature to sacrifice to emerge.";
+            return "{$card->name} needs ".(in_array('emerge from artifact', $card->keywords, true) ? 'an artifact' : 'a creature').' to sacrifice to emerge.';
         }
         if ($options['alt'] === 'offering' && $this->offered($seat, $object) === null) {
             return "{$card->name} has nothing to be offered.";
@@ -2741,7 +2741,7 @@ final class Game
         if ($x < 0 || ($x > 0 && $xCount === 0)) {
             throw new GameException("{$card->name} has no X to choose.");
         }
-        if ($xCount > 0 && ($x < self::leastXToCast($card) || $x > $this->mostXToCast($seat, $this->objects[$id]))) {
+        if ($xCount > 0 && ($x < self::leastXToCast($card, $options['flashback']) || $x > $this->mostXToCast($seat, $this->objects[$id]))) {
             throw new GameException("X can't be {$x} for {$card->name}.");
         }
 
@@ -2933,7 +2933,7 @@ final class Game
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
             'spliced' => $this->splicedEffects($options['splice']),
             // `If that mana is spent on a creature spell, it gains haste.`; `…, and that spell can't be countered.`
-            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? []), ...(isset($rule['becomes']) ? ['has '.TextParser::BECOMES.json_encode(['adds' => true, 'subtypes' => [$rule['becomes']]], JSON_THROW_ON_ERROR)] : []), ...(($rule['after'] ?? null) === 'bottom' ? ['then bottom'] : [])]))]);
+            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? []), ...array_map(fn (string $keyword) => "has {$keyword}", $rule['gains'] ?? []), ...(isset($rule['becomes']) ? ['has '.TextParser::BECOMES.json_encode(['adds' => true, 'subtypes' => [$rule['becomes']]], JSON_THROW_ON_ERROR)] : []), ...(($rule['after'] ?? null) === 'bottom' ? ['then bottom'] : [])]))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
         $this->copiedByMana($committed);
@@ -3185,7 +3185,7 @@ final class Game
     }
 
     /**
-     * Emerge's sacrifice: the creature with the highest mana value, the weakest of those.
+     * Emerge's sacrifice: the creature, or artifact, with the highest mana value, the weakest of those.
      *
      * @param int $seat
      * @param int $id   The spell.
@@ -3194,7 +3194,8 @@ final class Game
      */
     private function emergeFodder(int $seat, int $id): ?GameObject
     {
-        $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $id && $this->isCreature($o) && ! $this->isUnpaid('sacrifice', $o)));
+        $from = in_array('emerge from artifact', $this->objects[$id]->printed()->keywords, true) ? 'artifact' : 'creature';
+        $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $id && $this->objectFits($o, "{{$from}}") && ! $this->isUnpaid('sacrifice', $o)));
         usort($creatures, fn (GameObject $a, GameObject $b) => [$b->battlefieldManaValue(), $this->power($a)] <=> [$a->battlefieldManaValue(), $this->power($b)]);
 
         return $creatures[0] ?? null;
@@ -4344,6 +4345,10 @@ final class Game
         }
         foreach ($effects as $effect) {
             $target = null;
+            // `Sacrifice that creature unless you pay {2}.`: what is not paid for is the target before.
+            if ($effect['type'] === 'optional_cost' && ! isset($effect['target']) && in_array(true, array_column($effect['else'] ?? [], 'sameTarget'), true)) {
+                $effect['sameTarget'] = true;
+            }
             // `You gain life equal to that creature's toughness.`: the target before, as it is now or as this leaves it.
             $one = ($effect['first'] ?? false) ? $first : $previous;
             if ($one !== null && (isset($effect['xIs']) || isset($effect['times']) || isset($effect['ifCondition']))) {
@@ -11232,9 +11237,11 @@ final class Game
                 }
                 // Equipment attached to something that is not a creature becomes unattached (rule 704.5n).
                 // So does one that has become a creature, or that is no longer an Equipment (rules 301.5c and 704.5p).
-                if (($card->isEquipment() || $object->printed()->isEquipment()) && $object->attachedTo !== null) {
+                // A Fortification is attached to a land in the same way (rule 301.6).
+                if (($card->isEquipment() || $object->printed()->isEquipment() || $object->printed()->isFortification()) && $object->attachedTo !== null) {
                     $host = $this->objects[$object->attachedTo] ?? null;
-                    if ($host === null || ! $card->isEquipment() || $this->isCreature($object) || $host->zone !== GameObject::BATTLEFIELD || ! $this->isCreature($host) || $this->shedBy($host, $object)) {
+                    $worn = $host !== null && ($card->isEquipment() && $this->isCreature($host) || $card->isFortification() && $host->definition()->isLand());
+                    if ($host === null || ! $worn || $this->isCreature($object) || $host->zone !== GameObject::BATTLEFIELD || $this->shedBy($host, $object)) {
                         $object->attachedTo = null;
                         $this->nowUnattached($object, $host);
                         $changed = true;

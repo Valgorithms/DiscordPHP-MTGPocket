@@ -467,6 +467,9 @@ final class GameObject
     public function printed(): CardDefinition
     {
         $card = $this->copiable();
+        if ($this->zone !== self::BATTLEFIELD && $this->zone !== self::PHASED) {
+            $card = $card->elsewhere();
+        }
         if ($this->endowed === []) {
             return $card;
         }

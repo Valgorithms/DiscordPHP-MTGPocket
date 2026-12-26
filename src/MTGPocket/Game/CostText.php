@@ -390,11 +390,12 @@ trait CostText
 
             return $effects === null ? null : self::pointed($effects);
         }
-        // `you may pay {X} as {1}{G}. When you do, …`: an X, each for that much mana; see WordingText::reworded().
-        if (preg_match('/^[Yy]ou may pay \{X\} as ((?:\{\w+\})+)\. (.+)$/s', $text, $m)) {
-            $effects = self::effects("You may pay {X}. {$m[2]}");
+        // `you may pay {X} as {1}{G}. When you do, …`: an X, each for that much mana, `up to three times` or as often as they like; see WordingText::reworded().
+        if (preg_match('/^[Yy]ou may pay \{X\} as ((?:\{\w+\})+)(?: up to (\w+) times)?\. (.+)$/s', $text, $m)) {
+            $effects = self::effects("You may pay {X}. {$m[3]}");
 
-            return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' ? null : [['text' => rtrim("You may pay {$m[1]} any number of times. {$m[2]}", '.'), 'xPays' => $m[1]] + $effects[0]];
+            return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' ? null : [['text' => rtrim("You may pay {$m[1]} ".($m[2] === '' ? 'any number of' : "up to {$m[2]}")." times. {$m[3]}", '.'), 'xPays' => $m[1]]
+                + ($m[2] === '' ? [] : ['mostX' => (string) self::amount($m[2])]) + $effects[0]];
         }
         // `you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained this turn.`
         if (preg_match('/^([Yy]ou may pay [^."]*\bX\b[^."]*\. If you do, .+?)\. X can\'t be greater than ([^."]+)\.?$/', $text, $m)) {
@@ -482,7 +483,7 @@ trait CostText
                 || array_filter($then, fn (array $effect) => $effect['sameTarget'] ?? false) !== [] && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
                 return null;
             }
-            if ($x && ! self::saysX($then) && ! str_contains((string) json_encode($then), 'way energy you')) {
+            if ($x && ! self::saysX($then) && ! str_contains((string) json_encode($then), 'way energy you') && ! self::choosesModes($then)) {
                 return null;
             }
             // Its one target is chosen as the ability goes on the stack; two different ones are not read yet.
