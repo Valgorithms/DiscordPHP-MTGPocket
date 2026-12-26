@@ -63,11 +63,15 @@ trait ControlText
 
                 return ! isset($one['target']) ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $one, ['type' => 'exchange', 'with' => 'previous'] + $one];
             }
-            if (! preg_match('/^(CARDNAME|target .+?) and ((?:another )?target .+)$/', $m[1], $both) || ! isset(($second = self::controlled($both[2]))['target'])) {
+            if (! preg_match('/^(CARDNAME|that permanent|target .+?) and ((?:another )?target .+)$/', $m[1], $both) || ! isset(($second = self::controlled($both[2]))['target'])) {
                 return null;
             }
             if ($both[1] === 'CARDNAME') {
                 return [['type' => 'exchange', 'with' => 'self'] + $second];
+            }
+            if ($both[1] === 'that permanent') {
+                // What the ability is about.
+                return [['type' => 'exchange', 'with' => 'that', 'entering' => true] + $second];
             }
 
             return ! isset(($first = self::controlled($both[1]))['target']) ? null : [['type' => 'chosen'] + $first, ['type' => 'exchange', 'with' => 'previous'] + $second];

@@ -83,6 +83,21 @@ trait Chance
         }
     }
 
+    /** `guess`: an opponent says whether something is so, and it is written down whether they were right. */
+    private function effectGuess(EffectContext $fx): void
+    {
+        $seat = $this->opponent($fx->controller);
+        if (! isset($fx->effect['said'])) {
+            if (! isset($fx->effect['target']) || $fx->target !== null) {
+                $this->askForWord($seat, $fx->source, 'guess', ['yes', 'no'], $fx->effect);
+            }
+
+            return;
+        }
+        $right = $this->conditionMet($fx->effect['is'], $fx->source, $fx->controller) === ($fx->effect['said'] === 'yes');
+        $this->happened[] = [$right ? 'guessed_right' : 'guessed_wrong', $seat, 1, ''];
+    }
+
     /** `roll`: one die, of which the highest counts when more are rolled. */
     private function effectRoll(EffectContext $fx): void
     {

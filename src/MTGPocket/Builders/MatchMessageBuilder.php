@@ -115,6 +115,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'riot' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter or haste.'],
         'unleash' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter. With one, it can\'t block.'],
         'coin' => ['status' => 'choose which coin counts for', 'select' => 'Heads or tails…', 'prompt' => 'choose which of the coins you flipped counts. You win a flip with heads.'],
+        'guess' => ['status' => 'guess for', 'select' => 'It is so, or not…', 'prompt' => 'guess whether what the card asks is so.'],
         'strike' => ['status' => 'choose what is struck by', 'select' => 'Deal its damage to…', 'prompt' => 'choose whether it deals its combat damage to what it attacks, as though it weren\'t blocked, or to what blocks it.'],
         'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],
     ];
@@ -1255,6 +1256,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         $what = $choice['take'] === 1 ? ($choice['may'] ? 'up to one card' : 'a card') : ($choice['may'] ? 'up to ' : '')."{$choice['take']} cards";
         $asks = [
+            ...(isset($search['exactly']) ? ["Choose {$search['exactly']}, or none at all."] : []),
             ...(($search['different'] ?? false) ? ['No two may have the same name.'] : []),
             ...(isset($search['total']) ? ["Their total mana value can be at most {$search['total']}."] : []),
             ...(count($search['slots']) > 1 ? ['One of each kind it names.'] : []),

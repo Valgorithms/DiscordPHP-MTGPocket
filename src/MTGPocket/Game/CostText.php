@@ -288,7 +288,7 @@ trait CostText
         if (preg_match('/^(.+) other than '.self::GIVER.'$/', $words, $m)) {
             return ($one = self::costKind($m[1], $end, $cards)) === null || $one === '' ? null : substr($one, 0, -1).'&not:one_is_'.(int) $m[2].'}';
         }
-        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b'.($cards ? '| with the same name as an? ' : '').'/', $words) === 1);
+        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b'.($cards ? '| with the same name as an? ' : '| that shares an? ').'/', $words) === 1);
         if ($read !== null && $read['rest'] === $end && $read['noun'] === ($cards ? 'card' : '') && ! preg_match('/\bopp\b/', $read['selector'])) {
             return "{{$read['selector']}}";
         }

@@ -166,7 +166,9 @@ trait Later
                 if ($about && isset($ability['kind'])) {
                     $ability['kind'] = str_replace('victim:=those', 'victim:='.$objects[0]->id, $ability['kind']);
                 }
-                $this->later[] = $entry + ['ability' => $ability + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : []);
+                $this->later[] = $entry + ['ability' => $ability + ($about ? ['those' => array_column($objects, 'id')] : [])] + (($fx->effect['once'] ?? false) ? ['once' => true] : [])
+                    // `When you next cast … or activate …`: two that wait for one of them; see tellWaiting().
+                    + (isset($fx->effect['pair']) ? ['pair' => max([0, ...array_column($this->later, 'pair')]) + ($fx->effect['pair'] === 1 ? 1 : 0)] : []);
             }
 
             return;
@@ -263,6 +265,7 @@ trait Later
             }
             if (($entry['once'] ?? false) && count($this->pendingTriggers) > $before) {
                 unset($this->later[$index]);
+                $this->later = isset($entry['pair']) ? array_filter($this->later, fn (array $other) => ($other['pair'] ?? null) !== $entry['pair']) : $this->later;
             }
         }
         $this->later = array_values($this->later);

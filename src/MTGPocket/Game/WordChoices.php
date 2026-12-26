@@ -66,6 +66,8 @@ trait WordChoices
         'unleash' => ['counter' => 'A +1/+1 counter', 'no' => 'No counter'],
         // Which of the coins that were flipped counts; see Chance.
         'coin' => ['heads' => 'Heads', 'tails' => 'Tails'],
+        // Whether something is so; see Chance::effectGuess().
+        'guess' => ['yes' => 'It is so', 'no' => 'It is not so'],
         // Whom a blocked creature deals its combat damage to; see Combat::dealsCombatDamage().
         'strike' => ['attacked' => 'As though it weren\'t blocked', 'blockers' => 'What blocks it'],
         'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
@@ -488,7 +490,7 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash', 'tokens'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'guess', 'pile', 'player', 'riot', 'unleash', 'tokens'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
             }
             if ($choice['why'] === 'mana') {

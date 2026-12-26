@@ -71,7 +71,7 @@ final class PracticeBot
             }
             if (! $moved) {
                 // Passing is always allowed with priority; anything else it cannot do ends the game.
-                if ($game->decision($seat) === 'priority') {
+                if ($game->decision($seat) === 'priority' && $game->hasToCast($seat) === null) {
                     $game->pass($seat);
                 } else {
                     $game->concede($own);
@@ -310,7 +310,8 @@ final class PracticeBot
                 // What others may then take from its own hand is what it needs the least.
                 $own = ($choice['top']['how'] ?? null) === 'hand' && $choice['top']['of'] === $seat;
                 $order = ($choice['to'] ?? null) === 'battlefield' || $own ? $order : array_reverse($order);
-                $game->take($seat, array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []));
+                $taken = array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []);
+                $game->take($seat, $game->findsTooFew($taken) ? [] : $taken);
 
                 return true;
             case 'word':
@@ -349,8 +350,45 @@ final class PracticeBot
         }
     }
 
+    /**
+     * Casts a card the bot has to cast before it may pass: well aimed when it can, or else at the first there is.
+     *
+     * @param Game $game
+     * @param int  $seat
+     * @param int  $id
+     *
+     * @return bool Whether it could.
+     */
+    private static function castWhatItMust(Game $game, int $seat, int $id): bool
+    {
+        foreach (array_filter($game->plays($seat), fn (array $play) => $play['id'] === $id) as ['how' => $how]) {
+            $card = Game::faceOf($game->objects[$id]->printed(), $how);
+            $kinds = Game::castTargetKinds($card, $how, $game, 0);
+            $first = [];
+            foreach ($kinds as $slot => $kind) {
+                $first[$slot] = $game->nextCastTargets($seat, $id, $how, 0, $first)[0] ?? '-';
+            }
+            foreach ([self::targets($game, $seat, $kinds, Game::forX($card->spellEffects(), 0), $id), $first] as $targets) {
+                try {
+                    if ($targets !== null) {
+                        $game->cast($seat, $id, 0, $targets, $how);
+
+                        return true;
+                    }
+                } catch (GameException) {
+                    // Another way to cast it, then.
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static function priority(Game $game, int $seat): bool
     {
+        if (($must = $game->hasToCast($seat)) !== null) {
+            return self::castWhatItMust($game, $seat, $must);
+        }
         if ($game->active === $seat && $game->step->isMain() && $game->stack === []) {
             // The card as it is, its other face, or one door of a Room.
             $plain = array_values(array_filter($game->plays($seat), fn (array $play) => $play['how'] === '' || in_array($play['how'], Game::FACES, true)));

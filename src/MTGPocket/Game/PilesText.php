@@ -106,8 +106,8 @@ trait PilesText
         if (preg_match('/^take the cards they own from exile(\..+)$/i', $text, $m)) {
             return [['type' => 'top', 'how' => 'exiled', 'of' => 'opp {faceup}', 'count' => 0], $m[1]];
         }
-        // Those a search has found; see topInWords().
-        if (preg_match('/^take the (found|exiled) cards(\..+)$/i', $text, $m)) {
+        // Those a search has found, see topInWords(), or that were targeted.
+        if (preg_match('/^take the (found|exiled|aimed) cards(\..+)$/i', $text, $m)) {
             return [['type' => 'top', 'how' => strtolower($m[1]), 'count' => 0], $m[2]];
         }
         if (! preg_match('/^separate all (.+?) (target player controls|in your graveyard) into two piles(\..+)$/i', $text, $m)) {

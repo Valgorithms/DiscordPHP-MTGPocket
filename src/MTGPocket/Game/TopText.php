@@ -51,11 +51,11 @@ trait TopText
     private const string TOP_REST = '(?:the (?:rest|others?|remaining cards|other cards?|rest of (?:the|those) (?:revealed |exiled )?cards|rest of the cards revealed this way)|all other cards revealed this way)';
 
     /** Where a card can go. */
-    private const string TOP_PLACE = "(?:into (?:their|your) library third from the top|into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile(?! until)|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under your control)?(?: with \w+ [^.,]+? counters? on it)?"
+    private const string TOP_PLACE = "(?:into (?:their|your) library third from the top|into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile(?! until)|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under (?:your|an opponent's|their) control)?(?: with \w+ [^.,]+? counters? on it)?"
         ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
-    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled |cards they own )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the (?:top|bottom) |that many cards from the (?:top|bottom) )|(?:reveals?|exiles?) cards from the top of ))"
+    private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled |aimed |cards they own )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the (?:top|bottom) |that many cards from the (?:top|bottom) )|(?:reveals?|exiles?) cards from the top of ))"
         .'|'.self::HAND_STARTS.')';
 
     /**
@@ -355,6 +355,7 @@ trait TopText
             $actor = self::topActor($then);
             // `If CARDNAME was kicked, put two of those cards into your hand instead.`
             $under = $waits === [] && $fits === null ? self::topIf($then, end($acts)['if'] ?? null) : null;
+            $actor = $actor === [] && $under !== null ? self::topActor($then) : $actor;
             if (($under[1] ?? false) && ($last === null || isset($acts[$last]['if']))) {
                 return null;
             }
@@ -369,6 +370,16 @@ trait TopText
                 continue;
             }
             $act = $after = null;
+            // `CARDNAME deals 5 damage to that creature. The other can't block this turn.`: what was not chosen, where it is.
+            if ($last !== null && $acts[$last]['to'] === 'stay' && $waits === [] && preg_match('/^the others? ([^.]+)(?=$|\.)/i', $then, $m)) {
+                if (($does = self::doneToOne("That creature {$m[1]}")) === null) {
+                    return null;
+                }
+                $acts[] = ['do' => $does, 'others' => true];
+                $then = substr($then, strlen($m[0]));
+
+                continue;
+            }
             $then = (string) preg_replace("/^discards? ({$card})/i", 'put $1 as discarded', $then);
             // `Exile one of them face down with a hatching counter on it`
             $then = (string) preg_replace('/^((?:you may )?)exiles? ([^.,]+?)( face down)? (with an? \w+ counter on it)(?=$|[.,] | and )/i', '$1put $2 into exile $4$3', $then);
@@ -469,6 +480,10 @@ trait TopText
             if ($mine) {
                 $act = ['under' => 'you'] + $act + (isset($act['slots']) ? [] : ['all' => 'hits']);
             }
+            // `Put it onto the battlefield under their control`: of whoever puts it there.
+            if (($act['theirs'] ?? false) && ($actor === []) !== str_contains($m[0], "under an opponent's control")) {
+                return null;
+            }
             if ($actor !== []) {
                 if (! isset($act['slots'])) {
                     return null;
@@ -503,7 +518,7 @@ trait TopText
             }
             $acts[] = $act + $waits;
             // `If …, put the revealed cards onto the battlefield. Otherwise, put the revealed cards into your hand.`: the same cards.
-            if (! isset($act['do']) && ! isset($act['play']) && ! isset($act['if']) && ! ($act['rest'] ?? false)) {
+            if (! isset($act['do']) && ! isset($act['play']) && ! isset($act['if']) && (! ($act['rest'] ?? false) || $act['to'] === 'battlefield' && preg_match('/^\. It gains /', $then))) {
                 $last = array_key_last($acts);
             }
             if ($after !== null) {
@@ -581,9 +596,10 @@ trait TopText
     {
         $words = strtolower($words);
         if (preg_match('/^onto the battlefield(.*)$/', $words, $m)) {
-            $how = self::howItEnters($m[1]);
+            // Of an opponent, who may be the one that puts it there.
+            $how = self::howItEnters((string) preg_replace("/ under (?:an opponent's|their) control/", '', $m[1], 1, $theirs));
 
-            return $how === null || ($how['under'] ?? 'you') !== 'you' ? null : ['to' => 'battlefield'] + array_diff_key($how, ['under' => true]);
+            return $how === null || ($how['under'] ?? 'you') !== 'you' ? null : ['to' => 'battlefield'] + array_diff_key($how, ['under' => true]) + ($theirs === 0 ? [] : ['theirs' => true]);
         }
 
         return match (true) {

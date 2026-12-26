@@ -308,6 +308,16 @@ trait ThisWayText
 
             return true;
         }
+        // `For each card exiled this way, search that player's library for all cards with the same name as that card and exile them.`
+        if (preg_match("/^For each card exiled this way, search that player's (?<rest>(?:graveyard, hand, and )?library for (?:all|any number of) cards with the same name as that card and exile them)$/", $sentence, $m)) {
+            $found = self::doneToOne("Search its owner's {$m['rest']}", 'Exile target card from a graveyard');
+            if ($found === null) {
+                return false;
+            }
+            $effects[] = ['type' => 'each_done', 'did' => 'exile now {any}', 'effects' => $found];
+
+            return true;
+        }
         // `For each creature destroyed this way, its controller creates a 4/4 red Dragon creature token with flying.`
         if (preg_match('/^For each (?<what>[^,]+ this way), its (?<who>controller) (?<does>[^.]+)$/', $sentence, $m)) {
             // What was exiled left the battlefield too, and that says who controlled it.

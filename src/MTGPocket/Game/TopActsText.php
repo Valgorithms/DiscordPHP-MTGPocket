@@ -61,6 +61,9 @@ trait TopActsText
             '/(?<=back in any order\.) You may shuffle\./',
             '/\bYou may (put it onto the battlefield) if it\'s your turn\./',
             '/(?<=back on top of your library\. )Exile the rest\./',
+            '/\b([Ii])f (?:that card|it|the revealed card) has the chosen name, /',
+            // `Otherwise, put it into your graveyard and CARDNAME deals 2 damage to you.`: two things, both of them otherwise.
+            "/\\bOtherwise, ((?:you |they |that player )?puts? it {$place}) and (?=(?:CARDNAME deals|(?:you|they|that player) loses?|draw) )/",
         ], [
             '$1, reveal them, set them aside, then shuffle. Take the found cards. ',
             '$1, set them aside, then shuffle. Take the found cards. ',
@@ -80,6 +83,8 @@ trait TopActsText
             ' You may shuffle your library.',
             'If it\'s your turn, you may $1.',
             'Put the rest into exile.',
+            "$1f it's a card with the chosen name, ",
+            'Otherwise, $1. Otherwise, ',
         ], $text);
     }
 
@@ -92,10 +97,10 @@ trait TopActsText
      */
     private static function topActor(string &$then): array
     {
-        if (! preg_match('/^(an|target) opponent (?=(?:chooses|exiles|puts) )/i', $then, $m)) {
+        if (! preg_match('/^(an|target) opponent (?=(?:chooses|exiles|puts|may (?:choose|exile|put)) )/i', $then, $m)) {
             return [];
         }
-        $then = substr($then, strlen($m[0]));
+        $then = (string) preg_replace('/^may /', 'you may ', substr($then, strlen($m[0])));
 
         return strtolower($m[1]) === 'an' ? ['by' => 'opponent'] : ['by' => 'target', 'target' => 'opponent'];
     }
@@ -115,7 +120,7 @@ trait TopActsText
 
             return [str_starts_with($last, 'ELSE ') ? substr($last, 5) : "ELSE {$last}", false];
         }
-        if (! preg_match('/^if ([^,.]+), ([^.]+)(.*)$/is', $then, $m) || ($if = preg_match('/^(?:CARDNAME was (?:kicked|bargained)|evidence was collected)$/', $m[1]) ? 'was_kicked' : self::condition($m[1])) === null || preg_match('/\b(?:prior|did|way|aimed)\b/', $if)) {
+        if (! preg_match('/^if ([^,.]+), ([^.]+)(.*)$/is', $then, $m) || ($if = preg_match('/^(?:CARDNAME was (?:kicked|bargained)|evidence was collected|the \{\S+ cost was paid)$/', $m[1]) ? 'was_kicked' : self::condition($m[1])) === null || preg_match('/\b(?:prior|did|way|aimed)\b/', $if)) {
             return null;
         }
         $does = (string) preg_replace('/^instead | instead(?= |$)/', '', $m[2], 1, $instead);

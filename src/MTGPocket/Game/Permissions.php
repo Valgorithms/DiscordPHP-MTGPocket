@@ -43,6 +43,8 @@ trait Permissions
             $cards = in_array($fx->source->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) ? [$fx->source->id] : [];
         } elseif (isset($fx->effect['of'])) {
             $cards = array_map(fn (GameObject $card) => $card->id, $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation));
+        } elseif ($fx->effect['chosen'] ?? false) {
+            $cards = array_map(fn (GameObject $card) => $card->id, array_slice($this->done('chosen', '{any}', $fx->controller), -1));
         } elseif ($fx->effect['discarded'] ?? false) {
             $cards = array_map(fn (GameObject $card) => $card->id, array_slice($this->done('discarded', '{any}', $fx->controller), -1));
         } elseif ($fx->effect['milled'] ?? false) {
@@ -54,6 +56,7 @@ trait Permissions
             $cards = $this->players[$this->opponent($fx->controller)]->hand;
         } elseif ($fx->effect['linked'] ?? false) {
             $cards = array_values(array_filter($this->exile, fn (int $id) => $this->isLinked($this->objects[$id], $fx->source, $fx->sourceIncarnation)));
+            $cards = ($fx->effect['before'] ?? false) ? array_values(array_diff($cards, $this->exiledNow)) : $cards;
         } elseif ($fx->effect['outside'] ?? false) {
             $cards = $this->players[$fx->controller]->outside;
         } elseif (isset($fx->effect['graves'])) {
@@ -68,6 +71,9 @@ trait Permissions
         // `cards you own exiled this way`
         $cards = ($fx->effect['owned'] ?? false) ? array_values(array_filter($cards, fn (int $id) => $this->objects[$id]->owner === $fx->controller)) : $cards;
         // `Choose an exiled card an opponent owns with a void counter on it.`
+        if (($fx->effect['choose'] ?? false) && isset($fx->effect['filter'])) {
+            $cards = array_values(array_filter($cards, fn (int $id) => $this->fitsSearch($this->objects[$id], $this->countedSlot(['filter' => $fx->effect['filter']], $fx, $fx->x))));
+        }
         if (($fx->effect['choose'] ?? false) && count($cards) > 1) {
             if ($fx->affected === null) {
                 $this->askForOne($fx->controller, $fx->source, 'exile', $cards, false, $fx->effect);
@@ -95,7 +101,7 @@ trait Permissions
             // `You may cast Equipment spells this way without paying their mana costs.`: that way comes first.
             $this->permit($ids, $rule['also'] + ['lasts' => $rule['lasts']], $fx, $x);
         }
-        $ids = ($rule['copy'] ?? false) ? $this->copiedCards($ids, $fx->controller) : $ids;
+        $ids = ($rule['copy'] ?? false) ? $this->copiedCards(array_merge(...array_fill(0, $rule['copies'] ?? 1, $ids)), $fx->controller) : $ids;
         $slot = $this->countedSlot(['filter' => $rule['filter'] ?? 'any'], $fx, $x ?? $fx->x);
         $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD, GameObject::OUTSIDE], true) || $rule['lasts'] === 'now')
             && $this->fitsSearch($card, $slot) && ! (($rule['cast'] ?? false) && $card->printed()->isLand())));
@@ -184,9 +190,21 @@ trait Permissions
         $this->log("{$this->players[$fx->controller]->name} may cast {$names}".(($rule['free'] ?? false) ? ' without paying its mana cost.' : '.'));
         $this->pendingTriggers[] = [
             'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller,
-            'effects' => [['type' => 'offered', 'cards' => array_map(fn (GameObject $card) => [$card->id, $card->incarnation], $cards)] + ($else === null ? [] : ['else' => $else]) + array_intersect_key($rule, ['done' => true, 'undone' => true])], 'kinds' => [],
+            'effects' => [['type' => 'offered', 'cards' => array_map(fn (GameObject $card) => [$card->id, $card->incarnation], $cards)] + ($else === null ? [] : ['else' => $else]) + array_intersect_key($rule, ['done' => true, 'undone' => true, 'must' => true])], 'kinds' => [],
             'label' => "{$fx->source->name()}'s offer", 'text' => "Cast {$names} now, or pass.",
         ];
+    }
+
+    /** The card a player has to cast before they may pass: `The player casts it without paying its mana cost if able.` */
+    public function hasToCast(int $seat): ?int
+    {
+        $item = $this->stack[array_key_last($this->stack) ?? -1] ?? null;
+        if (! ($item['effects'][0]['must'] ?? false) || $item['effects'][0]['type'] !== 'offered' || $item['controller'] !== $seat) {
+            return null;
+        }
+        $plays = array_column($this->plays($seat), 'id');
+
+        return array_values(array_intersect(array_column($item['effects'][0]['cards'], 0), $plays))[0] ?? null;
     }
 
     /** `offered`: whoever could cast the cards has not. */

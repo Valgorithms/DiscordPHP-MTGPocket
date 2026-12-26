@@ -36,6 +36,7 @@ final class EffectTable
         'barrier' => 'effectBarrier',
         'forbid' => 'effectForbid',
         'choose_name' => 'effectChooseName',
+        'guess' => 'effectGuess',
         'fight' => 'effectFight',
         'regenerate' => 'effectRegenerate',
 

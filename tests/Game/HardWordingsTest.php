@@ -20,72 +20,7 @@ use MTGPocket\Tutorial\PracticeBot;
 /** Rules that one or two cards have for themselves, played out. */
 final class HardWordingsTest extends CopyTestCase
 {
-    private function counters(int $id, string $kind = '+1/+1'): int
-    {
-        return $this->game->objects[$id]->counter($kind);
-    }
-
-    private function says(string $option, int $seat = 0): void
-    {
-        $this->assertSame('optional_cost', $this->game->choiceAwaiting()['type'] ?? null);
-        $this->game->chooseOptional($seat, 'optional_cost', $this->game->choiceAwaiting()['id'], $option);
-        $this->settle();
-    }
-
-    private function word(string $word, int $seat = 0): void
-    {
-        $this->assertSame('word', $this->game->choiceAwaiting()['type'] ?? null);
-        $this->game->chooseWord($seat, $this->game->choiceAwaiting()['id'], $word);
-        $this->settle();
-    }
-
-    /** @param int[] $ids */
-    private function takes(array $ids, int $seat = 0): void
-    {
-        $this->game->take($seat, $ids);
-        $this->settle();
-    }
-
-    /** @param int[] $ids */
-    private function picks(array $ids, int $seat = 0): void
-    {
-        $this->assertSame('sacrifice', $this->game->choiceAwaiting()['type'] ?? null);
-        $this->game->chooseSacrifice($seat, $this->game->choiceAwaiting()['id'], $ids);
-        $this->settle();
-    }
-
-    private function uses(int $id, int $index = 0, array $targets = [], int $seat = 0, ?int $x = null): void
-    {
-        $this->game->activate($seat, $id, $index, array_map(fn (int|string $target) => is_int($target) ? "o:{$target}" : $target, $targets), $x);
-        $this->settle();
-    }
-
-    private function attacks(int ...$ids): void
-    {
-        $this->passUntil(Step::DeclareAttackers);
-        $this->game->declareAttackers($this->game->active, $ids);
-        $this->settle();
-    }
-
-    /** Chooses the targets of what waits for them. */
-    private function aims(int|string ...$targets): void
-    {
-        $this->assertNotNull($this->game->triggerAwaitingTargets());
-        $this->game->chooseTriggerTargets(0, array_map(fn (int|string $target) => is_int($target) ? "o:{$target}" : $target, $targets));
-        $this->settle();
-    }
-
-    /** The first way there is to cast a card now, or none. */
-    private function how(int $id, int $seat = 0): ?string
-    {
-        return array_values(array_filter($this->game->plays($seat), fn (array $play) => $play['id'] === $id))[0]['how'] ?? null;
-    }
-
-    /** Puts cards on top of a library, the last one on top. */
-    private function onTop(int $seat, array ...$cards): array
-    {
-        return array_map(fn (array $card) => $this->bear($seat, $card[0], $card[2] ?? '', $card[3] ?? [], $card[1] ?? 'Creature — Bear', GameObject::LIBRARY), $cards);
-    }
+    use PlaysItOut;
 
     /** Arena; Evangelize: the opponent says which of theirs, once it is on the stack. */
     public function testATargetOfAnOpponentsChoice(): void
@@ -413,14 +348,6 @@ final class HardWordingsTest extends CopyTestCase
         $this->assertSame([$hands[0] + 2, $hands[1]], [count($this->game->players[0]->hand), count($this->game->players[1]->hand)]);
     }
 
-    /** An Aura on something, which its controller has put there. */
-    private function on(int $host, string $text, int $seat = 0): int
-    {
-        $this->game->objects[$aura = $this->made($seat, 'Enchantment — Aura', "Enchant permanent\n{$text}")]->attachedTo = $host;
-
-        return $aura;
-    }
-
     /** Hold for Ransom: whoever controls the creature pays, whoever controls the Aura draws. */
     public function testTheAurasControllerSacrificesItAndDraws(): void
     {
@@ -536,11 +463,6 @@ final class HardWordingsTest extends CopyTestCase
             $this->says($says, 1);
             $this->assertSame([$life, 17], [$this->life(0), $this->life(1)]);
         }
-    }
-
-    private function dies(int $id): void
-    {
-        $this->does('Destroy target creature.', [$id]);
     }
 
     /** Necrotic Plague: from one side to the other. */
@@ -694,15 +616,6 @@ final class HardWordingsTest extends CopyTestCase
             $this->finds($found);
             $this->assertSame([GameObject::HAND, $treasures], [$this->zone($found), count($this->tokens(0))]);
         }
-    }
-
-    private function finds(int $id, int $seat = 0): void
-    {
-        $this->restore();
-        if ($this->game->choiceAwaiting() !== null) {
-            $this->game->take($seat, [$id]);
-        }
-        $this->settle();
     }
 
     /** Rescue from the Underworld */

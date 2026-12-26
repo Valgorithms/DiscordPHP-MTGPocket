@@ -688,6 +688,9 @@ final class Game
     public function pass(int $seat): void
     {
         $this->expect($seat, 'priority');
+        if (($card = $this->hasToCast($seat)) !== null) {
+            throw new GameException("You have to cast {$this->objects[$card]->name()} now.");
+        }
         $this->passPriority();
         $this->settle();
     }
@@ -4636,6 +4639,12 @@ final class Game
 
                 continue;
             }
+            // `Choose target permanent card in your graveyard. You may sacrifice a permanent that shares a card type with the chosen card.`
+            foreach ($effect['type'] === 'optional_cost' ? $effect['items'] ?? [] : [] as $n => $one) {
+                if (str_contains($one['what'] ?? '', '_#target')) {
+                    $effect['items'][$n]['what'] = $this->countedOut($one['what'], $source, $item['controller'], null, null, $target);
+                }
+            }
             if ($effect['type'] === 'optional_cost' && (isset($effect['onlyIf']) && ! $this->conditionMet($effect['onlyIf'], $source, $item['controller']) || (self::leavesX($effect) ? $this->optionalXs($item['controller'], $source, $effect, $target) === [] : ! $this->canPayWithItself($source, $effect, $self) || ! $this->canPayChoice($effect['payer'] ?? $item['controller'], $source, $effect)))) {
                 array_unshift($steps, ...$this->stepsFor($effect['else'] ?? [], $target));
 
@@ -4756,6 +4765,10 @@ final class Game
                 $item['toHand'] = true;
 
                 continue;
+            }
+            // `If you do, exile CARDNAME …` on a spell: `exile_spell`, inside something else.
+            if ($effect['type'] === 'exile' && ($effect['self'] ?? false) && ! self::isAbility($item)) {
+                $effect = ['type' => 'exile_spell'] + $effect;
             }
             $by = $item['controller'];
             // `The exiled card's owner creates …`
@@ -5191,7 +5204,7 @@ final class Game
             }
         }
         // `Attach an Equipment you control to that creature.`: which one that is, before the Equipment is chosen; see AttachText.
-        foreach (in_array($effect['type'], ['attach', 'attach_to', 'fight', 'damage', 'must_block_source'], true) ? ['with', 'onto'] : [] as $key) {
+        foreach (in_array($effect['type'], ['attach', 'attach_to', 'fight', 'damage', 'must_block_source', 'exchange'], true) ? ['with', 'onto'] : [] as $key) {
             // `Enchanted creature fights …`; see FightText.
             if (($effect[$key] ?? null) === 'host') {
                 $effect[$key] = ($host = $this->objects[$source->attachedTo ?? -1] ?? null) === null ? null : "o:{$host->id}:{$host->incarnation}";
@@ -5265,7 +5278,7 @@ final class Game
         $opponents = array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller);
         $affected = match (true) {
             // `Whenever a creature an opponent controls dies, exile it.`: the card it became, or what it was for a copy.
-            isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && (in_array($that->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) || in_array($effect['type'], ['later', ...self::COPIES], true)) ? $that : null,
+            isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && (in_array($that->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) || in_array($effect['type'], ['later', ...self::COPIES], true) || $effect['type'] === 'exile' && $that->zone === GameObject::STACK) ? $that : null,
             isset($effect['thatCard']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatCard'] && $that->zone !== GameObject::GONE ? $that : null,
             isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->zone === GameObject::BATTLEFIELD
                 && (! isset($effect['thatIncarnation']) || $that->incarnation === $effect['thatIncarnation']) ? $that : null,

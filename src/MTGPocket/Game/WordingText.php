@@ -34,6 +34,27 @@ trait WordingText
 
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
+        // Confusion in the Ranks: one ability for what is yours, and one for what is not.
+        '/^(Whenever an? [^.\n]+?) enters, its controller chooses (target \w+) another player controls( that shares an? [\w ]+ with it)\. Exchange control of those permanents\.$/m' => "$1 you control enters, exchange control of that permanent and $2 an opponent controls$3.\n$1 an opponent controls enters, exchange control of that permanent and $2 you control$3 of an opponent's choice.",
+        // Spirit-Sister's Call: the card is the target of all of it.
+        '/\bchoose target permanent card in your graveyard\. (You may sacrifice a permanent that shares a card type with )the chosen card\. If you do, return the chosen card (from your graveyard to the battlefield) and it gains /' => '$1the targeted card. If you do, return target permanent card $2. It gains ',
+        // Creeping Dread.
+        '/\bEach opponent who (discarded a card that shares a card type with the card you discarded) loses /' => 'If an opponent $1 this way, each opponent loses ',
+        // Braids, Arisen Nightmare: what was sacrificed for it.
+        '/(?<=If you do, each opponent may sacrifice a permanent) of their choice (that shares a card type with )it\b/' => ' $1the sacrificed permanent',
+        // Eye of the Storm: a copy that is cast is no card.
+        '/^(Whenever a player casts a)n (instant or sorcery) card, (exile it\. Then that player copies each \2 card exiled with CARDNAME\. )For each copy, the player may cast the copy without paying its mana cost\./m' => '$1 nontoken $2 spell, $3That player may cast the copies without paying their mana costs.',
+        // Omen Machine; Wild Evocation; Spelltwine: offered, and not to be declined.
+        '/\b(the player|that player|they) casts it (without paying its mana cost) if able\b/' => '$1 may cast it $2 if they must',
+        '/(?<=^|\. )Cast (the copies) if able (without paying their mana costs)\./m' => 'You may cast $1 $2 if you must.',
+        // Conundrum Sphinx: nothing that one player reveals tells the other about their own.
+        '/\b(each player chooses a card name)\. Then each player (reveals the top card of their library\. )If the card a player revealed has the name they chose, (that player puts it into their hand\. )If it doesn\'t, /' => '$1, then $2If that card has the chosen name, $3Otherwise, ',
+        // Liar's Pendulum.
+        '/\b(You may reveal your hand\. If you do) and (your opponent guessed wrong), draw a card\./' => '$1, draw a card if $2.',
+        // Master of Predicaments.
+        '/\b(If the player guessed wrong, you may cast the) card\b/' => '$1 chosen card in your hand',
+        // Gollum, Scheming Guide.
+        '/(guesses whether the top card of your library is the chosen kind\. )Reveal that card\./' => '$1Reveal the top card of your library.',
         // Ruric Thar, Magecrusher, who is they.
         '/^(CARDNAME has [^.]+ as long as )they haven\'t (dealt combat damage yet\.)$/m' => '$1it hasn\'t $2',
         // Hauntwoods Shrieker.
@@ -1475,6 +1496,34 @@ trait WordingText
         '/^(\w+ creatures you control) and (\w+ spells you control) have (\w+)\./m' => "$1 have $3.\n$2 have $3.",
         '/\bChoose (target creature you control)\. (Put a \+1\/\+1 counter on) it (for each creature in your party)\./' => '$2 $1 $3.',
         '/(?<=\bdeals damage equal to its power to any other target\. )Then sacrifice it\./' => 'Sacrifice the creature you control.',
+        '/^(\d+(?:—\d+)? \| [^\n]+ You may )roll again\.$/mu' => '$1repeat this process.',
+        '/\b(choose target creature you control), then roll a d20\./' => '$1. Roll a d20.',
+        '/\bExile all cards from target player\'s graveyard other than basic land cards\./' => 'Exile all nonbasic cards from target player\'s graveyard.',
+        '/\bfor a card with the same name as that permanent\K\. Put those cards (onto the battlefield(?: tapped)?)(?: under your control)?, then (?:that player )?shuffles?\./' => ' and put it $1.',
+        '/\bWhen you next cast an instant spell, cast a sorcery spell, or (?=activate a loyalty ability this turn, )/' => 'When you next cast an instant or sorcery spell or ',
+        '/\breturn each of them to the battlefield under its owner\'s control\./' => 'return those cards to the battlefield under their owners\' control.',
+        '/\bcards each with (?=mana value X or less from your graveyard to the battlefield\.)/' => 'cards with ',
+        '/^(Choose up to two target creature cards in your graveyard\. )(An opponent chooses one of them\.) Return that card to your hand\. Return the other to the battlefield under your control\./m' => '$1Take the aimed cards. $2 Put that card into your hand. Put the rest onto the battlefield under your control.',
+        '/^(Choose two target creatures controlled by the same opponent\. )That player chooses one of those creatures\. (CARDNAME deals 5 damage to )that creature, and the other (can\'t block this turn\.)$/m' => '$1Take the aimed cards. An opponent chooses one of them. $2it. The other $3',
+        '/^(Choose up to four target cards in your graveyard\. )(If you control a [^,.]+, )return (those cards) to your hand\. (Otherwise, an opponent chooses two of them\.) Leave the chosen cards in your graveyard and put the rest into your hand\./m' => '$1Take the aimed cards. $2put $3 into your hand. $4 Put the rest into your hand.',
+        '/(?<=^Reveal the top five cards of your library\. Put one of them into your hand\. )Then choose an opponent\. They put one on the bottom of your library\. Then you put one into your hand\. Then they put one on the bottom of your library\. Put the other into your hand\./m' => 'An opponent puts one of them on the bottom of your library. Put one of them into your hand. An opponent puts one of them on the bottom of your library. Put the rest into your hand.',
+        '/^Target creature\'s controller reveals a card at random from their hand\. CARDNAME deals damage to that creature and that player equal to the revealed card\'s mana value\.$/m' => 'Choose target creature. Its controller reveals a card at random from their hand. CARDNAME deals damage to that creature equal to the revealed card\'s mana value. CARDNAME deals damage to that creature\'s controller equal to the revealed card\'s mana value.',
+        '/\breveals cards from the top of their library until \K(an? [^.,]*?\bcard) is revealed\b/' => 'they reveal $1',
+        '/\bthey reveal an artifact or creature card\K and exiles that card\. Those players put the exiled cards onto the battlefield, then shuffle\./' => ', puts that card onto the battlefield, then shuffles.',
+        '/^(Exile up to one target artifact, up to one target creature, [^.]+), and\/or (up to one target land)\./m' => '$1, and $2.',
+        '/(?<=^Search your library for a card, exile it, then shuffle\. )Any opponent may have you put that card into your hand\. If no player does, you draw /m' => 'Any opponent may have you put the exiled card into your hand. If no one does, draw ',
+        // As it is not in the graveyard yet, it can't be one of the four.
+        '/ou may exile CARDNAME and (\w+ cards named CARDNAME from your graveyard)\. If you do, search /' => 'ou may exile $1. If you do, exile CARDNAME and search ',
+        '/\blibrary for \KX cards, where X is (the number of cards in your hand), and exile them\./' => 'a number of cards equal to $1 and exile them.',
+        '/\bits controller searches their library for a basic land card\. Those players put those cards onto the battlefield tapped, then shuffle\./' => 'its controller searches their library for a basic land card, puts it onto the battlefield tapped, then shuffles.',
+        '/\bSearch your library for a card\. If it\'s an artifact card, you may put it onto the battlefield\. Otherwise, put that card into your hand\. Then shuffle\./' => 'Search your library for a card, set them aside, then shuffle. Take the found cards. You may put an artifact card from among them onto the battlefield. Put the rest into your hand.',
+        '/^(Search your library for a basic land card) and reveal it\. You may put that card (onto the battlefield tapped) if ([^.]+)\. Otherwise, put that card into your hand\. Then shuffle\./m' => '$1, reveal it, set them aside, then shuffle. Take the found cards. If $3, you may put a land card from among them $2. Put the rest into your hand.',
+        '/^(Search your library for up to four basic land cards) and reveal them\. (Put one of them [^.]*?) if (the \S+ cost was paid)\. ([^.]+\.) Then shuffle\./m' => '$1, reveal them, set them aside, then shuffle. Take the found cards. If $3, put one of them onto the battlefield tapped under an opponent\'s control. $4',
+        '/\bsearch your library for exactly two cards not named CARDNAME that have different names\. If you do, reveal those cards\. ([^.]+\. [^.]+?), then shuffle\./' => 'search your library for exactly two cards not named CARDNAME with different names, reveal them, set them aside, then shuffle. Take the found cards. $1.',
+        '/^(Look at the top ten cards of your library, exile up to two creature cards from among them, then shuffle\. )Target opponent may choose one of the exiled cards and put it /m' => '$1Take the exiled cards. Target opponent may put one of them ',
+        '/^You may reveal (exactly \w+ cards) you own (with different names) from outside the game\. (An opponent chooses one of them\.) You put that card into your hand\.$/m' => 'You may search outside the game for $1 $2, reveal them, set them aside, then shuffle. Take the found cards. $3 Put that card into your hand.',
+        '/^(Search your library and\/or outside the game for exactly four legendary creature cards) you own (with different names), then reveal those cards\. ([^\n]+)$/m' => '$1 $2, reveal them, set them aside, then shuffle. Take the found cards. $3',
+        '/\b([Pp])ut onto the battlefield under your control all creature cards (buried this turn in your opponents\' graveyards|in your opponents\' graveyards that were put there from the battlefield this turn)\./' => '$1ut all creature cards $2 onto the battlefield under your control.',
     ];
 
     /** A text said in the words that are read. */

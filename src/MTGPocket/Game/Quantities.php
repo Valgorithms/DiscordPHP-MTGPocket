@@ -188,7 +188,7 @@ trait Quantities
 
                 return $this->alikeTo($m[2], $one);
             }
-            if (preg_match('/^(types|kins|hues|lands) (another )?(\w+) (\w+) (.+)$/', $count, $m)) {
+            if (preg_match('/^(types|kins|hues|lands) (another )?(\w+) ([\w:]+) (.+)$/', $count, $m)) {
                 $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
                 $found = array_filter($this->among($m[3], $m[4], $m[5], $controller, $source, $which), fn (GameObject $o) => $m[2] === '' || $o !== $asked);
 
@@ -484,6 +484,9 @@ trait Quantities
      */
     private function among(string $where, string $who, string $kind, int $controller, GameObject $source, \Closure $which): array
     {
+        if ($where === 'did') {
+            return $this->done($who, $kind, $controller);
+        }
         if ($where === 'exile') {
             // `cards that player owns in exile`
             $who = str_starts_with($who, 'its:') || $who === 'target' ? (string) ($this->seatsOf($who, $controller, $which)[0] ?? PHP_INT_MAX) : $who;
