@@ -94,6 +94,10 @@ trait QuotedText
             $quote = rtrim($quote, ', ');
             $quote .= preg_match('/[.!]$/', $quote) ? '' : '.';
             $quote = self::namingGiver($quote, substr($text, 0, (int) strpos($text, $m[0])), $names);
+            // Firion, Wild Rose Warrior: what the copy says of itself.
+            if (preg_match("/ token that's a copy of (?:it|that Equipment), except it has \$/", substr($text, 0, (int) strpos($text, $m[0])))) {
+                $quote = (string) preg_replace('/\b([Tt]his) Equipment\b/', '$1 artifact', $quote);
+            }
             // The card that was exiled by what gives the ability is not one that has it knows of.
             if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote) || str_contains($quote, 'the exiled card') && ! preg_match('/\b[Ee]xiles?\b/', $quote)) {
                 return $m[0];

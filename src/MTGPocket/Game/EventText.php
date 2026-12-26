@@ -120,7 +120,9 @@ trait EventText
             $one = $reads($lefts);
             $other = $one === [] ? [] : $reads($rights);
             // A Samurai Warrior is `a Samurai or Warrior` once, and so is a spell that is both: one event of two kinds is for DescribedText.
-            if ($other !== [] && array_intersect(reset($one), reset($other)) === [] && ! (preg_match('/\bcasts? /', key($one)) && preg_match('/\bcasts? /', key($other)))) {
+            if ($other !== [] && array_intersect(reset($one), reset($other)) === [] && (! (preg_match('/\bcasts? /', key($one)) && preg_match('/\bcasts? /', key($other)))
+                // No spell is an Equipment and has a target.
+                || str_ends_with(key($one), ' cast an Equipment spell') && str_contains(key($other), ' spell that targets '))) {
                 return [key($one), key($other)];
             }
         }

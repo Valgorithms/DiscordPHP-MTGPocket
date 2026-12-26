@@ -144,6 +144,12 @@ trait PreventText
 
             return true;
         }
+        // `If CARDNAME was kicked, instead it deals 10 damage … The damage can't be prevented if it was kicked.`
+        if ($effect['type'] === 'damage' && ($effect['kicked'] ?? false) && $sentence === 'The damage can\'t be prevented if it was kicked') {
+            $effects[$last]['certain'] = true;
+
+            return true;
+        }
         // `If you have no cards in hand, the damage can't be prevented.`
         if ($effect['type'] === 'damage' && preg_match('/^(If .+?), the damage can\'t be prevented$/', $sentence, $m)) {
             $more = $effects;
@@ -716,7 +722,8 @@ trait PreventText
         ], ['', 'that $1', "put {$n} $1 counters on ", '$1ut '.$n.' $2 counters on $3', '$1reate '.$n.' $2 tokens$3', '$1xile '.$n.' cards from your graveyard', '$1xile the top '.$n.' cards of your library', "{$n} cards", "{$n} life", $n], $text);
         // The first letter of a sentence that began differently.
         $does = (string) preg_replace_callback('/(?<=^|\. )(?:(?:When|If) damage is prevented this way, )?(\w)/', fn (array $m) => strtoupper($m[1]), $does, -1);
-        $reflexive = (bool) preg_match('/\bWhen (?:damage is|one or more|you) /', $text);
+        // `Remove that many counters from CARDNAME. When you do, …`: only the last part waits.
+        $reflexive = (bool) preg_match('/\bWhen (?:damage is|one or more|you) /', $text) && ! preg_match('/^remove [^.]+\. When you do, /i', $text);
         $about = (string) preg_replace(["/\bT(?:he|hat) source's controller\b/", "/\bt(?:he|hat) source's controller\b/"], ['Target player', 'target player'], $does);
         if ($about !== $does) {
             $effects = preg_match('/\btarget (?!player\b)/', $about) ? null : self::effects($about);

@@ -120,12 +120,13 @@ trait ManaSources
      * @param int    $tax     Generic mana added, for commander tax, or taken off for affinity.
      * @param bool   $convoke   Untapped creatures can be tapped for {1} or one mana of their color (rule 702.51).
      * @param bool   $improvise Untapped artifacts can be tapped for {1} (rule 702.126).
+     * @param int    $least     How much mana it costs at least; see {@see Costs::leastSpellCost()}.
      *
      * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, ways: array<int, array>, limited: array<int, int>, riders: string[], mana: int[], convoked: int[]}|null
      *         `ways` are those of {@see ManaText} its sources are used in, `limited` how much is taken from which limited
      *         mana in the pool, `riders` what the mana does to the spell, and `mana` what is tapped for mana.
      */
-    private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false): ?array
+    private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false, int $least = 0): ?array
     {
         if ($mana !== '' && $this->spendsAnyMana($seat, ($this->spending['do'] ?? '') === 'cast' ? $this->spending['object']->printed() : null, ($this->spending['do'] ?? '') === 'activate' ? $this->spending['object'] : null)) {
             // What takes mana off takes off generic mana only, so that comes first.
@@ -179,6 +180,9 @@ trait ManaSources
         foreach (ManaCost::parse($mana)->payments($x) as $payment) {
             if ($tax !== 0) {
                 $payment['mana']['generic'] = max(0, ($payment['mana']['generic'] ?? 0) + $tax);
+            }
+            if (($short = $least - array_sum($payment['mana'])) > 0) {
+                $payment['mana']['generic'] = ($payment['mana']['generic'] ?? 0) + $short;
             }
             if (array_sum($payment['mana']) > $most) {
                 continue;

@@ -50,7 +50,7 @@ trait CounterEffects
     {
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             if ($fx->affected->counter('fade') > 0) {
-                $fx->affected->addCounters('fade', -1);
+                $this->takeOff($fx->affected, 'fade', 1);
                 $this->log("A fade counter is removed from {$fx->affected->name()}.");
             } elseif ($fx->affected->controller === $fx->controller) {
                 // The trigger's controller cannot sacrifice a permanent now controlled by someone else.
@@ -64,7 +64,7 @@ trait CounterEffects
     private function effectVanishing(EffectContext $fx): void
     {
         if ($fx->affected !== null && $fx->affected->counter('time') > 0) {
-            $fx->affected->addCounters('time', -1);
+            $this->takeOff($fx->affected, 'time', 1);
             if ($fx->affected->counter('time') === 0) {
                 $this->log("The last time counter leaves {$fx->affected->name()}.");
                 $this->sacrifice($fx->affected);
@@ -99,7 +99,7 @@ trait CounterEffects
     {
         $to = $this->objects[(int) ($fx->effect['to'] ?? -1)] ?? null;
         if ($fx->affected !== null && $to !== null && $to->zone === GameObject::BATTLEFIELD && $fx->affected->counter('+1/+1') > 0) {
-            $fx->affected->addCounters('+1/+1', -1);
+            $this->takeOff($fx->affected, '+1/+1', 1);
             $this->putCounters($to, '+1/+1', 1, $fx->controller);
             $this->log("{$fx->affected->name()} moves a +1/+1 counter onto {$to->name()}.");
         }
@@ -113,6 +113,13 @@ trait CounterEffects
         if (($fx->effect['evolves'] ?? false) && $fx->affected?->zone === GameObject::BATTLEFIELD) {
             $this->putCounters($fx->affected, '+1/+1', $fx->amount, $fx->controller);
             $this->tell('one:evolved', $fx->affected->controller, $fx->affected);
+
+            return;
+        }
+        // Zabaz, the Glimmerwasp.
+        if (($fx->effect['modular'] ?? false) && $fx->affected?->zone === GameObject::BATTLEFIELD && $fx->amount > 0) {
+            $more = array_filter($this->standing('modular more'), fn (array $rule) => $rule[0]->controller === $fx->affected->controller && $this->isCreature($fx->affected));
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount + count($more), $fx->controller);
 
             return;
         }

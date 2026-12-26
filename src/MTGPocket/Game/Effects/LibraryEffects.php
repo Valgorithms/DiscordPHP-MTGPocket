@@ -302,6 +302,13 @@ trait LibraryEffects
         if (isset($fx->effect['target']) && $fx->affected === null) {
             return;
         }
+        // Leader, Super-Genius: `… instead you draw a card, then that creature connives.`, once for each that says so.
+        $seat = $fx->affected->controller ?? $fx->controller;
+        if (! ($fx->effect['drawn'] ?? false) && ($more = count(array_filter($this->standing('connives after a draw'), fn (array $rule) => $rule[0]->controller === $seat))) > 0) {
+            array_unshift($this->nextSteps, [['type' => 'draw', 'amount' => $more], null], [['drawn' => true] + $fx->effect, $fx->target]);
+
+            return;
+        }
         // `connives X`: as many cards (rule 701.50d).
         $n = isset($fx->effect['amount']) ? $fx->amount : 1;
         if ($n < 1) {

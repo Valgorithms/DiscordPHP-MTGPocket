@@ -465,7 +465,7 @@ trait Costs
                         foreach (isset($item['kind']) ? [$item['kind']] : array_keys($object->counters) as $kind) {
                             $take = min($item['each'] ?? false ? 1 : $left, $object->counter($kind));
                             if ($take > 0) {
-                                $object->addCounters($kind, -$take);
+                                $this->takeOff($object, $kind, $take);
                                 $this->tookOff($kind, $take, $seat);
                                 if ($kind === 'time') {
                                     $this->timeRunsOut($object);
@@ -771,6 +771,25 @@ trait Costs
         }
 
         return [$tax, $mana, $floor];
+    }
+
+    /** A cost with the loyalty counters it takes now: `Planeswalkers' loyalty abilities you activate cost an additional [+1] to activate.` */
+    private function loyaltyCost(int $seat, array $cost): array
+    {
+        if (! is_int($cost['loyalty'] ?? null)) {
+            return $cost;
+        }
+        foreach ($this->standing('loyal more you') as [$ruler, $n]) {
+            $cost['loyalty'] += $ruler->controller === $seat ? (int) $n : 0;
+        }
+
+        return $cost;
+    }
+
+    /** `Each spell that would cost less than three mana to cast costs three mana to cast.`: how much every spell costs at least, once all else is counted. */
+    private function leastSpellCost(): int
+    {
+        return max([0, ...array_map(fn (array $rule) => (int) explode(' ', $rule[1])[1], $this->standing('costs least'))]);
     }
 
     /** Whether an ability is one of equip. */

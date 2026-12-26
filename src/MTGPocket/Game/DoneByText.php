@@ -138,7 +138,7 @@ trait DoneByText
     {
         array_walk_recursive($read, function (mixed &$value): void {
             if (is_string($value) && stripos($value, 'doing ') !== false) {
-                $value = (string) preg_replace_callback('/\b([Dd])oing ('.self::DOING.'|'.self::OWN_DEEDS.'|'.self::DONE_TO_ALL.')\b/', fn (array $m) => $m[1] === 'D' ? ucfirst($m[2]) : $m[2], $value);
+                $value = (string) preg_replace_callback('/\b([Dd])oing (c(?=ARDNAME)|'.self::DOING.'|'.self::OWN_DEEDS.'|'.self::DONE_TO_ALL.')(?:\b|(?=ARD))/', fn (array $m) => $m[1] === 'D' || $m[2] === 'c' ? ucfirst($m[2]) : $m[2], $value);
             }
         });
 

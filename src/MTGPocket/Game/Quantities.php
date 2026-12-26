@@ -318,6 +318,9 @@ trait Quantities
         if ($count === 'cursed_seat') {
             return $source->enchantedPlayer ?? -1;
         }
+        if ($count === 'slung self') {
+            return array_sum(array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "slung by {$source->id}"), 2));
+        }
         if ($count === 'curses') {
             return count(array_filter($this->permanents(), fn (GameObject $o) => $source->enchantedPlayer !== null && $o->enchantedPlayer === $source->enchantedPlayer && in_array('Curse', $o->definition()->subtypes, true)));
         }
@@ -372,6 +375,8 @@ trait Quantities
             'slightest' => min($this->statistics($first, $second, $controller, $source, $which) ?: [0]),
             'total' => array_sum($this->statistics($first, $second, $controller, $source, $which)),
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
+            // How many of some keywords any of them has.
+            'abilities' => count(array_filter(explode(',', $second), fn (string $keyword) => array_filter($this->among('board', 'all', $first, $controller, $source, $which), fn (GameObject $o) => $this->hasKeyword($o, str_replace('_', ' ', $keyword))) !== [])),
             // How many kinds of counters are on them.
             'tallies' => count(array_unique(array_merge([], ...array_map(fn (GameObject $o) => array_map(strval(...), array_keys(array_filter($o->counters))), array_values($this->among('board', 'all', $rest, $controller, $source, $which)))))),
             'cardtypes' => count(array_filter(

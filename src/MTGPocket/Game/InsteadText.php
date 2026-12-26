@@ -217,6 +217,14 @@ trait InsteadText
                 $said[] = "{$was[1]}{$n} damage{$was[3]}";
             }
         }
+        // `CARDNAME deals damage equal to the number of … to any target. If …, CARDNAME deals double that damage instead.`
+        if (preg_match('/^(?:it|CARDNAME) deals (?:double|twice) that (?:much )?damage$/', $does)) {
+            if (preg_match('/^(.*\bdeals damage equal to )(?!twice )(.+)$/', $prior, $was)) {
+                $said[] = "{$was[1]}twice {$was[2]}";
+            } elseif (preg_match('/^(.*\bdeals X damage .+, where X is )(?!twice )([^,]+)$/', $prior, $was)) {
+                $said[] = "{$was[1]}twice {$was[2]}";
+            }
+        }
         if (preg_match('/^(?:it|they|CARDNAME|that \w+|those \w+) (?<does>(?:gets?|gains?|has|have|loses?) .+)$/', $does, $m) && preg_match('/^(?:Until end of turn, )?(.+?) (gets?|gains?|has|have) /', $prior, $was)) {
             // `They get`, as `each of them gets`.
             [$one, $many] = [['get' => 'gets', 'gain' => 'gains', 'have' => 'has', 'lose' => 'loses'], ['gets' => 'get', 'gains' => 'gain', 'has' => 'have', 'loses' => 'lose']];

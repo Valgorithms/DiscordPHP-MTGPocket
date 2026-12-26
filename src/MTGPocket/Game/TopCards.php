@@ -165,10 +165,12 @@ trait TopCards
             $one = $state['took'][0] ?? $state['hits'][0] ?? null;
             $it = $one === null ? null : $this->objectOf("o:{$one}");
             $steps = [];
+            // `… deals that much damage to any target. If the card was a Mountain, it deals double that instead.`: to the same one.
+            $aimed = array_column($act['do'], 'target') !== [];
             foreach ($it === null ? $act['do'] : $this->telling($act['do'], 'prior', $it) as $effect) {
                 // `… then that player draws a card`: the one whose hand it is.
                 $theirs = $state['how'] === 'hand' && ($effect['theirs'] ?? null) === 'player' ? "p:{$state['of']}" : $it;
-                $steps[] = [$effect, isset($effect['target']) ? $fx->target : (($effect['sameTarget'] ?? false) ? $theirs : null)];
+                $steps[] = [$effect, isset($effect['target']) || $aimed && ($effect['sameTarget'] ?? false) ? $fx->target : (($effect['sameTarget'] ?? false) ? $theirs : null)];
             }
             array_unshift($this->nextSteps, ...$steps, ...[[$next, $fx->target]]);
 
@@ -234,9 +236,18 @@ trait TopCards
         } else {
             $next['cards'] = array_values(array_diff($left, $picked));
         }
+        // Manifest dread (rule 701.62): one of two cards, the rest into the graveyard.
+        if (($act['down'] ?? null) === 'manifest' && ($state['acts'][1] ?? null) === ['to' => 'graveyard', 'all' => 'left', 'rest' => true]) {
+            $next['dread'] = true;
+        }
         // What comes after happens once these are where they go, whatever their entering asks for.
         array_unshift($this->nextSteps, [$next, $fx->target]);
         $this->goesTo($picked, $act, $state, $fx);
+        if (($state['dread'] ?? false) && $act['to'] === 'graveyard') {
+            $this->crowd = array_values(array_filter($picked, fn (int $id) => $this->objects[$id]->zone === GameObject::GRAVEYARD)) ?: [0];
+            $this->tell('did:dreaded', $state['by']);
+            $this->crowd = [];
+        }
     }
 
     /** Whether the cards are what an act waits for. */

@@ -39,8 +39,11 @@ trait EndowText
     /** Stands for the mana value of the card that is given a line. */
     public const string ITS_VALUE = '{MV}';
 
+    /** Stands for a card that has none of its abilities. */
+    public const string SILENT = '#SILENT';
+
     /** Unread lines worth a look. */
-    private const string ENDOWING = '/^Of [^:]+ cards(?: you own)? that aren\'t on the battlefield: they |^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast(?:, where X is that spell\'s mana value)?\.$|^You may collect evidence \d+ rather than pay the mana cost for spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in (?:your|each player\'s) (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash|can be cast without paying its mana cost) ?/im';
+    private const string ENDOWING = '/^Cards in graveyards lose all abilities\\.$|^Of [^:]+ cards(?: you own)? that aren\'t on the battlefield: they |^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast(?:, where X is that spell\'s mana value)?\.$|^You may collect evidence \d+ rather than pay the mana cost for spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in (?:your|each player\'s) (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash|can be cast without paying its mana cost) ?/im';
 
     /**
      * A line that says for good what cards are given, as a made-up keyword the card has.
@@ -72,6 +75,12 @@ trait EndowText
         }
         if (! preg_match(self::ENDOWING, $line)) {
             return $line;
+        }
+        // Yixlid Jailer.
+        if ($line === 'Cards in graveyards lose all abilities.') {
+            $rule = ['what' => '{any}', 'in' => ['graveyard'], 'lines' => [self::SILENT], 'all' => true];
+
+            return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }
         $line = self::sayingItsCost($line);
         $line = (string) preg_replace('/^((?:[A-Z][^.:]*? — )?)During your turn, /u', "\$1As long as it's your turn, ", $line);

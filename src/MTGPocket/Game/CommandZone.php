@@ -62,7 +62,16 @@ trait CommandZone
      */
     private function rulers(?int $seat = null): array
     {
-        return $this->command === [] ? $this->permanents($seat) : [...$this->permanents($seat), ...$this->emblems($seat)];
+        return $this->command === [] ? $this->permanents($seat) : [...$this->permanents($seat), ...array_filter($this->emblems($seat), $this->isInForce(...))];
+    }
+
+    /** Whether what was said `for as long as you control CARDNAME` is still so. */
+    private function isInForce(GameObject $emblem): bool
+    {
+        [$id, $incarnation] = $emblem->card['with'] ?? [null, null];
+        $with = $this->objects[$id ?? 0] ?? null;
+
+        return $id === null || $with !== null && $with->zone === GameObject::BATTLEFIELD && $with->incarnation === $incarnation && $with->controller === $emblem->controller;
     }
 
     /** How much life damage takes from a player: `Damage that would reduce your life total to less than 1 reduces it to 1 instead.` */
@@ -121,7 +130,7 @@ trait CommandZone
                 if (($fx->effect['others'] ?? false) && $seat === $fx->controller) {
                     continue;
                 }
-                $this->putInCommand($seat, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn]);
+                $this->putInCommand($seat, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn] + ($fx->effect['lasts'] === 'controlled' ? ['with' => [$fx->source->id, $fx->sourceIncarnation ?? $fx->source->incarnation]] : []));
             }
 
             return;
@@ -144,6 +153,7 @@ trait CommandZone
                 'turn' => $ends === 'turn',
                 'next turn' => $ends === 'next turn' && $this->active === $emblem->controller,
                 'end of next turn' => $ends === 'turn' && $this->active === $emblem->controller && $this->turn > $emblem->card['since'],
+                'controlled' => ! $this->isInForce($emblem),
                 default => false,
             };
             if ($over) {

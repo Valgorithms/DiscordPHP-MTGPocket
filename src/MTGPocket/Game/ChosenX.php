@@ -199,6 +199,8 @@ trait ChosenX
     /** Whether a player can pay what a cost with its X chosen asks for besides mana. */
     private function canPayApartFromMana(int $seat, GameObject $object, array $cost): bool
     {
+        $cost = $this->loyaltyCost($seat, $cost);
+
         return ! (($cost['loyalty'] ?? 0) < 0 && $object->counter('loyalty') < -$cost['loyalty'])
             && $this->costPlan($seat, $object, $cost['items'] ?? [], self::givesUpItself($cost)) !== null;
     }

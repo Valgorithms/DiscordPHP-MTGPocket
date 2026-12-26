@@ -71,7 +71,7 @@ trait CommandText
     private static function rulesForNow(string $sentence): ?array
     {
         $sentence = (string) preg_replace('/^you gain ((?:hexproof|shroud|protection from [^.]+) until )/i', 'You have $1', $sentence);
-        if (preg_match('/^(You have [^.]+) (until end of turn|until your next turn)$|^(.+) (for the rest of the game)$/', $sentence, $m)) {
+        if (preg_match('/^(You have [^.]+) (until end of turn|until your next turn)$|^(.+) (for the rest of the game|for as long as you control CARDNAME)$/', $sentence, $m)) {
             [$when, $rule] = [end($m), ucfirst($m[3] ?? $m[1])];
         } elseif (preg_match('/^(until end of turn|until your next turn|until the end of your next turn|this turn), (.+)$/i', $sentence, $m)) {
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
@@ -105,7 +105,7 @@ trait CommandText
             }
         }
 
-        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn', 'for the rest of the game' => 'game'][$when], 'you' => true]];
+        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn', 'for the rest of the game' => 'game', 'for as long as you control CARDNAME' => 'controlled'][$when], 'you' => true]];
     }
 
     /** Whether an emblem does all that a text says. */

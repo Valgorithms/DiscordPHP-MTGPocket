@@ -467,6 +467,9 @@ final class GameObject
         if ($this->endowed === []) {
             return $card;
         }
+        if (in_array(TextParser::SILENT, $this->endowed, true)) {
+            return CardDefinition::of(['text' => ''] + $card->card);
+        }
         if (($this->endowedDefinition[0] ?? null) !== $card) {
             // `The flashback cost is equal to its mana cost.`: a card without one can't be cast that way.
             $cost = (string) ($card->card['manaCost'] ?? '');

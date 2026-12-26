@@ -102,6 +102,7 @@ trait PermanentEffects
                 'opponents' => array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $fx->controller),
                 'without_flying' => array_filter($this->permanents(), fn (GameObject $o) => ! $this->hasKeyword($o, 'flying')),
                 'attacking' => array_filter($this->permanents(), fn (GameObject $o) => isset($this->attackers[$o->id])),
+                'attacking_yours' => array_filter($this->permanents($fx->controller), fn (GameObject $o) => isset($this->attackers[$o->id])),
                 default => $this->permanents(),
             });
         $subtype = $fx->effect['subtype'] ?? null;
@@ -309,6 +310,13 @@ trait PermanentEffects
             return;
         }
         $effects = $this->sayingWhatWasDone(self::forX($fx->effect['effects'], $fx->x), $fx->source, $fx->controller);
+        // `When you do, attach an Equipment of those just now to target creature.`: what was done before this triggered.
+        $those = 'one_is_'.(implode('+', $this->handledLast()) ?: '0');
+        if ($effects !== []) {
+            array_walk_recursive($effects[0], function (mixed &$value) use ($those): void {
+                $value = is_string($value) ? str_replace('one_is_#those', $those, $value) : $value;
+            });
+        }
         if ($fx->affected !== null) {
             // `When you do, it fights …`: what the first part was done to.
             $effects = array_map(fn (array $effect) => ($effect['with'] ?? null) === 'that' ? ['thatObject' => $fx->affected->id, 'thatIncarnation' => $fx->affected->incarnation] + $effect : $effect, $effects);

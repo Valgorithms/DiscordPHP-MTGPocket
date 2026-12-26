@@ -35,6 +35,7 @@ trait DifferenceText
         'they control fewer (\w+) than you' => 'the number of $1 you control minus the number of $1 your opponents control',
         'fewer than (\w+) cards were discarded this way' => '$1 minus the number of cards discarded this way',
         'you put fewer than (\w+) (lands|creatures) onto the battlefield this way' => '$1 minus the number of $2 put onto the battlefield this way',
+        "the discovered card's mana value is less than (\\w+)" => self::ASKED.'$1 minus the total mana value of cards discovered this way',
         "it had power greater than CARDNAME's power" => self::ASKED."that creature's power minus CARDNAME's power",
     ];
 
