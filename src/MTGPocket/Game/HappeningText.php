@@ -133,7 +133,7 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|their hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         ['cast a spell (?<linked>exiled with CARDNAME)', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
@@ -251,6 +251,9 @@ trait HappeningText
         if (! self::$telling || ! preg_match('/^(?:When(?:ever)? |(?=At ))/', $line, $m)) {
             return false;
         }
+        if (self::doneByItsCaster($line, $result)) {
+            return true;
+        }
         for ($at = strpos($line, ', '); $at !== false; $at = strpos($line, ', ', $at + 1)) {
             if (($said = self::eventSaid(substr($line, strlen($m[0]), $at - strlen($m[0])))) !== null && self::happeningDoes($line, $said, substr($line, $at + 2), $result)) {
                 return true;
@@ -264,6 +267,34 @@ trait HappeningText
         }
 
         return false;
+    }
+
+    /**
+     * `Whenever a player casts a spell from their hand, that player exiles
+     * it, then …`: read as what you do with a spell you cast, and done by
+     * whoever cast it.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function doneByItsCaster(string $line, array &$result): bool
+    {
+        if (! preg_match('/^Whenever (?<casts>a player casts [^,.]+), (?:that player exiles it|(?<you>exile it))(?:, then |\. (?:If the player does, |Then )?)(?<does>.+)$/', $line, $m)
+            || ($m['you'] === '') === str_starts_with($m['does'], 'that player ') || ($said = self::eventSaid($m['casts'])) === null) {
+            return false;
+        }
+        $does = self::saidToYou((string) preg_replace('/^(?:that player|they) /', '', $m['does']));
+        $does = str_replace('. Then you put all cards exiled with CARDNAME ', '. Afterwards, put all cards exiled with CARDNAME ', $does ?? '');
+        $yours = ['triggered' => []];
+        if ($does === '' || ! self::happeningDoes($line, ['player' => 'you'] + $said, lcfirst($does), $yours) || count($yours['triggered']) !== 1) {
+            return false;
+        }
+        $yours['triggered'][0]['effects'] = [['thatPlayer' => true, 'type' => 'done_by', 'does' => [['entering' => true, 'type' => 'exile'], ...$yours['triggered'][0]['effects']]]];
+        $result['triggered'][] = $yours['triggered'][0];
+
+        return true;
     }
 
     /**
@@ -328,6 +359,10 @@ trait HappeningText
             if (preg_match("/\\bexile the top (?:\\w+ )?cards? of its owner's library/", $does) && ! str_contains($does, 'that player')) {
                 [$does, $told] = [str_replace("its owner's library", "that player's library", $does), 'owner'];
             }
+            // `When that creature dies, its owner loses the game.`
+            if (preg_match('/^its owner (?:loses|gains|draws|discards|mills|sacrifices) [^."]+\.$/', $does)) {
+                [$does, $told] = ['that player'.substr($does, strlen('its owner')), 'owner'];
+            }
         }
         // `Whenever CARDNAME deals combat damage to a creature, that creature's controller loses that much life.`
         if (($extra['about'] ?? null) === 'to' && preg_match("/\\bthat creature's controller\\b/", $does)) {
@@ -365,7 +400,7 @@ trait HappeningText
         if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about'])) {
             $does = (string) preg_replace("/(?<=equal to |where X is )(?:its|that (?:creature|permanent|spell)'s) (?=(?:power|toughness|mana value)\\b)/", "THAT's ", $does);
         }
-        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', preg_match('/\b(?:exile|look at) the top\b/', $does) ? (string) preg_replace('/\b(?:play|cast) (?:it|that card|that spell)\b|\bexile it face down\b|\bit remains exiled\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
+        if ($told === null || $told === 'you' || str_contains($does, 'target') || ! preg_match('/^(?:doing )?that player (?:exiles|reveals) the top card of their library\. /', $does) && preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', preg_match('/\b(?:exile|look at) the top\b/', $does) ? (string) preg_replace('/\b(?:play|cast) (?:it|that card|that spell)\b|\bexile it face down\b|\bit remains exiled\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
             || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whom) ? 'whom' : (isset($whose) ? 'whose' : true)))) === null) {
             return false;
         }
@@ -683,7 +718,7 @@ trait HappeningText
                 $how[] = 'linked';
             }
             if (($m['from'] ?? '') !== '') {
-                $how[] = str_starts_with($m['from'], 'anywhere') ? 'away' : "from:{$m['from']}";
+                $how[] = str_starts_with($m['from'], 'anywhere') ? 'away' : ($m['from'] === 'their hand' ? 'from:hand' : "from:{$m['from']}");
             }
             if (trim($m['how'] ?? '') !== '') {
                 // Mana abilities do not use the stack, so none is ever told of.

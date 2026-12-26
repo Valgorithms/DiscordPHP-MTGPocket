@@ -518,6 +518,12 @@ trait ConditionText
             return ($did = self::doneCondition("{$m[1]} {$m[3]}")) === null ? null : preg_replace('/\bdid \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
         }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        // `an opponent discarded a card that shares a card type with the card you discarded this way`
+        if (preg_match('/^an opponent discarded an? (.*\bcard\b.*) this way$/', $text, $m)) {
+            $read = ObjectText::read($m[1], true);
+
+            return $read === null || $read['rest'] !== '' || $read['noun'] !== 'card' ? null : "counts 1 did discarded:opp {{$read['selector']}}";
+        }
         // `you put no cards into your hand this way`
         $text = (string) preg_replace('/^you put (.+) into your hand this way$/', '$1 were returned this way', $text);
         $text = (string) preg_replace('/^you (?:draw|drew) (.+) this way$/', '$1 was drawn this way', $text);

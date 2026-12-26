@@ -421,7 +421,7 @@ trait LibraryEffects
         ));
         $found = array_slice($found, 0, $effect['count']);
         $inHand = count(array_intersect($found, $player->hand));
-        if ($effect['from'] !== ['graveyard', 'hand', 'library']) {
+        if (! in_array('library', $effect['from'], true)) {
             $this->log("{$player->name} reveals their hand: ".(implode(', ', array_map(fn (int $id) => $this->objects[$id]->name(), $player->hand)) ?: 'no cards').'.');
         }
         if ($effect['do'] === 'discard') {

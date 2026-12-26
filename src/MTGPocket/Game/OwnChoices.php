@@ -335,8 +335,8 @@ trait OwnChoices
                 $this->log("{$name($o)} puts {$does['counters']} -1/-1 on {$o->name()} (blight).");
                 $this->putCounters($o, '-1/-1', $does['counters']);
             },
-            'choose' => function (GameObject $o): void {
-                $this->log("{$o->name()} is chosen.");
+            'choose' => function (GameObject $o) use ($name): void {
+                $this->log($o->zone === GameObject::HAND ? "{$name($o)} chooses a card in their hand." : "{$o->name()} is chosen.");
                 $this->happens('chosen', $o->controller, $o);
             },
             'reveal' => function (GameObject $o) use ($name): void {

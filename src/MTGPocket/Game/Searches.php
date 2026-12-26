@@ -66,6 +66,12 @@ trait Searches
         return count($search['slots']) < 2 || $this->fillsSlots(array_values($ids), $search['slots']);
     }
 
+    /** Whether a search for `exactly two cards` would end with some, but not as many. */
+    public function findsTooFew(array $ids): bool
+    {
+        return $ids !== [] && count($ids) < ($this->pendingChoice['search']['exactly'] ?? 0);
+    }
+
     /** How many of `a creature card and a land card` there are at once among some cards. */
     private function slotsFilled(array $ids, array $slots): int
     {
@@ -283,6 +289,9 @@ trait Searches
     {
         if (! $this->mayTake($ids)) {
             throw new GameException('Those cards can\'t be found together.');
+        }
+        if ($this->findsTooFew($ids)) {
+            throw new GameException("Choose {$choice['search']['exactly']} of the cards, or none.");
         }
         $resume = $choice['resume'];
         $this->followed = $resume['followed'];

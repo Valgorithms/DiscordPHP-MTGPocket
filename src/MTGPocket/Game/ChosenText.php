@@ -249,6 +249,9 @@ trait ChosenText
         if (preg_match('/^(?:It|That creature) (?=(?:deals damage equal to its power to|fights) .*\btarget\b)/', $said, $m)) {
             return self::fights('the chosen creature '.substr($said, strlen($m[0])));
         }
+        if (($found = self::findingNamesakes($said)) !== null) {
+            return $found;
+        }
         $one = self::saidOfOne((string) preg_replace('/\bthe chosen (?=cards|creatures|permanents|lands)/i', 'those ', $said), true)
             ?? (string) preg_replace(['/^(?:'.self::THE_CHOSEN.') (?=gets?|gains?|deals|phases?|is )/i', '/\b(?:'.self::THE_CHOSEN.')\b/i'], ['That creature ', 'it'], $said);
         $does = self::doneToOne($one, 'Choose target creature you control') ?? self::doneToOne($one, 'Choose target creature card in a graveyard');

@@ -104,6 +104,12 @@ trait LaterText
         // `Copy the next instant or sorcery spell you cast this turn when you cast it.`
         $sentence = (string) preg_replace('/^copy the next ([^.]*?(?:spell|ability)(?: with [^.]+?)?) you (cast|activate) this turn when you \2 it$/i', 'When you next $2 a $1 this turn, copy that spell', $sentence);
         $sentence = (string) preg_replace('/^(When you next \w+ )a (?=[aeiou])/', '$1an ', $sentence);
+        // `Raid — If you attacked this turn, when you next cast an instant or sorcery spell this turn, copy that spell …`: only then does it wait.
+        if (preg_match('/^If ([^,]+), (when you next .+)$/s', $sentence, $m) && ($if = self::condition($m[1])) !== null) {
+            $then = self::laterAmong(array_replace($sentences, [$at => ucfirst($m[2])]), $at);
+
+            return $then === null || array_filter($then[0], fn (array $effect) => isset($effect['ifCondition'])) !== [] ? null : [array_map(fn (array $effect) => $effect + ['ifCondition' => $if], $then[0]), $then[1]];
+        }
         // `If you attacked this turn, when you next cast an instant or sorcery spell this turn, copy that spell an additional time.`: once more, whatever else does.
         $sentence = (string) preg_replace('/^(when you next cast .+?, copy that spell) an additional time$/i', '$1', $sentence);
         // `When you next cast an instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.`: all of that is what the ability does.
@@ -113,6 +119,7 @@ trait LaterText
             return [$later, count($sentences)];
         }
 
+        $ifs = null;
         // `At the beginning of the next combat, gain control of that creature until end of turn. Untap it. It gains haste until end of turn.`: all of it then.
         $next = $at + 1;
         if (preg_match('/, gain control of /', $sentence)) {
@@ -121,7 +128,25 @@ trait LaterText
             }
         }
 
+        // `Each of them enters with an additional +1/+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker.`
+        if (preg_match('/ return .+ to the battlefield/', $sentence) && preg_match('/^Each of them enters (with an? .+ if it\'s an? \w+)$/', rtrim($sentences[$next] ?? '', '.'), $m)) {
+            $sentence .= " {$m[1]}";
+            $next++;
+        }
+        $sentence = (string) preg_replace_callback('/(?<= return )(.+ to the battlefield[^,.]*?) with (an? (?:additional )?\S+ counter on it if it\'s an? \w+(?: and an? (?:additional )?\S+ counter on it if it\'s an? \w+)*)$/', function (array $m) use (&$ifs): string {
+            preg_match_all('/an? (?:additional )?(\S+) counter on it if it\'s an? (\w+)/', $m[2], $all, PREG_SET_ORDER);
+            $ifs = array_map(fn (array $one) => ['filter' => self::cardKind($one[2]), 'counters' => [$one[1] => 1]], $all);
+
+            return $m[1];
+        }, $sentence);
+
         $later = self::laterSentence($sentence);
+        if ($ifs !== null) {
+            if ($later === null || array_column(end($later)['effects'] ?? [], 'type') !== ['return_self'] || in_array(null, array_column($ifs, 'filter'), true)) {
+                return null;
+            }
+            $later[array_key_last($later)]['effects'][0]['countersIf'] = $ifs;
+        }
         // Grave Betrayal: `… return it to the battlefield … at the beginning of the next end step. That creature is a black Zombie in addition to its other colors and types.`
         if ($later !== null && (end($later)['effects'][0]['type'] ?? null) === 'return_self' && preg_match('/^(?:That creature|It|CARDNAME) (is an? .+ in addition to its other .+|gains haste)$/', rtrim($sentences[$next] ?? '', '.'), $is)
             && count($then = self::alone("Return target creature card from your graveyard to the battlefield. That creature {$is[1]}.", 'sorcery')->effects) === 2 && ($then[1]['sameTarget'] ?? false)) {
@@ -373,6 +398,12 @@ trait LaterText
         }
         if (! preg_match('/^(?<until>Until end of turn, )?(?<when>when(?:ever)?) (?<rest>.+)$/is', $sentence, $m)) {
             return null;
+        }
+        // `When you next cast an instant or sorcery spell or activate a loyalty ability this turn, …`: whichever comes first.
+        if (preg_match('/^you next (?<one>cast [^,.]+? spell),? or (?<other>activate [^,.]+?) this turn, (?<does>.+)$/s', $m['rest'], $two) && $m['when'] === 'When' && $m['until'] === '') {
+            $pair = array_map(fn (string $event) => self::waitingAbility("When you next {$event} this turn, {$two['does']}"), [$two['one'], $two['other']]);
+
+            return count($pair[0] ?? []) !== 1 || count($pair[1] ?? []) !== 1 ? null : [['pair' => 1] + $pair[0][0], ['pair' => 2] + $pair[1][0]];
         }
         for ($at = strpos($m['rest'], ', '); $at !== false; $at = strpos($m['rest'], ', ', $at + 1)) {
             [$event, $does] = [substr($m['rest'], 0, $at), substr($m['rest'], $at + 2)];

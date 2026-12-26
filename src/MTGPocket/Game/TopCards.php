@@ -25,7 +25,7 @@ use MTGPocket\Game\Effects\EffectContext;
 trait TopCards
 {
     /** How the cards were found: from the top of a library, in a graveyard or a hand, or, for {@see Piles}, on the battlefield or among what was just exiled. */
-    private const array TOP_HOWS = ['look', 'reveal', 'exile', 'grave', 'field', 'exiled', 'found', 'hand'];
+    private const array TOP_HOWS = ['look', 'reveal', 'exile', 'grave', 'field', 'exiled', 'found', 'hand', 'aimed'];
 
     /** Types of lands, artifacts and enchantments, which a creature can have too. */
     private const array OTHER_TYPES = ['Forest', 'Island', 'Swamp', 'Mountain', 'Plains', 'Cave', 'Desert', 'Gate', 'Lair', 'Locus', 'Town', 'Equipment', 'Vehicle', 'Food', 'Treasure', 'Clue', 'Blood', 'Aura', 'Saga', 'Shrine', 'Curse', 'Room', 'Class', 'Case', 'Background'];
@@ -77,6 +77,8 @@ trait TopCards
             'field' => array_map(fn (GameObject $one) => $one->id, array_values(array_filter($this->selected(Selector::group($effect['only']), $fx->controller, $fx->source), fn (GameObject $one) => $one->controller === $owner))),
             // What a search has set aside is where it was.
             'found' => array_map(fn (GameObject $one) => $one->id, $this->done('found', '{any}', $fx->controller)),
+            // `Choose up to two target creature cards in your graveyard. An opponent chooses one of them.`
+            'aimed' => array_map(fn (GameObject $one) => $one->id, array_values($this->done('chosen', '{any}', $fx->controller))),
             'exiled' => array_map(fn (GameObject $one) => $one->id, array_values($this->exiledCards($effect['of'] ?? 'now {any}', $fx->source, $fx->controller, $fx->sourceIncarnation))),
             'hand' => array_merge($this->players[$owner]->hand, ($effect['also'] ?? null) === 'graveyard' ? $this->players[$owner]->graveyard : []),
             default => $grave === null || ! isset($effect['only']) ? $grave : array_values(array_filter($grave, fn (int $id) => $this->fitsSearch($this->objects[$id], ['filter' => $effect['only']]))),
@@ -161,6 +163,15 @@ trait TopCards
             return;
         }
         $next = ['acts' => array_slice($state['acts'], 1)] + $state;
+        if (isset($act['others'])) {
+            $steps = [];
+            foreach (array_diff($left, $state['took']) as $id) {
+                array_push($steps, ...array_map(fn (array $effect) => [$effect, $this->objectOf("o:{$id}")], $act['do']));
+            }
+            array_unshift($this->nextSteps, ...$steps, ...[[$next, $fx->target]]);
+
+            return;
+        }
         if (isset($act['do'])) {
             $one = $state['took'][0] ?? $state['hits'][0] ?? null;
             $it = $one === null ? null : $this->objectOf("o:{$one}");
@@ -207,7 +218,8 @@ trait TopCards
                 }
             } else {
                 $picked = array_values(array_filter(match ($act['all']) {
-                    'left' => $left,
+                    // The one of the targets that was chosen is not of the rest, though it is where it was.
+                    'left' => $state['how'] === 'aimed' && ($act['rest'] ?? false) ? array_diff($left, $state['took']) : $left,
                     // `Put it into your graveyard. If it's a creature card, put it onto the battlefield.`
                     'buried' => array_filter($state['took'], fn (int $id) => $this->objects[$id]->zone === GameObject::GRAVEYARD),
                     default => array_intersect($state[$act['all']] ?? [], $left),
@@ -222,7 +234,7 @@ trait TopCards
         } elseif ($orders) {
             $picked = [...$picked, ...array_values(array_diff($left, $picked))];
         }
-        if (! ($act['rest'] ?? false)) {
+        if (! ($act['rest'] ?? false) || $act['to'] === 'battlefield') {
             $next['took'] = $picked;
         }
         if ($act['to'] === 'stay') {
@@ -402,7 +414,7 @@ trait TopCards
             match ($to) {
                 'stay' => null,
                 'top', 'bottom' => $this->backToLibrary($id, $to === 'top', $act['under'] ?? 0),
-                'battlefield' => $this->putOntoBattlefield($card, isset($act['under']) ? $fx->controller : $state['by'], tapped: $act['tapped'] ?? false, entryState: $this->arrival(isset($act['more']) && $this->fitsSearch($card, ['filter' => $act['more']['fits']]) ? ['counters' => $act['more']['counters']] + $act : $act, $fx)),
+                'battlefield' => $this->putOntoBattlefield($card, isset($act['under']) ? $fx->controller : (($act['theirs'] ?? false) ? array_values(array_diff($this->turnOrderSeats(), [$state['by']]))[0] ?? $state['by'] : $state['by']), tapped: $act['tapped'] ?? false, entryState: $this->arrival(isset($act['more']) && $this->fitsSearch($card, ['filter' => $act['more']['fits']]) ? ['counters' => $act['more']['counters']] + $act : $act, $fx)),
                 default => $this->moveTo($card, ['hand' => GameObject::HAND, 'graveyard' => GameObject::GRAVEYARD, 'exile' => GameObject::EXILE][$to]),
             };
             if ($holder !== null) {
@@ -486,12 +498,14 @@ trait TopCards
                 $state['how'] === 'found' => GameObject::LIBRARY,
                 ($state['also'] ?? null) === 'graveyard' => GameObject::HAND,
                 default => $zone,
-            } : $zone;
-            if ($this->objects[$id]->owner !== $state['of'] && ! in_array($state['how'], ['grave', 'field', 'exiled'], true) || $zone !== match ($state['how']) {
+            } : ($zone === GameObject::OUTSIDE && $state['how'] === 'found' ? GameObject::LIBRARY : $zone);
+            if ($this->objects[$id]->owner !== $state['of'] && ! in_array($state['how'], ['grave', 'field', 'exiled', 'aimed'], true) || $zone !== match ($state['how']) {
                 'exile', 'exiled' => GameObject::EXILE,
                 'field' => GameObject::BATTLEFIELD,
                 'grave' => GameObject::GRAVEYARD,
                 'hand' => GameObject::HAND,
+                // Targets, wherever those were.
+                'aimed' => $zone,
                 default => GameObject::LIBRARY,
             }) {
                 throw new GameException($message);

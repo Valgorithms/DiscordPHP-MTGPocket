@@ -4359,7 +4359,7 @@ final class TextParser
         // `You may return up to two target creatures …`: one choice, not one for each.
         $several = preg_match('/^you may (?!have ).*\bup to \w+ (?:other )?target /i', $sentence) === 1;
 
-        return self::byGiver($sentence) ?? self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::attaches($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence) ?? self::eachWho($sentence);
+        return self::byGiver($sentence) ?? self::findingNamesakes($sentence) ?? self::byChance($sentence) ?? self::turnsCounted($sentence) ?? self::severalPlayers($sentence) ?? self::attaches($sentence) ?? self::choosingSentence($sentence) ?? ($several ? self::optionalSentence($sentence) : null) ?? self::plainSentence($sentence) ?? self::optionalSentence($sentence) ?? self::unlessPaid($sentence) ?? self::endowsNow($sentence) ?? self::groupOfPlayer($sentence) ?? self::byEachOfThem($sentence) ?? self::oneOrTwo($sentence) ?? self::doublesPower($sentence) ?? self::eachWho($sentence);
     }
 
     /** `Double target creature's power and toughness until end of turn.`: read as what gives +1/+1, of which each gets as much as it has. */
@@ -4513,7 +4513,7 @@ final class TextParser
             return $pile;
         }
         // `Look at the top four cards of your library. Put one of them into your hand and the rest into your graveyard.`; see TopText.
-        if (preg_match('/\b(?:top|cards from the top) of |\bthe (?:top|bottom) |^separate all |^take the (?:(?:found|exiled) cards|cards they own )|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from (?:a|an opponent\'s) graveyard$|\blook at (?:your graveyard|a graveyard|an opponent\'s graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
+        if (preg_match('/\b(?:top|cards from the top) of |\bthe (?:top|bottom) |^separate all |^take the (?:(?:found|exiled|aimed) cards|cards they own )|\bseparates? those cards into two piles|\b(?:return|put) (?!target).+ (?:from (?:your|a) graveyard|(?:put into (?:your|a) graveyard|discarded) this way|from among|milled this way) |\bexile (?!target|all ).+ from (?:a|an opponent\'s) graveyard$|\blook at (?:your graveyard|a graveyard|an opponent\'s graveyard|other cards in|the milled cards)|\b(?:look at|reveals?) .*\bhand\b/i', $sentence) && self::effect($sentence) === null && ($top = self::topEffects($sentence)) !== null) {
             return $top;
         }
         // `Target opponent exiles a card from their hand.`: chosen and moved as a discard is.

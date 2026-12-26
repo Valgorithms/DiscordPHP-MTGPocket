@@ -169,14 +169,16 @@ trait DoneByText
         // `That player puts …` in the next sentence is still about them.
         $does = (string) preg_replace('/(?<=\. )(?:Then )?(?:That player|The player|They) (?='.self::DOES_WHAT.')/', '', $does);
         $does = (string) preg_replace(["/\\b(?:that|the) player's\\b/", '/\b(?:that|the) player (control|own)s\b/', '/\b(?:that|the) player\b/'], ['their', 'they $1', 'they'], $does);
-        $does = (string) preg_replace('/\bdoing (?=they\b)/', '', $does);
+        $does = (string) preg_replace(['/\bdoing (?=they\b)/', '/(?<=\. )(?:That player|They) may /'], ['', 'they may '], $does);
+        // Damage of the card itself is the same, whoever is dealt it.
+        $does = (string) preg_replace('/(?<=\bOtherwise, )(CARDNAME) deals (\w+ damage) to (?:them|they)(?=\.|$)/', '$1 dealing $2 to THEM', $does);
         // Whose source deals damage does not change with who is told to do something, and `it` is what came before.
         if (preg_match('/\b(?:you|your|yours|players?|opponents?|target|teammate)\b|\bCARDNAME deals\b|^\w+ (?:it|them|that \w+|those \w+)\b/i', $does)) {
             return null;
         }
         $does = (string) preg_replace_callback('/(?<=^|, |, then |, and | and | or |\. |\bthey )(?:(may )(\w+)|('.self::DOES_WHAT.'))\b/i', fn (array $m) => $m[1] !== '' ? "you may {$m[2]}" : self::SAID_TO_YOU[strtolower($m[3])] ?? substr($m[3], 0, -1), $does);
-        $does = str_replace('they you may ', 'they may ', $does);
-        $does = (string) preg_replace(['/ of their choice\b/', '/ (?:they|that player) chooses?\b/', '/\btheir\b/', '/\btheirs\b/', '/\bthey\b/', '/\bthemsel(?:f|ves)\b/', '/\b(until you (?:exile|reveal))s\b/', '/\b([Ii]f you) (?:has|does)\b/'], ['', '', 'your', 'yours', 'you', 'yourself', '$1', '$1 do'], $does);
+        $does = str_replace(['they you may ', ' dealing ', ' to THEM'], ['they may ', ' deals ', ' to you'], $does);
+        $does = (string) preg_replace(['/ of their choice\b/', '/ (?:they|that player) chooses?\b/', '/\btheir\b(?! mana costs\b)/', '/\btheirs\b/', '/\bthey\b/', '/\bthemsel(?:f|ves)\b/', '/\b(until you (?:exile|reveal))s\b/', '/\b([Ii]f you) (?:has|does)\b/'], ['', '', 'your', 'yours', 'you', 'yourself', '$1', '$1 do'], $does);
 
         $does = implode(' ', array_map(ucfirst(...), preg_split('/(?<=\.) /', $does)));
 

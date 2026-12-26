@@ -332,6 +332,10 @@ trait SearchText
         if ($count === null || $count === 0) {
             return null;
         }
+        if (str_starts_with($m[1], 'exactly ')) {
+            // So many, or none at all.
+            $found['exactly'] = $count;
+        }
         // The rules let a player fail to find anything but `a card` (rule 701.19b).
         if (! str_starts_with($m[1], 'up to') && $count !== 'any' && $card === ['filter' => 'any']) {
             $found['least'] = true;
@@ -508,6 +512,29 @@ trait SearchText
         $found += ['to' => 'hand', 'when' => ['filter' => $filter, 'to' => 'battlefield'] + ($said[1] === '' ? [] : ['tapped' => true])];
 
         return true;
+    }
+
+    /**
+     * `For each of those permanents, you may search your library for a card
+     * with the same name as that permanent and put it onto the battlefield
+     * tapped`: one after the other, so that no card is found twice.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function findingNamesakes(string $sentence): ?array
+    {
+        if (! preg_match("/^For each (?:of those \\w+|(?<what>[^,]+?) target opponent controls), (?:you may )?search (?<whose>your|that player's) library for a card with the same name as that permanent and put (?:it|the card) onto the battlefield(?<how> tapped)?\$/", $sentence, $m)) {
+            return null;
+        }
+        $kind = ($m['what'] ?? '') === '' ? null : ObjectText::read($m['what']);
+        if (($m['what'] ?? '') !== '' && ($kind === null || $kind['rest'] !== '')) {
+            return null;
+        }
+        $find = ['type' => 'find', 'sameTarget' => true] + ($m['whose'] === 'your' ? [] : ['whose' => 'target']) + ['slots' => [['filter' => 'any', 'same' => 'target', 'count' => 1]], 'to' => 'battlefield'] + (isset($m['how']) ? ['tapped' => true] : []);
+
+        return [['type' => 'each_done', 'did' => $kind === null ? 'did chosen {any}' : "all {$kind['selector']}&opp", 'effects' => [$find]] + ($kind === null ? [] : ['target' => 'opponent'])];
     }
 
     /** How what was found enters: ` tapped`, ` attached to CARDNAME`, ` with a stun counter on it`. */

@@ -97,6 +97,17 @@ trait ZoneEffects
 
             return;
         }
+        if ($fx->affected?->zone === GameObject::STACK) {
+            // `Whenever you cast your first spell each turn, exile it, …`
+            foreach ($this->stack as $item) {
+                if (! self::isAbility($item) && $item['object'] === $fx->affected->id) {
+                    $this->fromTheStack("s:{$item['id']}", GameObject::EXILE);
+
+                    return;
+                }
+            }
+            // No longer there: the spell that is resolving right now, which exiles itself.
+        }
         // "… until this leaves the battlefield": nothing is exiled if it already has (rule 610.3c).
         if ($fx->effect['until'] ?? false) {
             if ($fx->self === null || $fx->self->zone !== GameObject::BATTLEFIELD || $fx->affected === null) {
@@ -178,7 +189,9 @@ trait ZoneEffects
                 ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner,
                 transformed: (bool) ($fx->effect['transformed'] ?? false),
                 tapped: (bool) ($fx->effect['tapped'] ?? false),
-                entryState: array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
+                // `… with an additional loyalty counter on it if it's a planeswalker`: it may be more than one of them.
+                entryState: (isset($fx->effect['countersIf']) && $card !== null ? ['counters' => array_merge($fx->effect['counters'] ?? [], ...array_column(array_filter($fx->effect['countersIf'], fn (array $one) => $this->matchesFilter($card, $one['filter'])), 'counters'))] : [])
+                    + array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
                     + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : [])
                     + ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed])
             );
