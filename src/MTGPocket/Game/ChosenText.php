@@ -42,6 +42,13 @@ trait ChosenText
      */
     private static function chosenOnes(string $sentence, array $after): ?array
     {
+        // Officious Interrogation: `Choose any number of target players. Investigate X times, where X is the total number of creatures those players control.`
+        // There are two players: as many times for the one, and then for the other.
+        if ($sentence === 'Choose any number of target players' && count($after) === 1 && preg_match('/^(.+ X .+, where X is the )total (number of .+) those players control$/', $after[0], $m)) {
+            $one = self::effects("{$m[1]}{$m[2]} up to one target player controls.");
+
+            return $one === null || ($one[0]['target'] ?? null) !== '?player' ? null : [['distinctTargets' => 2] + $one[0], ...array_slice($one, 1), ...$one];
+        }
         // `Choose up to two creatures, then destroy the rest.`, `choose four permanents … and put an aim counter on each of them`
         if (preg_match('/^(.*?\bchooses? .+?)(?:, then| and) ((?:destroy|put|exile|return|tap) .*\b(?:the rest|those \w+|each of them))$/i', $sentence, $m)) {
             [$sentence, $after] = [$m[1], [ucfirst($m[2]), ...$after]];
@@ -234,6 +241,10 @@ trait ChosenText
         }
         if ($said === 'Their owners shuffle those cards into their libraries') {
             return [['type' => 'each_done', 'did' => 'did chosen {any}', 'effects' => [['type' => 'shuffle_in', 'sameTarget' => true]]]];
+        }
+        // Crush Underfoot: `It deals damage equal to its power to target creature.`, with a target of its own.
+        if (preg_match('/^(?:It|That creature) (?=(?:deals damage equal to its power to|fights) .*\btarget\b)/', $said, $m)) {
+            return self::fights('the chosen creature '.substr($said, strlen($m[0])));
         }
         $one = self::saidOfOne((string) preg_replace('/\bthe chosen (?=cards|creatures|permanents|lands)/i', 'those ', $said), true)
             ?? (string) preg_replace(['/^(?:'.self::THE_CHOSEN.') (?=gets?|gains?|deals|phases?|is )/i', '/\b(?:'.self::THE_CHOSEN.')\b/i'], ['That creature ', 'it'], $said);

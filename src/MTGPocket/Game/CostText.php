@@ -130,7 +130,7 @@ trait CostText
     {
         if (preg_match('/\bX\b/', $cost) || str_contains($cost, '{X}')
             || ! preg_match('/^(.*\b(?:[Rr]emove|[Ee]xile|[Ss]acrifice|[Dd]iscard|[Tt]ap|[Rr]eveal) (?:CARDNAME and )?)(any number of|one or more|all)( .+)$/', $cost, $m)
-            || $m[2] === 'all' && ! preg_match('/^ (\S+ )?counters from CARDNAME(?:,|$)/', $m[3])) {
+            || $m[2] === 'all' && ! preg_match('/^ (\S+ )?counters from (?:CARDNAME|'.self::GIVER.')(?:,|$)/', $m[3])) {
             return null;
         }
         // The card itself is one more: `Sacrifice CARDNAME and any number of other creatures`.
@@ -161,7 +161,7 @@ trait CostText
             lcfirst($text)
         );
         // `Remove all charge counters from CARDNAME`: an X that can only be as many as there are.
-        $text = (string) preg_replace('/^remove every X (?=(?:\S+ )?counters from CARDNAME$)/', 'remove X ', $text, 1, $every);
+        $text = (string) preg_replace('/^remove every X (?=(?:\S+ )?counters from (?:CARDNAME|'.self::GIVER.')$)/', 'remove X ', $text, 1, $every);
         // `two creatures you control that share a creature type`, `creatures with total power 10 or greater`: which of them go together; see Costs::together().
         $together = [];
         $text = (string) preg_replace('/^(reveal .+?)( from your hand)( that share an? [a-z ]+)$/', '$1$3$2', $text);
@@ -197,6 +197,9 @@ trait CostText
         } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from (CARDNAME|(?:an?|among other|among|another) (.+))$/", $text, $m) && (($m[2] ?? '') !== 'loyalty' || $m[3] !== 'CARDNAME')
             && ($m[3] === 'CARDNAME' || ($what = self::costKind($m[4], ' you control')) !== null)) {
             $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ($m[3] === 'CARDNAME' ? [] : ['what' => $what] + (preg_match('/^(?:another|among other) /', $m[3]) ? ['other' => true] : []));
+        } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from ".self::GIVER.'$/', $text, $m)) {
+            // `{T}, Remove all aim counters from Hankyu: …`, of a creature equipped with it.
+            $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ['by' => (int) $m[3]];
         } elseif (preg_match("/^remove an? ([+-]\d\/[+-]\d|[a-z]+) counter from each of (two|three|four) (.+) you control$/", $text, $m) && ($what = self::costKind($m[3])) !== null) {
             $item = ['do' => 'remove', 'n' => $count($m[2]), 'kind' => $m[1], 'what' => $what, 'each' => true];
         } elseif (preg_match('/^put an? ([+-]\d\/[+-]\d|[a-z]+) counter on (CARDNAME|a creature you control)$/', $text, $m)) {
@@ -271,6 +274,10 @@ trait CostText
     {
         if ($cards && preg_match('/^cards?$/', $words)) {
             return '';
+        }
+        // `an artifact other than Dire Flail`
+        if (preg_match('/^(.+) other than '.self::GIVER.'$/', $words, $m)) {
+            return ($one = self::costKind($m[1], $end, $cards)) === null || $one === '' ? null : substr($one, 0, -1).'&not:one_is_'.(int) $m[2].'}';
         }
         $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b'.($cards ? '| with the same name as an? ' : '').'/', $words) === 1);
         if ($read !== null && $read['rest'] === $end && $read['noun'] === ($cards ? 'card' : '') && ! preg_match('/\bopp\b/', $read['selector'])) {
@@ -415,7 +422,8 @@ trait CostText
 
             return [['type' => 'optional_cost', 'text' => str_replace('If you do, afterwards: ', 'When you do, ', 'You may '.rtrim("{$m[2]}. If you do, {$m[3]}", '.')).". If you don't, you may {$m[1]} instead", 'mana' => substr($m[2], 4), 'items' => [], 'then' => $then, 'else' => $other]];
         }
-        if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
+        if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|(?<when>When)) you do, (.+)$/s', $text, $m)) {
+            $m = [$m[0], $m[1], $m[2], end($m), 'when' => $m['when'] !== ''];
             // Discarding a card asks which one; see TriggerText::triggerPayment().
             // `you may pay {X}`: how much is asked as it resolves; see ChosenX. What `When you do` leads to has its targets chosen then.
             if ($m[2] === 'discard a card' && ! preg_match('/\byou may (?:play|cast) /i', $m[3]) || ($cost = self::costOf($m[2], true)) === null || ! ($x = Game::leavesX($cost)) && $cost['items'] === [] && $m[1] === '' && ! str_contains($m[3], ". If you don't, ")
@@ -471,6 +479,10 @@ trait CostText
             // Its one target is chosen as the ability goes on the stack; two different ones are not read yet.
             $aimed = array_column($then, 'target');
             $cost['items'] = self::itemsFor($cost['items'], $then);
+            // `When you do, …`: they are chosen once it is paid (rule 603.12).
+            if ($m['when'] && $aimed !== []) {
+                return [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. When you do, {$m[3]}", '.')] + $cost + ['then' => self::onceItIsPaid($then, $m[3])] + ($else === null ? [] : ['else' => $else])];
+            }
 
             return count($aimed) > 1 ? null : [...$before, ['type' => 'optional_cost', 'text' => str_replace('If you do, afterwards: ', 'When you do, ', rtrim("You may {$m[2]}. If you do, {$m[3]}", '.'))] + $cost + ['then' => $then] + ($else === null ? [] : ['else' => $else]) + ($aimed === [] ? [] : ['target' => reset($aimed)])];
         }

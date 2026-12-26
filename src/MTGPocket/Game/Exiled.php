@@ -110,6 +110,12 @@ trait Exiled
         return $card->zone !== GameObject::EXILE || $card->exiledWith === null ? [] : ["linked:{$card->exiledWith['id']}:{$card->exiledWith['incarnation']}"];
     }
 
+    /** Which cards those are, with the X that was paid filled in: `a creature card with mana value X exiled with CARDNAME`. */
+    private static function paidX(string $of, int $x): string
+    {
+        return (string) preg_replace('/(?<=_#)x(?=[&|}])/', (string) $x, $of);
+    }
+
     /**
      * @param string     $of          `WHO {selector}`; see {@see ExileText}.
      * @param GameObject $source
@@ -150,7 +156,7 @@ trait Exiled
     private function effectFromExile(EffectContext $fx): void
     {
         $aimed = $fx->effect['of'] === 'aimed';
-        $cards = array_values(array_filter($aimed ? array_filter([$fx->affected]) : $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => ($card->zone === GameObject::EXILE || $aimed && $card->zone === GameObject::GRAVEYARD)
+        $cards = array_values(array_filter($aimed ? array_filter([$fx->affected]) : $this->exiledCards(self::paidX($fx->effect['of'], $fx->x), $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => ($card->zone === GameObject::EXILE || $aimed && $card->zone === GameObject::GRAVEYARD)
             // Only a permanent card can enter the battlefield (rule 110.4).
             && ($fx->effect['to'] !== 'battlefield' || $card->printed()->isPermanentCard())));
         $pick = $fx->effect['pick'] ?? null;

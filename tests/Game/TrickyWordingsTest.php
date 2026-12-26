@@ -556,12 +556,12 @@ final class TrickyWordingsTest extends CopyTestCase
         $flinger = $this->bear(0, 'Flinger', $text, ['power' => '0']);
         $giant = $this->bear(0, 'Giant', '', ['power' => '3', 'toughness' => '3'], 'Creature — Giant');
         $this->attacks($flinger);
-        $this->game->chooseTriggerTargets(0, ['p:1']);
-        $this->settle();
         $this->says('accept');
         if ($this->game->choiceAwaiting() !== null) {
             $this->answer($giant);
         }
+        $this->game->chooseTriggerTargets(0, ['p:1']);
+        $this->settle();
         $this->assertSame([14, GameObject::GRAVEYARD], [$this->life(1), $this->zone($giant)]);
     }
 

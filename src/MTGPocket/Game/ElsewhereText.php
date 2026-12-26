@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
  */
 trait ElsewhereText
 {
-    private const string WOULD_GO = 'would (?:die|be put into (?:a|your|an opponent\'s) graveyard(?: from (?:anywhere|the battlefield))?)';
+    private const string WOULD_GO = 'would (?:die|be put into (?:a|your|an opponent\'s|enchanted player\'s) graveyard(?: from (?:anywhere|the battlefield))?)';
 
     /** What may follow at once: nothing that anyone decides. */
     private const array DONE_THEN = ['counters', 'gain_life', 'lose_life', 'draw', 'mill', 'token', 'extra_turn', 'damage'];
@@ -84,6 +84,9 @@ trait ElsewhereText
      */
     private static function exiledAsItLeaves(string $text): string
     {
+        // What it is given comes before what is done with it later.
+        $text = (string) preg_replace('/( Exile )that card( at the beginning of your next end step\.)( If it would leave the battlefield, exile it instead of putting it anywhere else\.)/', '$3$1it$2', $text);
+
         return (string) preg_replace(
             '/^([^"\n]*\.) If (?:it|(?:that|the) (?:creature|permanent|card)) would leave the battlefield, exile it instead of putting it anywhere else\./m',
             '$1 It gains "If this permanent would leave the battlefield, exile it instead of putting it anywhere else."',

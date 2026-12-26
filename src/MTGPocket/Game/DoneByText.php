@@ -30,7 +30,7 @@ trait DoneByText
     /** Who does it. */
     private const array DOERS = [
         'target player' => ['target' => 'player'], 'target opponent' => ['target' => 'opponent'],
-        'each player' => ['each' => 'player'], 'each opponent' => ['each' => 'opponent'], 'each other player' => ['each' => 'opponent'],
+        'each player' => ['each' => 'player'], 'each opponent' => ['each' => 'opponent'], 'each other player' => ['each' => 'opponent'], 'each player other than enchanted player' => ['besides' => 'enchanted'],
         // Two players: the only one there is.
         "enchanted creature's controller" => ['worn' => true], "enchanted permanent's controller" => ['worn' => true], "enchanted land's controller" => ['worn' => true],
         'enchanted player' => ['toEnchanted' => true],
@@ -39,7 +39,7 @@ trait DoneByText
     ];
 
     /** Whom a line can name for it; see waysOfDoing(). */
-    private const string DOING = '(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its (?:controller|owner)|that (?:creature|spell or ability|spell|permanent)\'s (?:controller|owner)|enchanted (?:creature|permanent|land)\'s controller|enchanted player|the attacking player|CARDNAME\'s owner';
+    private const string DOING = 'each player other than enchanted player|up to two target players(?= each )|(?:target|each|any|that) (?:player|opponent)|each other player|an opponent|defending player|its (?:controller|owner)|that (?:creature|spell or ability|spell|permanent)\'s (?:controller|owner)|enchanted (?:creature|permanent|land)\'s controller|enchanted player|the attacking player|CARDNAME\'s owner';
 
     /** What you can do to something of your own. */
     private const string OWN_DEEDS = 'turn|sacrifice|exile|return|put|tap|untap|transform|choose|discard|reveal';
@@ -57,6 +57,12 @@ trait DoneByText
      */
     private static function doneBy(string $text): ?array
     {
+        // `Up to two target players each manifest two cards from their hands.`: each of them the same.
+        if (preg_match('/^doing up to two target players each (\w+) (.+)$/is', $text, $m)) {
+            $found = self::doneBy("doing target player {$m[1]}s ".preg_replace('/\btheir hands\b/', 'their hand', $m[2]));
+
+            return $found === null ? null : [['target' => '?player', 'distinctTargets' => 2] + $found[0], ['target' => '?player'] + $found[0]];
+        }
         if (! preg_match('/^doing (?<who>'.implode('|', array_keys(self::DOERS)).') (?<does>(?:may \w+|'.self::DOES_WHAT.')\b.*)$/is', $text, $m) || ($does = self::saidToYou(str_replace(', then that player ', ', then ', $m['does']))) === null) {
             return null;
         }
@@ -113,7 +119,7 @@ trait DoneByText
             // Turn order is what they are asked in anyway.
             $text = (string) preg_replace_callback('/\b(?:Starting with you|In turn order), (e)(?=ach )/i', fn (array $m) => ctype_upper($m[0][0]) ? 'E' : 'e', $text);
             $text = (string) preg_replace('/\b(player \w+s CARDNAME and gains control of) it\b/', '$1 CARDNAME', $text);
-            $said = self::doingOwn((string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and )(?<who>'.self::DOING.') (?=(?:may \w+|'.self::DOES_WHAT.')\b)/i', fn (array $m) => (ctype_upper($m[0][0]) ? 'Doing ' : 'doing ').lcfirst($m[0]), $text));
+            $said = self::doingOwn((string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and )(?<who>'.self::DOING.') (?=(?:may \w+|(?:each (?:manifest|scry|surveil|put|return))|'.self::DOES_WHAT.')\b)/i', fn (array $m) => (ctype_upper($m[0][0]) ? 'Doing ' : 'doing ').lcfirst($m[0]), $text));
             if ($said !== $text) {
                 // `Exile a card from your graveyard. You gain life equal to that card's mana value.`
                 $said = (string) preg_replace("/(?<=\bdoing )(exile an? [^.]+ from your (?:graveyard|hand)\. [^.]+)\bthat card's (mana value|power|toughness)\b/i", '$1the greatest $2 among cards exiled this way', $said);
@@ -130,7 +136,7 @@ trait DoneByText
         // And before what is done to all of a group: `Doing put all creatures on the bottom of their owners' libraries.`; see {@see GroupText::doneToAll()}.
         $text = (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::DONE_TO_ALL.') (?=(?:[^."]+ (?:on|from) )?(?:all|each|enchanted|equipped) )/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
 
-        return (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::OWN_DEEDS.') (?![^."]*: )(?=[^."]*\b(?:your hand|your graveyard|you control)\b|any number of [a-z]+ cards|that many [a-z]+s\b)/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
+        return (string) preg_replace_callback('/(?<=^|— |[,.:•] |, then |[Tt]hen |, and | and | may )(?:'.self::OWN_DEEDS.') (?!(?:it|them|that card)\b)(?![^."]*: )(?=[^."]*\b(?:your hand|your graveyard|you control)\b|any number of [a-z]+ cards|that many [a-z]+s\b)/i', fn (array $m) => ctype_upper($m[0][0]) ? 'Doing '.lcfirst($m[0]) : "doing {$m[0]}", $text);
     }
 
     /** What was read, without the `doing` of {@see waysOfDoing()}. */

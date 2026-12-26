@@ -58,7 +58,6 @@ trait WordingText
         "/\\. If it's the first combat phase of the turn, /" => '. If this is the first combat phase of the turn, ',
         '/\bAt the end of the first combat phase on your turn, /' => "At end of combat on your turn, if it's the first combat phase of the turn, ",
         // Bruce Banner.
-        "/^((?:Enrage — )?Whenever CARDNAME is dealt damage, put a \\+1\\/\\+1 counter on it\\. If )it's attacking, untap it and /m" => '$1CARDNAME is attacking, untap CARDNAME and ',
         // Lightning Runner.
         '/, then you may pay eight \{E\}\. If you (?:pay|do), /' => '. Then you may pay {E}{E}{E}{E}{E}{E}{E}{E}. If you do, ',
         // Minimus Containment, its ability in quotes read already; see QuotedText.
@@ -225,7 +224,7 @@ trait WordingText
         // Captivating Glance: with two players, the opponent it clashed with.
         '/(, clash with an opponent\. If you win, [^.]+\. Otherwise, )that player(?= gains control of enchanted creature\.)/' => '$1an opponent',
         // The Incredible Hulk.
-        '/(\bWhenever CARDNAME is dealt damage, put a \+1\/\+1 counter on it\. )If it\'s attacking, untap it and /' => '$1If CARDNAME is attacking, untap CARDNAME and ',
+        '/(\bWhenever CARDNAME is dealt damage, put a \+1\/\+1 counter on (?:it|him|her)\. )If (?:it|he|she)\'s attacking, untap (?:it|him|her) and /' => '$1If CARDNAME is attacking, untap CARDNAME and ',
         // Champion of Lambholt: with two players, only what an opponent controls could block those.
         '/^Creatures with power less than CARDNAME\'s power can\'t block creatures you control\.$/m' => 'Creatures your opponents control with power less than CARDNAME\'s power can\'t block.',
         // Boros Battleshaper, Hustle // Bustle.
@@ -236,6 +235,8 @@ trait WordingText
         '/^Whenever an opponent is dealt damage by (a red instant or sorcery spell you control) or by (a red planeswalker you control), ([^.\n]+\.)$/m' => "Whenever $1 deals damage to an opponent, $3\nWhenever $2 deals damage to an opponent, $3",
         // Coalition Victory.
         '/(?<=\bif )you control a land of each basic land type and a creature of each color\b/' => 'there are five basic land types among lands you control and there are five colors among creatures you control',
+        // Palantír of Orthanc.
+        '/(\bIf that player doesn\'t, )you (?=mill X cards, where X is )/' => '$1',
         // Combustible Gearhulk: with two players, that player is each opponent.
         '/(\bIf the player doesn\'t, )(?:you )?(mill three cards), then CARDNAME deals damage to that player equal to the total mana value of those cards\./' => '$1$2. CARDNAME deals damage to each opponent equal to the total mana value of the milled cards.',
         // Chandra, Chill of Compliance.
@@ -608,7 +609,6 @@ trait WordingText
         // Breeches, the Blastmaker.
         '/\bflip a coin\. When you win the flip, (copy that spell\. You may choose new targets for the copy\.) When you lose the flip, /' => 'flip a coin. If you win the flip, $1 If you lose the flip, ',
         // Bruce Banner.
-        '/^(Whenever CARDNAME is dealt damage, put a \+1\/\+1 counter on )it\. If it\'s attacking, untap it and /m' => '$1CARDNAME. If CARDNAME is attacking, untap CARDNAME and ',
         // Gimli, Mournful Avenger.
         '/\. When this ability resolves for the (third) time this turn, /' => '. If this is the $1 time this ability has resolved this turn, when you do, ',
         // Scout's Warning.
@@ -662,7 +662,7 @@ trait WordingText
         // Paranormal Analyst.
         '/^(Whenever you manifest dread), put a card you put into your graveyard this way into your hand\.$/m' => '$1, look at your graveyard. Put a card of that crowd from among them into your hand.',
         // Scarlet Spider, Ben Reilly.
-        '/\bIf CARDNAME was ([^,.\n]+), it (enters with X \S+ counters on it), where /' => 'CARDNAME $2 if it was $1, where ',
+        '/\bIf CARDNAME was ([^,.\n]+), (?:it|he|she) (enters with X \S+ counters on )(?:it|him|her), where /' => 'CARDNAME $2it if it was $1, where ',
         // Sunforger.
         '/\b(Search your library for an? [^."]+? card(?: with [^."]+?)?) and cast that card without paying its mana cost\. Then shuffle\./' => '$1 and exile it. You may cast that card without paying its mana cost. Then shuffle.',
         // Coiling Rebirth: what is asked of the creature first.
@@ -699,6 +699,59 @@ trait WordingText
         "/\bThe controller of target artifact sacrifices it, then reveals cards from the top of their library until they reveal an artifact card\. That player puts that card onto the battlefield, then shuffles all other cards revealed this way into their library\./" => "Target artifact's controller sacrifices it. Its controller reveals cards from the top of their library until they reveal an artifact card, puts that card onto the battlefield, then shuffles.",
         // Reweave.
         '/\bIf the player does, they reveal cards from the top of their library until they reveal a permanent card that shares a card type with the sacrificed permanent, put that card onto the battlefield, then shuffle\./' => 'Its controller reveals cards from the top of their library until they reveal a permanent card that shares a card type with that permanent, puts that card onto the battlefield, then shuffles.',
+        '/\bChoose (target card exiled with CARDNAME)\. You may cast that card (this turn)/' => 'You may cast $1 $2',
+        '/\bChoose (a [^.]+? card) exiled with CARDNAME (with mana value X)\. CARDNAME becomes a copy of that card\./' => 'CARDNAME becomes a copy of $1 $2 exiled with CARDNAME.',
+        '/^(Whenever an enchantment you control enters, create a 2\/2 white Cat creature token\. If that enchantment is an Aura, you may attach )it to the token\.$/m' => '$1that enchantment to a creature of those just now.',
+        '/^(Reveal the top X cards of your library\. Put all land cards from among them onto the battlefield tapped [^\n]+\n(?:Spell mastery — )?[^\n]+), untap those lands\.$/m' => '$1, untap each land put onto the battlefield this way.',
+        '/\bWhenever (an? [^.,"]*?creature you control) attacks or enters attacking, /' => 'Whenever $1 attacks or an attacking creature you control enters, ',
+        '/^(Whenever )a land\'s ability causes you to add one or more (mana of the chosen color, add an additional one mana of that color\.)$/m' => '$1you tap a land for $2',
+        '/\bReveal a card from your hand or the top card of your library\. If you reveal a creature card this way, put it onto the battlefield\./' => 'You may put a creature card from your hand onto the battlefield. If you don\'t, reveal the top card of your library. If it\'s a creature card, put it onto the battlefield.',
+        '/(?<=\bDistribute three \+1\/\+1 counters among )one, two, or three (?=creatures you control\b)/' => 'any number of ',
+        '/^(At the beginning of your upkeep, exile )CARDNAME, (all creatures and planeswalkers with mana value less than or equal to the number of void counters on )it, and (all creature and planeswalker cards) in graveyards (with mana value less than or equal to the number of void counters on )it\.$/m' => '$1$2CARDNAME, exile $3 $4CARDNAME from all graveyards, then exile CARDNAME.',
+        '/\b(any number of target opponents each discard a card\. )For each of those opponents who (didn\'t discard an? [^,.]+?), /' => '$1If that player $2 this way, ',
+        '/(?<=\bIf it\'s a creature, it )also (?=has base power and toughness )/' => '',
+        '/\b(from your hand onto the battlefield face down\. )They\'re (\d+\/\d+ artifact creatures)\./' => '$1They become $2.',
+        '/^If a card would be put into enchanted player\'s graveyard from anywhere, instead that card is revealed and put on the bottom of that player\'s library\.$/m' => 'If a card would be put into enchanted player\'s graveyard from anywhere, put it on the bottom of its owner\'s library instead.',
+        '/\b(that player gains control of CARDNAME\. If they do, )you draw that many cards, create that many tapped Treasure tokens, then lose that much life\./' => 'that player gains control of CARDNAME. If an opponent controls CARDNAME, you draw X cards, create X tapped Treasure tokens, then lose X life, where X is the amount of damage dealt.',
+        '/\byou may reveal your hand\. If you do, you win the game if (you own [^.]+)\./' => 'you may reveal your hand. If you do, if $1, you win the game.',
+        '/\bThen you may exile (a creature or planeswalker card) from each graveyard\./' => 'Then you may exile $1 from your graveyard. You may exile $1 from an opponent\'s graveyard.',
+        // Last Light of Durin's Day.
+        '/(\. )If it has ([\w ]+ counters) on it, sacrifice it\. If you do, /' => '$1If CARDNAME has $2 on it, sacrifice CARDNAME. If you sacrificed a permanent this way, ',
+        // Thief of Existence: it is still a spell then.
+        '/(\bWhen you cast CARDNAME, [^"]+\. If you do, )CARDNAME (?=gains )/' => '$1that spell ',
+        // Jacob Frye.
+        '/(\bexile up to one target [^.]+ from your graveyard\. (?:If you do, |Then )copy )it(?=\. You may cast the copy\.)/' => '$1that card',
+        // Conspiracy Theorist, Frantic Scapegoat.
+        '/^(Whenever you discard one or more nonland cards, you may exile )one of them (from your graveyard\. If you do, you may cast )it (?=this turn\.)/m' => '$1a nonland card of that crowd $2that card ',
+        '/^(Whenever one or more other creatures you control enter, [^.\n]*you may suspect )one of the other creatures\./m' => '$1a creature of that crowd.',
+        // Meticulous Excavation.
+        '/(\binstead exile it, then return )that card (?=to its owner\'s hand\.)/' => '$1the exiled card ',
+        // Memory Jar, Magus of the Jar.
+        '/(\bAt the beginning of the next end step, each player discards their hand) and returns to their hand each card they exiled this way\./' => '$1, then put all cards exiled with CARDNAME into their owners\' hands.',
+        // Breath of Fury.
+        '/^(When enchanted creature deals combat damage to a player, )sacrifice it and (attach CARDNAME to a creature you control\. )If you do, /m' => '$1sacrifice that creature. If you sacrificed a creature this way, $2If CARDNAME is attached to a creature, ',
+        // Coveted Falcon: with two players, the target is that opponent.
+        '/(, )target opponent (gains control of any number of target permanents you control\. )Draw a card for each one they gained control of this way\./' => '$1choose target opponent. An opponent $2For each permanent they gained control of this way, draw a card.',
+        // Press the Enemy.
+        '/(\bReturn target [^.]+ to its owner\'s hand\. You may cast an instant or sorcery spell with )equal or lesser mana value (from your hand without paying its mana cost)\./' => '$1mana value X or less $2, where X is that object\'s mana value.',
+        // Hazoret's Undying Fury.
+        '/\bShuffle your library, then exile the top (\w+) cards\./' => 'Shuffle your library. Exile the top $1 cards of your library.',
+        // Curse of Echoes: with two players, whoever is not enchanted.
+        '/^(Whenever enchanted player casts [^,]+, )each other player (may copy that spell and may choose new targets for )the copy they control\.$/m' => '$1each player other than enchanted player $2that copy.',
+        // Infernal Tutor.
+        '/\bReveal a card from your hand\. (Search your library for a card with the same name as )that card\b/' => 'Reveal a card from your hand. $1the revealed card',
+        // Recursive Recruitment.
+        '/\bput a \+1\/\+1 counter on each of them for (?:each|every) (\w+ cards in your graveyard)\./' => 'put X +1/+1 counters on each of them, where X is the number of $1.',
+        // Incriminate: nobody but that player controls either of them.
+        '/\bThat player sacrifices one of them of their choice\./' => 'Each player sacrifices a creature of that pair just now.',
+        // Rona, Tolarian Obliterator.
+        "/\\b(exiles a card from their hand at random\\. )(?=If it's a land card, you may )/" => '$1Take the exiled cards. ',
+        // Oblivion Sower.
+        '/\b(target opponent exiles the top \w+ cards of their library), then you (may put any number of land cards )that player owns from exile (onto the battlefield under your control)\./' => '$1. Take the cards they own from exile. You $2from among them $3.',
+        // Crystalline Giant; see CounterText.
+        '/\bchoose a kind of counter at random that CARDNAME doesn\'t have on it from among ([^.]+)\. Put a counter of that kind on CARDNAME\./' => 'put a missing counter at random from among $1 on CARDNAME.',
+        // Cherished Hatchling: the two are said the other way round.
+        '/\byou may cast (\w+ spells) this turn as though they had flash, and (whenever you cast an? \w+ spell this turn, )it (gains .+)$/m' => '$2that spell $3 You may cast $1 this turn as though they had flash.',
         // Vhati il-Dal.
         '/^(\{T\}: )Until end of turn, (target creature has base )(power \d+) or (base )(toughness \d+)\.$/m' => "$1Choose one —\n• Until end of turn, $2$3.\n• Until end of turn, $2$5.",
         // `during their turn`: of two players, whose turn it is not.

@@ -82,7 +82,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['taken' => 'taken', 'discovered' => 'discovered', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'tucked' => 'tucked', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered'];
+    private const array DEEDS_DONE = ['taken' => 'taken', 'discovered' => 'discovered', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'tucked' => 'tucked', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered', 'manifested' => 'entered'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -334,6 +334,10 @@ trait AmountText
             return $among === null || ! preg_match('/^(?:board|grave|exile|held) /', $among) ? null
                 : 'various '.(self::STATS[$m[1]] ?? ($m[2] !== '' ? 'colors' : 'name'))." {$among}";
         }
+        // Niv-Mizzet, Guildpact: what is of any other number of colors has no pair.
+        if (preg_match('/^(?:different )?color pairs? among (.+?) that are exactly two colors$/', $text, $m)) {
+            return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "various pair {$among}";
+        }
         if (preg_match("/^cards? in (your|their|that player's|your opponents'|that \w+'s controller's) (hand|library)s?$/", $text, $m)) {
             return "{$m[2]} ".match (true) {
                 $m[1] === 'your' => 'you',
@@ -479,6 +483,10 @@ trait AmountText
         }
         if (preg_match('/^cards? named CARDNAME in (your graveyard|all graveyards|each graveyard)$/', $text, $m)) {
             return 'named '.($m[1] === 'your graveyard' ? 'you' : 'all').' grave';
+        }
+        // `land cards in your hand`
+        if (preg_match('/^(.+) cards? in your hand$/', $text, $m)) {
+            return ($what = self::whatFits(str_replace('and/or', 'or', $m[1]), false)) === null ? null : "held you {{$what}}";
         }
         if (preg_match("/^(?:(.+) )?cards? in (your|its controller's|their|that player's|your opponents'|all|each) graveyards?$/", $text, $m)) {
             $what = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);

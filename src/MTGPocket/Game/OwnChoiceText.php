@@ -218,10 +218,14 @@ trait OwnChoiceText
             // Blight N (Lorwyn Eclipsed): N -1/-1 counters on a creature they control.
             return ctype_digit($words) ? ['type' => 'edict', 'do' => 'blight', 'counters' => (int) $words, 'kind' => 'creature', 'amount' => 1] : null;
         }
+        // `a card from their hand or a permanent they control`, `three permanents they control and/or cards from their hand`
+        if ($verb === 'exile' && $theirs && preg_match('/^(?:(?<one>a) card from their hand or a permanent|(?<n>\w+) permanents and\/or cards from their hand)$/', $text, $m)) {
+            return is_int($n = self::amount($m['one'] !== '' ? $m['one'] : $m['n'])) ? ['type' => 'edict', 'do' => 'exile', 'zone' => 'own', 'kind' => 'any', 'amount' => $n] : null;
+        }
         [$do, $zone, $how] = match (true) {
             $verb === 'sacrifice' => ['sacrifice', null, []],
             $verb === 'exile' && preg_match('/^(.+) from their (hand|graveyard)$/', $text, $m) === 1 => ['exile', $m[2], []],
-            $verb === 'reveal' && preg_match('/^(any number of) (?:other )?(.+) from their hand$/', $text, $m) === 1 => ['reveal', 'hand', []],
+            $verb === 'reveal' && preg_match('/^(any number of|a(?= card )) (?:other )?(.+) from their hand$/', $text, $m) === 1 => ['reveal', 'hand', []],
             $verb === 'return' && preg_match('/^(.+) from their graveyard to (?:(their hand)|the battlefield( tapped)?)$/', $text, $m) === 1 => [($m[2] ?? '') !== '' ? 'hand' : 'battlefield', 'graveyard', isset($m[3]) ? ['tapped' => true] : []],
             $verb === 'return' && preg_match('/^(.+) to (?:its|their) owners?\'s? hands?$/', $text, $m) === 1 => ['hand', null, []],
             $verb === 'put' && preg_match('/^(.+) from their (graveyard|hand) onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', $m[2], isset($m[3]) ? ['tapped' => true] : []],

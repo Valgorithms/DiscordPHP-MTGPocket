@@ -1282,7 +1282,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
         foreach ($pending['groups'] as $group) {
             if ($group['selected'] !== null && $group['selected'] !== []) {
                 // Nobody else gets to see a card of a hand before it moves.
-                $lines[] = 'Already chosen by '.$game->players[$group['seat']]->name.': '.(($does['zone'] ?? null) === GameObject::HAND ? count($group['selected']).' from their hand' : $names($group['selected']));
+                $lines[] = 'Already chosen by '.$game->players[$group['seat']]->name.': '.match ($does['zone'] ?? null) {
+                    GameObject::HAND => count($group['selected']).' from their hand',
+                    'own' => count($group['selected']).' from their hand or the battlefield',
+                    default => $names($group['selected']),
+                };
             }
         }
 
@@ -1341,8 +1345,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $options['exiled'] === 'suspended' ? 'suspended, free' : '',
             $options['exiled'] === 'cascade' ? 'cascade, free' : '',
             $options['exiled'] === 'warp' ? 'from exile' : '',
-            in_array($options['exiled'], ['permitted', 'any mana', 'free'], true) || str_starts_with($options['exiled'], 'for {')
-                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
+            in_array($options['exiled'], ['permitted', 'any mana', 'any snow mana', 'any colorless mana', 'free'], true) || str_starts_with($options['exiled'], 'for {')
+                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'any snow mana' => ' with snow mana as any color', 'any colorless mana' => ' with colorless mana as any color', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
             $options['exiled'] === 'madness' ? "madness {$card->altCosts['madness']}" : '',
             $options['exiled'] === 'foretell' ? "foretold, {$card->altCosts['foretell']}" : '',
             $options['exiled'] === 'airbend' ? 'airbent, {2}' : '',

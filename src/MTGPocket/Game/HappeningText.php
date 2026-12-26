@@ -477,6 +477,11 @@ trait HappeningText
         }
         $card = isset($extra['card']);
         unset($extra['card']);
+        // `If a card would be put into enchanted player's graveyard from anywhere, …`
+        if ($card && str_starts_with($does, "is put into enchanted player's graveyard from anywhere")) {
+            $does = str_replace("enchanted player's", 'a', $does);
+            $extra += ['by' => 'enchanted'];
+        }
         if ($card && preg_match("/^is put into (your|an opponent's|a) graveyard/", $does, $m)) {
             // Whose graveyard says whose card it is, which is who the event is about.
             $extra += ['your' => ['by' => 'you'], 'a' => []][$m[1]] ?? ['by' => 'opp'];

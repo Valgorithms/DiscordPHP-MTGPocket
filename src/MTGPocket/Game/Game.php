@@ -1656,7 +1656,7 @@ final class Game
                 $options['alt'] = $part;
             } elseif (preg_match('/^mc((?:\{[^{},]+\})+)$/', $part, $other)) {
                 $options['exiled'] = "for {$other[1]}";
-            } elseif (in_array($part, ['pl', 'wx', 'md', 'sp', 'ft', 'cc', 'ab', 'mp', 'ma', 'mf'], true)) {
+            } elseif (in_array($part, ['pl', 'wx', 'md', 'sp', 'ft', 'cc', 'ab', 'mp', 'ma', 'ms', 'ml', 'mf'], true)) {
                 // Cast from exile after plotting it, after warp exiled it, discarded with madness, its last time counter removed, foretold, cascaded into, airbent, or because of a rule; see Permissions.
                 $options['exiled'] = ['pl' => 'plot', 'wx' => 'warp', 'md' => 'madness', 'sp' => 'suspended', 'ft' => 'foretell', 'cc' => 'cascade', 'ab' => 'airbend'][$part] ?? self::PERMITTED[$part];
             } elseif (preg_match('/^splice\d+(?:\+\d+)*$/', $part)) {
@@ -2288,7 +2288,12 @@ final class Game
         // A split card's halves each bring their own cost, as Spree's modes do (rule 709.3).
         $cost = $options['faceDown'] ? '{3}' : ($options['flashback'] ? (string) $card->flashback : ($card->split ? '' : (string) $card->cost));
 
-        return $options['exiled'] === 'any mana' ? self::anyMana($cost.$more) : $cost.$more;
+        return match ($options['exiled']) {
+            'any mana' => self::anyMana($cost.$more),
+            'any snow mana' => self::anyManaOf('S', $cost.$more),
+            'any colorless mana' => self::anyManaOf('C', $cost.$more),
+            default => $cost.$more,
+        };
     }
 
     /**
@@ -2921,7 +2926,7 @@ final class Game
             // Splice onto Arcane: the spliced cards' effects, copied as it is cast (rule 702.47b).
             'spliced' => $this->splicedEffects($options['splice']),
             // `If that mana is spent on a creature spell, it gains haste.`; `…, and that spell can't be countered.`
-            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? []), ...(($rule['after'] ?? null) === 'bottom' ? ['then bottom'] : [])]))]);
+            'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? []), ...(isset($rule['becomes']) ? ['has '.TextParser::BECOMES.json_encode(['adds' => true, 'subtypes' => [$rule['becomes']]], JSON_THROW_ON_ERROR)] : []), ...(($rule['after'] ?? null) === 'bottom' ? ['then bottom'] : [])]))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
         $this->copiedByMana($committed);
@@ -4311,7 +4316,8 @@ final class Game
                     $with[$m[2]] = ($with[$m[2]] ?? 0) + (int) $m[1];
                 }
             }
-            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: (($item['copy'] ?? false) ? [] : ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? '']) + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id, 'riot' => (int) in_array('riot', $item['riders'] ?? [], true)]) + ['spell' => $item]);
+            // What it was given as a spell (see Endowing::endowSpell()) it has as it enters: that may be about its entering.
+            $this->putOntoBattlefield($object, $item['controller'], true, $item['faceDown'] ?? false, $item['kicked'] ?? false, (int) ($item['x'] ?? 0), (bool) ($item['disturbed'] ?? false), entryState: (($item['copy'] ?? false) ? [] : ['cast' => ($item['fromHand'] ?? false) ? 'hand' : 'elsewhere', 'castAs' => $item['castAs'] ?? '']) + array_filter(['counters' => array_filter($with), 'attachedTo' => $worn?->id, 'gains' => array_values((array) preg_filter('/^has /', '', $item['riders'] ?? [])), 'riot' => (int) in_array('riot', $item['riders'] ?? [], true)]) + ['spell' => $item]);
             return;
         }
 
@@ -4359,7 +4365,7 @@ final class Game
             if (isset($effect['target'])) {
                 $target = $item['targets'][$slot];
                 // A fight needs both its creatures; it keeps the first one's target, legal or not.
-                if ($effect['type'] === 'fight' && ! in_array($effect['with'] ?? 'previous', ['host', 'that'], true) || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen' || ($effect['with'] ?? $effect['to'] ?? null) === 'previous') {
+                if ($effect['type'] === 'fight' && ! in_array($effect['with'] ?? 'previous', ['host', 'that', 'picked'], true) || $effect['type'] === 'move_counters' && $effect['from'] === 'chosen' || ($effect['with'] ?? $effect['to'] ?? null) === 'previous') {
                     // `… deals damage equal to its power to each of two target creatures`: the same one deals it to both.
                     $again = ($effect['with'] ?? null) === 'previous';
                     $dealer = $dealing && $again ? $dealer : $previous;
@@ -5236,7 +5242,7 @@ final class Game
         $opponents = array_filter(array_keys($this->players), fn (int $seat) => $seat !== $controller);
         $affected = match (true) {
             // `Whenever a creature an opponent controls dies, exile it.`: the card it became, or what it was for a copy.
-            isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && (in_array($that->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) || in_array($effect['type'], self::COPIES, true)) ? $that : null,
+            isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && (in_array($that->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) || in_array($effect['type'], ['later', ...self::COPIES], true)) ? $that : null,
             isset($effect['thatCard']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatCard'] && $that->zone !== GameObject::GONE ? $that : null,
             isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->zone === GameObject::BATTLEFIELD
                 && (! isset($effect['thatIncarnation']) || $that->incarnation === $effect['thatIncarnation']) ? $that : null,
@@ -6182,14 +6188,17 @@ final class Game
                         + (in_array(GameObject::GRAVEYARD, array_column($effect['items'], 'self'), true) && $source->zone === GameObject::GRAVEYARD ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
                     // `reveal the top card of your library. If …, counter that spell.`: so is what is done about the cards.
                     $effect['type'] === 'top' && ! isset($effect['said']) => $about(['said' => true, 'acts' => array_map(fn (array $act) => (isset($act['do']) ? ['do' => array_map($about, $act['do'])] : []) + $act, $effect['acts'])] + $effect),
+                    // `each other player may copy that spell`: so is what another player does.
+                    $effect['type'] === 'done_by' && ! isset($effect['said']) => $about(['said' => true, 'does' => array_map($about, $effect['does'])] + $effect),
                     // `that player loses 5 life unless they discard a card`: what happens is about the event, too.
                     $effect['type'] === 'unless' && ! isset($effect['said']) => $about(['said' => true, 'else' => array_map($about, $effect['else'])]
                         + (isset($effect['paid']) ? ['paid' => array_map($about, $effect['paid'])] : [])
                         + ['ways' => array_map(fn (array $way) => (isset($way['done']) ? ['done' => array_map($about, $way['done'])] : []) + $way, $effect['ways'])] + $effect),
                     // `Whenever another creature you control enters, put a +1/+1 counter on it.`: the creature that entered.
-                    ($effect['entering'] ?? false) => ['thatObject' => $event === 'dies' ? $source->id : $context] + $effect
-                        + ($told && in_array($effect['type'], ['exile', 'bounce', 'bottom_self', 'return_self', 'later', ...self::COPIES], true) && $this->objects[$context]->zone !== GameObject::BATTLEFIELD ? ['thatGone' => $this->objects[$context]->incarnation + ($this->objects[$context]->zone === GameObject::HAND ? 1 : 0)] : []),
+                    ($effect['entering'] ?? false) => ['thatObject' => in_array($event, ['dies', 'cast_self'], true) ? $source->id : $context] + $effect
+                        + (($told || $event === 'you_sacrifice') && in_array($effect['type'], ['exile', 'bounce', 'bottom_self', 'return_self', 'later', ...self::COPIES], true) && $this->objects[$context]->zone !== GameObject::BATTLEFIELD ? ['thatGone' => $this->objects[$context]->incarnation + ($this->objects[$context]->zone === GameObject::HAND ? 1 : 0)] : []),
                     // `… you may pay {3}. If you do, put a +1/+1 counter on that creature.`, `… If you do, copy that spell.`
+                    $effect['type'] === 'reflexive' && ! isset($effect['said']) => $about(['said' => true, 'effects' => array_map($about, $effect['effects'])] + $effect),
                     in_array($effect['type'], ['pay', 'reflexive'], true) && isset($effect['then']) => ['then' => array_map($about, $effect['then'])]
                         + ($effect['type'] === 'pay' && $effect['cost'] === 'exile self' && ($there || in_array($event, ['dies', 'to_graveyard'], true)) && $source->zone === GameObject::GRAVEYARD && ($effect['self'] ?? false) ? ['graveyardSelf' => $source->incarnation] : []) + $effect,
                     // `Whenever a player casts a (noncreature) spell, … that player.`: the spell's controller.
@@ -10118,10 +10127,6 @@ final class Game
         foreach ($this->isCreature($object) ? array_intersect($item['riders'] ?? [], ['haste', 'haste until end of turn']) : [] as $rider) {
             $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => ['haste']] + ($rider === 'haste' ? ['lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]] : []);
         }
-        // What it was given as a spell it still has; see Endowing::endowSpell().
-        if (($has = preg_filter('/^has /', '', $item['riders'] ?? [])) !== []) {
-            $object->untilEndOfTurn[] = ['power' => 0, 'toughness' => 0, 'keywords' => array_values($has), 'lasts' => ['until' => 'always', 'seat' => $item['controller'], 'by' => $object->id, 'incarnation' => $object->incarnation]];
-        }
         $object->spent = (string) ($item['spent'] ?? '');
         // Compleated: two fewer loyalty counters for each Phyrexian symbol paid with 2 life.
         if (($item['compleated'] ?? 0) > 0) {
@@ -11012,6 +11017,7 @@ final class Game
             } elseif (in_array($object->id, $this->seenTapped, true)) {
                 $this->trigger($object, 'becomes_untapped', $object->controller);
                 $this->tell('one:untapped', $object->controller, $object);
+                $this->nowIs("untapped {$object->id}:{$object->incarnation}");
                 $this->announce('permanent_becomes_untapped', $this->watchers($object->controller), $object->id);
             }
         }

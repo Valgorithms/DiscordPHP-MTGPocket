@@ -55,7 +55,7 @@ final class ObjectText
     private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|skulk|first strike|double strike|defender|indestructible|hexproof|shroud|infect|shadow|horsemanship|fear|intimidate|wither|toxic|decayed|shroud|(?:island|swamp|forest|mountain|plains)walk';
 
     /** Keyword abilities that are looked for in the text of a card. */
-    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular|awaken|level up|embalm|eternalize';
+    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|freerunning|unearth|modular|awaken|level up|embalm|eternalize';
 
     /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
     private const array THIS_TURN = [
@@ -98,6 +98,10 @@ final class ObjectText
         // `red instant or sorcery spell`: either of them, and red.
         if (preg_match('/^(white|blue|black|red|green|colorless|multicolored) (?=instant or sorcery (?:spell|card))/', $text, $m) && ($read = self::read(substr($text, strlen($m[0])), $counts)) !== null) {
             return ['selector' => self::ADJECTIVES[$m[1]].'&'.$read['selector'], 'length' => strlen($m[0]) + $read['length'], 'plain' => false] + $read;
+        }
+        // `Assassin card or card with freerunning`: either of them.
+        if (preg_match('/^([A-Z][a-z]+ card) or card with ('.self::SAID.')\b/', $text, $m) && ($read = self::read($m[1], $counts)) !== null && ! str_contains($read['selector'], '&')) {
+            return ['selector' => "{$read['selector']}|says:{$m[2]}", 'length' => strlen($m[0]), 'plain' => false, 'rest' => substr($text, strlen($m[0]))] + $read;
         }
         $items = [[]];
         $joins = [];

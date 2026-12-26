@@ -33,6 +33,10 @@ trait CounterText
      */
     private static function countersOn(string $sentence): ?array
     {
+        // Crystalline Giant: `put a missing counter at random from among flying, first strike, …, and +1/+1 on CARDNAME`, one of those it doesn't have on it.
+        if (preg_match('/^put a missing counter at random from among ((?:[a-z +\/\d]+, )+)and ([a-z +\/\d]+) on CARDNAME$/i', $sentence, $m)) {
+            return [['type' => 'missing_counter', 'kinds' => [...explode(', ', rtrim($m[1], ', ')), $m[2]]]];
+        }
         if (! preg_match('/^(put|remove) (.+? counters?(?: from among [a-z ,]+? (?:and|or) [a-z ]+?)?) (on|from) (.+)$/i', $sentence, $m) || (strtolower($m[1]) === 'put') !== (strtolower($m[3]) === 'on')) {
             return null;
         }

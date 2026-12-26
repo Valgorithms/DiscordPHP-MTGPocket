@@ -30,7 +30,7 @@ use MTGPocket\Game\Effects\EffectContext;
 trait Permissions
 {
     /** The ways to cast a card that {@see Game::plays()} offers for a rule, as `castOptions()['exiled']`. */
-    private const array PERMITTED = ['mp' => 'permitted', 'ma' => 'any mana', 'mf' => 'free'];
+    private const array PERMITTED = ['mp' => 'permitted', 'ma' => 'any mana', 'ms' => 'any snow mana', 'ml' => 'any colorless mana', 'mf' => 'free'];
 
     /** `may_play`: a rule for what was exiled, or for the card in a graveyard that is the target. */
     private function effectMayPlay(EffectContext $fx): void
@@ -62,7 +62,8 @@ trait Permissions
             $player = $this->players[isset($fx->effect['theirs']) ? $this->opponent($fx->controller) : $fx->controller];
             $cards = isset($fx->effect['hand']) ? $player->hand : $player->graveyard;
         } else {
-            $cards = $fx->affected !== null && $fx->affected->zone === GameObject::GRAVEYARD ? [$fx->affected->id] : [];
+            // Quintorius, Loremaster: a card in exile can be the target as well.
+            $cards = in_array($fx->affected?->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) ? [$fx->affected->id] : [];
         }
         // `cards you own exiled this way`
         $cards = ($fx->effect['owned'] ?? false) ? array_values(array_filter($cards, fn (int $id) => $this->objects[$id]->owner === $fx->controller)) : $cards;
@@ -112,6 +113,11 @@ trait Permissions
             $by = $owner ? $card->owner : $fx->controller;
             $card->mayPlay[] = ['by' => $by, 'lasts' => $lasts, 'source' => $source, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation] + $this->playUntil($lasts, $lasts === 'end step' ? $fx->controller : $by)
                 + array_intersect_key($rule, ['cast' => true, 'free' => true, 'any' => true, 'more' => true, 'after' => true, 'if' => true, 'lifeValue' => true, 'energyValue' => true, 'items' => true, 'turned' => true, 'as' => true, 'mana' => true, 'follows' => true, 'tapped' => true, 'hasty' => true]) + $group;
+            $dearer = $by === $fx->controller ? 0 : $rule['moreForOthers'] ?? 0;
+            if ($dearer > 0) {
+                $last = array_key_last($card->mayPlay);
+                $card->mayPlay[$last]['more'] = $dearer + ($card->mayPlay[$last]['more'] ?? 0);
+            }
         }
         if ($lasts === 'now') {
             $this->offer($cards, $rule, $fx, $ids);
@@ -364,6 +370,7 @@ trait Permissions
         return match (true) {
             $rule['free'] ?? false => 'free',
             isset($rule['mana']) => "for {$rule['mana']}",
+            is_string($rule['any'] ?? null) => "any {$rule['any']} mana",
             $rule['any'] ?? false => 'any mana',
             default => 'permitted',
         };
@@ -478,6 +485,12 @@ trait Permissions
     private static function anyMana(string $cost): string
     {
         return (string) preg_replace('/\{(?!\d+\}|X\})[^}]+\}/', '{1}', $cost);
+    }
+
+    /** A cost when only mana of one kind can be spent as though it were of any color: each colored symbol is paid as it says or with `{S}` (from snow sources) or `{C}`. */
+    private static function anyManaOf(string $kind, string $cost): string
+    {
+        return (string) preg_replace('/\{(?!\d+\}|[XCS]\})([^}]+)\}/', "{\$1/{$kind}}", $cost);
     }
 
     /**

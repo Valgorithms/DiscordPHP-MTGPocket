@@ -41,6 +41,7 @@ trait DoneBy
             // Whoever controls what the Aura is on.
             $effect['worn'] ?? false => array_filter([($this->objects[$source->attachedTo ?? -1] ?? null)?->controller], is_int(...)),
             $effect['owner'] ?? false => [$source->owner],
+            isset($effect['besides']) => array_filter($this->turnOrderSeats(), fn (int $seat) => $seat !== $source->enchantedPlayer),
             $effect['toEnchanted'] ?? false => array_filter([$source->enchantedPlayer], is_int(...)),
             str_starts_with((string) $target, 'p:') => [(int) substr((string) $target, 2)],
             default => [],

@@ -46,6 +46,7 @@ trait LaterText
         'at end of combat' => 'end of combat',
         "at this turn's next end of combat" => 'end of combat',
         'when CARDNAME leaves the battlefield' => 'gone',
+        'when CARDNAME leaves the battlefield or becomes untapped' => 'gone or untapped',
         'when CARDNAME leaves the battlefield this turn' => 'gone this turn',
     ];
 
@@ -127,6 +128,13 @@ trait LaterText
             $next++;
         }
 
+        // Phelia: `… return that card to the battlefield under its owner's control. If it entered under your control, put a +1/+1 counter on CARDNAME.`
+        if ($later !== null && (end($later)['effects'][0]['type'] ?? null) === 'return_self' && preg_match('/^If it entered under your control, (.+)$/', rtrim($sentences[$next] ?? '', '.'), $if)
+            && ($then = self::sentenceEffects(ucfirst($if[1]))) !== null && array_column($then, 'target') === [] && array_column($then, 'ifCondition') === []) {
+            $later[array_key_last($later)]['effects'] = [...end($later)['effects'], ...array_map(fn (array $effect) => ['ifCondition' => 'counts 1 did entered:you {any}'] + (($effect['self'] ?? false) ? ['itself' => true] : []) + array_diff_key($effect, ['self' => true]), $then)];
+            $next++;
+        }
+
         // War Barge: `… destroy that creature. It can't be regenerated.`
         if ($later !== null && count($later) === 1 && ($later[0]['effects'][0]['type'] ?? null) === 'destroy' && count($later[0]['effects']) === 1 && rtrim($sentences[$next] ?? '', '.') === "It can't be regenerated") {
             $later[0]['effects'][0]['noRegen'] = true;
@@ -178,8 +186,9 @@ trait LaterText
     {
         $last = end($effects);
 
-        return $last !== false && (($last['self'] ?? false) || ($last['entering'] ?? false) || ($last['enchanted'] ?? false) || ($last['sameTarget'] ?? false)
+        return $last !== false && (($last['self'] ?? false) || $last['type'] !== 'later' && ($last['those'] ?? false) || ($last['did'] ?? null) === 'those' || ($last['entering'] ?? false) || ($last['enchanted'] ?? false) || ($last['sameTarget'] ?? false)
             || isset($last['target']) && ! preg_match('/^\??(?:player|opponent)/', $last['target']) || in_array($last['type'], self::MAKERS, true)
+            || $last['type'] === 'top' && in_array('battlefield', array_column($last['acts'], 'to'), true)
             || $last['type'] === 'optional_cost' && self::leavesSomething($last['then']));
     }
 
@@ -206,6 +215,10 @@ trait LaterText
             // `Destroy target blocking creature at end of combat.`: the target is chosen now.
             if ($does !== null && str_contains($does, 'target') && ($aimed = self::laterToTarget(ucfirst($does))) !== null) {
                 return [$aimed[0], ['type' => 'later', 'when' => $when, 'text' => ucfirst($does).'.', 'effects' => [$aimed[1]], 'those' => true]];
+            }
+            // Feral Encounter: `At the beginning of the next combat phase this turn, target creature you control deals damage …`: chosen then.
+            if ($does !== null && str_contains($does, 'target') && stripos($sentence, $words) === 0 && ($aimed = self::sentenceEffects(ucfirst($does))) !== null && array_filter($aimed, fn (array $effect) => ! isset($effect['target'])) === []) {
+                return [['type' => 'later', 'when' => $when, 'text' => ucfirst($does).'.', 'effects' => $aimed]];
             }
             if ($does !== null && ($found = self::laterBody(ucfirst($does))) !== null) {
                 return [['type' => 'later', 'when' => $when, 'text' => ucfirst($does).'.'] + $found];
@@ -249,6 +262,12 @@ trait LaterText
             return $found;
         }
         $about = preg_match_all('/\b'.self::THOSE.'\b/i', $does, $found) > 0;
+        // Esoteric Duplicator: `… create a token that's a copy of that artifact`, the one the event is about.
+        if (str_contains($does, 'THATONE') && ! str_contains($does, 'CARDNAME') && ! $about) {
+            $found = self::laterBody(str_replace('THATONE', 'CARDNAME', $does));
+
+            return ($found['self'] ?? false) ? ['effects' => $found['effects'], 'entering' => true] : null;
+        }
         // Said of two things at once, only a player would know which is which.
         if ($about && str_contains($does, 'CARDNAME') || str_contains($does, 'THATONE')) {
             return null;
@@ -386,7 +405,10 @@ trait LaterText
             $telling = self::$telling;
             self::$telling = true;
             try {
-                $read = self::happening("Whenever {$event}, {$does}.", $result);
+                // `…, it deals that much damage to each player.`: dealt by the creature it is about.
+                $read = $about && self::dealtByAnother("Whenever {$event}, {$does}.", $result) && ($result['triggered'][0]['is'] ?? null) === 'attached';
+                $result = $read ? $result : ['triggered' => []] + $result;
+                $read = $read || self::happening("Whenever {$event}, {$does}.", $result);
             } finally {
                 self::$telling = $telling;
             }

@@ -77,7 +77,7 @@ trait TopCards
             'field' => array_map(fn (GameObject $one) => $one->id, array_values(array_filter($this->selected(Selector::group($effect['only']), $fx->controller, $fx->source), fn (GameObject $one) => $one->controller === $owner))),
             // What a search has set aside is where it was.
             'found' => array_map(fn (GameObject $one) => $one->id, $this->done('found', '{any}', $fx->controller)),
-            'exiled' => array_map(fn (GameObject $one) => $one->id, array_values($this->exiledCards('now {any}', $fx->source, $fx->controller, $fx->sourceIncarnation))),
+            'exiled' => array_map(fn (GameObject $one) => $one->id, array_values($this->exiledCards($effect['of'] ?? 'now {any}', $fx->source, $fx->controller, $fx->sourceIncarnation))),
             'hand' => array_merge($this->players[$owner]->hand, ($effect['also'] ?? null) === 'graveyard' ? $this->players[$owner]->graveyard : []),
             default => $grave === null || ! isset($effect['only']) ? $grave : array_values(array_filter($grave, fn (int $id) => $this->fitsSearch($this->objects[$id], ['filter' => $effect['only']]))),
         };

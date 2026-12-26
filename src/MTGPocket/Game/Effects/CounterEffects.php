@@ -34,6 +34,15 @@ trait CounterEffects
         }
     }
 
+    /** `missing_counter`: one at random of the kinds that are not on it yet. */
+    private function effectMissingCounter(EffectContext $fx): void
+    {
+        $kinds = $fx->self === null ? [] : array_values(array_filter($fx->effect['kinds'], fn (string $kind) => $fx->self->counter($kind) === 0));
+        if ($kinds !== []) {
+            $this->putCounters($fx->self, $this->random()->shuffleArray($kinds)[0], 1, $fx->controller);
+        }
+    }
+
     /** `monstrosity` */
     private function effectMonstrosity(EffectContext $fx): void
     {

@@ -172,6 +172,8 @@ trait QuotedText
      */
     private static function namingGiver(string $quote, string $before, array $names): string
     {
+        // An ability before it in quotes: `… has "{T}: Put an aim counter on Hankyu" and "{T}, …"`.
+        $before = (string) preg_replace('/"[^"]*"/', 'QUOTED', $before);
         if (! preg_match('/\b(Equipped|Enchanted) \w+ (?:[^".\n]*\. It )?[^".\n]*\b(?:has|have) (?:[^".\n]* and )?$/', $before, $m)) {
             return $quote;
         }

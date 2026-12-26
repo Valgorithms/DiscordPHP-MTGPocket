@@ -69,7 +69,7 @@ trait FaceDownText
         $who = "(?:(?<who>its controller|its owner|that player|you) )?";
         // `the top X cards` said the long way.
         $sentence = (string) preg_replace('/\ba number of cards from the top of (your) library equal to (.+)$/', 'the top X cards of $1 library, where X is $2', $sentence);
-        if (! preg_match("/^(?<before>|.*?(?:, then |,? and |, |: ))(?<may>you may )?{$who}(?<how>manifest|cloak)s? (?:(?<dread>dread)|(?<top>the top (?:card|\\w+ cards) of [^.,]*?library)(?<x>, where X is .+?)?|an? card from your (?<hand>hand)|(?<some>one|two) of (?:them|those cards))(?<then>(?:,? then |,? and | if |, ).+)?$/i", $sentence, $m, PREG_UNMATCHED_AS_NULL)) {
+        if (! preg_match("/^(?<before>|.*?(?:, then |,? and |, |: ))(?<may>you may )?{$who}(?<how>manifest|cloak)s? (?:(?<dread>dread)|(?<top>the top (?:card|\\w+ cards) of [^.,]*?library)(?<x>, where X is .+?)?|(?<n>an?|two|three) cards? from your (?<hand>hand)s?|(?<some>one|two) of (?:them|those cards))(?<then>(?:,? then |,? and | if |, ).+)?$/i", $sentence, $m, PREG_UNMATCHED_AS_NULL)) {
             return $sentence;
         }
         $down = 'onto the battlefield face down '.(strtolower($m['how']) === 'cloak' ? 'cloaked' : 'manifested');
@@ -79,7 +79,7 @@ trait FaceDownText
         }
         $may = (string) $m['may'];
         if ($m['hand'] !== null) {
-            return "{$m['before']}{$may}put a card from your hand {$down}{$then}";
+            return "{$m['before']}{$may}put {$m['n']} card".(str_starts_with(strtolower($m['n']), 'a') ? '' : 's')." from your hand {$down}{$then}";
         }
         if ($m['some'] !== null) {
             return "{$m['before']}{$may}put {$m['some']} of them {$down}{$then}";

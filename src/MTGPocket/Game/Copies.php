@@ -72,7 +72,7 @@ trait Copies
             in_array($effect['from'] ?? '', ['target', 'among'], true) => $this->targetObject((string) $fx->target),
             isset($effect['thatObject']) && ! isset($effect['from']) => $this->objects[$effect['thatObject']] ?? null,
             (bool) ($effect['self'] ?? false) => $fx->source,
-            isset($effect['exiled']) => $this->exiledCards($effect['exiled'], $fx->source, $fx->controller, $fx->sourceIncarnation)[0] ?? null,
+            isset($effect['exiled']) => $this->exiledCards(self::paidX($effect['exiled'], $fx->x), $fx->source, $fx->controller, $fx->sourceIncarnation)[0] ?? null,
             // The card an earlier instruction moved is a new object by now.
             ($effect['sameTarget'] ?? false) && $fx->target !== null && str_starts_with($fx->target, 'o:') => $this->objects[(int) explode(':', $fx->target)[1]] ?? null,
             default => $fx->affected,
@@ -92,7 +92,7 @@ trait Copies
     {
         $of = $effect['exiled'] ?? null;
         if ($of !== null && ! str_starts_with($of, 'one ')) {
-            $cards = array_values($this->exiledCards($of, $fx->source, $fx->controller, $fx->sourceIncarnation));
+            $cards = array_values($this->exiledCards(self::paidX($of, $fx->x), $fx->source, $fx->controller, $fx->sourceIncarnation));
             if (count($cards) > 1) {
                 $this->askForOne($fx->controller, $fx->source, 'one', array_map(fn (GameObject $o) => $o->id, $cards), false, ['picked' => true] + array_diff_key($effect, ['exiled' => true]));
             }
@@ -321,6 +321,12 @@ trait Copies
         $supertypes = array_values(array_filter($is->supertypes, fn (string $type) => $type !== 'Legendary' || ($except['legendary'] ?? true)));
         if (($except['legendary'] ?? false) && ! in_array('Legendary', $supertypes, true)) {
             array_unshift($supertypes, 'Legendary');
+        }
+        if (($except['snow'] ?? false) && ! in_array('Snow', $supertypes, true)) {
+            $supertypes[] = 'Snow';
+        }
+        if (isset($except['creatureText']) && in_array('Creature', $types, true)) {
+            $except['text'] = trim(($except['text'] ?? '')."\n".$except['creatureText']);
         }
         $subtypes = array_values(array_unique([...$except['onlySubtypes'] ?? $is->subtypes, ...$except['subtypes'] ?? []]));
         // `its power and toughness are equal to CARDNAME's power and toughness`

@@ -59,6 +59,9 @@ trait EachWhoText
             (bool) preg_match('/^you have (more|fewer) cards in (?:your )?hand than an opponent$/', $you, $m) => $m[1] === 'more' ? 'counts 1 hand you less hand opp' : 'counts 1 hand opp less hand you',
             (bool) preg_match('/^you have (\w+) or more poison counters$/', $you, $m) && is_int($n = self::amount($m[1])) => "counts {$n} poison you",
             $you === "you don't have max speed" => 'NOT speed 4',
+            // `didn't discard two nonland cards this way`: fewer of them, if any.
+            (bool) preg_match('/^you didn\'t (discard|sacrifice|reveal) (?<many>an?|two|three) (?<what>[^,.]+?)s? this way$/', $you, $m) => ($count = self::countOfDone("{$m['what']}s ".rtrim($m[1], 'e').'ed this way') ?? self::countOfDone("{$m['what']} ".rtrim($m[1], 'e').'ed this way')) === null || ! str_starts_with($count, 'did ') ? null
+                : 'NOT counts '.self::amount($m['many'])." {$count}",
             $you === 'you searched your library this way' => 'counts 1 way searched you',
             (bool) preg_match('/^you were dealt (combat )?damage this turn$/', $you, $m) => 'counts 1 '.(isset($m[1]) ? 'struck' : 'hurt').' you',
             // `controlled a permanent destroyed this way`
