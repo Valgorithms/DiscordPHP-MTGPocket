@@ -410,7 +410,7 @@ trait TopText
                 }
                 [$rule, $length] = $play;
                 $m = [substr($then, 0, $length)];
-                $act = ['play' => array_diff_key($rule, ['rest' => true]), 'all' => $those];
+                $act = ['play' => array_diff_key($rule, ['rest' => true]), 'all' => str_contains($m[0], ' from among the other cards') ? 'others' : $those];
                 // `Then put the exiled cards that weren't cast this way on the bottom of your library.`: those that never could be, too.
                 // `If you don't cast it, put it into your hand.`: also when it was not of the kind that could be.
                 $after = ($rule['rest'] ?? false) || $waits !== [] && isset($rule['else']) ? ['to' => $rule['else']] : null;

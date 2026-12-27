@@ -69,7 +69,7 @@ trait PlayText
     /** Which cards, when it is all of those there are. */
     private const string PLAY_THEM = '(?:it|them|CARDNAME|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?(?:nonland )?cards (?:you own )?exiled this way|(?:that|the) card exiled this way|the discarded card)';
 
-    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:you own )?(?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>cards you own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?))|(?<both>from your (?:graveyard (?:and\/)?or hand|hand (?:and\/)?or graveyard))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
+    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:you own )?(?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>(?:face-up )?cards (?:you|your opponents) own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?)|the other cards)|(?<all>from your hand or graveyard or from among cards you own in exile)|(?<both>from your (?:graveyard (?:and\/)?or hand|hand (?:and\/)?or graveyard))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
 
     /** Where cards may be cast from that nothing was done to before. */
     private const array PLAY_ZONES = ['grave' => true, 'hand' => true, 'theirs' => true, 'graves' => true, 'of' => true];
@@ -477,7 +477,8 @@ trait PlayText
         }
 
         return $cast + ($most === 'any' ? [] : ['most' => $most]) + ($total === 0 ? [] : ['total' => $total]) + ($filter === 'any' ? [] : ['filter' => $filter])
-            + (($m['kept'] ?? '') !== '' ? ['of' => 'you {'.(preg_match('/ (\w+) counters? on /', $m['kept'], $on) ? "counter:{$on[1]}" : 'any').'}'] : [])
+            + (($m['kept'] ?? '') !== '' ? ['of' => (str_contains($m['kept'], 'opponents') ? 'opp {' : 'you {').(preg_match('/ (\w+) counters? on /', $m['kept'], $on) ? "counter:{$on[1]}" : (str_starts_with($m['kept'], 'face-up') ? 'faceup' : 'any')).'}'] : [])
+            + (($m['all'] ?? '') !== '' ? ['grave' => true, 'hand' => true, 'of' => 'you {any}'] : [])
             + (($m['linked'] ?? '') !== '' ? ['linked' => true] : []) + (($m['grave'] ?? '').($m['both'] ?? '') !== '' ? ['grave' => true] : []) + (($m['hand'] ?? '').($m['both'] ?? '') !== '' ? ['hand' => true] : []) + (($m['graves'] ?? '') !== '' ? ['graves' => true] : []) + (($m['theirs'] ?? '') !== '' ? ['theirs' => true] : []);
     }
 
@@ -578,11 +579,11 @@ trait PlayText
         $text = str_replace(['cast SPELLS', 'play SPELLS'], ['cast spells', 'play lands and cast spells'], $text);
         // `play a permanent card you own from outside the game`
         $text = (string) preg_replace('/^(you may) play an? permanent card you own from /i', '$1 play lands and cast permanent spells from ', $text);
-        if (! preg_match('/^you may (?<what>.+?) from (?<from>outside the game or from your graveyard|your hand or the top of your library|your hand|any graveyard|the top of your library|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME|among cards(?<whose> you own| you don\'t own| your opponents own)? in exile with (?:an? )?(?<counter>\w+) counters? on (?:them|it))(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
+        if (! preg_match('/^you may (?<what>.+?) from (?<from>outside the game or from your graveyard|your hand or the top of your library|your hand|any graveyard|the top of your library|your opponents\' hands|the top of your opponents\' libraries|your graveyard or from exile|your graveyard|exile|among (?:the )?cards (?:you own )?exiled with CARDNAME|among cards(?<whose> you own| you don\'t own| your opponents own)? in exile with (?:an? )?(?<counter>\w+) counters? on (?:them|it))(?: (?<new>this turn))?(?<free> without paying (?:its|their) mana costs?)?'
             .'(?: by (?:(?<more>.+?) in addition to (?:paying )?(?:its|their) other costs|(?<else>.+?) rather than paying (?:its|their) mana costs?))?$/i', $text, $m)) {
             return null;
         }
-        $rule += ['from' => ['outside the game or from your graveyard' => 'outside graveyard', 'your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? (($m['counter'] ?? '') === '' ? 'linked' : 'kept')]
+        $rule += ['from' => ['outside the game or from your graveyard' => 'outside graveyard', 'your hand' => 'hand', 'your hand or the top of your library' => 'hand top', 'any graveyard' => 'graveyards', 'the top of your library' => 'top', 'your opponents\' hands' => 'theirs', 'the top of your opponents\' libraries' => 'their_top', 'your graveyard or from exile' => 'graveyard exile', 'your graveyard' => 'graveyard', 'exile' => 'exile'][$m['from']] ?? (($m['counter'] ?? '') === '' ? 'linked' : 'kept')]
             + (str_contains($m['from'], ' you own exiled with ') ? ['owned' => true] : [])
             + (($m['counter'] ?? '') === '' ? [] : ['counter' => $m['counter']] + ([' you own' => ['owned' => true], '' => []][$m['whose']] ?? ['owned' => false]));
         $m += ['new' => '', 'free' => '', 'more' => '', 'else' => ''];

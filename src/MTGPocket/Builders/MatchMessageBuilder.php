@@ -707,6 +707,13 @@ class MatchMessageBuilder extends PocketMessageBuilder
         if ($top !== false && array_filter($game->permanents($seat), fn (GameObject $o) => in_array('look at top any time', $o->definition()->keywords, true)) !== []) {
             $hand[] = '-# 🔝 Top of your library: '.self::cardLabel($game->objects[$top]);
         }
+        // Xanathar, Guild Kingpin: `you may look at the top card of their library any time`
+        $looks = array_filter([...$game->permanents($seat), ...$game->emblems($seat)], fn (GameObject $o) => in_array('look at their top any time', $o->definition()->keywords, true)) !== [];
+        foreach ($looks ? array_diff_key($game->players, [$seat => true]) : [] as $other) {
+            if ($other->library !== []) {
+                $hand[] = "-# 🔝 Top of {$other->name}'s library: ".self::cardLabel($game->objects[end($other->library)]);
+            }
+        }
         foreach ($player->graveyard as $id) {
             if (in_array($id, $playable, true)) {
                 $hand[] = '✅ 🪦 '.self::cardLabel($game->objects[$id]).' · graveyard · flashback '.$game->objects[$id]->printed()->costText('flashback');
@@ -1358,7 +1365,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $options['exiled'] === 'cascade' ? 'cascade, free' : '',
             $options['exiled'] === 'warp' ? 'from exile' : '',
             in_array($options['exiled'], ['permitted', 'any mana', 'any snow mana', 'any colorless mana', 'free'], true) || str_starts_with($options['exiled'], 'for {')
-                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'any snow mana' => ' with snow mana as any color', 'any colorless mana' => ' with colorless mana as any color', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
+                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top', GameObject::HAND => 'from a hand'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'any snow mana' => ' with snow mana as any color', 'any colorless mana' => ' with colorless mana as any color', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
             $options['exiled'] === 'madness' ? "madness {$card->altCosts['madness']}" : '',
             $options['exiled'] === 'foretell' ? "foretold, {$card->altCosts['foretell']}" : '',
             $options['exiled'] === 'airbend' ? 'airbent, {2}' : '',

@@ -734,6 +734,7 @@ final class TextParser
                 'Play with your hand revealed.' => 'hand revealed',
                 'Your opponents play with their hands revealed.' => 'opponents hands revealed',
                 'Players play with their hands revealed.' => 'all hands revealed',
+                'You may look at the top card of your opponents\' libraries any time.' => 'look at their top any time',
                 // Read by Game::playableFromTop().
                 'You may play lands from the top of your library.' => 'lands from top',
                 'You may play lands and cast spells from the top of your library.' => 'play from top',

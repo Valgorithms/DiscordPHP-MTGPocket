@@ -360,7 +360,7 @@ trait LaterText
         // `… transformed under your control attached to target opponent`: said the other way around.
         $does = (string) preg_replace("/^(return CARDNAME to the battlefield[^.]*?)( under (?:its owner's|your) control)( attached to (?:that creature|target [^.]+))$/i", '$1$3$2', $does);
         $does = (string) preg_replace("/^(return CARDNAME to the battlefield)( under (?:its owner's|your) control)( tapped(?: and attacking)?)$/i", '$1$3$2', $does);
-        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped(?<attacking> and attacking)?)?(?<turned>(?: and)? transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?|an? [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
+        if (! preg_match("/^return CARDNAME to the battlefield(?<tapped> tapped)?(?<attacking>(?: and)? attacking)?(?<turned>(?: and)? transformed)?(?<down> face down)?(?: attached to (?<host>that creature|target [^.]+?|an? [^.]+?))?(?: under (?<whose>its owner's|their owners?'s?|your) control)?(?: with (?<counters>.+ counters?) on (?:it|CARDNAME))?$/i", $does, $m)) {
             return null;
         }
         $counters = ($m['counters'] ?? '') === '' ? [] : self::counterList($m['counters']);

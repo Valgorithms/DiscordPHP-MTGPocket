@@ -1124,6 +1124,17 @@ trait WordingText
         '/(\byou may have CARDNAME become a legendary Equipment artifact named )(\w+), ([\w\' ]+)\. If you do, it gains ((?:(?! and loses ).)+) and loses (all other abilities\.)/' => '$1$2_$3 with $4 and lose $5',
         // Kotose, the Silent Spider: every other card is nonbasic.
         '/\btarget card other than a basic land card\b/' => 'target nonbasic card',
+        // Sen Triplets, Xanathar, Guild Kingpin: there is only one opponent.
+        '/\bchoose target opponent\. This turn, that player (can\'t cast spells or activate abilities) and plays with their hand revealed\. You may play lands and cast spells from that player\'s hand this turn\./' => 'choose target opponent. This turn, that player $1. Until end of turn, your opponents play with their hands revealed. Until end of turn, you may play lands and cast spells from your opponents\' hands.',
+        '/\bchoose target opponent\. Until end of turn, that player can\'t cast spells, you may look at the top card of their library any time, you may play the top card of their library, and (you may spend mana as though it were mana of any color to cast )spells this way\./' => 'choose target opponent. This turn, that player can\'t cast spells. Until end of turn, you may look at the top card of your opponents\' libraries any time. Until end of turn, you may play lands and cast spells from the top of your opponents\' libraries, and $1those spells.',
+        // Plargg and Nassari
+        '/\bAn opponent chooses a nonland card exiled this way\. (You may cast up to two spells from among the other cards) exiled this way /' => 'Take the exiled cards. An opponent chooses a nonland card from among them. $1 ',
+        // Ashiok, Nightmare Muse
+        '/\b(from among face-up cards your opponents own) from exile\b/' => '$1 in exile',
+        // Kaya the Inexorable
+        '/\bfrom your hand, from your graveyard, or from among cards you own in exile\b/' => 'from your hand or graveyard or from among cards you own in exile',
+        // Darigaaz Reincarnated
+        '/^If Darigaaz would die, /m' => 'If CARDNAME would die, ',
         // Mindblaze: up to 20, as for every number a player chooses, and first, since the name is what is kept.
         '/^(Choose a nonland card name) and a number greater than 0\. Target player reveals their library\. If that library contains exactly the chosen number of cards with the chosen name, ([^.]+\.) Then that player shuffles\.$/m' => 'Choose a number between 1 and 20. $1. Target player reveals the top X cards of their library, where X is the number of cards in their library. Then that player shuffles. If the number of cards with the chosen name revealed this way is equal to the chosen number, $2',
         // Spellweaver Helix
