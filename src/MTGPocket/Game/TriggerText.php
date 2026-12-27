@@ -1454,9 +1454,18 @@ trait TriggerText
         } else {
             $effects = self::effects($text);
         }
+        // `Whenever you cast an instant or sorcery spell, exile it.`: "it" is the cast spell, not CARDNAME.
+        $castSpellTrigger = (str_starts_with($event, 'cast_') && $event !== 'cast_self')
+            || in_array($event, ['first_spell', 'second_spell', 'third_spell', 'first_spell_opponent_turn', 'you_cast_kind'], true);
+        if ($effects === null && $castSpellTrigger && preg_match('/^(you may )?exile (?:it|that spell)(?:\.?)$/i', $text, $castExile)) {
+            $base = ['type' => 'exile', 'entering' => true];
+            $effects = ($castExile[1] ?? '') !== ''
+                ? [['type' => 'optional_cost', 'text' => 'You may exile that spell', 'mana' => '', 'items' => [], 'then' => [$base]]]
+                : [$base];
+        }
         // `When CARDNAME enters, suspect it.`: with nothing named before it, too.
         $itself = $effects !== null && ($effects[0]['sameTarget'] ?? false) && preg_match('/^(?:[^—]+ — )?When(?:ever)? CARDNAME\b/u', $line) && preg_match('/^[^.,]*\bit\b/', $text);
-        if (($effects === null || $itself) && ! $entering && ! str_contains($text, 'target') && ! (preg_match(self::ABOUT_ONE, $event) && preg_match('/\bexile (?:it|that)\b/', $text))) {
+        if (($effects === null || $itself) && ! $entering && ! str_contains($text, 'target') && ! ((preg_match(self::ABOUT_ONE, $event) || $castSpellTrigger) && preg_match('/\bexile (?:it|that)\b/', $text))) {
             // "Whenever CARDNAME attacks, put a +1/+1 counter on it.": with no target, "it" is CARDNAME; but what died and is exiled is not.
             $effects = self::effects(preg_replace('/\bit\b/', 'CARDNAME', $text));
         }

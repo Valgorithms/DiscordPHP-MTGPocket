@@ -29,6 +29,7 @@ trait Attaching
         $with = $fx->effect['with'] ?? null;
         $gear = match (true) {
             ! array_key_exists('with', $fx->effect) => $fx->self,
+            $with === 'created' => $this->objects[$this->lastCreatedTokens[0] ?? -1] ?? null,
             // What a search found.
             is_int($with) => $this->objects[$with],
             default => $this->targetObject((string) $with),

@@ -331,14 +331,20 @@ trait PermanentEffects
             // `When you do, it fights …`: what the first part was done to.
             $effects = array_map(fn (array $effect) => ($effect['with'] ?? null) === 'that' ? ['thatObject' => $fx->affected->id, 'thatIncarnation' => $fx->affected->incarnation] + $effect : $effect, $effects);
         }
+        $triggerSource = $fx->source;
+        $triggerIncarnation = $fx->sourceIncarnation ?? $fx->source->incarnation;
+        if (($fx->effect['createdActor'] ?? false) && $this->lastCreatedTokens !== [] && isset($this->objects[$this->lastCreatedTokens[0]])) {
+            $triggerSource = $this->objects[$this->lastCreatedTokens[0]];
+            $triggerIncarnation = $triggerSource->incarnation;
+        }
         $this->pendingTriggers[] = [
-            'source' => $fx->source->id,
-            'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation,
+            'source' => $triggerSource->id,
+            'incarnation' => $triggerIncarnation,
             'controller' => $fx->controller,
             'effects' => $effects,
             'kinds' => self::kindsForX(self::targetKindsOf($effects), $fx->x),
-            'label' => "{$fx->source->name()}'s ability",
-            'text' => str_replace('CARDNAME', $fx->source->name(), $fx->effect['text']),
+            'label' => "{$triggerSource->name()}'s ability",
+            'text' => str_replace('CARDNAME', $triggerSource->name(), $fx->effect['text']),
         ] + (isset($fx->effect['modes']) ? ['modes' => $fx->effect['modes'], 'choose' => $this->modesNow($fx->effect['choose'], $fx->source, $fx->controller, $fx->x)] : [])
             + ($fx->x > 0 ? ['x' => $fx->x] : []) + ($this->exiledNow === [] ? [] : ['exiled' => array_values(array_unique($this->exiledNow))]);
     }

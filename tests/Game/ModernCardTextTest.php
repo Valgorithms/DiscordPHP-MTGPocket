@@ -7577,11 +7577,15 @@ final class ModernCardTextTest extends GameTestCase
         $bears = $game->addCard(0, self::card('Grizzly Bears'), GameObject::HAND);
         $this->assertTrue($game->canCast(0, $bears->id));
 
-        // Skip your draw step; the upkeep returns a green creature.
+        // Skip your draw step; the upkeep asks which green creature to return.
         $game = $this->newGame();
         $this->put(0, 'Necro Lite', GameObject::BATTLEFIELD);
         $this->put(0, 'Wildebeest Lite', GameObject::BATTLEFIELD);
         $grizzly = $game->addCard(0, self::card('Grizzly Bears'), GameObject::BATTLEFIELD);
+        $this->passUntil(Step::Upkeep, 3);
+        $this->resolve();
+        $this->assertSame('pick', $game->decision(0));
+        $game->choosePick(0, $game->choiceAwaiting()['id'], $grizzly->id);
         $this->passUntil(Step::PrecombatMain, 3);
         $this->assertSame([$grizzly->id], $game->players[0]->hand);
     }

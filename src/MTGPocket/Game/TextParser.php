@@ -1176,6 +1176,11 @@ final class TextParser
 
                 continue;
             }
+            if (preg_match('/^For each ([^.,]+), flip a coin\. If you win the flip, (.+)$/i', $line) && ($whole = self::effects($line)) !== null) {
+                array_push($result['effects'], ...$whole);
+
+                continue;
+            }
             $sentences = self::sentences($line);
             $soFar = $result;
             $skipTo = 0;
@@ -4032,7 +4037,11 @@ final class TextParser
         $alone = count($aimed = array_column($first ?? [], 'target')) === 1 && $aimed[0][0] !== '?';
         // `Return target creature card … to the battlefield. When you do, it fights …`: what the first part was done to.
         $fighter = $alone && isset($last['target']) && preg_match('/^(?:it|that creature) (?=fights )/', $m[3]) ? self::effects((string) preg_replace('/^(?:it|that creature)/', 'THATONE', $m[3])) : null;
+        $createdActor = ($last['type'] ?? null) === 'token' && preg_match('/^(?:it|that token) (?=fights |deals )/', $m[3]) === 1;
         $then = $fighter === null ? self::effects("afterwards: {$m[3]}") : [['type' => 'reflexive', 'sameTarget' => true, 'text' => ucfirst($m[3]), 'effects' => array_map(fn (array $effect) => array_diff_key($effect, ['entering' => true]), $fighter)]];
+        if ($createdActor && $then !== null) {
+            $then[0]['createdActor'] = true;
+        }
         // `Exile another card from a graveyard. When you do, …`: only if there was one.
         if ($then !== null && ($last['type'] ?? null) === 'top' && $last['how'] === 'grave' && count($last['acts']) === 1 && ($did = ['exile' => 'exiled', 'hand' => 'back', 'battlefield' => 'back'][$last['acts'][0]['to'] ?? ''] ?? null) !== null) {
             return [...$first, ['ifCondition' => "counts 1 did {$did} {any}"] + $then[0]];
@@ -4166,6 +4175,20 @@ final class TextParser
     {
         if (trim($text) === 'If any source you control would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.') {
             return [['type' => 'double_damage_turn']];
+        }
+        // `For each blocking creature, flip a coin. If you win the flip, prevent all combat damage that would be dealt by that creature this turn.` (Fighting Chance)
+        if (preg_match('/^For each ([^.,]+), flip a coin\. If you win the flip, (.+)$/i', trim($text), $fc)
+            && ($fcRead = ObjectText::read($fc[1])) !== null && $fcRead['rest'] === '') {
+            $then = self::effects('Target creature gets +0/+0 until end of turn. '.ucfirst(rtrim($fc[2], '.')).'.');
+            if ($then !== null && count($then) >= 2) {
+                $perWin = array_slice($then, 1);
+                if (array_filter($perWin, fn (array $e) => isset($e['target'])) === []) {
+                    return [
+                        ['type' => 'flip', 'all' => $fcRead['selector']],
+                        ['type' => 'each_done', 'did' => 'did heads {any}', 'effects' => $perWin],
+                    ];
+                }
+            }
         }
         // `Look at the top card of your library. You may put that card into your graveyard.`: surveil 1 in all but name, so no `Whenever you surveil` triggers.
         if (preg_match('/^[Ll]ook at the top card of your library\. You may put (?:that card|it) into your graveyard\.?$/', trim($text))) {
@@ -4753,6 +4776,13 @@ final class TextParser
         if (preg_match('/^for each ([^,]+), (?:you )?(create .+)$/i', $sentence, $m)) {
             return self::countedEffects("{$m[2]} for each {$m[1]}");
         }
+        // `For each creature you control with power greater than its base power, put a +1/+1 counter on it.`
+        if (preg_match('/^for each (.+?), put an? (?:(\S+) )?counter on (?:it|that \w+)$/i', $sentence, $m)) {
+            $counterKind = ($m[2] ?? '') !== '' ? $m[2] : '+1/+1';
+            if (($per = self::sentenceEffects("Put a {$counterKind} counter on each {$m[1]}")) !== null) {
+                return $per;
+            }
+        }
         // `For each creature card exiled this way, each opponent loses 1 life and you gain 1 life.`
         if (preg_match('/^for each ([^,]+), ([^,]+)$/i', $sentence, $m) && ! preg_match('/\b(?:target|it|its|they|their|that|those|them|choose|may|for each|instead)\b/i', $m[2])) {
             $found = array_map(fn (string $part) => self::countedEffects(ucfirst($part)." for each {$m[1]}"), preg_split('/ and (?=you |each )/', $m[2]));
@@ -4774,6 +4804,12 @@ final class TextParser
         // Stampeding Wildebeests: `return a green creature you control to its owner's hand`.
         if (preg_match("/^return an? (white|blue|black|red|green) creature you control to its owner's hand$/i", $sentence, $m)) {
             return [['type' => 'return_own', 'filter' => 'creature', 'color' => self::COLOR_WORDS[strtolower($m[1])]]];
+        }
+        // `Create a token, then attach it to target creature ...`: attach the created token, not CARDNAME.
+        $targets = self::$targets ??= implode('|', array_map(fn ($phrase) => preg_quote($phrase, '/'), array_keys(self::TARGETS)));
+        if (preg_match("/^(create an? .+ token\\b.*?)(?:, then| and) attach it to ({$targets})$/i", $sentence, $m) && self::isPermanentTarget($m[2])
+            && ($found = self::sentenceEffects($m[1])) !== null && count($found) === 1 && $found[0]['type'] === 'token' && ($found[0]['amount'] ?? 1) === 1) {
+            return [$found[0], ['type' => 'attach', 'with' => 'created', 'target' => self::TARGETS[strtolower($m[2])]]];
         }
         // Dwarven Shortsword: `create a 2/2 red Dwarf creature token, then attach CARDNAME to it` (an Equipment carried in).
         if (preg_match('/^(create an? .+ creature token\b.*?)(?:, then| and) attach CARDNAME to it$/i', $sentence, $m) && ($found = self::sentenceEffects($m[1])) !== null
@@ -4994,6 +5030,14 @@ final class TextParser
         // `You may put a creature card from your hand onto the battlefield. If that card is an enchantment card, it enters tapped and attacking.`
         if ($effects[$last]['type'] === 'from_hand' && ! isset($effects[$last]['attacking']) && preg_match('/^If (?:that card is|it\'s) an? (.+ card), it enters tapped and attacking$/', $sentence, $m) && ($kind = self::searchedKind($m[1])) !== null) {
             $effects[$last]['charges'] = $kind;
+
+            return true;
+        }
+        // `Gain control of target creature. Sacrifice it unless you pay {2}.`: sacrifice that target, not CARDNAME.
+        if (preg_match('/^Sacrifice (?:it|that (?:creature|permanent|artifact|enchantment|land)) unless you ([^.]+)$/i', $sentence, $m)
+            && array_filter($effects, fn (array $effect) => isset($effect['target'])) !== []
+            && ($cost = self::costOf($m[1])) !== null) {
+            $effects[] = ['type' => 'optional_cost', 'text' => ucfirst(rtrim($sentence, '.')), 'sameTarget' => true] + $cost + ['then' => [], 'else' => [['type' => 'sacrifice', 'sameTarget' => true]]];
 
             return true;
         }
@@ -5858,8 +5902,12 @@ final class TextParser
         if (preg_match("/^put CARDNAME on (the bottom|top) of its owner's library$/i", $s, $m)) {
             return ['type' => strtolower($m[1]) === 'top' ? 'top_self' : 'bottom_self', 'self' => true];
         }
-        // Haru-Onna: `you may return CARDNAME to its owner's hand` (it always does).
-        if (preg_match("/^(?:you may )?return CARDNAME to its owner's hand$/i", $s)) {
+        // `you may return CARDNAME to its owner's hand`: ask via optional_cost so the player may decline.
+        if (preg_match("/^(you may )?return CARDNAME to its owner's hand$/i", $s, $m)) {
+            if ($m[1] !== '') {
+                return ['type' => 'optional_cost', 'text' => "You may return CARDNAME to its owner's hand", 'mana' => '', 'items' => [], 'then' => [['type' => 'bounce', 'self' => true]]];
+            }
+
             return ['type' => 'bounce', 'self' => true];
         }
         if (preg_match("/^return ({$targets}) to its owner's hand$/i", $s, $m) && self::isPermanentTarget($m[1])) {

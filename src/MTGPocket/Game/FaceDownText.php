@@ -37,10 +37,10 @@ trait FaceDownText
      */
     private static function turnedOver(string $sentence, string $targets): ?array
     {
-        if (preg_match("/^turn (?:(?<one>{$targets})|(?<it>it|CARDNAME)|(?<that>that permanent)|(?<own>a permanent you control)) face (?<way>up|down)$/i", $sentence, $m)) {
+        if (preg_match("/^turn (?:(?<one>{$targets})|(?<self>CARDNAME)|(?<that>it|that permanent)|(?<own>a permanent you control)) face (?<way>up|down)$/i", $sentence, $m)) {
             return ['type' => 'turn_face', 'up' => strtolower($m['way']) === 'up'] + match (true) {
                 $m['one'] !== '' => ['target' => self::TARGETS[strtolower($m['one'])]],
-                $m['it'] !== '' => ['self' => true],
+                $m['self'] !== '' => ['self' => true],
                 $m['that'] !== '' => ['sameTarget' => true],
                 default => ['among' => $m['way'] === 'up' ? 'facedown&you' : 'not:facedown&you'],
             };

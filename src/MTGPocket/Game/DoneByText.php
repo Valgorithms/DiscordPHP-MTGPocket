@@ -65,6 +65,19 @@ trait DoneByText
 
             return $found === null ? null : [['target' => '?player', 'distinctTargets' => 2] + $found[0], ['target' => '?player'] + $found[0]];
         }
+        // `An opponent chooses a creature they control. Gain control of it.`: opponent picks, YOU gain control.
+        if (preg_match('/^doing (an opponent|target opponent) chooses (an? [^."]+?) they control\. (gain control of it(?: until end of turn)?)\.?$/i', $text, $m)) {
+            $kind = self::whatFits(preg_replace('/^an? /i', '', $m[2]), false);
+            if ($kind !== null) {
+                $who = strtolower($m[1]) === 'target opponent' ? ['target' => 'opponent'] : ['each' => 'opponent'];
+                $until = stripos($m[3], 'until end of turn') !== false ? 'turn' : 'always';
+
+                return [
+                    ['type' => 'edict', 'do' => 'choose', 'kind' => $kind, 'amount' => 1] + $who,
+                    ['type' => 'each_done', 'did' => 'did chosen {any}', 'effects' => [['type' => 'control', 'until' => $until, 'sameTarget' => true]]],
+                ];
+            }
+        }
         // `Target player creates a token that's a copy of target creature you control.`: aimed by you, done by them.
         if (preg_match('/^doing target (player|opponent) creates (a token that\'s a copy of target [^.]+)$/i', $text, $m) && ! preg_match('/\b(?:they|their|that player)\b/i', $m[2])) {
             $copy = self::alone("Create {$m[2]}.", 'sorcery');
