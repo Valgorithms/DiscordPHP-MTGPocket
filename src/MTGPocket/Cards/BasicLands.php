@@ -41,6 +41,20 @@ final class BasicLands
     ];
 
     /**
+     * The Scryfall printing whose picture each is shown with.
+     *
+     * @var array<string, string>
+     */
+    public const array PICTURES = [
+        'Plains' => '40e211fe-e843-4d05-a97d-b208b616179a',
+        'Island' => '1c9f55eb-2c9e-4bc7-a67c-ab2eeb127201',
+        'Swamp' => '719b570c-1773-4a0c-8ea3-e75b1c14c35f',
+        'Mountain' => 'fa712fb1-8840-4e26-9211-2653919fed91',
+        'Forest' => '283d6124-1678-46b1-a12a-69644c689e29',
+        'Wastes' => '9cc070d3-4b83-4684-9caf-063e5c473a77',
+    ];
+
+    /**
      * The deck key of a basic land.
      *
      * @param string $name Any case.
@@ -91,7 +105,7 @@ final class BasicLands
             'colors' => [],
             'manaValue' => 0.0,
             'type' => $name === 'Wastes' ? 'Basic Land' : "Basic Land — {$name}",
-            'scryfallId' => null,
+            'scryfallId' => self::PICTURES[$name],
         ];
     }
 }
