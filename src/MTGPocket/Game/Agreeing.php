@@ -98,7 +98,7 @@ trait Agreeing
         $kinds = array_values($kinds);
         $next = $this->targetOptions($seat, $kinds[count($chosen)], null, $source);
 
-        return self::agreeingClauses($effects) === [] ? $next
+        return self::agreeingClauses($effects) === [] ? self::notChosenYet($effects, $next, $chosen)
             : $this->agreeing($effects, [count($chosen) => $next] + array_map(fn (string $kind) => $this->targetOptions($seat, $kind, null, $source), $kinds), $chosen);
     }
 
@@ -113,9 +113,27 @@ trait Agreeing
      */
     public function agreeing(array $effects, array $options, array $chosen): array
     {
-        $next = $options[count($chosen)] ?? [];
+        $next = self::notChosenYet($effects, $options[count($chosen)] ?? [], $chosen);
 
         return self::agreeingClauses($effects) === [] ? $next : array_values(array_filter($next, fn (string $option) => $this->goTogether($effects, $options, [...$chosen, $option])));
+    }
+
+    /**
+     * Those of the options that were not chosen already for the same `two target lands`.
+     *
+     * @param array[]  $effects
+     * @param string[] $options
+     * @param string[] $chosen
+     *
+     * @return string[]
+     */
+    private static function notChosenYet(array $effects, array $options, array $chosen): array
+    {
+        $groups = self::targetGroups($effects);
+        $clause = $groups[count($chosen)] ?? null;
+        $taken = array_filter($chosen, fn (string $target, int $slot) => $target !== '-' && $clause !== null && ($groups[$slot] ?? null) === $clause, ARRAY_FILTER_USE_BOTH);
+
+        return $taken === [] ? $options : array_values(array_diff($options, $taken));
     }
 
     /** {@see nextTargets()} for a spell that is being cast. */

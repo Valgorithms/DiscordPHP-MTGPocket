@@ -84,7 +84,11 @@ final class SessionMint
             if (VerifierClient::isGuestCkey($ckeyNorm)) {
                 $sandboxed = true;
             } elseif ($this->verifier !== null) {
-                $resolvedDiscord = $this->verifier->discordForCkey($ckeyNorm);
+                try {
+                    $resolvedDiscord = $this->verifier->discordForCkey($ckeyNorm);
+                } catch (\RuntimeException) {
+                    // No answer about the link: a player without one can still play a casual game.
+                }
                 if ($resolvedDiscord === null) {
                     $sandboxed = true;
                 }
@@ -99,7 +103,11 @@ final class SessionMint
             }
             $resolvedDiscord = $discordNorm;
             if ($resolvedCkey === null && $this->verifier !== null) {
-                $resolvedCkey = $this->verifier->ckeyForDiscord($discordNorm);
+                try {
+                    $resolvedCkey = $this->verifier->ckeyForDiscord($discordNorm);
+                } catch (\RuntimeException) {
+                    // The Discord account is known either way.
+                }
             }
             $sandboxed = false;
         }
@@ -109,7 +117,13 @@ final class SessionMint
         if ($resolvedDiscord !== null) {
             $account = $this->store->resolveOrCreateAccount('discord', $resolvedDiscord, $name, $now);
             if ($resolvedCkey !== null && ! VerifierClient::isGuestCkey($resolvedCkey)) {
-                $this->store->linkIdentity($account['account_id'], 'byond_ckey', $resolvedCkey, $now);
+                $owner = $this->store->findAccountByIdentity('byond_ckey', $resolvedCkey);
+                if ($owner === null) {
+                    $this->store->linkIdentity($account['account_id'], 'byond_ckey', $resolvedCkey, $now);
+                } elseif ($owner !== $account['account_id']) {
+                    // Played under both names before they were linked: the two accounts stay as they are.
+                    $resolvedCkey = null;
+                }
             }
         } else {
             $provider = VerifierClient::isGuestCkey((string) $resolvedCkey) ? 'guest_ckey' : 'byond_ckey';

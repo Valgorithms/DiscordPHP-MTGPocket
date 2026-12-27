@@ -320,7 +320,7 @@ final class GameCommandDispatcher
             'declare_attackers' => $game->declareAttackers(
                 $seat,
                 self::intList($cmd['attackerIds'] ?? []),
-                self::stringMap($cmd['targets'] ?? []),
+                self::attackMap($cmd['targets'] ?? []),
             ),
             'declare_blockers' => $game->declareBlockers(
                 $seat,
@@ -360,7 +360,8 @@ final class GameCommandDispatcher
             'ninjutsu' => $game->ninjutsu($seat, $cardId, isset($cmd['returnedId']) ? (int) $cmd['returnedId'] : null),
             'suspend' => $game->suspend($seat, $cardId, $x),
             'regrow' => $game->regrow($seat, $cardId),
-            'embalm', 'eternalize' => $game->embalm($seat, $cardId, (string) ($cmd['way'] ?? $kind)),
+            'embalm', 'eternalize', 'scavenge' => $game->embalm($seat, $cardId, (string) ($cmd['way'] ?? $kind)),
+            'companion' => $game->takeCompanion($seat, $cardId),
             default => throw new \InvalidArgumentException("Unknown special_play kind '{$kind}'."),
         };
     }
@@ -469,18 +470,29 @@ final class GameCommandDispatcher
     }
 
     /**
+     * Which attacker attacks which planeswalker or battle. A target is an object id,
+     * or `o:ID` or `o:ID:INCARNATION` as views write it; `p:SEAT` is the player, who is
+     * attacked by every creature not named here.
+     *
      * @param mixed $values
      *
-     * @return array<int, string>
+     * @return array<int, int>
      */
-    private static function stringMap(mixed $values): array
+    private static function attackMap(mixed $values): array
     {
         if (! is_array($values)) {
             throw new \InvalidArgumentException('Expected an attacker target map.');
         }
         $out = [];
-        foreach ($values as $k => $v) {
-            $out[(int) $k] = (string) $v;
+        foreach ($values as $attacker => $target) {
+            if (is_string($target) && preg_match('/^(?:o:)?(\d+)(?::\d+)?$/', $target, $m) === 1) {
+                $target = (int) $m[1];
+            }
+            if (is_int($target)) {
+                $out[(int) $attacker] = $target;
+            } elseif (! is_string($target) || ! str_starts_with($target, 'p:')) {
+                throw new \InvalidArgumentException('That cannot be attacked.');
+            }
         }
 
         return $out;

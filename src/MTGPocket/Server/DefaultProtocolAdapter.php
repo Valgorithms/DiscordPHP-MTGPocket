@@ -171,15 +171,17 @@ final class DefaultProtocolAdapter implements ProtocolAdapterInterface
     public function dispatch(Game $game, int $seat, array $command, int &$seq): array
     {
         if (class_exists('MTGPocket\\Game\\Protocol\\GameCommandDispatcher') && method_exists('MTGPocket\\Game\\Protocol\\GameCommandDispatcher', 'dispatch')) {
+            if (in_array($command['type'] ?? null, ['begin_cast', 'cast_mana_ability', 'commit_cast', 'cancel_cast'], true)) {
+                // Taking such a spell back makes another Game, and this one is played by everyone at the table.
+                throw new GameException('Cast the spell in one go.');
+            }
             /** @var array<string, mixed> $result */
             $result = \MTGPocket\Game\Protocol\GameCommandDispatcher::dispatch($game, $seat, $command, $game->id);
             if (! ($result['ok'] ?? false)) {
-                $error = (string) ($result['error'] ?? 'Command failed.');
-                if (($result['code'] ?? '') === 'CONFLICT') {
-                    throw new \RuntimeException("Stale command sequence: {$error}");
-                }
+                // `error` is the code, `message` what the player reads.
+                $message = (string) ($result['message'] ?? 'That move is not possible.');
 
-                throw new GameException($error);
+                throw ($result['error'] ?? '') === 'CONFLICT' ? new StaleCommand($message) : new GameException($message);
             }
             $seq = is_int($result['seq'] ?? null) ? $result['seq'] : ($seq + 1);
 

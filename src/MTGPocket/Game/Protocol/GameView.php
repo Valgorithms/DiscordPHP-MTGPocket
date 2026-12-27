@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game\Protocol;
 
+use MTGPocket\Builders\MatchMessageBuilder;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\GamePlayer;
@@ -279,6 +280,9 @@ final class GameView
             'prepared' => $object->prepared,
             'attachedTo' => $object->attachedTo,
             'chosen' => $object->chosen,
+            'manaCost' => $canSee ? ((string) $def->cost ?: null) : null,
+            'typeLine' => $def->typeLine,
+            'text' => $canSee ? $def->text : '',
             'types' => $def->types,
             'subtypes' => $def->subtypes,
             'colors' => $def->colors,
@@ -290,6 +294,16 @@ final class GameView
             'counters' => $object->counters,
             'isCommander' => $game->isCommander($object),
         ];
+    }
+
+    /**
+     * One card as `$viewerSeat` may see it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function card(Game $game, GameObject $object, ?int $viewerSeat): array
+    {
+        return self::cardView($game, $object, $viewerSeat, true);
     }
 
     /**
@@ -329,6 +343,7 @@ final class GameView
             'name' => $printed->name,
             'manaCost' => $object->card['manaCost'] ?? null,
             'typeLine' => $printed->typeLine,
+            'text' => $printed->text,
             'types' => $printed->types,
             'colors' => $printed->colors,
             'power' => $printed->power,
@@ -479,6 +494,7 @@ final class GameView
                     'id' => $id,
                     'how' => $how,
                     'kind' => $isLand ? 'land' : ($isSpecial ? 'special' : 'cast'),
+                    'label' => $object !== null ? (string) MatchMessageBuilder::playOption($game, $id, $how)->label : '',
                     'castCost' => $card !== null && ! $isLand && ! $isSpecial ? Game::castCost($card, $how) : null,
                     'targetKinds' => $card !== null && ! $isLand && ! $isSpecial
                         ? Game::castTargetKinds($card, $how, $game)

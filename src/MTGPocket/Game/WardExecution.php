@@ -250,6 +250,10 @@ trait WardExecution
         $this->nextWardEventId = $state['nextEventId'];
         $this->nextPendingTriggerId = $state['nextPendingId'];
         $this->triggerOrdering = $state['triggerGroup'];
+        if (($this->triggerOrdering['remaining'] ?? null) === 0 && (($this->triggerOrdering['active'] ?? null) !== $this->active || $this->stage === self::OVER)) {
+            // All of the group is on the stack since an earlier turn, or the game ended: it stays until the next one is made, and orders nothing.
+            $this->triggerOrdering = null;
+        }
         $this->validateWardExecutionState();
     }
 
