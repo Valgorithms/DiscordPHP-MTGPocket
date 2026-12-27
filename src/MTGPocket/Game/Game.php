@@ -10159,6 +10159,7 @@ final class Game
         $this->objects[$id]->moveTo(GameObject::HAND);
         $this->lastDrawn[] = $player->hand[] = $id;
         if ($this->stage === self::PLAYING) {
+            $this->emitMove($this->objects[$id], GameObject::LIBRARY, GameObject::HAND);
             if ($player->drawnTurn !== $this->turn) {
                 [$player->drawn, $player->drawnTurn] = [0, $this->turn];
             }

@@ -100,9 +100,9 @@ final class RecentEvents
         return match ($type) {
             GameEvent::ZONE_MOVED => self::move($game, $data, $visibility),
             GameEvent::STACK_PUSHED => ($data['kind'] ?? '') === 'spell'
-                ? ['type' => 'cast', 'id' => (int) $data['objectId'], 'seat' => (int) $data['controller'], 'card' => self::spell($game, $data), 'targets' => array_values((array) $data['targets'])]
-                : ['type' => 'ability', 'id' => (int) $data['objectId'], 'seat' => (int) $data['controller'], 'targets' => array_values((array) $data['targets'])],
-            GameEvent::DAMAGE_DEALT => ['type' => 'damage', 'id' => (int) $data['sourceId'], 'target' => (string) $data['target'], 'amount' => (int) $data['amount'], 'combat' => (bool) $data['combat']],
+                ? ['type' => 'cast', 'id' => (int) $data['objectId'], 'seat' => (int) $data['controller'], 'card' => self::spell($game, $data), 'targets' => self::targets((array) $data['targets'])]
+                : ['type' => 'ability', 'id' => (int) $data['objectId'], 'seat' => (int) $data['controller'], 'targets' => self::targets((array) $data['targets'])],
+            GameEvent::DAMAGE_DEALT => ['type' => 'damage', 'id' => (int) $data['sourceId'], 'target' => self::targets([$data['target']])[0], 'amount' => (int) $data['amount'], 'combat' => (bool) $data['combat']],
             GameEvent::LIFE_CHANGED => ['type' => 'life', 'seat' => (int) $data['seat'], 'amount' => (int) $data['delta']],
             default => null,
         };
@@ -123,6 +123,18 @@ final class RecentEvents
 
         // The number of a card says where it was in its deck, so it is as secret as the card.
         return $visibility === GameEvent::PUBLIC || array_intersect([$from, $to], self::OPEN_ZONES) !== [] ? $entry : $entry + ['only' => $entry['seat']];
+    }
+
+    /**
+     * Targets as `p:<seat>`, `o:<id>` or `s:<id>`, without the number of times an object has changed zones.
+     *
+     * @param array<array-key, mixed> $targets
+     *
+     * @return list<string>
+     */
+    private static function targets(array $targets): array
+    {
+        return array_values(array_map(static fn (mixed $target) => implode(':', array_slice(explode(':', (string) $target), 0, 2)), $targets));
     }
 
     /**

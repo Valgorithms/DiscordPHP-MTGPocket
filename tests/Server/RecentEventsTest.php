@@ -63,7 +63,7 @@ final class RecentEventsTest extends TestCase
 
         $cast = $told[0];
         self::assertSame(['cast', $bolt->id, $you], [$cast['type'], $cast['id'], $cast['seat']]);
-        self::assertStringStartsWith("o:{$bear->id}", $cast['targets'][0]);
+        self::assertSame(["o:{$bear->id}"], $cast['targets']);
         self::assertSame('Lightning Bolt', $cast['card']['name']);
         self::assertSame(
             [['damage', $bolt->id, "o:{$bear->id}", 3, false]],

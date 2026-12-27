@@ -50,7 +50,7 @@ Points, cards and decks are the Discord bot's own records, kept in `--data` (or 
 
 | `type` | With |
 | --- | --- |
-| `cast` | `id`, `seat`, `targets`, `card`: the spell as everyone saw it, null when it was cast face down |
+| `cast` | `id`, `seat`, `targets` (`p:<seat>`, `o:<id>` or `s:<id>` on the stack), `card`: the spell as everyone saw it, null when it was cast face down |
 | `ability` | `id` of what has the ability, `seat`, `targets` |
 | `move` | `id`, `from`, `to` (zones; a token comes from `gone`), `seat` of its owner, `token`. No `id` when a card goes from one hidden zone to another and is not this player's |
 | `damage` | `id` of what dealt it, `target` (`p:<seat>` or `o:<id>`), `amount`, `combat` |
