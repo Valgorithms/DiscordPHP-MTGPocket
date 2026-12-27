@@ -180,6 +180,7 @@ final class ArenaDesk
             'cards' => $inventory->cards->total(),
             'kinds' => $inventory->cards->count(),
             'extras' => $this->pocket->shop->extras($id)['points'],
+            'deckHelp' => $this->help !== null,
             'packs' => $record->packs,
             'freePackIn' => $next === null ? 0 : $next - $now,
             'sets' => $this->sets(),
