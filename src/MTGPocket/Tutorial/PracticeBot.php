@@ -286,6 +286,51 @@ final class PracticeBot
                 $game->chooseDamageOrder($seat, $choice['id'], $prevention[0] ?? $choice['options'][0]);
 
                 return true;
+            case 'combat_damage':
+                $choice = $game->choiceAwaiting();
+                $left = (int) $choice['total'];
+                $dist = [];
+                $targets = (array) $choice['targets'];
+                $lethal = (array) ($choice['lethal'] ?? []);
+                $defender = $choice['defender'] ?? null;
+                $blockers = array_values(array_filter($targets, fn (string $t) => $t !== $defender));
+                foreach ($blockers as $idx => $target) {
+                    $need = (int) ($lethal[$target] ?? $left);
+                    $last = $idx === count($blockers) - 1;
+                    $amt = $last && (! ($choice['trample'] ?? false) || $defender === null) ? $left : min($left, $need);
+                    $dist[$target] = $amt;
+                    $left -= $amt;
+                }
+                if ($defender !== null && in_array($defender, $targets, true)) {
+                    $dist[$defender] = $left;
+                }
+                $game->assignCombatDamage($seat, $choice['id'], $dist);
+
+                return true;
+            case 'legend_rule':
+                $choice = $game->choiceAwaiting();
+                $ids = (array) $choice['ids'];
+                usort($ids, fn (int $a, int $b) => [$game->objects[$b]->definition()->cost->manaValue(), $b] <=> [$game->objects[$a]->definition()->cost->manaValue(), $a]);
+                $game->chooseLegend($seat, $choice['id'], $ids[0]);
+
+                return true;
+            case 'commander_return':
+                $choice = $game->choiceAwaiting();
+                $game->chooseCommanderReturn($seat, $choice['id'], 'command');
+
+                return true;
+            case 'replacement_order':
+                $choice = $game->choiceAwaiting();
+                $game->chooseReplacementOrder($seat, $choice['id'], $choice['options'][0]);
+
+                return true;
+            case 'soulbond_pair':
+                $choice = $game->choiceAwaiting();
+                $cards = (array) $choice['cards'];
+                usort($cards, fn (int $a, int $b) => $game->power($game->objects[$b]) <=> $game->power($game->objects[$a]));
+                $game->chooseSoulbond($seat, $choice['id'], $cards[0] ?? null);
+
+                return true;
             case 'entry_life':
                 $choice = $game->choiceAwaiting();
                 $pay = in_array('pay', $choice['options'], true) && ! $choice['tapped'] && $game->players[$seat]->life > 10;

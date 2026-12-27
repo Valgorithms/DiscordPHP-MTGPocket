@@ -150,8 +150,8 @@ final class GamePlayer
     public ?string $lossReason = null;
 
     /**
-     * @param int    $seat 0 or 1.
-     * @param string $id   Discord user id.
+     * @param int    $seat 0-based seat index (0..N-1).
+     * @param string $id   Player or Discord user id.
      * @param string $name
      */
     public function __construct(

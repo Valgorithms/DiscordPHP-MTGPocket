@@ -79,6 +79,7 @@ final class GameView
 
             $view = [
                 'protocolVersion' => self::PROTOCOL_VERSION,
+                'rulesMode' => $game->rulesMode(),
                 'matchId' => $matchId !== '' ? $matchId : $game->id,
                 'seq' => $game->eventSeq,
                 'stage' => $game->stage,
@@ -89,6 +90,8 @@ final class GameView
                 'prioritySeat' => $game->priority,
                 'viewerSeat' => $seat,
                 'waitingOn' => $game->waitingOn(),
+                'apnapOrder' => $game->seatOrder()->apnapOrder($game->active),
+                'opponents' => $seat !== null && isset($game->players[$seat]) ? $game->seatOrder()->opponentsOf($seat) : [],
                 'decision' => $seat !== null && isset($game->players[$seat]) ? $game->decision($seat) : null,
                 'players' => $players,
                 'battlefield' => $battlefield,
@@ -418,7 +421,7 @@ final class GameView
             ];
         }
 
-        $safe = array_diff_key($choice, ['resume' => true, 'then' => true, 'else' => true, 'items' => true]);
+        $safe = array_diff_key($choice, ['resume' => true, 'then' => true, 'else' => true, 'items' => true, 'beyond' => true]);
         if (OptionalChoices::has($type)) {
             $targetName = '';
             if (isset($choice['target']) && str_starts_with((string) $choice['target'], 'p:')) {
@@ -471,12 +474,13 @@ final class GameView
                 $object = $game->objects[$id] ?? null;
                 $card = $object?->printed();
                 $isLand = $card !== null && $card->isLand() && ($how === '' || str_starts_with($how, 'land'));
+                $isSpecial = in_array($how, Game::SPECIAL_PLAYS, true);
                 $plays[] = [
                     'id' => $id,
                     'how' => $how,
-                    'kind' => $isLand ? 'land' : (in_array($how, Game::SPECIAL_PLAYS, true) ? 'special' : 'cast'),
-                    'castCost' => $card !== null && ! $isLand ? Game::castCost($card, $how) : null,
-                    'targetKinds' => $card !== null && ! $isLand && ! in_array($how, Game::SPECIAL_PLAYS, true)
+                    'kind' => $isLand ? 'land' : ($isSpecial ? 'special' : 'cast'),
+                    'castCost' => $card !== null && ! $isLand && ! $isSpecial ? Game::castCost($card, $how) : null,
+                    'targetKinds' => $card !== null && ! $isLand && ! $isSpecial
                         ? Game::castTargetKinds($card, $how, $game)
                         : [],
                 ];

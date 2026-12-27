@@ -93,6 +93,24 @@ trait Replacing
 
                 continue;
             }
+            if ($this->isStrictCr() && count($rules) > 1) {
+                $labels = [];
+                foreach ($rules as $rKey => [$rHolder, $rRule]) {
+                    $labels[$rKey] = $rHolder->name().': '.str_replace('CARDNAME', $rHolder->name(), (string) ($rRule['text'] ?? 'replace draw'));
+                }
+                $this->pendingChoice = [
+                    'type'      => 'replacement_order',
+                    'id'        => $this->nextChoiceId++,
+                    'seat'      => $seat,
+                    'event'     => 'draw',
+                    'options'   => array_keys($rules),
+                    'labels'    => $labels,
+                    'remaining' => $count - $i,
+                    'beyond'    => $beyond,
+                ];
+
+                return $drawn;
+            }
             // Of several, drawing more comes first, so that each card can still be replaced.
             uasort($rules, fn (array $one, array $two) => (int) ! self::onlyDraws($one[1]) <=> (int) ! self::onlyDraws($two[1]));
             $key = array_key_first($rules);
@@ -126,6 +144,40 @@ trait Replacing
         }
 
         return $drawn;
+    }
+
+    /** Applies the draw replacement effect chosen by the affected player (CR 616.1). */
+    private function applyChosenDrawReplacement(int $seat, string $key, int $remaining, array $beyond): void
+    {
+        $rules = $this->replacements('draw', $seat, $beyond);
+        if (! isset($rules[$key])) {
+            $this->drawEach($seat, $remaining, $beyond);
+
+            return;
+        }
+        [$holder, $rule] = $rules[$key];
+        $used = [...$beyond, $key];
+        $does = $rule['effects'];
+        $by = $holder->controller;
+        $this->log("{$holder->name()} replaces a card {$this->players[$seat]->name} would draw.");
+        if (! ($rule['may'] ?? false)) {
+            while (($does[0]['type'] ?? null) === 'draw' && array_diff_key($does[0], ['type' => true, 'amount' => true, 'you' => true]) === [] && is_int($does[0]['amount'])) {
+                $this->drawEach($by, array_shift($does)['amount'], $used);
+            }
+        }
+        $left = $remaining - 1;
+        if ($does === []) {
+            if ($left > 0) {
+                $this->drawEach($seat, $left, $beyond);
+            }
+
+            return;
+        }
+        $does = self::beyond($does, $used);
+        if ($rule['may'] ?? false) {
+            $does = [['type' => 'optional_cost', 'text' => $rule['text'], 'mana' => '', 'items' => [], 'then' => $does, 'else' => [['type' => 'draw', 'amount' => 1, 'beyond' => $used]]]];
+        }
+        $this->doInstead($holder, $by, $does, $left === 0 ? [] : [['type' => 'done_by', 'player' => $seat, 'does' => [['type' => 'draw', 'amount' => $left, 'beyond' => $beyond]]]]);
     }
 
     /** Whether a rule does nothing but draw cards. */

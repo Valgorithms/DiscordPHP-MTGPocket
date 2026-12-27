@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game;
 
+use MTGPocket\Game\IR\CardIr;
+use MTGPocket\Game\IR\CardIrStore;
 use MTGPocket\Game\Mana\ManaCost;
 
 /**
@@ -229,6 +231,36 @@ final class CardDefinition
 
     /** @var array<string, self> The definitions used last, the latest at the end. */
     private static array $kept = [];
+
+    /** Optional build-time compiled IR store for zero-regex runtime lookups. */
+    private static ?CardIrStore $irStore = null;
+
+    /**
+     * Attaches or detaches a compiled {@see CardIrStore} for runtime IR lookups.
+     */
+    public static function setIrStore(?CardIrStore $store): void
+    {
+        self::$irStore = $store;
+    }
+
+    /**
+     * Returns the currently configured {@see CardIrStore}, if any.
+     */
+    public static function irStore(): ?CardIrStore
+    {
+        return self::$irStore;
+    }
+
+    /**
+     * Looks up (or compiles and caches) the compiled {@see CardIr} for `$card`
+     * when an IR store is configured; returns `null` when no store is attached.
+     *
+     * @param array<string, mixed> $card
+     */
+    public static function irFor(array $card): ?CardIr
+    {
+        return self::$irStore?->getOrCompile($card);
+    }
 
     /**
      * The definition of a card, read once however many copies are played and

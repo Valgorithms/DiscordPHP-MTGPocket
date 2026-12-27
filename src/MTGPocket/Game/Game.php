@@ -27,6 +27,7 @@ use MTGPocket\Game\Effects\ZoneEffects;
 use MTGPocket\Game\Mana\ManaCost;
 use MTGPocket\Game\Protocol\EmitsEvents;
 use MTGPocket\Game\Protocol\GameEvent;
+use MTGPocket\Game\Seats\SeatOrder;
 use Random\Engine\Xoshiro256StarStar;
 use Random\Randomizer;
 
@@ -53,6 +54,7 @@ use Random\Randomizer;
 final class Game
 {
     use EmitsEvents;
+    use CrKernelParity;
     use WardObservation;
     use WardExecution;
     use Entering;
@@ -426,6 +428,26 @@ final class Game
             throw new GameException('A game needs two players.');
         }
 
+        return self::startMultiplayer($id, $players, $seed, $life);
+    }
+
+    /**
+     * Starts a 2-to-N player game (e.g. 4-player Commander pod) with N-seat
+     * clockwise turn order and APNAP priority rotation.
+     *
+     * @param string                                                                                                      $id
+     * @param array<int, array{id: string, name: string, cards: array[], commander?: array|null, side?: array[], deckMin?: int}> $players
+     * @param string                                                                                                      $seed
+     * @param int                                                                                                         $life
+     *
+     * @return self
+     */
+    public static function startMultiplayer(string $id, array $players, string $seed, int $life = GamePlayer::STARTING_LIFE): self
+    {
+        if (count($players) < 2) {
+            throw new GameException('A game needs at least two players.');
+        }
+
         $game = new self($id, $seed);
         $game->startingLife = $life;
         foreach (array_values($players) as $seat => $player) {
@@ -452,7 +474,7 @@ final class Game
             $game->shuffle($seat);
         }
 
-        $game->startingPlayer = $game->random()->getInt(0, 1);
+        $game->startingPlayer = $game->random()->getInt(0, count($game->players) - 1);
         $game->active = $game->startingPlayer;
         $game->log("{$game->players[$game->startingPlayer]->name} won the coin flip and plays first.", $game->startingPlayer);
         foreach ($game->players as $seat => $player) {
@@ -524,6 +546,10 @@ final class Game
             return $seat === $this->defender() ? 'block' : null;
         }
         if ($this->step === Step::Cleanup) {
+            if ($this->priority !== null) {
+                return $this->priority === $seat ? 'priority' : null;
+            }
+
             return $seat === $this->active && $this->discardCount() > 0 ? 'discard' : null;
         }
 
@@ -540,6 +566,14 @@ final class Game
         return array_values(array_filter(array_keys($this->players), fn (int $seat) => $this->decision($seat) !== null));
     }
 
+    /**
+     * Current N-player seat & APNAP topology for this game.
+     */
+    public function seatOrder(): SeatOrder
+    {
+        return SeatOrder::fromGame($this);
+    }
+
     public function defender(): int
     {
         return $this->opponent($this->active);
@@ -547,7 +581,11 @@ final class Game
 
     public function opponent(int $seat): int
     {
-        return $seat === 0 ? 1 : 0;
+        if (count($this->players) <= 2) {
+            return $seat === 0 ? 1 : 0;
+        }
+
+        return $this->seatOrder()->nextActiveSeat($seat) ?? (($seat + 1) % count($this->players));
     }
 
     /**
@@ -721,8 +759,9 @@ final class Game
     private function passPriority(): void
     {
         $this->passes++;
-        if ($this->passes < count($this->players)) {
-            $this->priority = $this->opponent((int) $this->priority);
+        $activeCount = count($this->seatOrder()->activeSeats());
+        if ($this->passes < max(1, $activeCount)) {
+            $this->priority = $this->seatOrder()->nextActiveSeat((int) $this->priority) ?? $this->opponent((int) $this->priority);
 
             return;
         }
@@ -808,6 +847,16 @@ final class Game
         $this->emptyPools();
 
         if ($this->step === Step::Cleanup) {
+            if ($this->cleanupTriggered) {
+                $this->cleanupTriggered = false;
+                $this->priority = null;
+                if ($this->discardCount() > 0) {
+                    return;
+                }
+                $this->cleanup();
+
+                return;
+            }
             $this->nextTurn();
 
             return;
@@ -1200,6 +1249,22 @@ final class Game
         $this->endBarriers('turn');
         $this->endBans('turn');
         $this->endControlThisTurn();
+
+        // CR 514.3a: Check SBAs and triggers in cleanup; if anything happens,
+        // active player gets priority and another cleanup step follows.
+        $this->checkStateBasedActions();
+        if ($this->stage !== self::PLAYING) {
+            return;
+        }
+        $this->checkStateTriggers();
+        if ($this->pendingChoice !== null || $this->pendingTriggers !== [] || $this->stack !== []) {
+            $this->cleanupTriggered = true;
+            $this->passes = 0;
+            $this->priority = $this->active;
+
+            return;
+        }
+
         $this->advance();
     }
 
@@ -6634,14 +6699,15 @@ final class Game
      */
     private function flushTriggers(): bool
     {
-        if (! $this->wardExecutionEnabled) {
+        $orderedTriggers = $this->wardExecutionEnabled || $this->isStrictCr();
+        if (! $orderedTriggers) {
             usort($this->pendingTriggers, fn (array $a, array $b) => ($a['controller'] !== $this->active) <=> ($b['controller'] !== $this->active));
         }
         if ($this->pendingChoice === null && $this->retargetAwaiting() !== null) {
             return true;
         }
         while ($this->pendingTriggers !== [] && $this->pendingChoice === null) {
-            if ($this->wardExecutionEnabled && $this->prepareTriggerOrdering()) {
+            if ($orderedTriggers && $this->prepareTriggerOrdering()) {
                 return true;
             }
             if ($this->pendingTriggers === [] || $this->stage !== self::PLAYING) {
@@ -9259,6 +9325,7 @@ final class Game
     {
         $deals = fn (GameObject $object): bool => $this->strikesNow($object, $first);
         $assignments = [];
+        $interactiveQueue = [];
         foreach (array_keys($this->attackers) as $id) {
             $attacker = $this->objects[$id];
             if (! $deals($attacker) || ($power = $this->combatPower($attacker)) <= 0) {
@@ -9292,6 +9359,28 @@ final class Game
                 continue;
             }
             $deathtouch = $this->hasKeyword($attacker, 'deathtouch');
+            if ($this->isStrictCr() && count($blockers) >= 2) {
+                $targets = array_map(fn (int $b) => "o:{$b}", $blockers);
+                $lethalMap = [];
+                foreach ($blockers as $blocker) {
+                    $bObj = $this->objects[$blocker];
+                    $lethalMap["o:{$blocker}"] = $deathtouch ? 1 : max(0, $this->toughness($bObj) - $bObj->damage);
+                }
+                if ($trample && $defender !== null) {
+                    $targets[] = $defender;
+                }
+                $interactiveQueue[] = [
+                    'seat'     => $attacker->controller,
+                    'source'   => $attacker->id,
+                    'total'    => $power,
+                    'targets'  => $targets,
+                    'trample'  => $trample,
+                    'defender' => $trample ? $defender : null,
+                    'lethal'   => $lethalMap,
+                ];
+
+                continue;
+            }
             foreach ($blockers as $index => $blocker) {
                 $object = $this->objects[$blocker];
                 $lethal = $deathtouch ? 1 : max(0, $this->diesOf($object) - $object->damage);
@@ -9311,9 +9400,28 @@ final class Game
             if (! $deals($object) || ($power = $this->combatPower($object)) <= 0) {
                 continue;
             }
-            // Blocking more than one: lethal damage to each in order, the rest to the last.
+            // Blocking more than one: lethal damage to each in order, the rest to the last (or free division in strict CR 510.1d).
             $blocked = array_values(array_filter([$attacker, ...$this->extraBlocks[$blocker] ?? []], fn (int $id) => $this->objects[$id]->zone === GameObject::BATTLEFIELD));
             $deathtouch = $this->hasKeyword($object, 'deathtouch');
+            if ($this->isStrictCr() && count($blocked) >= 2) {
+                $targets = array_map(fn (int $a) => "o:{$a}", $blocked);
+                $lethalMap = [];
+                foreach ($blocked as $aId) {
+                    $aObj = $this->objects[$aId];
+                    $lethalMap["o:{$aId}"] = $deathtouch ? 1 : max(0, $this->toughness($aObj) - $aObj->damage);
+                }
+                $interactiveQueue[] = [
+                    'seat'     => $object->controller,
+                    'source'   => $object->id,
+                    'total'    => $power,
+                    'targets'  => $targets,
+                    'trample'  => false,
+                    'defender' => null,
+                    'lethal'   => $lethalMap,
+                ];
+
+                continue;
+            }
             foreach ($blocked as $index => $id) {
                 $target = $this->objects[$id];
                 $amount = $index === count($blocked) - 1 ? $power : min($power, $deathtouch ? 1 : max(0, $this->diesOf($target) - $target->damage));
@@ -9322,6 +9430,26 @@ final class Game
                 }
                 $power -= $amount;
             }
+        }
+
+        if ($interactiveQueue !== []) {
+            $struckFirstIds = [];
+            if ($first) {
+                foreach ([...array_keys($this->attackers), ...array_keys($this->blockers)] as $id) {
+                    if ($deals($this->objects[$id])) {
+                        $struckFirstIds[] = $id;
+                    }
+                }
+            }
+            $this->pendingCombatDamage = [
+                'first'       => $first,
+                'struckFirst' => $struckFirstIds,
+                'assignments' => array_map(fn (array $a) => [$a[0]->id, $a[1], $a[2]], $assignments),
+                'queue'       => $interactiveQueue,
+            ];
+            $this->advanceCombatDamageQueue();
+
+            return;
         }
 
         if ($first) {
@@ -9974,11 +10102,11 @@ final class Game
      */
     private function turnOrderSeats(): array
     {
-        $seats = array_keys($this->players);
-        $count = count($seats);
-        usort($seats, fn (int $a, int $b) => ($a - $this->active + $count) % $count <=> ($b - $this->active + $count) % $count);
+        if ($this->players === []) {
+            return [];
+        }
 
-        return $seats;
+        return $this->seatOrder()->apnapOrder($this->active);
     }
 
     /** @param string[] $beyond The rules that made this happen; see {@see Replacing}. */
@@ -10128,6 +10256,7 @@ final class Game
         $this->removeFromZone($object);
         $before = $object->incarnation;
         $object->moveTo(GameObject::BATTLEFIELD);
+        $this->recordTimestamp($object->id);
         $this->entersAsFace($object, $face);
         if ($from === GameObject::STACK) {
             $this->keepLinked($object, $before);
@@ -10795,6 +10924,22 @@ final class Game
         if ($object === null) {
             return;
         }
+        // CR 903.9b: Optional replacement when a commander would be put into its owner's hand or library.
+        if ($this->stage === self::PLAYING && $this->isStrictCr() && isset($this->commanders[$object->id])
+            && in_array($zone, [GameObject::HAND, GameObject::LIBRARY], true) && empty($this->commanderBypass[$object->id])) {
+            $this->pendingChoice = [
+                'type'        => 'commander_return',
+                'id'          => $this->nextChoiceId++,
+                'seat'        => $object->owner,
+                'object'      => $object->id,
+                'label'       => $object->name(),
+                'cr'          => '903.9b',
+                'destination' => $zone,
+                'options'     => ['command', 'stay'],
+            ];
+
+            return;
+        }
         $this->bonusSources = $this->bonuses = null;
         $controller = $object->controller;
         $incarnation = $object->incarnation;
@@ -11042,8 +11187,20 @@ final class Game
         }
         // Blitz (rule 702.152): `When this creature dies, draw a card.`
         if ($blitzed) {
-            $this->log("Blitz: {$this->players[$controller]->name} draws a card.");
-            $this->draw($controller, 1);
+            if ($this->isStrictCr()) {
+                $this->pendingTriggers[] = [
+                    'source'      => $object->id,
+                    'incarnation' => $incarnation,
+                    'controller'  => $controller,
+                    'effects'     => [['type' => 'draw', 'amount' => 1]],
+                    'kinds'       => [],
+                    'label'       => "{$object->name()} (blitz)",
+                    'text'        => 'When this creature dies, draw a card.',
+                ];
+            } else {
+                $this->log("Blitz: {$this->players[$controller]->name} draws a card.");
+                $this->draw($controller, 1);
+            }
         }
         if ($toGraveyard) {
             $told = ['seat' => $controller, 'wearers' => $wearers, 'how' => ['to:graveyard'], 'whose' => $this->doer];
@@ -11113,8 +11270,21 @@ final class Game
             }
         }
         if ($returns !== null && $object->zone === GameObject::GRAVEYARD) {
-            $this->putOntoBattlefield($object, $object->owner, entryState: ['counters' => [$returns => 1]]);
-            $this->log("{$object->name()} returns to the battlefield with a {$returns} counter.");
+            if ($this->isStrictCr()) {
+                $keywordName = $returns === '-1/-1' ? 'persist' : 'undying';
+                $this->pendingTriggers[] = [
+                    'source'      => $object->id,
+                    'incarnation' => $object->incarnation,
+                    'controller'  => $controller,
+                    'effects'     => [['type' => 'return_self', 'self' => true, 'graveyardSelf' => $object->incarnation, 'counters' => [$returns => 1]]],
+                    'kinds'       => [],
+                    'label'       => "{$object->name()} ({$keywordName})",
+                    'text'        => "Return {$object->name()} to the battlefield under its owner's control with a {$returns} counter on it.",
+                ];
+            } else {
+                $this->putOntoBattlefield($object, $object->owner, entryState: ['counters' => [$returns => 1]]);
+                $this->log("{$object->name()} returns to the battlefield with a {$returns} counter.");
+            }
         }
         if ($earthbent && in_array($object->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true)) {
             $this->putOntoBattlefield($object, $object->owner, tapped: true);
@@ -11373,11 +11543,12 @@ final class Game
                 $object = $this->objects[$id];
                 $card = $object->definition();
 
-                // +1/+1 and -1/-1 counters cancel out (rule 704.5q).
+                // +1/+1 and -1/-1 counters cancel out (rule 704.5q / 704.5r).
                 $both = min($object->counter('+1/+1'), $object->counter('-1/-1'));
                 if ($both > 0) {
                     $this->takeOff($object, '+1/+1', $both);
                     $this->takeOff($object, '-1/-1', $both);
+                    $changed = true;
                 }
                 $this->bonuses = [];
 
@@ -11437,8 +11608,20 @@ final class Game
                     $toGraveyard[$id] = "{$this->objects[$id]->name()} makes way for a newer Role";
                 }
             }
-            // The legend rule (704.5j): the newest one stays.
-            foreach ($legends as $ids) {
+            // The legend rule (704.5j): interactive controller choice in strict CR mode; newest stays in classic mode.
+            foreach ($legends as $key => $ids) {
+                if (count($ids) > 1 && $this->isStrictCr()) {
+                    $controllerSeat = $this->objects[$ids[0]]->controller;
+                    $this->pendingChoice = [
+                        'type'  => 'legend_rule',
+                        'id'    => $this->nextChoiceId++,
+                        'seat'  => $controllerSeat,
+                        'name'  => $this->objects[$ids[0]]->name(),
+                        'ids'   => array_values($ids),
+                    ];
+
+                    return;
+                }
                 foreach (array_slice($ids, 0, -1) as $id) {
                     $toGraveyard[$id] = "{$this->objects[$id]->name()} goes to the graveyard under the legend rule";
                 }
@@ -11452,11 +11635,27 @@ final class Game
                 $changed = true;
             }
 
-            // A commander put into a graveyard or exile goes back to the
-            // command zone (rule 903.9a; the game always chooses to).
+            // A commander put into a graveyard or exile may return to the command zone (rule 903.9a).
             foreach ($this->commanders as $id => $casts) {
                 $object = $this->objects[$id];
                 if (in_array($object->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true)) {
+                    if ($this->isStrictCr()) {
+                        if (($this->commanderDeclined[$id] ?? -1) !== $object->incarnation) {
+                            $this->pendingChoice = [
+                                'type'        => 'commander_return',
+                                'id'          => $this->nextChoiceId++,
+                                'seat'        => $object->owner,
+                                'object'      => $id,
+                                'label'       => $object->name(),
+                                'cr'          => '903.9a',
+                                'destination' => $object->zone,
+                                'options'     => ['command', 'stay'],
+                            ];
+
+                            return;
+                        }
+                        continue;
+                    }
                     $this->moveTo($object, GameObject::COMMAND);
                     $this->log("{$object->name()} returns to the command zone.");
                     $changed = true;
@@ -12229,9 +12428,23 @@ final class Game
             return;
         }
         $unpaired = array_values(array_filter($this->permanents($entered->controller), fn (GameObject $o) => $o->id !== $entered->id && $this->isCreature($o) && $this->partner($o) === null));
-        $bonded = in_array('soulbond', $entered->definition()->keywords, true)
-            ? ($unpaired[0] ?? null)
-            : (array_values(array_filter($unpaired, fn (GameObject $o) => in_array('soulbond', $o->definition()->keywords, true)))[0] ?? null);
+        $candidates = in_array('soulbond', $entered->definition()->keywords, true)
+            ? $unpaired
+            : array_values(array_filter($unpaired, fn (GameObject $o) => in_array('soulbond', $o->definition()->keywords, true)));
+        if ($this->isStrictCr() && $candidates !== []) {
+            $this->pendingChoice = [
+                'type'   => 'soulbond_pair',
+                'id'     => $this->nextChoiceId++,
+                'seat'   => $entered->controller,
+                'object' => $entered->id,
+                'label'  => $entered->name(),
+                'cards'  => array_map(fn (GameObject $o) => $o->id, $candidates),
+                'may'    => true,
+            ];
+
+            return;
+        }
+        $bonded = $candidates[0] ?? null;
         if ($bonded !== null) {
             $entered->pairedWith = $bonded->id;
             $bonded->pairedWith = $entered->id;
@@ -12611,6 +12824,7 @@ final class Game
     {
         return [
             'schemaVersion' => self::STATE_VERSION,
+            'crKernel' => $this->crKernelState(),
             'wardExecution' => $this->wardExecutionState(),
             'damageEffects' => $this->damageEffects,
             'nextDamageEffectId' => $this->nextDamageEffectId,
@@ -12917,6 +13131,7 @@ final class Game
             throw new GameException('Recover continuations require saved game schema 18.');
         }
         $game->validateRecoverSchema($version);
+        $game->restoreCrKernelState(is_array($data['crKernel'] ?? null) ? $data['crKernel'] : null);
         $game->restoreWardExecutionState($data['wardExecution'] ?? null, $version);
         if (($game->pendingChoice['type'] ?? null) === 'optional_madness') {
             $game->validateMadnessChoice($game->pendingChoice);

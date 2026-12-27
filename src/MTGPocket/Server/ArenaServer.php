@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace MTGPocket\Server;
 
+use MTGPocket\Game\CardDefinition;
 use MTGPocket\Game\GameException;
+use MTGPocket\Game\IR\CardIrStore;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
@@ -51,11 +53,15 @@ final class ArenaServer
         private readonly string $host = self::DEFAULT_HOST,
         private readonly int $port = self::DEFAULT_PORT,
         ?LoopInterface $loop = null,
+        ?CardIrStore $irStore = null,
     ) {
         if ($host !== '127.0.0.1' && $host !== '::1' && $host !== 'localhost') {
             throw new \InvalidArgumentException("ArenaServer refuses non-loopback host: {$host}");
         }
         $this->loop = $loop ?? Loop::get();
+        if ($irStore !== null) {
+            CardDefinition::setIrStore($irStore);
+        }
     }
 
     /**
@@ -69,7 +75,12 @@ final class ArenaServer
         $query = $request->getQueryParams();
 
         if ($method === 'GET' && $path === '/internal/v1/health') {
-            return self::jsonResponse(200, ['ok' => true, 'service' => 'mtgpocket']);
+            $health = ['ok' => true, 'service' => 'mtgpocket'];
+            if (($store = CardDefinition::irStore()) !== null) {
+                $health['irStore'] = $store->stats();
+            }
+
+            return self::jsonResponse(200, $health);
         }
 
         if (str_starts_with($path, '/internal/v1/')) {

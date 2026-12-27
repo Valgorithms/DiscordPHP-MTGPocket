@@ -86,7 +86,7 @@ trait DamageResolution
             [$source, $target, $amount, $combat] = $assignment;
             $target = $this->pinTarget($target);
             $hurt = $this->targetObject($target);
-            if ($amount <= 0 || ($hurt === null && ! preg_match('/^p:[01]$/D', $target))
+            if ($amount <= 0 || ($hurt === null && $this->seatOrder()->parsePlayerTarget($target) === null)
                 || ($hurt !== null && $hurt->zone !== GameObject::BATTLEFIELD)) {
                 continue;
             }
@@ -269,7 +269,7 @@ trait DamageResolution
         foreach ($this->damageEffects as $effect) {
             if (! is_array($effect) || array_keys($effect) !== ['id', 'controller', 'expiresTurn', 'factor']
                 || ! is_int($effect['id']) || $effect['id'] < 1 || $effect['id'] >= $this->nextDamageEffectId || isset($ids[$effect['id']])
-                || ! in_array($effect['controller'], [0, 1], true) || $effect['expiresTurn'] !== $this->turn || $effect['factor'] !== 2) {
+                || ! is_int($effect['controller'] ?? null) || ! $this->seatOrder()->isValidSeat($effect['controller']) || $effect['expiresTurn'] !== $this->turn || $effect['factor'] !== 2) {
                 throw new GameException('Invalid saved damage effect.');
             }
             $ids[$effect['id']] = true;
@@ -337,7 +337,7 @@ trait DamageResolution
             if (! is_array($resume) || ! is_array($item) || ! is_int($item['object'] ?? null) || ! isset($this->objects[$item['object']])
                 || ! is_int($item['incarnation'] ?? null) || $item['incarnation'] < 0
                 || $item['incarnation'] > $this->objects[$item['object']]->incarnation
-                || ! in_array($item['controller'] ?? null, [0, 1], true) || ! is_int($item['x'] ?? null) || $item['x'] < 0
+                || ! is_int($item['controller'] ?? null) || ! $this->seatOrder()->isValidSeat($item['controller']) || ! is_int($item['x'] ?? null) || $item['x'] < 0
                 || ! is_int($item['id'] ?? null) || $item['id'] < 1 || ! is_array($item['targets'] ?? null)
                 || ! is_array($resume['steps'] ?? null) || ! array_is_list($resume['steps']) || count($resume['steps']) > 256
                 || ! array_key_exists('self', $resume) || ($resume['self'] !== null && $resume['self'] !== [$item['object'], $item['incarnation']])
@@ -395,7 +395,7 @@ trait DamageResolution
             return;
         }
         if (! is_array($after) || ! in_array($after['kind'] ?? null, ['cast', 'activate', ...self::PAID_UTILITY_ACTIONS], true)
-            || ! in_array($after['seat'] ?? null, [0, 1], true) || (! $madnessValidation && $this->priority !== $after['seat'])
+            || ! is_int($after['seat'] ?? null) || ! $this->seatOrder()->isValidSeat($after['seat']) || (! $madnessValidation && $this->priority !== $after['seat'])
             || ! is_int($after['object'] ?? null) || ! isset($this->objects[$after['object']])
             || ! is_int($after['incarnation'] ?? null) || $this->objects[$after['object']]->incarnation !== $after['incarnation']) {
             throw new GameException('Invalid saved paid-action continuation.');

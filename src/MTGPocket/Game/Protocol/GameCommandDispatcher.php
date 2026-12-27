@@ -16,6 +16,7 @@ namespace MTGPocket\Game\Protocol;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\OptionalChoices;
+use MTGPocket\Game\Transactions\CastingSession;
 
 /**
  * Atomic command dispatcher for {@see Game}, shared by Browser, Civ13 BYOND
@@ -29,6 +30,27 @@ use MTGPocket\Game\OptionalChoices;
  */
 final class GameCommandDispatcher
 {
+    /** @var array<string, CastingSession> Active CR 601.2g casting sessions keyed by "{matchKey}:{seat}". */
+    private static array $castingSessions = [];
+
+    /**
+     * Clears stored transactional casting sessions (for a single match or all).
+     */
+    public static function clearCastingSessions(?string $matchKey = null): void
+    {
+        if ($matchKey === null) {
+            self::$castingSessions = [];
+
+            return;
+        }
+        $prefix = $matchKey.':';
+        foreach (array_keys(self::$castingSessions) as $key) {
+            if (str_starts_with($key, $prefix)) {
+                unset(self::$castingSessions[$key]);
+            }
+        }
+    }
+
     /**
      * Dispatches one atomic command for `$seat`.
      *
@@ -60,6 +82,10 @@ final class GameCommandDispatcher
         $type = $cmd['type'] ?? null;
         if (! is_string($type) || $type === '') {
             return self::error($game, $seat, 'INVALID_COMMAND', 'Command type is required.', $matchId);
+        }
+
+        if (in_array($type, ['begin_cast', 'cast_mana_ability', 'commit_cast', 'cancel_cast'], true)) {
+            return self::dispatchCastingTransaction($game, $seat, $type, $cmd, $matchId);
         }
 
         $wasEnabled = $game->eventsEnabled();
@@ -138,6 +164,134 @@ final class GameCommandDispatcher
     }
 
     /**
+     * Handles CR 601.2 / CR 734 transactional casting commands (`begin_cast`,
+     * `cast_mana_ability`, `commit_cast`, `cancel_cast`).
+     *
+     * @param array<string, mixed> $cmd
+     *
+     * @return array<string, mixed>
+     */
+    private static function dispatchCastingTransaction(Game $game, int $seat, string $type, array $cmd, string $matchId): array
+    {
+        $matchKey = $matchId !== '' ? $matchId : $game->id;
+        $sessionKey = "{$matchKey}:{$seat}";
+
+        try {
+            if ($type === 'begin_cast') {
+                if (isset(self::$castingSessions[$sessionKey])) {
+                    throw new GameException('A casting session is already open for this seat.');
+                }
+                $cardId = self::requireInt($cmd, 'cardId');
+                $how = is_array($cmd['how'] ?? null) ? $cmd['how'] : (string) ($cmd['how'] ?? '');
+                $session = CastingSession::announce($game, $seat, $cardId, $how);
+                if (isset($cmd['modes']) || isset($cmd['x'])) {
+                    $session->chooseModes(self::intList($cmd['modes'] ?? []), (int) ($cmd['x'] ?? 0));
+                }
+                if (isset($cmd['targets'])) {
+                    $session->chooseTargets(self::stringList($cmd['targets']));
+                }
+                $session->openManaWindow();
+                self::$castingSessions[$sessionKey] = $session;
+                $game->eventSeq++;
+
+                return [
+                    'ok' => true,
+                    'seq' => $game->eventSeq,
+                    'castingSession' => $session->summary(),
+                    'events' => [],
+                    'rawEvents' => [],
+                    'view' => GameView::forSeat($game, $seat, $matchId),
+                ];
+            }
+
+            $session = self::$castingSessions[$sessionKey] ?? null;
+            if ($session === null) {
+                return self::error($game, $seat, 'ILLEGAL_ACTION', 'No open casting session for this seat.', $matchId);
+            }
+
+            if ($type === 'cast_mana_ability') {
+                $objectId = self::requireInt($cmd, 'objectId');
+                $abilityIndex = isset($cmd['abilityIndex']) ? (int) $cmd['abilityIndex'] : null;
+                $color = isset($cmd['color']) && is_string($cmd['color']) ? $cmd['color'] : null;
+                $session->activateManaAbility($objectId, $abilityIndex, $color);
+                $game->eventSeq++;
+
+                return [
+                    'ok' => true,
+                    'seq' => $game->eventSeq,
+                    'castingSession' => $session->summary(),
+                    'events' => [],
+                    'rawEvents' => [],
+                    'view' => GameView::forSeat($game, $seat, $matchId),
+                ];
+            }
+
+            if ($type === 'cancel_cast') {
+                unset(self::$castingSessions[$sessionKey]);
+                $rolledBack = $session->cancel((string) ($cmd['reason'] ?? 'Cancelled by player.'));
+                $rolledBack->eventSeq = $game->eventSeq + 1;
+
+                return [
+                    'ok' => true,
+                    'rolledBack' => true,
+                    'seq' => $rolledBack->eventSeq,
+                    'game' => $rolledBack,
+                    'castingSession' => $session->summary(),
+                    'events' => [],
+                    'rawEvents' => [],
+                    'view' => GameView::forSeat($rolledBack, $seat, $matchId),
+                ];
+            }
+
+            // commit_cast
+            unset(self::$castingSessions[$sessionKey]);
+            $wasEnabled = $game->eventsEnabled();
+            if (! $wasEnabled) {
+                $game->enableEvents(true);
+            }
+            $game->drainEvents();
+
+            $committed = $session->payAndCommit();
+            if (! $committed) {
+                $rolledBack = $session->game();
+                $rolledBack->eventSeq = $game->eventSeq + 1;
+
+                return [
+                    'ok' => false,
+                    'error' => 'CAST_ROLLED_BACK',
+                    'rolledBack' => true,
+                    'message' => $session->rollbackReason() ?? 'Spell cast rolled back (CR 734).',
+                    'seq' => $rolledBack->eventSeq,
+                    'game' => $rolledBack,
+                    'castingSession' => $session->summary(),
+                    'events' => [],
+                    'rawEvents' => [],
+                    'view' => GameView::forSeat($rolledBack, $seat, $matchId),
+                ];
+            }
+
+            $rawEvents = $game->drainEvents();
+            if (! $wasEnabled) {
+                $game->enableEvents(false);
+            }
+
+            return [
+                'ok' => true,
+                'committed' => true,
+                'seq' => $game->eventSeq,
+                'castingSession' => $session->summary(),
+                'events' => GameEvent::redactForSeat($rawEvents, $seat),
+                'rawEvents' => $rawEvents,
+                'view' => GameView::forSeat($game, $seat, $matchId),
+            ];
+        } catch (GameException $e) {
+            return self::error($game, $seat, 'ILLEGAL_ACTION', $e->getMessage(), $matchId);
+        } catch (\InvalidArgumentException $e) {
+            return self::error($game, $seat, 'INVALID_COMMAND', $e->getMessage(), $matchId);
+        }
+    }
+
+    /**
      * @param array<string, mixed> $cmd
      */
     private static function execute(Game $game, int $seat, string $type, array $cmd): void
@@ -171,6 +325,11 @@ final class GameCommandDispatcher
             'declare_blockers' => $game->declareBlockers(
                 $seat,
                 self::blockerMap($cmd['blocks'] ?? []),
+            ),
+            'assign_combat_damage' => $game->assignCombatDamage(
+                $seat,
+                (int) ($cmd['choiceId'] ?? ($game->choiceAwaiting()['id'] ?? 0)),
+                self::damageMap($cmd['distribution'] ?? ($cmd['value'] ?? [])),
             ),
             'choose_trigger_targets' => $game->chooseTriggerTargets($seat, self::stringList($cmd['targets'] ?? [])),
             'keep_targets' => $game->keepTargets($seat),
@@ -234,6 +393,11 @@ final class GameCommandDispatcher
             'word' => $game->chooseWord($seat, $choiceId, (string) $value),
             'sacrifice' => $game->chooseSacrifice($seat, $choiceId, self::intList($value ?? [])),
             'damage_order' => $game->chooseDamageOrder($seat, $choiceId, (string) $value),
+            'combat_damage' => $game->assignCombatDamage($seat, $choiceId, self::damageMap($value ?? ($cmd['distribution'] ?? []))),
+            'legend_rule' => $game->chooseLegend($seat, $choiceId, (int) $value),
+            'commander_return' => $game->chooseCommanderReturn($seat, $choiceId, (string) $value),
+            'replacement_order' => $game->chooseReplacementOrder($seat, $choiceId, (string) $value),
+            'soulbond_pair' => $game->chooseSoulbond($seat, $choiceId, $value === null ? null : (int) $value),
             'trigger_order' => $game->chooseNextTrigger($seat, $choiceId, (int) $value),
             'ward_payment' => $game->chooseWardPayment($seat, $choiceId, (string) $value),
             'optional_recover' => $game->chooseRecover($seat, $choiceId, (string) $value),
@@ -342,6 +506,27 @@ final class GameCommandDispatcher
             } else {
                 $out[(int) $blockerId] = (int) $attackers;
             }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param mixed $values
+     *
+     * @return array<string, int>
+     */
+    private static function damageMap(mixed $values): array
+    {
+        if (! is_array($values)) {
+            throw new \InvalidArgumentException('Expected a combat damage distribution map.');
+        }
+        $out = [];
+        foreach ($values as $target => $amount) {
+            if (! is_int($amount)) {
+                throw new \InvalidArgumentException('Combat damage amounts must be integers.');
+            }
+            $out[(string) $target] = $amount;
         }
 
         return $out;
