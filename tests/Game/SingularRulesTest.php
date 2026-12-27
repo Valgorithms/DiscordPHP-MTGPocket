@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace MTGPocket\Tests\Game;
 
+use MTGPocket\Builders\MatchMessageBuilder;
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\Step;
+use MTGPocket\Tutorial\PracticeBot;
 
 /** Cards whose rule no other card has, each played out. */
 final class SingularRulesTest extends CopyTestCase
@@ -132,6 +134,8 @@ final class SingularRulesTest extends CopyTestCase
         $this->resolves('Exile the top three cards of your library in a face-down pile, then exile the top three cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. An opponent chooses one of those piles. Put that pile into your hand and the other into your graveyard. You lose 3 life.', [], 'Instant');
         $this->assertCount(6, array_filter($cards, fn (int $id) => $this->zone($id) === GameObject::EXILE));
         $this->assertStringNotContainsString('First', implode("\n", $this->game->log));
+        $prompt = (new \ReflectionMethod(MatchMessageBuilder::class, 'topPrompt'))->invoke(null, $this->game);
+        $this->assertMatchesRegularExpression('/The first pile:.*First.*Third.*The second pile:.*Fourth.*Sixth.*pile to turn face up/s', $prompt);
         $this->takes([$cards[5]]);
         $this->assertStringContainsString('First, Second, Third; and 3 cards face down', implode("\n", $this->game->log));
         $this->assertStringNotContainsString('Fourth', implode("\n", $this->game->log));
@@ -140,6 +144,16 @@ final class SingularRulesTest extends CopyTestCase
         $this->word('two', 1);
         $this->assertSame([3, 17], [$this->inHand() - $hand, $this->life(0)]);
         $this->assertSame([...array_fill(0, 3, GameObject::HAND), ...array_fill(0, 3, GameObject::GRAVEYARD)], $this->zonesOf(...$cards));
+    }
+
+    /** Hostile Negotiations, played by the practice bot on both sides. */
+    public function testTheBotChoosesOneOfTwoPiles(): void
+    {
+        $hand = $this->inHand();
+        $this->resolves('Exile the top three cards of your library in a face-down pile, then exile the top three cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. An opponent chooses one of those piles. Put that pile into your hand and the other into your graveyard. You lose 3 life.', [], 'Instant');
+        $this->assertTrue(PracticeBot::act($this->game, 0));
+        $this->assertTrue(PracticeBot::act($this->game, 1));
+        $this->assertSame([null, 3], [$this->game->choiceAwaiting(), $this->inHand() - $hand]);
     }
 
     /** Jace, Architect of Thought: only their attackers shrink; and a card of every library is cast for nothing. */

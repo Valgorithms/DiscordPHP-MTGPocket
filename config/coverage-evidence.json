@@ -439,7 +439,7 @@
     }
   },
   "sourcePins": {
-    "tests/Game/SingularRulesTest.php": "58552fd9fcefef7ac831f03c8a1c3d72e769b4d51f01ba0ecd93b5b42b41cc49",
+    "tests/Game/SingularRulesTest.php": "ffde0ef2afeacee026181b3f75f2482d3c525cefef3427d9237ed20a7708e28c",
     "tests/Game/LoneRulesTest.php": "f3d879f2dd3629d0518be3c80eab658f631c8adecf374ff52b41aa575ce53e91",
     "tests/Game/RareRulesTest.php": "2c1d26fbf6830dfe8ee6e478a299b17145b7295e5eb597701b1b61a8c0863584",
     "tests/Game/PlayedOutTest.php": "16ae1e3f06a515ab3a92aecfe0a1870b80f27a800c7733001aab9113b99f5bfc",
@@ -802,9 +802,9 @@
     "tests/Game/SimultaneousDeathObserverTest.php": "013eb3b6e99336307a74e66bbc514f0f2713066a9ee522551410ac1969ab7146",
     "tests/Game/StateBasedDeathObserverTest.php": "f999a3d0bbca5291cb0f1a6e4821ecb62fa402c4ce4f50da5164d15509f79a8d",
     "tests/Game/SimultaneousSacrificeObserverTest.php": "f13afb336b032a6d15b81f11f3525b72f07fd46b963da08701d3f3b46285e02d",
-    "src/MTGPocket/Builders/MatchMessageBuilder.php": "647ff4e4b445eeddcd83972d2dacf1e8f552bb5c3192f5268d0a35e41361ce81",
+    "src/MTGPocket/Builders/MatchMessageBuilder.php": "48e1b15ac51b36f7bb0f7765a481f6becbcdbef2aa77878ff91bfbb1c294d8aa",
     "src/MTGPocket/Matches/PanelActions.php": "62cae504771125d7026d4391b9176820e157c8dc9fd3551e4e2c0f5548733108",
-    "src/MTGPocket/Tutorial/PracticeBot.php": "41ab5c9445e54df6e290792d26d2b445a2d2f3f0aee4c76329a52ee356e3d146",
+    "src/MTGPocket/Tutorial/PracticeBot.php": "b78ab6a0f249110a66028e2ab251f8fd7a67b892b44ffaf80041e1d7147d612f",
     "tests/Game/EdictChoiceTest.php": "47ff888e6511db27551ad6823cf9b43848e4db52a2393e798c61b9de79ff5e24",
     "tests/Game/SelectorStateCompatibilityTest.php": "e2e7d546866d79d9121afe0c0689e51ea24190b90adf52c46aa4eadff3076d3c",
     "tests/MatchesTest.php": "33eeb28132d61e82aad3a9f9818b4edfef7df9402db8084aa860afd63593d25e",

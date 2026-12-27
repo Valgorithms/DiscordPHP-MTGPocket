@@ -301,6 +301,12 @@ final class PracticeBot
                 $choice = $game->choiceAwaiting();
                 // The best of them that can be taken together: what costs the most when nothing is paid for it.
                 $order = self::worstFirst($game, $choice['eligible']);
+                if (isset($choice['top']['acts'][0]['halves'])) {
+                    // The piles are there already: the one without the best card is shown.
+                    $game->take($seat, [$order[0]]);
+
+                    return true;
+                }
                 if (isset($choice['top']['acts'][0]['piles'])) {
                     // Two piles that are worth about the same: the first and fourth, fifth and eighth of them, and so on.
                     $game->take($seat, array_values(array_filter($order, fn (int $id, int $at) => in_array($at % 4, [0, 3], true), ARRAY_FILTER_USE_BOTH)));
