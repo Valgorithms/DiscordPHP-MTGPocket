@@ -365,12 +365,19 @@ final class SqliteStore
     /**
      * @return list<array<string, mixed>>
      */
-    public function loadMatchEvents(string $matchId, int $afterSeq = 0): array
+    public function loadMatchEvents(string $matchId, ?int $afterSeq = null): array
     {
-        $stmt = $this->pdo->prepare(
-            'SELECT payload_json FROM match_events WHERE match_id = :id AND seq > :after ORDER BY seq ASC, id ASC'
-        );
-        $stmt->execute([':id' => $matchId, ':after' => $afterSeq]);
+        if ($afterSeq === null) {
+            $stmt = $this->pdo->prepare(
+                'SELECT payload_json FROM match_events WHERE match_id = :id ORDER BY seq ASC, id ASC'
+            );
+            $stmt->execute([':id' => $matchId]);
+        } else {
+            $stmt = $this->pdo->prepare(
+                'SELECT payload_json FROM match_events WHERE match_id = :id AND seq > :after ORDER BY seq ASC, id ASC'
+            );
+            $stmt->execute([':id' => $matchId, ':after' => $afterSeq]);
+        }
         $out = [];
         foreach ($stmt->fetchAll() as $row) {
             $out[] = json_decode((string) $row['payload_json'], true, 512, JSON_THROW_ON_ERROR);

@@ -172,7 +172,7 @@ final class DefaultProtocolAdapter implements ProtocolAdapterInterface
     {
         if (class_exists('MTGPocket\\Game\\Protocol\\GameCommandDispatcher') && method_exists('MTGPocket\\Game\\Protocol\\GameCommandDispatcher', 'dispatch')) {
             /** @var array<string, mixed> $result */
-            $result = \MTGPocket\Game\Protocol\GameCommandDispatcher::dispatch($game, $seat, $command);
+            $result = \MTGPocket\Game\Protocol\GameCommandDispatcher::dispatch($game, $seat, $command, $game->id);
             if (! ($result['ok'] ?? false)) {
                 $error = (string) ($result['error'] ?? 'Command failed.');
                 if (($result['code'] ?? '') === 'CONFLICT') {

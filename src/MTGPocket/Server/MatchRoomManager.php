@@ -139,11 +139,15 @@ final class MatchRoomManager
         }
 
         $game = Game::start($matchId, $gameSeats, $seed, $life);
+        if (method_exists($game, 'enableEvents')) {
+            $game->enableEvents(true);
+            $game->drainEvents();
+        }
         if ($practice && ($botSeat = $game->seatOf(PracticeBot::ID)) !== null) {
             PracticeBot::play($game, $botSeat);
         }
 
-        $seq = 1;
+        $seq = property_exists($game, 'eventSeq') ? (int) $game->eventSeq : 0;
         $this->rooms[$matchId] = [
             'game' => $game,
             'mode' => $mode,
@@ -314,8 +318,13 @@ final class MatchRoomManager
                 throw new \OutOfBoundsException("Match not found: {$matchId}");
             }
             $state = (array) $loaded['state'];
+            $game = Game::fromArray((array) ($state['game'] ?? $state));
+            if (method_exists($game, 'enableEvents')) {
+                $game->enableEvents(true);
+                $game->eventSeq = (int) $loaded['seq'];
+            }
             $this->rooms[$matchId] = [
-                'game' => Game::fromArray((array) ($state['game'] ?? $state)),
+                'game' => $game,
                 'mode' => (string) $loaded['mode'],
                 'table_id' => $loaded['table_id'],
                 'practice' => (bool) ($state['practice'] ?? false),
@@ -358,10 +367,13 @@ final class MatchRoomManager
         }
         $room = $this->rooms[$matchId];
         foreach ($subs as $sub) {
+            $subEvents = class_exists('MTGPocket\\Game\\Protocol\\GameEvent')
+                ? \MTGPocket\Game\Protocol\GameEvent::redactForSeat($events, $sub['seat'])
+                : $events;
             ($sub['send'])([
                 'type' => 'update',
                 'seq' => $room['seq'],
-                'events' => $events,
+                'events' => $subEvents,
                 'view' => $this->protocol->viewForSeat($room['game'], $sub['seat'], $room['seq']),
             ]);
         }
