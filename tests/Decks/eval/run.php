@@ -48,7 +48,7 @@ $advisor = new DeckAdvisor($owned);
 $open = $advisor->build(new DeckWish('', colors: ['G', 'W'], with: ['Llanowar Elves']))['main'];
 
 $ask = static function (array $messages, ?array $schema, int $tokens) use ($options): string {
-    $body = ['model' => $options['model'] ?? 'qwen3:8b', 'stream' => false, 'think' => false, 'messages' => $messages, 'keep_alive' => '30m', 'options' => ['temperature' => 0, 'num_ctx' => 8192, 'num_predict' => $tokens]];
+    $body = ['model' => $options['model'] ?? 'qwen3:8b', 'stream' => false, 'think' => false, 'messages' => $messages, 'keep_alive' => '30m', 'options' => ['temperature' => 0, 'num_ctx' => 16384, 'num_predict' => $tokens]];
     $body += $schema === null ? [] : ['format' => $schema];
     $answer = file_get_contents(rtrim($options['ollama'], '/').'/api/chat', false, stream_context_create(['http' => [
         'method' => 'POST', 'header' => 'Content-Type: application/json', 'content' => json_encode($body), 'timeout' => 900,
