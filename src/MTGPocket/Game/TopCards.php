@@ -203,7 +203,12 @@ trait TopCards
         }
         if (isset($act['play'])) {
             // See Permissions. They stay where they are, and are none of `the rest`.
-            $playable = array_values(array_intersect($act['all'] === 'left' ? $left : $state[$act['all']], $state['seen']));
+            $playable = array_values(array_intersect(match ($act['all']) {
+                'left' => $left,
+                // Plargg and Nassari: `from among the other cards`, without the one that was chosen.
+                'others' => array_diff($left, $state['took']),
+                default => $state[$act['all']],
+            }, $state['seen']));
             // One of them may be in a hand by now: `Put one of them into your hand. You may cast the other …`
             $playable = array_values(array_filter($playable, fn (int $id) => ! in_array($id, $state['took'], true) || $this->objects[$id]->zone !== GameObject::HAND));
             array_unshift($this->nextSteps, [['cards' => array_values(array_diff($left, $playable))] + $next, $fx->target]);

@@ -363,7 +363,9 @@ trait CounterEffects
     {
         return array_filter(
             isset($effect['all']) ? $this->selected(Selector::group($effect['all']), $fx->controller, $fx->source) : [$fx->affected],
-            fn (?GameObject $object) => $object !== null && ($object->zone === GameObject::BATTLEFIELD || $this->isSuspended($object))
+            fn (?GameObject $object) => $object !== null && ($object->zone === GameObject::BATTLEFIELD || $this->isSuspended($object)
+                // Darigaaz Reincarnated: `if this card is exiled with an egg counter on it, remove an egg counter from it`
+                || $object->zone === GameObject::EXILE && self::isFaceUp($object))
         );
     }
 

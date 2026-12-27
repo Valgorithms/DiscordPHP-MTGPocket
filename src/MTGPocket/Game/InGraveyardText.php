@@ -51,6 +51,10 @@ trait InGraveyardText
         if (! self::$there && ! str_contains($line, '"') && preg_match('/, if CARDNAME is suspended(?=, )| Activate only if CARDNAME is suspended\.$/', $line, $m)) {
             return [str_replace($m[0], '', $line), 'exile'];
         }
+        // Darigaaz Reincarnated, Senu: `if CARDNAME is exiled with an egg counter on it`, for whatever it is exiled.
+        if (! self::$there && ! str_contains($line, '"') && preg_match('/, if CARDNAME is exiled(?: with (an? \w+ counter on it))?(?=, )/', $line, $m)) {
+            return [preg_replace('/\b(?:return|put) (?:CARDNAME|it) (?:onto|to) the battlefield\b/i', 'return CARDNAME to the battlefield', str_replace($m[0], isset($m[1]) ? ", if CARDNAME has {$m[1]}" : '', $line)), 'exiled'];
+        }
         if (self::$there || str_contains($line, '"') || ! str_contains($line, 'graveyard') || preg_match('/(?:^|— )When(?:ever)? (?:CARDNAME|enchanted|equipped) |^Exile CARDNAME|, Exile CARDNAME/u', $line)) {
             return null;
         }
@@ -158,7 +162,11 @@ trait InGraveyardText
     private static function canBeDoneThere(array $effects, string $from): bool
     {
         foreach ($effects as $effect) {
-            if (($effect['self'] ?? false) && ! in_array($effect['type'] ?? '', $from === 'exile' ? ['counters', 'remove_counters'] : self::DONE_THERE, true) && ($effect['cost'] ?? '') !== 'exile self' || ! self::canBeDoneThere($effect['then'] ?? [], $from)) {
+            if (($effect['self'] ?? false) && ! in_array($effect['type'] ?? '', match ($from) {
+                'exile' => ['counters', 'remove_counters'],
+                'exiled' => ['counters', 'remove_counters', ...self::DONE_THERE],
+                default => self::DONE_THERE,
+            }, true) && ($effect['cost'] ?? '') !== 'exile self' || ! self::canBeDoneThere($effect['then'] ?? [], $from)) {
                 return false;
             }
         }

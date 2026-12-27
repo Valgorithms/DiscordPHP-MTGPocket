@@ -6284,13 +6284,22 @@ final class Game
         // A card that was in a graveyard already, and not one that has just been put there.
         $ownEvent = in_array($event, self::OF_THE_CARD, true);
         $there = in_array($incarnation, [null, $source->incarnation], true) && ! $ownEvent
-            ? ($this->isSuspended($source) ? GameObject::EXILE : ($source->zone === GameObject::GRAVEYARD ? GameObject::GRAVEYARD : null)) : null;
+            ? match (true) {
+                $this->isSuspended($source) => GameObject::EXILE,
+                $source->zone === GameObject::EXILE && self::isFaceUp($source) => 'exiled',
+                $source->zone === GameObject::GRAVEYARD => GameObject::GRAVEYARD,
+                default => null,
+            } : null;
         foreach ($abilities ?? $definition->triggersOn($event) as $ability) {
             if ($this->notAPlayer !== null && ! in_array($this->notAPlayer, $ability['orTo'] ?? [], true)) {
                 continue;
             }
             // `When you cycle CARDNAME, put it onto the battlefield from your graveyard.` is about the card wherever it is.
-            if ($abilities === null && ! ($ownEvent && isset($ability['from'])) && ! in_array($ability['from'] ?? null, $there === GameObject::EXILE ? [GameObject::EXILE] : [$there, 'either'], true)) {
+            if ($abilities === null && ! ($ownEvent && isset($ability['from'])) && ! in_array($ability['from'] ?? null, match ($there) {
+                GameObject::EXILE => [GameObject::EXILE, 'exiled'],
+                'exiled' => ['exiled'],
+                default => [$there, 'either'],
+            }, true)) {
                 continue;
             }
             if ($told) {
@@ -6357,6 +6366,8 @@ final class Game
                     (bool) preg_match('/^\??(nonland_)?permanent_you_control_other$/', $effect['target'] ?? '') => ['target' => str_replace('_you_control_other', "_yours_not_{$source->id}", $effect['target'])] + $effect,
                     (bool) preg_match('/^\??(?:.+&)?other(?:&|$)/', $effect['target'] ?? '') => ['target' => preg_replace('/^(\??(?:.+&)?)other(?=&|$)/', "\$1not:id:{$source->id}", $effect['target'])] + $effect,
                     (bool) preg_match('/^\??(nonland_)?permanent_other$/', $effect['target'] ?? '') => ['target' => str_replace('_other', "_not_{$source->id}", $effect['target'])] + $effect,
+                    // Darigaaz Reincarnated: from the card itself, in exile.
+                    $there === 'exiled' && ($effect['self'] ?? false) && $effect['type'] === 'remove_counters' => ['graveyardSelf' => $source->incarnation] + $effect,
                     // `When CARDNAME dies, return it to its owner's hand.`: the card it became in the graveyard (rule 400.7).
                     ($there || in_array($event, ['dies', 'to_graveyard', 'cycled', 'one:discarded'], true) && $context === ($event === 'one:discarded' ? $source->id : $context) && $source->zone === GameObject::GRAVEYARD) && ($effect['self'] ?? false)
                         && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'suspend', 'later'], true) => ['graveyardSelf' => $source->incarnation]
@@ -11461,7 +11472,7 @@ final class Game
         }
 
         foreach ($this->exile as $id) {
-            if (in_array($controller, [null, $this->objects[$id]->owner], true) && $this->isSuspended($this->objects[$id]) && $this->objects[$id]->printed()->watchesThere()) {
+            if (in_array($controller, [null, $this->objects[$id]->owner], true) && self::isFaceUp($this->objects[$id]) && $this->objects[$id]->printed()->watchesThere()) {
                 $watchers[] = $this->objects[$id];
             }
         }

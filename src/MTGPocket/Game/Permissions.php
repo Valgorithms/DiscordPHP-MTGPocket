@@ -43,6 +43,8 @@ trait Permissions
             $cards = in_array($fx->source->zone, [GameObject::EXILE, GameObject::GRAVEYARD], true) ? [$fx->source->id] : [];
         } elseif (isset($fx->effect['of'])) {
             $cards = array_map(fn (GameObject $card) => $card->id, $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation));
+            // Kaya the Inexorable: `from your hand, from your graveyard, or from among cards you own in exile`
+            $cards = [...isset($fx->effect['hand']) ? $this->players[$fx->controller]->hand : [], ...isset($fx->effect['grave']) ? $this->players[$fx->controller]->graveyard : [], ...$cards];
         } elseif ($fx->effect['chosen'] ?? false) {
             $cards = array_map(fn (GameObject $card) => $card->id, array_slice($this->done('chosen', '{any}', $fx->controller), -1));
         } elseif ($fx->effect['discarded'] ?? false) {
@@ -370,6 +372,9 @@ trait Permissions
         $there = array_filter(explode(' ', $rule['from']), fn (string $from) => match ($from) {
             'hand' => $card->zone === GameObject::HAND && $card->owner === $seat,
             'top' => $card->zone === GameObject::LIBRARY && end($this->players[$seat]->library) === $card->id,
+            // `cast spells from that player's hand`, `play the top card of their library`
+            'theirs' => $card->zone === GameObject::HAND && $card->owner !== $seat,
+            'their_top' => $card->zone === GameObject::LIBRARY && $card->owner !== $seat && end($this->players[$card->owner]->library) === $card->id,
             'graveyard' => $card->zone === GameObject::GRAVEYARD && $card->owner === $seat,
             'graveyards' => $card->zone === GameObject::GRAVEYARD,
             'exile' => $card->zone === GameObject::EXILE,
@@ -476,9 +481,12 @@ trait Permissions
         $found = [];
         $standing = ($rules = $this->standingRules($seat)) !== [];
         $hand = preg_grep('/^hand/', array_column(array_column($rules, 0), 'from')) !== [] ? $this->players[$seat]->hand : [];
+        $from = array_column(array_column($rules, 0), 'from');
+        $other = $this->players[$this->opponent($seat)];
+        $theirs = [...in_array('theirs', $from, true) ? $other->hand : [], ...in_array('their_top', $from, true) ? array_slice($other->library, -1) : []];
         // What may be cast while something resolves can be in a library or a hand, too.
         $offered = array_merge(...array_map(fn (array $item) => ($item['effects'][0]['type'] ?? null) === 'offered' ? array_column($item['effects'][0]['cards'], 0) : [], $this->stack));
-        foreach ([$offered, $hand, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $this->players[$seat]->outside, $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
+        foreach ([$offered, $hand, $theirs, $this->exile, ...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players), $this->players[$seat]->outside, $standing ? array_slice($this->players[$seat]->library, -1) : []] as $ids) {
             foreach ($ids as $id) {
                 $card = $this->objects[$id];
                 if (($standing || $card->mayPlay !== [] || self::playRules($card->printed()->keywords) !== []) && ($rule = $this->permission($seat, $id)) !== null) {
