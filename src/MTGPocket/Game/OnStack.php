@@ -104,7 +104,7 @@ trait OnStack
         }
         $card = $this->objects[$item['object']]->definition();
 
-        return $card->isPermanentCard() ? [] : self::forX([...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []], (int) ($item['x'] ?? 0), self::forEachKick($item));
+        return $card->isPermanentCard() ? [] : self::forX([...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []], (int) ($item['x'] ?? 0), self::forEachKick($item, $this, (int) ($item['controller'] ?? $this->active), $this->objects[$item['object']] ?? null, $card));
     }
 
     /** Whether something says of a spell or ability that it can't be countered: `Creature spells you control can't be countered.` */

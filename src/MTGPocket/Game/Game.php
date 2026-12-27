@@ -1936,7 +1936,7 @@ final class Game
             }
         }
 
-        $effects = self::effectsCast($this->objects[$id]->printed(), $options, null);
+        $effects = self::effectsCast($this->objects[$id]->printed(), $options, null, $this, $seat, $this->objects[$id]);
 
         return self::agreeingClauses($effects) === [] || $this->goTogether($effects, array_map(fn (string $kind) => $this->targetOptions($seat, $kind, null, $id), array_values($kinds)));
     }
@@ -2289,7 +2289,7 @@ final class Game
      *
      * @return string[]
      */
-    public static function castTargetKinds(CardDefinition $card, string|array $how, ?Game $game = null, ?int $x = null): array
+    public static function castTargetKinds(CardDefinition $card, string|array $how, ?Game $game = null, ?int $x = null, ?int $seat = null, ?GameObject $source = null): array
     {
         $card = self::faceOf($card, $how);
         $options = self::castOptions($how);
@@ -2297,7 +2297,7 @@ final class Game
             $options['faceDown'], $options['alt'] === 'overload' => [],
             $options['bestowed'] => [$card->bestow['enchant']],
             $options['alt'] === 'mutate' => ['mutate_host'],
-            default => [...($card->aura !== null ? [$card->aura['cast'] ?? $card->aura['enchant']] : self::targetKindsOf(self::effectsCast($card, $options, $x))), ...($game === null ? [] : self::targetKindsOf($game->splicedEffects($options['splice'])))],
+            default => [...($card->aura !== null ? [$card->aura['cast'] ?? $card->aura['enchant']] : self::targetKindsOf(self::effectsCast($card, $options, $x, $game, $seat, $source))), ...($game === null ? [] : self::targetKindsOf($game->splicedEffects($options['splice'])))],
         };
 
         return $x === null ? $kinds : self::kindsForX($kinds, $x);
@@ -2330,15 +2330,35 @@ final class Game
      *
      * @return \Closure(array): int
      */
-    private static function forEachKick(array $options): \Closure
+    private static function forEachKick(array $options, ?Game $game = null, ?int $seat = null, ?GameObject $source = null, ?CardDefinition $card = null): \Closure
     {
-        return fn (array $effect): int => $effect['targets'] === '1 + kicked' ? 1 + (($options['kicked'] ?? false) ? max(1, (int) ($options['kicks'] ?? 0)) : 0) : 0;
+        return static function (array $effect) use ($options, $game, $seat, $source, $card): int {
+            $spec = (string) ($effect['targets'] ?? '');
+            if ($spec === '1 + kicked') {
+                return 1 + (($options['kicked'] ?? false) ? max(1, (int) ($options['kicks'] ?? 0)) : 0);
+            }
+            if (isset($options['targetCount'])) {
+                return (int) $options['targetCount'];
+            }
+            if ($spec !== '' && $game !== null) {
+                $obj = $source ?? ($card !== null ? new GameObject(0, $seat ?? $game->active, $card->card) : null);
+                if ($obj !== null) {
+                    return max(0, $game->quantity($spec, $obj, $seat ?? $game->active));
+                }
+            }
+
+            return 0;
+        };
     }
 
     /** @return array[] What a spell does, cast this way, with one effect for each target. */
-    private static function effectsCast(CardDefinition $card, array $options, ?int $x): array
+    private static function effectsCast(CardDefinition $card, array $options, ?int $x, ?Game $game = null, ?int $seat = null, ?GameObject $source = null): array
     {
-        return self::forX($card->spellEffects($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)), $x ?? 0, self::forEachKick($options));
+        return self::forX(
+            $card->spellEffects($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)),
+            $x ?? 0,
+            self::forEachKick($options, $game, $seat, $source, $card),
+        );
     }
 
     /**
@@ -2837,10 +2857,10 @@ final class Game
             throw new GameException("X can't be {$x} for {$card->name}.");
         }
 
-        $kinds = self::castTargetKinds($card, $options, $this, $x);
+        $kinds = self::castTargetKinds($card, $options, $this, $x, $seat, $object);
         $targets = array_values($targets);
         $effects = $options['faceDown'] || $options['bestowed'] || $options['alt'] === 'mutate' || $card->aura !== null ? []
-            : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $x, self::forEachKick($options));
+            : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $x, self::forEachKick($options, $this, $seat, $object, $card));
         $this->checkTargets($kinds, $targets, $seat, $card->name, $object, $effects);
         $targets = array_map(fn (string $target) => $this->pinTarget($target), $targets);
         $observation = $this->prepareWardObservation($targets, $seat);
@@ -3013,7 +3033,7 @@ final class Game
             'controller' => $seat,
             'x' => $x,
             'targets' => $targets,
-        ] + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile' || ($rule['after'] ?? null) === 'exile spells' && ! $card->isPermanentCard(), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' || ($rule['hasty'] ?? false) ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
+        ] + (array_filter($card->spellEffects($options['modes'], $options['kicked']), fn (array $e) => isset($e['targets']) && $e['targets'] !== '1 + kicked') !== [] ? ['targetCount' => count($targets)] : []) + array_filter(['modes' => $options['modes'], 'kicked' => $options['kicked'], 'flashback' => $options['flashback'] || in_array($options['grave'], ['escape', 'jumpstart', 'harmonize'], true) || ($rule['after'] ?? null) === 'exile' || ($rule['after'] ?? null) === 'exile spells' && ! $card->isPermanentCard(), 'escaped' => $options['grave'] === 'escape', 'disturbed' => $options['grave'] === 'disturb', 'faceDown' => $options['faceDown'], 'fromHand' => $fromHand, 'bestowed' => $options['bestowed'], 'alt' => $options['exiled'] === 'suspended' || ($rule['hasty'] ?? false) ? 'suspend' : $options['alt'], 'buyback' => $options['buyback'], 'kicks' => $options['kicks'] > 1 ? $options['kicks'] : 0,
             'sunburst' => in_array('sunburst', $card->keywords, true) && ! $options['faceDown'] ? $colorsSpent : 0,
             'spent' => $object->spent,
             'castAs' => $castAs,
@@ -5429,7 +5449,7 @@ final class Game
             // `Whenever a creature an opponent controls dies, exile it.`: the card it became, or what it was for a copy.
             isset($effect['thatGone']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatGone'] && (in_array($that->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) || in_array($effect['type'], ['later', ...self::COPIES], true) || $effect['type'] === 'exile' && $that->zone === GameObject::STACK) ? $that : null,
             isset($effect['thatCard']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->incarnation === $effect['thatCard'] && $that->zone !== GameObject::GONE ? $that : null,
-            isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null)?->zone === GameObject::BATTLEFIELD
+            isset($effect['thatObject']) => ($that = $this->objects[$effect['thatObject']] ?? null) !== null && ($that->zone === GameObject::BATTLEFIELD || ($effect['type'] === 'exile' && $that->zone === GameObject::STACK))
                 && (! isset($effect['thatIncarnation']) || $that->incarnation === $effect['thatIncarnation']) ? $that : null,
             isset($effect['graveyardSelf']) => in_array($source->zone, [GameObject::GRAVEYARD, GameObject::EXILE, GameObject::HAND], true) && $source->incarnation === $effect['graveyardSelf'] ? $source : null,
             isset($effect['followed']) => $self ?? ($source->zone === GameObject::GRAVEYARD && $source->incarnation === ($sourceIncarnation ?? $source->incarnation) + 1 ? $source : null),

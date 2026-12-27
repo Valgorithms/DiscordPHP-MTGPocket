@@ -360,15 +360,22 @@ trait ZoneEffects
     /** `return_own` */
     private function effectReturnOwn(EffectContext $fx): void
     {
-        // A land (or creature …) its controller returns to hand: a tapped one other than this, basic lands first; else this one.
         $kind = Selector::kind($fx->effect['filter']);
         $own = array_values(array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->selects($o, $kind, $fx->controller) && (! isset($fx->effect['color']) || in_array($fx->effect['color'], $o->definition()->colors, true))));
+        if ($own === []) {
+            return;
+        }
+        if (count($own) > 1 && $fx->effect['filter'] === 'creature') {
+            $this->askForOne($fx->controller, $fx->source, 'one', array_map(fn (GameObject $o) => $o->id, $own), false, ['type' => 'bounce']);
+
+            return;
+        }
+        // Single legal choice (or bounce-land default): tapped other basic lands first, else this one.
         usort($own, fn (GameObject $a, GameObject $b) => [$a->id === $fx->source->id, ! $a->tapped, ! in_array('Basic', $a->definition()->supertypes, true), $a->id]
             <=> [$b->id === $fx->source->id, ! $b->tapped, ! in_array('Basic', $b->definition()->supertypes, true), $b->id]);
-        if (($back = $own[0] ?? null) !== null) {
-            $this->moveTo($back, GameObject::HAND);
-            $this->log("{$this->players[$fx->controller]->name} returns {$back->name()} to hand.");
-        }
+        $back = $own[0];
+        $this->moveTo($back, GameObject::HAND);
+        $this->log("{$this->players[$fx->controller]->name} returns {$back->name()} to hand.");
     }
 
     /** `regrow` */

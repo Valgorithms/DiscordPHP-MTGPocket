@@ -84,6 +84,13 @@ trait ThisWayText
             return preg_replace('/^did \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
         }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        // `cards you discarded this way`, `card you milled this way`: count only that player's cards.
+        if (preg_match("/^(?:(.+?) )?cards? (you|your opponents|that player|an opponent) ({$deeds}) this way$/", $text, $m)) {
+            $more = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);
+            if ($more !== null) {
+                return 'did '.self::DEEDS_DONE[$m[3]].':'.($m[2] === 'you' ? 'you' : 'opp')." {{$more}}";
+            }
+        }
         // `cards with the chosen name revealed this way`
         if (preg_match("/^cards? with the chosen name ({$deeds}) this way$/", $text, $m)) {
             return 'did '.self::DEEDS_DONE[$m[1]].' {'.Selector::counted('called_is', 'names chosen').'}';

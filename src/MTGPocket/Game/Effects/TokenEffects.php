@@ -28,6 +28,9 @@ use MTGPocket\Game\Tokens;
  */
 trait TokenEffects
 {
+    /** @var int[] IDs of tokens created by the most recent token-creation effect. */
+    private array $lastCreatedTokens = [];
+
     /** `mobilize` */
     private function effectMobilize(EffectContext $fx): void
     {
@@ -205,6 +208,7 @@ trait TokenEffects
             }
         }
         $this->creatingTokens = false;
+        $this->lastCreatedTokens = array_map(fn (GameObject $token) => $token->id, $created);
         foreach ($count > 0 ? $this->watchers($for) : [] as $permanent) {
             $this->eventAmount = $count;
             $this->trigger($permanent, 'you_create_tokens', $for);
