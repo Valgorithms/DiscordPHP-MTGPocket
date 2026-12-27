@@ -131,7 +131,7 @@ final class ManaPayer
         $spent = '';
         $from = [];
         foreach ($used as $unit => $type) {
-            $spent .= ($sources[$units[$unit]['source']]['convoke'] ?? false) ? '' : $type;
+            $spent .= ($sources[$units[$unit]['source'] ?? '']['convoke'] ?? false) ? '' : $type;
             $from[] = $units[$unit]['source'];
             if ($units[$unit]['source'] === null) {
                 $fromPool[$type] = ($fromPool[$type] ?? 0) + 1;

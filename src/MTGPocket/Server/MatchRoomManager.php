@@ -16,6 +16,7 @@ namespace MTGPocket\Server;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\GameRecord;
+use MTGPocket\Game\Protocol\GameEvent;
 use MTGPocket\Storage\SqliteStore;
 use MTGPocket\Tutorial\PracticeBot;
 use MTGPocket\Tutorial\StarterDecks;
@@ -28,10 +29,20 @@ use MTGPocket\Tutorial\StarterDecks;
  */
 final class MatchRoomManager
 {
-    /** @var array<string, array{game: Game, mode: string, table_id: ?string, practice: bool, seq: int, players: list<array<string, mixed>>}> */
+    /** How long a finished game stays in memory, and any other that nobody touches: all of them are in the store. */
+    private const int KEEP_FINISHED = 600;
+    private const int KEEP_IDLE = 21_600;
+
+    /** How long a table waits for a second player. */
+    private const int KEEP_WAITING = 3600;
+
+    /** @var array<string, array{game: Game, mode: string, table_id: ?string, practice: bool, seq: int, players: list<array<string, mixed>>, begun: array<int, array>, touched: int}> */
     private array $rooms = [];
 
-    /** @var array<string, array<string, array{seat: ?int, send: \Closure(array<string, mixed>): void}>> */
+    /** @var array<string, array{body: array<string, mixed>, seat: array<string, mixed>, mode: string, touched: int}> Tables with one player, waiting for another. */
+    private array $waiting = [];
+
+    /** @var array<string, array<string, array{player: ?string, send: \Closure(array<string, mixed>): void}>> */
     private array $subscribers = [];
 
     private ProtocolAdapterInterface $protocol;
@@ -55,7 +66,7 @@ final class MatchRoomManager
     }
 
     /**
-     * `POST /internal/v1/sessions/mint`
+     * `POST /internal/v1/sessions/mint`.
      *
      * @param array<string, mixed> $body
      *
@@ -77,7 +88,7 @@ final class MatchRoomManager
     }
 
     /**
-     * `POST /internal/v1/matches/create`
+     * `POST /internal/v1/matches/create`.
      *
      * @param array<string, mixed> $body
      *
@@ -85,6 +96,9 @@ final class MatchRoomManager
      */
     public function createMatch(array $body): array
     {
+        foreach (array_intersect(['practice', 'rulesStrict'], array_keys(array_filter($body, is_int(...)))) as $flag) {
+            $body[$flag] = $body[$flag] !== 0; // A game world writes true and false as 1 and 0.
+        }
         $mode = is_string($body['mode'] ?? null) && $body['mode'] !== '' ? strtolower(trim($body['mode'])) : 'casual';
         $life = is_int($body['life'] ?? null) ? $body['life'] : ($mode === 'commander' ? 40 : 20);
         $tableId = isset($body['tableId']) && is_string($body['tableId']) ? $body['tableId'] : null;
@@ -93,6 +107,11 @@ final class MatchRoomManager
 
         if (count($seatsInput) < 1 || count($seatsInput) > 6) {
             throw new \InvalidArgumentException('Match creation requires 1 (practice) or 2 to 6 seats.');
+        }
+
+        $this->forget();
+        if (count($seatsInput) === 1 && ($body['practice'] ?? null) === false) {
+            return $this->openTable($body, (array) $seatsInput[0], $mode);
         }
 
         if (count($seatsInput) === 1) {
@@ -104,7 +123,7 @@ final class MatchRoomManager
             ];
         }
 
-        $matchId = substr(($this->random)(), 0, 12);
+        $matchId = is_string($body['matchId'] ?? null) ? $body['matchId'] : substr(($this->random)(), 0, 12);
         $seed = ($this->random)();
 
         $gameSeats = [];
@@ -113,9 +132,12 @@ final class MatchRoomManager
             if (! is_array($seat)) {
                 throw new \InvalidArgumentException("Invalid seat payload at index {$idx}.");
             }
-            $id = (string) ($seat['account_id'] ?? $seat['id'] ?? $seat['ckey'] ?? $seat['discord_id'] ?? '');
+            $id = self::seatId($seat);
             if ($id === '') {
                 throw new \InvalidArgumentException("Seat {$idx} requires id/account_id/ckey.");
+            }
+            if (in_array($id, array_column($gameSeats, 'id'), true)) {
+                throw new \InvalidArgumentException('A player can take only one seat of a game.');
             }
             $name = (string) ($seat['name'] ?? $seat['displayName'] ?? $id);
             $cards = isset($seat['cards']) && is_array($seat['cards']) && $seat['cards'] !== []
@@ -150,6 +172,7 @@ final class MatchRoomManager
         }
         if ($practice && ($botSeat = $game->seatOf(PracticeBot::ID)) !== null) {
             PracticeBot::play($game, $botSeat);
+            $game->drainEvents();
         }
 
         $seq = property_exists($game, 'eventSeq') ? (int) $game->eventSeq : 0;
@@ -160,6 +183,8 @@ final class MatchRoomManager
             'practice' => $practice,
             'seq' => $seq,
             'players' => $playersMeta,
+            'begun' => [],
+            'touched' => ($this->clock)(),
         ];
 
         $this->persistRoom($matchId, [[
@@ -181,18 +206,149 @@ final class MatchRoomManager
         ];
     }
 
+    /** Opens a table for one player and waits for another; see {@see join()}. */
+    private function openTable(array $body, array $seat, string $mode): array
+    {
+        $id = self::seatId($seat);
+        if ($id === '') {
+            throw new \InvalidArgumentException('Seat 0 requires id/account_id/ckey.');
+        }
+        // One open table for each player: a new one takes the place of the last.
+        foreach ($this->waiting as $other => $table) {
+            if ($this->isSame(self::seatId($table['seat']), $id)) {
+                $this->closeTable($other);
+            }
+        }
+        $matchId = substr(($this->random)(), 0, 12);
+        $this->waiting[$matchId] = ['body' => $body, 'seat' => $seat, 'mode' => $mode, 'touched' => ($this->clock)()];
+
+        return [
+            'matchId' => $matchId,
+            'mode' => $mode,
+            'seq' => 0,
+            'waiting' => true,
+            'tableId' => is_string($body['tableId'] ?? null) ? $body['tableId'] : null,
+            'players' => [['seat' => 0, 'id' => $id, 'name' => self::seatName($seat)]],
+            'summary' => $this->summary($matchId),
+        ];
+    }
+
+    /** Takes a table away that still waits, and says so to whoever looks at it. */
+    private function closeTable(string $matchId): void
+    {
+        unset($this->waiting[$matchId]);
+        foreach ($this->subscribers[$matchId] ?? [] as $sub) {
+            ($sub['send'])(['type' => 'closed', 'matchId' => $matchId]);
+        }
+        unset($this->subscribers[$matchId]);
+    }
+
     /**
-     * `GET /internal/v1/matches/{id}/summary`
+     * `POST /api/v1/matches/{id}/join`: takes the free seat of a table and starts the game.
+     * Whoever has a seat there already just gets back to it.
+     *
+     * @param string               $matchId
+     * @param array<string, mixed> $seat    As in `seats` of {@see createMatch()}.
+     *
+     * @return array<string, mixed> The view of the player who joined.
+     */
+    public function join(string $matchId, array $seat): array
+    {
+        $id = self::seatId($seat);
+        if ($id === '') {
+            throw new \InvalidArgumentException('Who joins?');
+        }
+        $table = $this->waiting[$matchId] ?? null;
+        if ($table === null) {
+            if ($this->resolveSeat($this->requireRoom($matchId)['game'], $id) === null) {
+                throw new GameException('Both seats at that table are taken. You can watch the game.');
+            }
+
+            return $this->view($matchId, $id);
+        }
+        if (! $this->isSame(self::seatId($table['seat']), $id)) {
+            unset($this->waiting[$matchId]);
+            try {
+                $this->createMatch(['matchId' => $matchId, 'seats' => [$table['seat'], $seat]] + $table['body']);
+            } catch (\Throwable $e) {
+                $this->waiting[$matchId] = $table;
+
+                throw $e;
+            }
+            $this->broadcast($matchId, []);
+        }
+
+        return $this->view($matchId, $id);
+    }
+
+    /** @param array<string, mixed> $seat */
+    private static function seatId(array $seat): string
+    {
+        return (string) ($seat['account_id'] ?? $seat['id'] ?? $seat['ckey'] ?? $seat['discord_id'] ?? '');
+    }
+
+    /** @param array<string, mixed> $seat */
+    private static function seatName(array $seat): string
+    {
+        return (string) ($seat['name'] ?? $seat['displayName'] ?? self::seatId($seat));
+    }
+
+    /** Whether two ids are one person: the same id, or two that belong to one account. */
+    private function isSame(string $one, string $other): bool
+    {
+        return $one === $other || $this->accountOf($one) === $this->accountOf($other);
+    }
+
+    private function accountOf(string $id): string
+    {
+        return (str_starts_with($id, 'd:') && ctype_digit(substr($id, 2))
+            ? $this->store->findAccountByIdentity('discord', substr($id, 2))
+            : $this->store->findAccountByIdentity('byond_ckey', strtolower($id))) ?? $id;
+    }
+
+    /** Lets go of games that are over or that nobody plays any more. They are loaded again when someone asks for them. */
+    private function forget(): void
+    {
+        $now = ($this->clock)();
+        foreach ($this->rooms as $matchId => $room) {
+            $keep = $room['game']->stage === Game::OVER ? self::KEEP_FINISHED : self::KEEP_IDLE;
+            if (! isset($this->subscribers[$matchId]) && $now - $room['touched'] > $keep) {
+                unset($this->rooms[$matchId]);
+            }
+        }
+        foreach ($this->waiting as $matchId => $table) {
+            if ($now - $table['touched'] > self::KEEP_WAITING) {
+                $this->closeTable($matchId);
+            }
+        }
+    }
+
+    /**
+     * `GET /internal/v1/matches/{id}/summary`.
      *
      * @return array<string, mixed>
      */
     public function summary(string $matchId): array
     {
+        if (($table = $this->waiting[$matchId] ?? null) !== null) {
+            return [
+                'matchId' => $matchId,
+                'mode' => $table['mode'],
+                'tableId' => is_string($table['body']['tableId'] ?? null) ? $table['body']['tableId'] : null,
+                'seq' => 0,
+                'stage' => 'waiting',
+                'practice' => false,
+                'winner' => null,
+                'waitingOn' => [],
+                'players' => [['seat' => 0, 'id' => self::seatId($table['seat']), 'name' => self::seatName($table['seat'])]],
+            ];
+        }
         $room = $this->requireRoom($matchId);
         $game = $room['game'];
 
         return [
             'matchId' => $matchId,
+            'practice' => $room['practice'],
             'mode' => $room['mode'],
             'tableId' => $room['table_id'],
             'seq' => $room['seq'],
@@ -214,31 +370,95 @@ final class MatchRoomManager
     }
 
     /**
-     * `GET /api/v1/matches`
+     * `GET /api/v1/matches`: tables that wait for a player, then games that go on.
+     *
+     * @param string|null $playerId For whom: says which of them are theirs.
      *
      * @return list<array<string, mixed>>
      */
-    public function listActiveMatches(): array
+    public function listActiveMatches(?string $playerId = null): array
     {
+        $this->forget();
         $list = [];
-        foreach (array_keys($this->rooms) as $matchId) {
-            $list[] = $this->summary($matchId);
+        foreach ($this->waiting as $matchId => $table) {
+            $yours = $playerId !== null && $this->isSame(self::seatId($table['seat']), $playerId);
+            $list[] = $this->summary((string) $matchId) + ['yourSeat' => $yours ? 0 : null, 'joinable' => ! $yours];
+        }
+        foreach ($this->rooms as $matchId => $room) {
+            if ($room['game']->stage !== Game::OVER) {
+                $list[] = $this->summary((string) $matchId) + ['yourSeat' => $playerId === null ? null : $this->resolveSeat($room['game'], $playerId), 'joinable' => false];
+            }
         }
 
         return $list;
     }
 
     /**
-     * `GET /api/v1/matches/{id}/view`
+     * `GET /api/v1/matches/{id}/view`.
      *
      * @return array<string, mixed>
      */
     public function view(string $matchId, ?string $playerId = null, ?int $seatOverride = null): array
     {
-        $room = $this->requireRoom($matchId);
-        $seat = $seatOverride ?? ($playerId !== null ? $this->resolveSeat($room['game'], $playerId) : null);
+        if (isset($this->waiting[$matchId])) {
+            $summary = $this->summary($matchId);
 
-        return $this->protocol->viewForSeat($room['game'], $seat, $room['seq']);
+            return [
+                'protocolVersion' => DefaultProtocolAdapter::PROTOCOL_VERSION,
+                'viewerSeat' => $playerId !== null && $this->isSame($summary['players'][0]['id'], $playerId) ? 0 : null,
+            ] + $summary;
+        }
+        $room = $this->requireRoom($matchId);
+        $game = $room['game'];
+        $own = $seatOverride ?? ($playerId !== null ? $this->resolveSeat($game, $playerId) : null);
+        $view = $this->protocol->viewForSeat($game, $own === null ? null : $this->seatPlayed($game, $own), $room['seq']);
+
+        return $this->withPrompt($room, $own, $view);
+    }
+
+    /** The seat a player decides for now: another's while they control that player, otherwise their own. */
+    private function seatPlayed(Game $game, int $own): int
+    {
+        return isset($game->players[$own]) && $game->stage !== Game::OVER ? $game->seatPlayedBy($game->players[$own]->id) ?? $own : $own;
+    }
+
+    /**
+     * Adds what the player is asked, and takes out what is only for the engine.
+     *
+     * @param array<string, mixed> $room
+     * @param array<string, mixed> $view
+     *
+     * @return array<string, mixed>
+     */
+    private function withPrompt(array $room, ?int $own, array $view): array
+    {
+        $game = $room['game'];
+        $view['seq'] = $room['seq'];
+        $view['practice'] = $room['practice'];
+        // The choice as the engine keeps it names cards and effects no player should see.
+        if (is_array($view['pendingChoice'] ?? null)) {
+            $view['pendingChoice'] = array_intersect_key($view['pendingChoice'], ['type' => true, 'seat' => true]);
+        }
+        unset($view['legalActions']['choiceOptions']);
+        $view['prompt'] = null;
+        if ($own === null || ! isset($game->players[$own])) {
+            return $view;
+        }
+        $seat = $this->seatPlayed($game, $own);
+        $view['ownSeat'] = $own;
+        if (($by = $game->decidesFor($seat)) !== $own) {
+            $view['legalActions'] = ['canPass' => false, 'plays' => [], 'abilities' => [], 'attackCandidates' => [], 'blockCandidates' => []];
+            $view['decision'] = null;
+            $view['prompt'] = ['id' => 'steered', 'decision' => null, 'kind' => 'wait', 'text' => "{$game->players[$by]->name} makes your decisions now.", 'options' => [], 'min' => 0, 'max' => 0, 'ordered' => false, 'buttons' => [], 'freeText' => null, 'cancel' => false];
+
+            return $view;
+        }
+        $view['prompt'] = PromptView::forSeat($game, $seat, $room['begun'][$seat] ?? null);
+        if ($seat !== $own) {
+            $view['prompt']['text'] = "You make {$game->players[$seat]->name}'s decisions now. {$view['prompt']['text']}";
+        }
+
+        return $view;
     }
 
     /**
@@ -280,41 +500,103 @@ final class MatchRoomManager
      *
      * @param array<string, mixed> $command
      *
+     * @throws StaleCommand  When it was made for an older state of the game.
+     * @throws GameException When the rules do not allow it; nothing changes.
+     *
      * @return array{view: array<string, mixed>, events: list<array<string, mixed>>, seq: int, summary: array<string, mixed>}
      */
     public function handleCommand(string $matchId, string $playerId, array $command): array
     {
+        // Screens send the command alone, or beside its envelope.
+        if (is_array($command['command'] ?? null)) {
+            $command = $command['command'];
+        }
+        $type = $command['type'] ?? null;
+        if (isset($this->waiting[$matchId])) {
+            if ($type !== 'concede' || ! $this->isSame(self::seatId($this->waiting[$matchId]['seat']), $playerId)) {
+                throw new GameException('The game has not started. It waits for a second player.');
+            }
+            $view = ['stage' => 'closed', 'viewerSeat' => null] + $this->view($matchId, $playerId);
+            $summary = ['stage' => 'closed'] + $this->summary($matchId);
+            $this->closeTable($matchId);
+
+            return ['seq' => 0, 'events' => [], 'view' => $view, 'summary' => $summary];
+        }
+
         $room = &$this->requireRoom($matchId);
         $game = $room['game'];
-        $seat = $this->resolveSeat($game, $playerId);
-        if ($seat === null) {
+        $own = $this->resolveSeat($game, $playerId);
+        if ($own === null) {
             throw new GameException('You are not seated in this match.');
         }
-
-        if (isset($command['expectedSeq']) && (int) $command['expectedSeq'] !== $room['seq']) {
-            throw new \RuntimeException("Stale command sequence: expected {$room['seq']}, got {$command['expectedSeq']}.");
+        if (isset($command['expectedSeq']) && $command['expectedSeq'] !== $room['seq']) {
+            throw new StaleCommand('The game has moved on. Look again and choose.');
+        }
+        unset($command['expectedSeq']);
+        $room['touched'] = ($this->clock)();
+        // What another player decides for you is theirs to do, except to give up.
+        $seat = in_array($type, ['concede', 'set_auto_pass'], true) ? $own : $this->seatPlayed($game, $own);
+        if ($seat !== $own || ! in_array($type, ['concede', 'set_auto_pass'], true)) {
+            if ($game->decidesFor($seat) !== $own) {
+                throw new GameException('Another player makes your decisions now.');
+            }
         }
 
-        $seq = $room['seq'];
-        $events = $this->protocol->dispatch($game, $seat, $command, $seq);
-        if ($room['practice'] && ($botSeat = $game->seatOf(PracticeBot::ID)) !== null) {
-            PracticeBot::play($game, $botSeat);
+        $begun = $room['begun'][$seat] ?? null;
+        try {
+            $move = PlayerMoves::read($game, $seat, $command, $begun);
+            $this->remember($room, $seat, $begun);
+            if ($move === null) {
+                $this->broadcast($matchId, [], $own);
+
+                return ['seq' => $room['seq'], 'events' => [], 'view' => $this->view($matchId, $playerId), 'summary' => $this->summary($matchId)];
+            }
+            $seq = $room['seq'];
+            $events = $this->protocol->dispatch($game, $seat, $move, $seq);
+            if ($room['practice'] && ($botSeat = $game->seatOf(PracticeBot::ID)) !== null) {
+                PracticeBot::play($game, $botSeat);
+                $events = [...$events, ...$game->drainEvents()];
+            }
+        } catch (StaleCommand $e) {
+            throw $e;
+        } catch (GameException $e) {
+            // Start over rather than keep a pick that cannot be used.
+            $this->remember($room, $seat, null);
+
+            throw $e;
+        } catch (\Throwable $e) {
+            // The game may have stopped halfway: go on from what was saved last.
+            unset($room, $this->rooms[$matchId]);
+
+            throw $e;
         }
-        $room['seq'] = $seq;
+        // Each change has a number of its own, also one that no event tells of.
+        $game->eventSeq = $room['seq'] = max($seq, $game->eventSeq, $room['seq'] + 1);
+        $room['begun'] = array_filter($room['begun'], fn (array $begun, int $of) => PlayerMoves::stillAsked($game, $of, $begun), ARRAY_FILTER_USE_BOTH);
 
         $this->persistRoom($matchId, $events);
         $this->broadcast($matchId, $events);
 
         return [
             'seq' => $room['seq'],
-            'events' => $events,
-            'view' => $this->protocol->viewForSeat($game, $seat, $room['seq']),
+            'events' => GameEvent::redactForSeat($events, $own),
+            'view' => $this->view($matchId, $playerId),
             'summary' => $this->summary($matchId),
         ];
     }
 
+    /** @param array<string, mixed> $room */
+    private function remember(array &$room, int $seat, ?array $begun): void
+    {
+        if ($begun === null) {
+            unset($room['begun'][$seat]);
+        } else {
+            $room['begun'][$seat] = $begun;
+        }
+    }
+
     /**
-     * `GET /internal/v1/matches/{id}/replay`
+     * `GET /internal/v1/matches/{id}/replay`.
      *
      * @return array{matchId: string, seq: int, transcript: string, events: list<array<string, mixed>>}
      */
@@ -337,18 +619,10 @@ final class MatchRoomManager
      */
     public function subscribe(string $matchId, ?string $playerId, callable $send): string
     {
-        $room = $this->requireRoom($matchId);
-        $seat = $playerId !== null ? $room['game']->seatOf($playerId) : null;
+        $view = $this->view($matchId, $playerId);
         $subId = bin2hex(random_bytes(8));
-        $this->subscribers[$matchId][$subId] = [
-            'seat' => $seat,
-            'send' => \Closure::fromCallable($send),
-        ];
-
-        ($this->subscribers[$matchId][$subId]['send'])([
-            'type' => 'snapshot',
-            'view' => $this->protocol->viewForSeat($room['game'], $seat, $room['seq']),
-        ]);
+        $this->subscribers[$matchId][$subId] = ['player' => $playerId, 'send' => \Closure::fromCallable($send)];
+        ($this->subscribers[$matchId][$subId]['send'])(['type' => 'snapshot', 'seq' => $view['seq'] ?? 0, 'view' => $view]);
 
         return $subId;
     }
@@ -384,6 +658,8 @@ final class MatchRoomManager
                 'practice' => (bool) ($state['practice'] ?? false),
                 'seq' => (int) $loaded['seq'],
                 'players' => (array) $loaded['players'],
+                'begun' => [],
+                'touched' => ($this->clock)(),
             ];
         }
 
@@ -411,24 +687,25 @@ final class MatchRoomManager
     }
 
     /**
+     * Shows the game to everyone who looks at it, each with their own view.
+     *
      * @param list<array<string, mixed>> $events
+     * @param int|null                   $onlySeat Only to the screens of this seat, for what nobody else sees.
      */
-    private function broadcast(string $matchId, array $events): void
+    private function broadcast(string $matchId, array $events, ?int $onlySeat = null): void
     {
-        $subs = $this->subscribers[$matchId] ?? [];
-        if ($subs === []) {
-            return;
-        }
         $room = $this->rooms[$matchId];
-        foreach ($subs as $sub) {
-            $subEvents = class_exists('MTGPocket\\Game\\Protocol\\GameEvent')
-                ? \MTGPocket\Game\Protocol\GameEvent::redactForSeat($events, $sub['seat'])
-                : $events;
+        foreach ($this->subscribers[$matchId] ?? [] as $sub) {
+            // Looked up anew: whoever watched a table may have taken a seat since.
+            $seat = $sub['player'] === null ? null : $this->resolveSeat($room['game'], $sub['player']);
+            if ($onlySeat !== null && $seat !== $onlySeat) {
+                continue;
+            }
             ($sub['send'])([
                 'type' => 'update',
                 'seq' => $room['seq'],
-                'events' => $subEvents,
-                'view' => $this->protocol->viewForSeat($room['game'], $sub['seat'], $room['seq']),
+                'events' => GameEvent::redactForSeat($events, $seat),
+                'view' => $this->view($matchId, $sub['player']),
             ]);
         }
     }

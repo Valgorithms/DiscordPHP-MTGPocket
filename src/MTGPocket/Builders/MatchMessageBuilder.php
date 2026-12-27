@@ -893,7 +893,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $word = $game->choiceAwaiting();
                 $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
                 foreach (array_slice(array_filter($word['options'], fn (string $option) => mb_strlen($option) <= self::OPTION_LENGTH), 0, 25) as $option) {
-                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : ($word['why'] === 'tokens' && $option === 'those' ? 'Those that would be created' : Game::WORDS[$word['why']][$option] ?? $option).($word['why'] === 'pile' ? mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…') : ''), $option));
+                    $select->addOption(Option::new(self::wordLabel($game, $word, $option), $option));
                 }
                 if ($select->getOptions() !== []) {
                     $message->addComponent(ActionRow::new()->addComponent($select));
@@ -1063,8 +1063,6 @@ class MatchMessageBuilder extends PocketMessageBuilder
      * @param MatchRecord         $match
      * @param int                 $seat
      * @param array               $cast    `id`, `x` (null until chosen) and `targets` chosen so far.
-     *
-     * @return void
      */
     private static function castControls(self $message, MatchRecord $match, int $seat, array $cast): void
     {
@@ -1130,6 +1128,25 @@ class MatchMessageBuilder extends PocketMessageBuilder
     }
 
     /**
+     * One option of a word choice, as the player reads it.
+     *
+     * @param Game   $game
+     * @param array  $word   The choice waiting; see {@see Game::choiceAwaiting()}.
+     * @param string $option
+     *
+     * @return string
+     */
+    public static function wordLabel(Game $game, array $word, string $option): string
+    {
+        return match ($word['why']) {
+            'x' => $option === 'no' ? 'Do not pay' : "X = {$option}",
+            'tokens' => $option === 'those' ? 'Those that would be created' : $option,
+            'pile' => (Game::WORDS['pile'][$option] ?? $option).mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…'),
+            default => Game::WORDS[$word['why']][$option] ?? $option,
+        };
+    }
+
+    /**
      * What the player is being asked to do.
      *
      * @param Game        $game
@@ -1139,7 +1156,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
      *
      * @return string
      */
-    private static function prompt(Game $game, int $seat, ?string $decision, array $choice): string
+    public static function prompt(Game $game, int $seat, ?string $decision, array $choice): string
     {
         $player = $game->players[$seat];
         if (OptionalChoices::has($decision)) {
@@ -1313,12 +1330,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
     }
 
     /**
-     * @param string                   $customId
-     * @param string                   $placeholder
-     * @param int[]                    $objects
-     * @param callable(int): Option    $option
-     * @param int                      $min
-     * @param int                      $max
+     * @param string                $customId
+     * @param string                $placeholder
+     * @param int[]                 $objects
+     * @param callable(int): Option $option
+     * @param int                   $min
+     * @param int                   $max
      *
      * @return ActionRow
      */
@@ -1345,7 +1362,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
      *
      * @return Option
      */
-    private static function playOption(Game $game, int $id, string $how): Option
+    public static function playOption(Game $game, int $id, string $how): Option
     {
         $object = $game->objects[$id];
         // The back of a card, or one door of a Room, is offered as what it is.
@@ -1444,7 +1461,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         return trim(((string) $card->cost).' · '.$card->typeLine.$stats, ' ·');
     }
 
-    private static function targetLabel(Game $game, string $target, int $seat): string
+    /** One target, as a player of `$seat` reads it. */
+    public static function targetLabel(Game $game, string $target, int $seat): string
     {
         $parts = explode(':', $target);
 

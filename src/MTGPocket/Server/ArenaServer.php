@@ -34,8 +34,13 @@ use React\Socket\SocketServer;
  * - `GET  /internal/v1/matches/{id}/summary` (`X-Sidecar-Token`)
  * - `POST /internal/v1/matches/{id}/command` (`X-Sidecar-Token`)
  * - `GET  /internal/v1/matches/{id}/replay` (`X-Sidecar-Token`)
- * - `GET  /api/v1/matches/{id}/view` (`X-Sidecar-Token` or `?playerId=...`)
- * - `GET  /ws/v1/matches/{id}` (RFC 6455 WebSocket upgrade with `?ticket=<token>`)
+ * - `GET  /api/v1/matches`, `POST /api/v1/matches/create`, `POST /api/v1/matches/{id}/join`,
+ *   `GET  /api/v1/matches/{id}/view`, `POST /api/v1/matches/{id}/command`
+ * - `GET  /ws/v1/matches/{id}` (RFC 6455 WebSocket upgrade; `?ticket=<token>` or a gateway's headers)
+ *
+ * The gateway for browsers sends `X-Sidecar-Token` and says who asks in `X-Civ13-User`
+ * (a Discord id, `d:` and a Discord id, or a ckey) and `X-Civ13-Name` (percent-encoded).
+ * With that header nothing in the address or body can name another player.
  */
 final class ArenaServer
 {
@@ -68,6 +73,17 @@ final class ArenaServer
      * Handles a PSR-7 HTTP request directly (unit-testable without sockets).
      */
     public function handleRequest(ServerRequestInterface $request): Response
+    {
+        $response = $this->answer($request);
+        if ($response->getStatusCode() < 400 || self::headerValue($request->getHeaders(), 'X-Status-In-Body') !== '1') {
+            return $response;
+        }
+
+        // The HTTP client of a game world (rust_g) throws away the body of a refusal, and the reason with it.
+        return self::jsonResponse(200, ['ok' => false, 'status' => $response->getStatusCode()] + self::decodeJsonBody((string) $response->getBody()));
+    }
+
+    private function answer(ServerRequestInterface $request): Response
     {
         $method = strtoupper($request->getMethod());
         $path = $request->getUri()->getPath();
@@ -122,7 +138,7 @@ final class ArenaServer
             }
 
             if ($method === 'GET' && $path === '/api/v1/matches') {
-                return self::jsonResponse(200, ['ok' => true, 'matches' => $this->rooms->listActiveMatches()]);
+                return self::jsonResponse(200, ['ok' => true, 'matches' => $this->rooms->listActiveMatches($this->caller($headers)['id'] ?? null)]);
             }
 
             if ($method === 'POST' && $path === '/api/v1/sessions/mint') {
@@ -130,7 +146,7 @@ final class ArenaServer
                     return self::jsonResponse(401, ['error' => 'Unauthorized']);
                 }
                 $body = self::decodeJsonBody((string) $request->getBody());
-                $body = self::enrichMintPayload($body, $headers);
+                $body = $this->mintPayload($body, $headers);
                 $wsBase = sprintf('ws://%s:%d', $this->host, $this->port);
 
                 return self::jsonResponse(200, $this->rooms->mintSession($body, $wsBase));
@@ -141,23 +157,27 @@ final class ArenaServer
                     return self::jsonResponse(401, ['error' => 'Unauthorized']);
                 }
                 $body = self::decodeJsonBody((string) $request->getBody());
-                $headerUser = self::headerValue($headers, 'X-Civ13-User');
-                $headerName = self::headerValue($headers, 'X-Civ13-Name');
-                $defaultId = $headerUser !== '' ? $headerUser : 'guest';
-                $defaultName = $headerName !== '' ? $headerName : $defaultId;
-
-                if (! is_array($body['seats'] ?? null) || $body['seats'] === []) {
-                    $body['seats'] = [['id' => $defaultId, 'name' => $defaultName]];
+                $caller = $this->caller($headers);
+                if ($caller !== null) {
+                    // From a gateway: a table for the player who asks, and nothing else of the body.
+                    $body = [
+                        'mode' => 'casual',
+                        'practice' => ($body['practice'] ?? true) !== false,
+                        'rulesStrict' => ($body['rulesStrict'] ?? false) === true,
+                        'seats' => [['id' => $caller['id'], 'name' => $caller['name']]],
+                    ];
+                } elseif (! is_array($body['seats'] ?? null) || $body['seats'] === []) {
+                    return self::jsonResponse(400, ['error' => 'Who plays?']);
                 }
 
                 $created = $this->rooms->createMatch($body);
-                $primaryId = (string) ($created['players'][0]['id'] ?? $defaultId);
+                $primaryId = (string) $created['players'][0]['id'];
                 $view = $this->rooms->view($created['matchId'], $primaryId);
 
                 $ticket = null;
                 $wsUrl = null;
                 try {
-                    $mintPayload = self::enrichMintPayload(['tableId' => $created['tableId']], $headers, $primaryId);
+                    $mintPayload = $this->mintPayload(['tableId' => $created['tableId']], $headers, $primaryId);
                     $wsBase = sprintf('ws://%s:%d', $this->host, $this->port);
                     $minted = $this->rooms->mintSession($mintPayload, $wsBase);
                     $ticket = $minted['token'] ?? null;
@@ -180,12 +200,23 @@ final class ArenaServer
                 ]);
             }
 
+            if (preg_match('#^/(?:internal|api)/v1/matches/([A-Za-z0-9_-]{1,32})/join$#', $path, $m) === 1 && $method === 'POST') {
+                if (! $this->auth->verifyHeaders($headers)) {
+                    return self::jsonResponse(401, ['error' => 'Unauthorized']);
+                }
+                $body = self::decodeJsonBody((string) $request->getBody());
+                $seat = $this->caller($headers) ?? array_filter(['id' => $body['playerId'] ?? $body['ckey'] ?? '', 'name' => $body['name'] ?? ''], is_string(...));
+                $view = $this->rooms->join($m[1], array_filter($seat));
+
+                return self::jsonResponse(200, ['ok' => true, 'matchId' => $m[1], 'seat' => $view['viewerSeat'], 'seq' => $view['seq'], 'view' => $view, 'events' => []]);
+            }
+
             if (preg_match('#^/api/v1/matches/([A-Za-z0-9_-]{1,32})/command$#', $path, $m) === 1 && $method === 'POST') {
                 if (! $this->auth->verifyHeaders($headers)) {
                     return self::jsonResponse(401, ['error' => 'Unauthorized']);
                 }
                 $body = self::decodeJsonBody((string) $request->getBody());
-                $playerId = (string) ($body['playerId'] ?? $body['account_id'] ?? $body['ckey'] ?? self::headerValue($headers, 'X-Civ13-User'));
+                $playerId = $this->caller($headers)['id'] ?? (string) ($body['playerId'] ?? $body['account_id'] ?? $body['ckey'] ?? '');
                 if ($playerId === '') {
                     return self::jsonResponse(400, ['error' => 'Missing playerId in command payload.']);
                 }
@@ -196,13 +227,13 @@ final class ArenaServer
             if (preg_match('#^/api/v1/matches/([A-Za-z0-9_-]{1,32})/view$#', $path, $m) === 1 && $method === 'GET') {
                 $playerId = null;
                 $seatOverride = null;
-                if ($this->auth->verifyHeaders($headers)) {
+                if (($caller = $this->caller($headers)) !== null) {
+                    $playerId = $caller['id'];
+                } elseif ($this->auth->verifyHeaders($headers)) {
                     if (isset($query['seat']) && is_numeric($query['seat'])) {
                         $seatOverride = (int) $query['seat'];
                     } elseif (isset($query['playerId']) && is_string($query['playerId']) && $query['playerId'] !== '') {
                         $playerId = $query['playerId'];
-                    } elseif (($hdrUser = self::headerValue($headers, 'X-Civ13-User')) !== '') {
-                        $playerId = $hdrUser;
                     }
                 } elseif (isset($query['ticket']) && is_string($query['ticket'])) {
                     $session = $this->sessions->consume($query['ticket']);
@@ -218,13 +249,49 @@ final class ArenaServer
             return self::jsonResponse(404, ['error' => 'Not found']);
         } catch (\OutOfBoundsException $e) {
             return self::jsonResponse(404, ['error' => $e->getMessage()]);
-        } catch (GameException|\InvalidArgumentException $e) {
+        } catch (StaleCommand $e) {
+            return self::jsonResponse(409, ['error' => $e->getMessage(), 'code' => 'CONFLICT']);
+        } catch (GameException $e) {
+            return self::jsonResponse(400, ['error' => $e->getMessage(), 'code' => 'ILLEGAL_ACTION']);
+        } catch (\InvalidArgumentException $e) {
             return self::jsonResponse(400, ['error' => $e->getMessage()]);
-        } catch (\RuntimeException $e) {
-            $status = str_contains(strtolower($e->getMessage()), 'stale') ? 409 : 500;
-
-            return self::jsonResponse($status, ['error' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            return self::jsonResponse(500, ['error' => self::failed($e)]);
         }
+    }
+
+    /** Writes a fault to the server's log, and says no more than that there was one. */
+    private static function failed(\Throwable $e): string
+    {
+        error_log('[mtgpocket-server] '.$e);
+
+        return 'Something went wrong with that move. The game goes on from where it was.';
+    }
+
+    /**
+     * Who asks, as a gateway with the shared token says it; null without a gateway.
+     *
+     * @param array<string, list<string>|string> $headers
+     *
+     * @return array{id: string, name: string}|null
+     */
+    private function caller(array $headers): ?array
+    {
+        $user = self::headerValue($headers, 'X-Civ13-User');
+        if ($user === '' || ! $this->auth->verifyHeaders($headers)) {
+            return null;
+        }
+        $discord = str_starts_with($user, 'd:') ? substr($user, 2) : (self::headerValue($headers, 'X-Auth-Provider') === 'byond' ? '' : $user);
+        $id = preg_match('/\A[0-9]{17,20}\z/', $discord) === 1 ? "d:{$discord}" : VerifierClient::normalizeCkey($user);
+        if ($id === '') {
+            return null;
+        }
+        $name = mb_substr(trim(rawurldecode(self::headerValue($headers, 'X-Civ13-Name'))), 0, 40);
+
+        // Without a name, the end of a Discord id tells two players apart and is no more than that.
+        $name = mb_check_encoding($name, 'UTF-8') && $name !== '' ? $name : (str_starts_with($id, 'd:') ? 'Player '.substr($id, -4) : $id);
+
+        return ['id' => $id, 'name' => $name];
     }
 
     /**
@@ -273,10 +340,8 @@ final class ArenaServer
                         if ($frame['opcode'] === 0x1) {
                             $msg = json_decode($frame['payload'], true);
                             if (is_array($msg) && $wsPlayerId !== null) {
-                                try {
-                                    $this->rooms->handleCommand($wsMatchId, $wsPlayerId, $msg);
-                                } catch (\Throwable $e) {
-                                    $conn->write(WsFrameCodec::encodeFrame(json_encode(['type' => 'error', 'error' => $e->getMessage()], JSON_THROW_ON_ERROR)));
+                                foreach ($this->answerFrame($wsMatchId, $wsPlayerId, $msg) as $payload) {
+                                    $conn->write(WsFrameCodec::encodeFrame(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)));
                                 }
                             }
                         }
@@ -328,7 +393,8 @@ final class ArenaServer
                 }
                 $ticket = isset($query['ticket']) && is_string($query['ticket']) ? $query['ticket'] : '';
                 $session = $ticket !== '' ? $this->sessions->consume($ticket) : null;
-                if ($session === null) {
+                $playerId = $session['account_id'] ?? $this->caller($headers)['id'] ?? null;
+                if ($playerId === null) {
                     $conn->end(self::formatRawHttp(self::jsonResponse(401, ['error' => 'Invalid or expired WebSocket ticket'])));
 
                     return;
@@ -344,7 +410,7 @@ final class ArenaServer
                 $buffer = substr($buffer, $headerEnd + 4);
                 $upgraded = true;
                 $wsMatchId = $m[1];
-                $wsPlayerId = $session['account_id'];
+                $wsPlayerId = $playerId;
 
                 try {
                     $wsSubId = $this->rooms->subscribe($wsMatchId, $wsPlayerId, static function (array $payload) use ($conn): void {
@@ -381,6 +447,39 @@ final class ArenaServer
     }
 
     /**
+     * What to send back for one message of a screen. What a command changed reaches
+     * every screen at the table through {@see MatchRoomManager::subscribe()}.
+     *
+     * @param array<string, mixed> $message
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function answerFrame(string $matchId, string $playerId, array $message): array
+    {
+        try {
+            if (($message['type'] ?? null) === 'ping') {
+                return [['type' => 'pong']];
+            }
+            if (($message['type'] ?? null) !== 'sync') {
+                $this->rooms->handleCommand($matchId, $playerId, $message);
+
+                return [];
+            }
+            $view = $this->rooms->view($matchId, $playerId);
+
+            return [['type' => 'snapshot', 'seq' => $view['seq'] ?? 0, 'view' => $view]];
+        } catch (StaleCommand $e) {
+            $view = $this->rooms->view($matchId, $playerId);
+
+            return [['type' => 'error', 'code' => 'CONFLICT', 'error' => $e->getMessage()], ['type' => 'snapshot', 'seq' => $view['seq'] ?? 0, 'view' => $view]];
+        } catch (\InvalidArgumentException|\OutOfBoundsException $e) {
+            return [['type' => 'error', 'error' => $e->getMessage()]];
+        } catch (\Throwable $e) {
+            return [['type' => 'error', 'error' => self::failed($e)]];
+        }
+    }
+
+    /**
      * Case-insensitive lookup for a single HTTP header value.
      *
      * @param array<string, list<string>|string> $headers
@@ -401,32 +500,28 @@ final class ArenaServer
     }
 
     /**
-     * Populates `discord_id` or `ckey` on a mint payload from `X-Civ13-User` when omitted.
+     * Who a ticket of a gateway is for: the player it names, whatever the body says.
      *
      * @param array<string, mixed>               $body
      * @param array<string, list<string>|string> $headers
      *
      * @return array<string, mixed>
      */
-    private static function enrichMintPayload(array $body, array $headers, ?string $fallbackUser = null): array
+    private function mintPayload(array $body, array $headers, ?string $playerId = null): array
     {
-        if (! empty($body['ckey']) || ! empty($body['discord_id'])) {
+        $caller = $this->caller($headers);
+        $user = $caller['id'] ?? $playerId;
+        if ($user === null) {
             return $body;
         }
-        $user = self::headerValue($headers, 'X-Civ13-User');
-        if ($user === '' && $fallbackUser !== null) {
-            $user = $fallbackUser;
-        }
-        if ($user === '') {
-            $user = 'guest';
-        }
-        if (str_starts_with($user, 'd:') && ctype_digit(substr($user, 2))) {
-            $body['discord_id'] = substr($user, 2);
-        } else {
-            $body['ckey'] = $user;
-        }
+        $ckey = $caller === null ? '' : self::headerValue($headers, 'X-Auth-Ckey');
 
-        return $body;
+        return [
+            'tableId' => $body['tableId'] ?? null,
+            'displayName' => $caller['name'] ?? '',
+            'discord_id' => str_starts_with($user, 'd:') ? substr($user, 2) : null,
+            'ckey' => str_starts_with($user, 'd:') ? ($ckey === '' ? null : $ckey) : $user,
+        ];
     }
 
     /**
