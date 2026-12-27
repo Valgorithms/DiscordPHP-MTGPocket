@@ -38,6 +38,7 @@ use MTGPocket\Modes\GameModes;
 use MTGPocket\Pocket;
 use MTGPocket\Quests\QuestBook;
 use MTGPocket\Storage\CollectionBackup;
+use MTGPocket\Storage\JsonStore;
 
 use function React\Promise\set_rejection_handler;
 
@@ -63,26 +64,28 @@ set_rejection_handler(fn (\Throwable $e) => $logger->warning("Unhandled promise 
 // from config/economy.php (or MTGPOCKET_ECONOMY) and game modes from
 // config/modes.php (or MTGPOCKET_MODES), quests from config/quests.php (or
 // MTGPOCKET_QUESTS), drafts from config/drafts.php (or MTGPOCKET_DRAFTS).
-$pocket = new Pocket(
-    getenv('MTGPOCKET_DATA') ?: __DIR__.'/var/data',
-    prices: PriceList::fromFile(getenv('MTGPOCKET_ECONOMY') ?: PriceList::DEFAULT_FILE),
-    modes: GameModes::fromFile(getenv('MTGPOCKET_MODES') ?: GameModes::DEFAULT_FILE),
-    rewards: MatchRewards::fromFile(getenv('MTGPOCKET_ECONOMY') ?: PriceList::DEFAULT_FILE),
-    questBook: QuestBook::fromFile(getenv('MTGPOCKET_QUESTS') ?: QuestBook::DEFAULT_FILE),
-    draftRules: DraftRules::fromFile(getenv('MTGPOCKET_DRAFTS') ?: DraftRules::DEFAULT_FILE),
-);
-
+$dataDirectory = getenv('MTGPOCKET_DATA') ?: __DIR__.'/var/data';
 $backupDir = getenv('MTGPOCKET_BACKUP_DIR') ?: '';
 $rigmeshStateDir = getenv('RIGMESH_STATE_DIR') ?: '';
 $backupShare = getenv('RIGMESH_BACKUP_SHARE') ?: CollectionBackup::DEFAULT_SHARE;
 $backups = $backupDir !== ''
     ? new CollectionBackup(
-        $pocket->store,
+        new JsonStore($dataDirectory),
         $backupDir,
         $rigmeshStateDir !== '' ? $rigmeshStateDir : null,
         defaultShare: $backupShare,
     )
     : null;
+
+$pocket = new Pocket(
+    $dataDirectory,
+    prices: PriceList::fromFile(getenv('MTGPOCKET_ECONOMY') ?: PriceList::DEFAULT_FILE),
+    modes: GameModes::fromFile(getenv('MTGPOCKET_MODES') ?: GameModes::DEFAULT_FILE),
+    rewards: MatchRewards::fromFile(getenv('MTGPOCKET_ECONOMY') ?: PriceList::DEFAULT_FILE),
+    questBook: QuestBook::fromFile(getenv('MTGPOCKET_QUESTS') ?: QuestBook::DEFAULT_FILE),
+    draftRules: DraftRules::fromFile(getenv('MTGPOCKET_DRAFTS') ?: DraftRules::DEFAULT_FILE),
+    backups: $backups,
+);
 
 $mtg = new MTG([
     'logger' => $logger,
@@ -131,6 +134,29 @@ $mtg->once('init', function (MTG $mtg) use ($pocket, $backups, $logger): void {
             $backups->getBackupDirectory(),
             $ipcReady ? 'discovered' : 'absent',
         ));
+        $interval = (int) (getenv('MTGPOCKET_BACKUP_INTERVAL_SECONDS') ?: 3600);
+        if ($interval > 0) {
+            $mtg->getLoop()->addPeriodicTimer($interval, static function () use ($backups, $logger): void {
+                try {
+                    $manifest = $backups->snapshot(CollectionBackup::PLAYER_COLLECTIONS);
+                    $checkpointId = (string) ($manifest['checkpoint_id'] ?? '');
+                    if ($checkpointId !== '') {
+                        $backups->replicateCheckpoint($checkpointId)->then(
+                            static function (array $result) use ($logger): void {
+                                if (! empty($result['ok'])) {
+                                    $logger->info(sprintf('Replicated backup checkpoint %s (%d files)', $result['checkpoint_id'], $result['uploaded']));
+                                } elseif (empty($result['skipped'])) {
+                                    $logger->warning('Backup replication failed: '.($result['error'] ?? 'unknown error'));
+                                }
+                            },
+                            static fn (\Throwable $e) => $logger->warning('Backup replication rejected: '.$e->getMessage()),
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    $logger->warning('Scheduled collection backup failed: '.$e->getMessage());
+                }
+            });
+        }
     }
     $mtg->updatePresence(new Activity($mtg, ['name' => 'Magic: The Gathering', 'type' => Activity::TYPE_PLAYING]));
 });

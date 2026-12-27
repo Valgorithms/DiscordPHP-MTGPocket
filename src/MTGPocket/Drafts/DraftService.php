@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace MTGPocket\Drafts;
 
-use MTGPocket\Builders\DraftMessageBuilder;
 use MTGPocket\Cards\BasicLands;
 use MTGPocket\Cards\CardPool;
 use MTGPocket\Decks\DeckBuilder;
@@ -767,7 +766,7 @@ final class DraftService
                 $this->inventories->addCards($seat->id, $pack->counts());
                 $seat->packsWon++;
                 $rares = array_column($pack->ofRarity('rare', 'mythic'), 'name');
-                $opened[] = (DraftMessageBuilder::COLOR_NAMES[$pack->color] ?? $pack->color).($rares === [] ? '' : ' ('.implode(', ', $rares).')');
+                $opened[] = (CardPool::COLOR_NAMES[$pack->color] ?? $pack->color).($rares === [] ? '' : ' ('.implode(', ', $rares).')');
             }
             $draft->news[] = "🎁 **{$seat->name}** won ".($owed === 1 ? 'a' : $owed)." {$draft->setName} pack".($owed === 1 ? '' : 's').': '.implode('; ', $opened).'. The cards are in their collection.';
         }
