@@ -13,11 +13,36 @@ Requests without `X-Sidecar-Token` may list tables and watch. With it, `X-Civ13-
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/matches` | Tables: `matchId`, `stage`, `practice`, `players`, `yourSeat`, `joinable` |
-| `POST /api/v1/matches/create` | `practice` true: against the practice bot. False: a table that waits (`stage` `waiting`) |
+| `POST /api/v1/matches/create` | `practice` true: against the practice bot. False: a table that waits (`stage` `waiting`). `battle` with an id: that solo battle |
+| `POST /api/v1/pocket` | Everything between games, see below |
 | `POST /api/v1/matches/{id}/join` | Takes the free seat, or returns to one's own |
 | `GET /api/v1/matches/{id}/view` | The game as this player may see it |
 | `POST /api/v1/matches/{id}/command` | One move |
 | `WS /ws/v1/matches/{id}` | Sends `snapshot`, `update`, `error` and `closed`; takes the same moves, `sync` and `ping` |
+
+## Between games
+
+`POST /api/v1/pocket` with `request` (and `playerId` and `name` from a game world) does one thing and always answers with `home`: points, packs, decks, missions, goals, starter decks to pick from and the solo battles.
+
+| `request.do` | With | Also answers |
+| --- | --- | --- |
+| `home` | | |
+| `starter` | `starter`: one of `home.starters`, once | |
+| `open_pack` | `with`: `free` (one a day), `won` or `points`; `set`, `color` | `pack` |
+| `cards` | `page`, `size` (40 at most), `set`, `color`, `rarity`, `name`; `all` for cards that are not owned too | `cards` |
+| `deck`, `use_deck`, `delete_deck` | `deck` | `deck` for the first |
+| `save_deck` | `name`, `cards` (key => copies), `deck` to change one | `deck` |
+| `auto_deck` | `colors`: a deck of the player's best cards, not saved | `deck` |
+| `buy`, `sell` | `card`, `count` | `bought`, `sold` |
+| `sell_extras` | | `sold` |
+
+With `show`, what `cards` takes, any of them answers with that page of cards as well, as it is afterwards.
+
+What starter decks hold, what battles there are and what everything pays is in `config/arena.php`. The first set, Foundations, comes with the server (`resources/pools`); `php bin/import-cards.php` adds more.
+
+A game is played with the deck its player uses, or a ready-made one when they have none. When it ends, `view.result` says what it paid this player: `points`, `packs`, `first` (a battle won for the first time) and `done` (missions and goals). A practice game that is no solo battle pays nothing. `view.battle` is the solo battle's `id` and `name`, and `view.prompt.tip` helps beginners in practice games and battles.
+
+Points, cards and decks are the Discord bot's own records, kept in `--data` (or `MTGPOCKET_DATA`, or `var/data`), so a player has the same ones in both. A ckey that is linked to a Discord account uses that account's record; one that is not has its own, `b.<ckey>`, which is added to the account's when they are linked. Guests keep nothing.
 
 ## What is asked
 

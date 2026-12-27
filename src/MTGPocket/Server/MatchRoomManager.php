@@ -20,6 +20,7 @@ use MTGPocket\Game\Protocol\GameEvent;
 use MTGPocket\Storage\SqliteStore;
 use MTGPocket\Tutorial\PracticeBot;
 use MTGPocket\Tutorial\StarterDecks;
+use MTGPocket\Tutorial\Tutorial;
 
 /**
  * Hosts live in-memory `MTGPocket\Game` instances backed by {@see SqliteStore}
@@ -36,7 +37,7 @@ final class MatchRoomManager
     /** How long a table waits for a second player. */
     private const int KEEP_WAITING = 3600;
 
-    /** @var array<string, array{game: Game, mode: string, table_id: ?string, practice: bool, seq: int, players: list<array<string, mixed>>, begun: array<int, array>, touched: int}> */
+    /** @var array<string, array{game: Game, mode: string, table_id: ?string, practice: bool, seq: int, players: list<array<string, mixed>>, begun: array<int, array>, touched: int, battle: array{id: string, name: string}|null, results: array<int, array<string, mixed>>|null}> */
     private array $rooms = [];
 
     /** @var array<string, array{body: array<string, mixed>, seat: array<string, mixed>, mode: string, touched: int}> Tables with one player, waiting for another. */
@@ -59,6 +60,7 @@ final class MatchRoomManager
         ?ProtocolAdapterInterface $protocol = null,
         ?callable $clock = null,
         ?callable $random = null,
+        private readonly ?ArenaPlayers $players = null,
     ) {
         $this->protocol = $protocol ?? new DefaultProtocolAdapter();
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : static fn (): int => time();
@@ -114,7 +116,13 @@ final class MatchRoomManager
             return $this->openTable($body, (array) $seatsInput[0], $mode);
         }
 
-        if (count($seatsInput) === 1) {
+        $battle = null;
+        if (is_string($body['battle'] ?? null) && count($seatsInput) === 1 && $this->players !== null) {
+            $practice = true;
+            $opponent = $this->players->opponent(self::seatId((array) $seatsInput[0]), $body['battle']);
+            $battle = ['id' => $body['battle'], 'name' => $opponent['name']];
+            $seatsInput[] = ['id' => PracticeBot::ID] + $opponent;
+        } elseif (count($seatsInput) === 1) {
             $practice = true;
             $seatsInput[] = [
                 'id' => PracticeBot::ID,
@@ -140,6 +148,7 @@ final class MatchRoomManager
                 throw new \InvalidArgumentException('A player can take only one seat of a game.');
             }
             $name = (string) ($seat['name'] ?? $seat['displayName'] ?? $id);
+            $seat = $this->withOwnDeck($seat);
             $cards = isset($seat['cards']) && is_array($seat['cards']) && $seat['cards'] !== []
                 ? $seat['cards']
                 : StarterDecks::cards($idx === 0 ? StarterDecks::PLAYER : StarterDecks::BOT);
@@ -166,6 +175,11 @@ final class MatchRoomManager
         if (($body['rulesStrict'] ?? false) === true && method_exists($game, 'setRulesMode')) {
             $game->setRulesMode(Game::RULES_STRICT);
         }
+        foreach ($seatsInput as $idx => $seat) {
+            if (is_int($seat['life'] ?? null)) {
+                $game->players[$idx]->life = $game->players[$idx]->lifeMark = $seat['life'];
+            }
+        }
         if (method_exists($game, 'enableEvents')) {
             $game->enableEvents(true);
             $game->drainEvents();
@@ -185,6 +199,8 @@ final class MatchRoomManager
             'players' => $playersMeta,
             'begun' => [],
             'touched' => ($this->clock)(),
+            'battle' => $battle,
+            'results' => null,
         ];
 
         $this->persistRoom($matchId, [[
@@ -219,6 +235,8 @@ final class MatchRoomManager
                 $this->closeTable($other);
             }
         }
+        // The deck they have now, so that no later change of it stops whoever joins.
+        $seat = $this->withOwnDeck($seat);
         $matchId = substr(($this->random)(), 0, 12);
         $this->waiting[$matchId] = ['body' => $body, 'seat' => $seat, 'mode' => $mode, 'touched' => ($this->clock)()];
 
@@ -231,6 +249,44 @@ final class MatchRoomManager
             'players' => [['seat' => 0, 'id' => $id, 'name' => self::seatName($seat)]],
             'summary' => $this->summary($matchId),
         ];
+    }
+
+    /**
+     * A seat with the deck its player uses, unless it brings cards of its own.
+     *
+     * @param array<string, mixed> $seat
+     *
+     * @return array<string, mixed>
+     */
+    private function withOwnDeck(array $seat): array
+    {
+        return isset($seat['cards']) || $this->players === null || self::seatId($seat) === PracticeBot::ID ? $seat : $seat + $this->players->seat(self::seatId($seat));
+    }
+
+    /** Writes down who won a game that has just ended, and pays for it. Practice games count for nothing. */
+    private function settle(string $matchId): void
+    {
+        $room = &$this->rooms[$matchId];
+        $game = $room['game'];
+        if ($this->players === null || $game->stage !== Game::OVER || $room['results'] !== null || ($room['practice'] && $room['battle'] === null)) {
+            return;
+        }
+        $room['results'] = [];
+        foreach ($game->players as $seat => $player) {
+            if ($player->id === PracticeBot::ID) {
+                continue;
+            }
+            try {
+                $result = $this->players->finished($player->id, $game->winner === null ? null : $game->winner === $seat, $game->turn, $room['battle']['id'] ?? null);
+            } catch (\Throwable $e) {
+                // The game is over all the same.
+                error_log('[mtgpocket-server] '.$e);
+                $result = null;
+            }
+            if ($result !== null) {
+                $room['results'][$seat] = $result;
+            }
+        }
     }
 
     /** Takes a table away that still waits, and says so to whoever looks at it. */
@@ -435,6 +491,8 @@ final class MatchRoomManager
         $game = $room['game'];
         $view['seq'] = $room['seq'];
         $view['practice'] = $room['practice'];
+        $view['battle'] = $room['battle'];
+        $view['result'] = $own === null ? null : $room['results'][$own] ?? null;
         // The choice as the engine keeps it names cards and effects no player should see.
         if (is_array($view['pendingChoice'] ?? null)) {
             $view['pendingChoice'] = array_intersect_key($view['pendingChoice'], ['type' => true, 'seat' => true]);
@@ -454,11 +512,22 @@ final class MatchRoomManager
             return $view;
         }
         $view['prompt'] = PromptView::forSeat($game, $seat, $room['begun'][$seat] ?? null);
+        if ($room['practice'] && $game->stage !== Game::OVER) {
+            $view['prompt']['tip'] = self::tip($game, $seat, $room['begun'][$seat] ?? null);
+        }
         if ($seat !== $own) {
             $view['prompt']['text'] = "You make {$game->players[$seat]->name}'s decisions now. {$view['prompt']['text']}";
         }
 
         return $view;
+    }
+
+    /** The bot's tip for a beginner, in the words of these screens. */
+    private static function tip(Game $game, int $seat, ?array $begun): ?string
+    {
+        $tip = Tutorial::tip($game, $seat, $game->decision($seat), $begun === null ? [] : ['cast' => true]);
+
+        return $tip === null ? null : ucfirst(preg_replace('/\bthe bot\b/', 'your opponent', strtr($tip, ['**' => '', 'The ✅ cards' => 'The cards with a green edge'])));
     }
 
     /**
@@ -574,6 +643,7 @@ final class MatchRoomManager
         $game->eventSeq = $room['seq'] = max($seq, $game->eventSeq, $room['seq'] + 1);
         $room['begun'] = array_filter($room['begun'], fn (array $begun, int $of) => PlayerMoves::stillAsked($game, $of, $begun), ARRAY_FILTER_USE_BOTH);
 
+        $this->settle($matchId);
         $this->persistRoom($matchId, $events);
         $this->broadcast($matchId, $events);
 
@@ -660,6 +730,8 @@ final class MatchRoomManager
                 'players' => (array) $loaded['players'],
                 'begun' => [],
                 'touched' => ($this->clock)(),
+                'battle' => $state['battle'] ?? null,
+                'results' => $state['results'] ?? null,
             ];
         }
 
@@ -678,7 +750,7 @@ final class MatchRoomManager
             $room['mode'],
             $room['game']->stage,
             $room['players'],
-            ['game' => $room['game']->toArray(), 'practice' => $room['practice']],
+            ['game' => $room['game']->toArray(), 'practice' => $room['practice'], 'battle' => $room['battle'], 'results' => $room['results']],
             $room['seq'],
             $room['table_id'],
             $now,

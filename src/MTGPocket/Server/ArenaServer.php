@@ -36,6 +36,7 @@ use React\Socket\SocketServer;
  * - `GET  /internal/v1/matches/{id}/replay` (`X-Sidecar-Token`)
  * - `GET  /api/v1/matches`, `POST /api/v1/matches/create`, `POST /api/v1/matches/{id}/join`,
  *   `GET  /api/v1/matches/{id}/view`, `POST /api/v1/matches/{id}/command`
+ * - `POST /api/v1/pocket` (packs, collection, decks, shop, missions; see {@see \MTGPocket\Arena\ArenaDesk::handle()})
  * - `GET  /ws/v1/matches/{id}` (RFC 6455 WebSocket upgrade; `?ticket=<token>` or a gateway's headers)
  *
  * The gateway for browsers sends `X-Sidecar-Token` and says who asks in `X-Civ13-User`
@@ -59,6 +60,7 @@ final class ArenaServer
         private readonly int $port = self::DEFAULT_PORT,
         ?LoopInterface $loop = null,
         ?CardIrStore $irStore = null,
+        private readonly ?ArenaPlayers $players = null,
     ) {
         if ($host !== '127.0.0.1' && $host !== '::1' && $host !== 'localhost') {
             throw new \InvalidArgumentException("ArenaServer refuses non-loopback host: {$host}");
@@ -152,6 +154,22 @@ final class ArenaServer
                 return self::jsonResponse(200, $this->rooms->mintSession($body, $wsBase));
             }
 
+            if ($method === 'POST' && $path === '/api/v1/pocket') {
+                if (! $this->auth->verifyHeaders($headers)) {
+                    return self::jsonResponse(401, ['error' => 'Unauthorized']);
+                }
+                if ($this->players === null) {
+                    return self::jsonResponse(404, ['error' => 'This card game keeps no collections.']);
+                }
+                $body = self::decodeJsonBody((string) $request->getBody());
+                $caller = $this->caller($headers) ?? array_map(static fn (mixed $value): string => is_string($value) ? $value : '', ['id' => $body['playerId'] ?? '', 'name' => $body['name'] ?? '']);
+                if ($caller['id'] === '') {
+                    return self::jsonResponse(400, ['error' => 'Who asks?']);
+                }
+
+                return self::jsonResponse(200, ['ok' => true] + $this->players->handle($caller['id'], $caller['name'], (array) ($body['request'] ?? [])));
+            }
+
             if ($method === 'POST' && $path === '/api/v1/matches/create') {
                 if (! $this->auth->verifyHeaders($headers)) {
                     return self::jsonResponse(401, ['error' => 'Unauthorized']);
@@ -165,7 +183,7 @@ final class ArenaServer
                         'practice' => ($body['practice'] ?? true) !== false,
                         'rulesStrict' => ($body['rulesStrict'] ?? false) === true,
                         'seats' => [['id' => $caller['id'], 'name' => $caller['name']]],
-                    ];
+                    ] + (is_string($body['battle'] ?? null) ? ['battle' => $body['battle']] : []);
                 } elseif (! is_array($body['seats'] ?? null) || $body['seats'] === []) {
                     return self::jsonResponse(400, ['error' => 'Who plays?']);
                 }
