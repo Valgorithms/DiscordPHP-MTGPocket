@@ -91,8 +91,8 @@ final class MatchRoomManager
         $practice = (bool) ($body['practice'] ?? false);
         $seatsInput = is_array($body['seats'] ?? null) ? array_values($body['seats']) : [];
 
-        if (count($seatsInput) < 1 || count($seatsInput) > 2) {
-            throw new \InvalidArgumentException('Match creation requires 1 (practice) or 2 seats.');
+        if (count($seatsInput) < 1 || count($seatsInput) > 6) {
+            throw new \InvalidArgumentException('Match creation requires 1 (practice) or 2 to 6 seats.');
         }
 
         if (count($seatsInput) === 1) {
@@ -138,7 +138,12 @@ final class MatchRoomManager
             ];
         }
 
-        $game = Game::start($matchId, $gameSeats, $seed, $life);
+        $game = count($gameSeats) === 2
+            ? Game::start($matchId, $gameSeats, $seed, $life)
+            : Game::startMultiplayer($matchId, $gameSeats, $seed, $life);
+        if (($body['rulesStrict'] ?? false) === true && method_exists($game, 'enableStrictCr')) {
+            $game->enableStrictCr(true);
+        }
         if (method_exists($game, 'enableEvents')) {
             $game->enableEvents(true);
             $game->drainEvents();

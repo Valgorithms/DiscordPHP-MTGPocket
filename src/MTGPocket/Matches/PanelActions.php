@@ -16,6 +16,7 @@ namespace MTGPocket\Matches;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\OptionalChoices;
+use MTGPocket\Game\Protocol\GameCommandDispatcher;
 
 /**
  * What each control of a player's action panel does. A spell is cast in
@@ -64,18 +65,25 @@ final class PanelActions
             return $act(fn (Game $game, int $seat) => $game->chooseOptional($seat, $kind, (int) ($args[0] ?? 0), $args[1] ?? ''));
         }
 
+        $dispatch = fn (array $cmd) => $act(static function (Game $game, int $seat) use ($cmd): void {
+            $res = GameCommandDispatcher::dispatch($game, $seat, $cmd);
+            if (! $res['ok']) {
+                throw new GameException((string) ($res['message'] ?? 'Illegal action.'));
+            }
+        });
+
         return match ($action) {
             'panel' => [$this->matches->find($matchId) ?? throw new \OutOfBoundsException('That match no longer exists.'), false],
-            'keep' => $act(fn (Game $game, int $seat) => $game->keep($seat)),
-            'mull' => $act(fn (Game $game, int $seat) => $game->mulligan($seat)),
-            'companion' => $act(fn (Game $game, int $seat) => $game->revealCompanion($seat, (int) ($values[0] ?? 0))),
-            'bottom' => $act(fn (Game $game, int $seat) => $game->bottom($seat, $ints)),
-            'disc' => $act(fn (Game $game, int $seat) => $game->discard($seat, $ints)),
-            'nodisc' => $act(fn (Game $game, int $seat) => $game->discard($seat, [])),
-            'away' => $act(fn (Game $game, int $seat) => $game->arrange($seat, $ints)),
-            'keepall' => $act(fn (Game $game, int $seat) => $game->arrange($seat, [])),
-            'take' => $act(fn (Game $game, int $seat) => $game->take($seat, $ints)),
-            'takenone' => $act(fn (Game $game, int $seat) => $game->take($seat, [])),
+            'keep' => $dispatch(['type' => 'keep']),
+            'mull' => $dispatch(['type' => 'mulligan']),
+            'companion' => $dispatch(['type' => 'reveal_companion', 'cardId' => (int) ($values[0] ?? 0)]),
+            'bottom' => $dispatch(['type' => 'bottom', 'cardIds' => $ints]),
+            'disc' => $dispatch(['type' => 'choose', 'kind' => 'discard', 'value' => $ints]),
+            'nodisc' => $dispatch(['type' => 'choose', 'kind' => 'discard', 'value' => []]),
+            'away' => $dispatch(['type' => 'choose', 'kind' => 'surveil', 'value' => $ints]),
+            'keepall' => $dispatch(['type' => 'choose', 'kind' => 'surveil', 'value' => []]),
+            'take' => $dispatch(['type' => 'choose', 'kind' => 'look', 'value' => $ints]),
+            'takenone' => $dispatch(['type' => 'choose', 'kind' => 'look', 'value' => []]),
             'wardpay' => $act(fn (Game $game, int $seat) => $game->chooseWardPayment($seat, (int) ($args[0] ?? 0), $args[1] ?? '')),
             'trigorder' => $act(fn (Game $game, int $seat) => $game->chooseNextTrigger($seat, (int) ($args[0] ?? 0), (int) ($values[0] ?? 0))),
             'trigpage' => $this->triggerOrderPage($matchId, $playerId, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0)),
@@ -96,8 +104,8 @@ final class PanelActions
                 $game->chooseSacrifice($seat, $choiceId, ($picks['id'] ?? null) === $choiceId ? $picks['selected'] : []);
             }),
             'sacpick', 'sacpage', 'sacreset' => $this->sacrificePanel($matchId, $playerId, $action, (int) ($args[0] ?? 0), (int) ($args[1] ?? 0), $ints),
-            'mode' => $act(fn (Game $game, int $seat) => $game->chooseMode($seat, (int) ($values[0] ?? 0))),
-            'pass' => $act(fn (Game $game, int $seat) => $game->pass($seat)),
+            'mode' => $dispatch(['type' => 'choose', 'kind' => 'mode', 'value' => (int) ($values[0] ?? 0)]),
+            'pass' => $dispatch(['type' => 'pass']),
             'auto' => [$this->matches->act($matchId, $playerId, fn (Game $game, int $seat) => $game->setAutoPass($seat, ! ($game->autoPass[$seat] ?? true)), true), false],
             'play' => $this->play($matchId, $playerId, ...array_pad(explode(':', (string) ($values[0] ?? '0'), 2), 2, '')),
             'x' => $this->castStep($matchId, $playerId, fn (array $cast) => ['x' => max(0, (int) ($values[0] ?? 0))] + $cast),

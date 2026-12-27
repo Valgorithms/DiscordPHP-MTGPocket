@@ -36,7 +36,8 @@ trait TriggerOrdering
 
                 return true;
             }
-            usort($this->pendingTriggers, fn (array $a, array $b) => ($a['controller'] !== $this->active) <=> ($b['controller'] !== $this->active));
+            $apnap = $this->seatOrder()->apnapOrder($this->active);
+            usort($this->pendingTriggers, static fn (array $a, array $b) => array_search($a['controller'], $apnap, true) <=> array_search($b['controller'], $apnap, true));
             foreach ($this->pendingTriggers as &$trigger) {
                 $trigger['orderId'] = $this->nextPendingTriggerId++;
             }
@@ -131,13 +132,16 @@ trait TriggerOrdering
 
             return;
         }
+        $order = $this->seatOrder();
+        $apnap = $order->apnapOrder($this->active);
+        $seatCount = $order->seatCount();
         if ((! $this->wardExecutionEnabled && ! $this->isStrictCr()) || array_keys($group) !== ['active', 'participants', 'remaining', 'ordered', 'picks'] || $group['active'] !== $this->active
-            || ! is_array($group['participants']) || ! array_is_list($group['participants']) || count($group['participants']) < 1 || count($group['participants']) > 2
-            || $group['participants'] !== array_values(array_filter([$this->active, 1 - $this->active], fn (int $seat) => in_array($seat, $group['participants'], true)))
+            || ! is_array($group['participants']) || ! array_is_list($group['participants']) || count($group['participants']) < 1 || count($group['participants']) > $seatCount
+            || $group['participants'] !== array_values(array_filter($apnap, fn (int $seat) => in_array($seat, $group['participants'], true)))
             || ! is_int($group['remaining']) || $group['remaining'] < 0 || $group['remaining'] > min(256, count($this->pendingTriggers))
-            || ! is_array($group['ordered']) || ! array_is_list($group['ordered']) || count($group['ordered']) > 2
+            || ! is_array($group['ordered']) || ! array_is_list($group['ordered']) || count($group['ordered']) > $seatCount
             || count(array_unique($group['ordered'], SORT_REGULAR)) !== count($group['ordered'])
-            || array_filter($group['ordered'], fn ($seat) => ! is_int($seat) || ! in_array($seat, [0, 1], true)) !== []
+            || array_filter($group['ordered'], fn ($seat) => ! is_int($seat) || ! $order->isValidSeat($seat)) !== []
             || ! is_array($group['picks']) || ! array_is_list($group['picks']) || count($group['picks']) > 256
             || count(array_unique($group['picks'], SORT_REGULAR)) !== count($group['picks'])
             || array_filter($group['picks'], fn ($id) => ! is_int($id)) !== []) {
@@ -158,7 +162,7 @@ trait TriggerOrdering
             }
             $id = $entry['orderId'] ?? null;
             if (! is_int($id) || $id < 1 || $id >= $this->nextPendingTriggerId || isset($seen[$id])
-                || ! in_array($entry['controller'], [0, 1], true) || ($nonactiveSeen && $entry['controller'] === $this->active)) {
+                || ! is_int($entry['controller'] ?? null) || ! $order->isValidSeat($entry['controller']) || ($nonactiveSeen && $entry['controller'] === $this->active)) {
                 throw new GameException('Invalid pending-trigger group prefix.');
             }
             $seen[$id] = true;

@@ -27,6 +27,7 @@ use MTGPocket\Game\Effects\ZoneEffects;
 use MTGPocket\Game\Mana\ManaCost;
 use MTGPocket\Game\Protocol\EmitsEvents;
 use MTGPocket\Game\Protocol\GameEvent;
+use MTGPocket\Game\Seats\SeatOrder;
 use Random\Engine\Xoshiro256StarStar;
 use Random\Randomizer;
 
@@ -427,6 +428,26 @@ final class Game
             throw new GameException('A game needs two players.');
         }
 
+        return self::startMultiplayer($id, $players, $seed, $life);
+    }
+
+    /**
+     * Starts a 2-to-N player game (e.g. 4-player Commander pod) with N-seat
+     * clockwise turn order and APNAP priority rotation.
+     *
+     * @param string                                                                                                      $id
+     * @param array<int, array{id: string, name: string, cards: array[], commander?: array|null, side?: array[], deckMin?: int}> $players
+     * @param string                                                                                                      $seed
+     * @param int                                                                                                         $life
+     *
+     * @return self
+     */
+    public static function startMultiplayer(string $id, array $players, string $seed, int $life = GamePlayer::STARTING_LIFE): self
+    {
+        if (count($players) < 2) {
+            throw new GameException('A game needs at least two players.');
+        }
+
         $game = new self($id, $seed);
         $game->startingLife = $life;
         foreach (array_values($players) as $seat => $player) {
@@ -453,7 +474,7 @@ final class Game
             $game->shuffle($seat);
         }
 
-        $game->startingPlayer = $game->random()->getInt(0, 1);
+        $game->startingPlayer = $game->random()->getInt(0, count($game->players) - 1);
         $game->active = $game->startingPlayer;
         $game->log("{$game->players[$game->startingPlayer]->name} won the coin flip and plays first.", $game->startingPlayer);
         foreach ($game->players as $seat => $player) {
@@ -545,6 +566,14 @@ final class Game
         return array_values(array_filter(array_keys($this->players), fn (int $seat) => $this->decision($seat) !== null));
     }
 
+    /**
+     * Current N-player seat & APNAP topology for this game.
+     */
+    public function seatOrder(): SeatOrder
+    {
+        return SeatOrder::fromGame($this);
+    }
+
     public function defender(): int
     {
         return $this->opponent($this->active);
@@ -552,7 +581,11 @@ final class Game
 
     public function opponent(int $seat): int
     {
-        return $seat === 0 ? 1 : 0;
+        if (count($this->players) <= 2) {
+            return $seat === 0 ? 1 : 0;
+        }
+
+        return $this->seatOrder()->nextActiveSeat($seat) ?? (($seat + 1) % count($this->players));
     }
 
     /**
@@ -726,8 +759,9 @@ final class Game
     private function passPriority(): void
     {
         $this->passes++;
-        if ($this->passes < count($this->players)) {
-            $this->priority = $this->opponent((int) $this->priority);
+        $activeCount = count($this->seatOrder()->activeSeats());
+        if ($this->passes < max(1, $activeCount)) {
+            $this->priority = $this->seatOrder()->nextActiveSeat((int) $this->priority) ?? $this->opponent((int) $this->priority);
 
             return;
         }
@@ -10068,11 +10102,11 @@ final class Game
      */
     private function turnOrderSeats(): array
     {
-        $seats = array_keys($this->players);
-        $count = count($seats);
-        usort($seats, fn (int $a, int $b) => ($a - $this->active + $count) % $count <=> ($b - $this->active + $count) % $count);
+        if ($this->players === []) {
+            return [];
+        }
 
-        return $seats;
+        return $this->seatOrder()->apnapOrder($this->active);
     }
 
     /** @param string[] $beyond The rules that made this happen; see {@see Replacing}. */
