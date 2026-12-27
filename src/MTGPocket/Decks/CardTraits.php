@@ -29,7 +29,7 @@ final class CardTraits
     /** Subjects a deck can be about besides a creature type: id => [what it is called, what its cards say or have]. */
     public const array SUBJECTS = [
         'flying' => ['flying', '/\bflying\b/i'],
-        'tokens' => ['many small creatures', '/(?<!would )\bcreates? (?!.*(?:Treasure|Food|Clue|Map|Blood) token).*\btokens?\b/i'],
+        'tokens' => ['many small creatures', '/(?<!would )\bcreates? (?!twice that many|.*(?:Treasure|Food|Clue|Map|Blood) token).*\btokens?\b/i'],
         'counters' => ['+1/+1 counters', '/\+1\/\+1 counter/i'],
         'lifegain' => ['gaining life', '/\blifelink\b|\bgains? (?:\d+|X|that much|twice that much) life\b|whenever you gain life/i'],
         'graveyard' => ['the graveyard', '/\bgraveyard\b|\bflashback\b|\bmill\b/i'],
