@@ -192,6 +192,9 @@ final class TutorialTest extends PocketTestCase
         $this->assertSame(3.0, StarterDecks::card('Centaur Courser')['manaValue']);
         $this->assertSame(6.0, StarterDecks::card('Bogstomper')['manaValue']);
         $this->assertSame('basic:Forest', StarterDecks::card('Forest')['uuid']);
+        foreach (StarterDecks::cards(StarterDecks::PLAYER + StarterDecks::BOT) as $card) {
+            $this->assertMatchesRegularExpression('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/', $card['scryfallId'], $card['name'].' has a picture');
+        }
         $this->expectException(\OutOfBoundsException::class);
         StarterDecks::card('Black Lotus');
     }
