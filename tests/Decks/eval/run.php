@@ -93,7 +93,7 @@ if (isset($options['picks'], $options['ollama'])) {
         $text = $ask([
             ['role' => 'system', 'content' => "You build Magic: The Gathering decks. A deck has at least 40 cards, about 17 of them lands. Use only cards the player owns, never more copies than they own and at most 4 of each. Basic lands (Plains, Island, Swamp, Mountain, Forest) are free.\nThe player owns:\n".implode("\n", $lines)],
             ['role' => 'user', 'content' => $case['say']],
-        ], ['type' => 'object', 'properties' => ['cards' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'count' => ['type' => 'integer']], 'required' => ['name', 'count']]]], 'required' => ['cards']], 1500);
+        ], ['type' => 'object', 'properties' => ['cards' => ['type' => 'array', 'maxItems' => 28, 'items' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'count' => ['type' => 'integer']], 'required' => ['name', 'count']]]], 'required' => ['cards']], 1500);
         $size = $lands = 0;
         $faults = $picked = [];
         foreach (json_decode($text, true)['cards'] ?? [] as ['name' => $name, 'count' => $count]) {
