@@ -1,0 +1,349 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is a part of the DiscordPHP-MTGPocket project.
+ *
+ * Copyright (c) 2026-present Valithor Obsidion <valithor@discordphp.org>
+ *
+ * This file is subject to the MIT license that is bundled
+ * with this source code in the LICENSE.md file.
+ */
+
+namespace MTGPocket\Game\Protocol;
+
+use MTGPocket\Game\Game;
+use MTGPocket\Game\GameException;
+use MTGPocket\Game\OptionalChoices;
+
+/**
+ * Atomic command dispatcher for {@see Game}, shared by Browser, Civ13 BYOND
+ * WebView2, and Discord adapters.
+ *
+ * Enforces optimistic concurrency via `expectedSeq`, validates and executes
+ * one atomic rules action, and returns `{ok, seq, events, rawEvents, view}`
+ * (or a structured `CONFLICT` / `ILLEGAL_ACTION` / `INVALID_COMMAND` error).
+ *
+ * @since 0.9.0
+ */
+final class GameCommandDispatcher
+{
+    /**
+     * Dispatches one atomic command for `$seat`.
+     *
+     * @param Game                 $game
+     * @param int                  $seat
+     * @param array<string, mixed> $cmd     Must contain `type`; may contain `expectedSeq`.
+     * @param string               $matchId
+     *
+     * @return array<string, mixed>
+     */
+    public static function dispatch(Game $game, int $seat, array $cmd, string $matchId = ''): array
+    {
+        if (! isset($game->players[$seat])) {
+            return self::error($game, null, 'INVALID_SEAT', 'Unknown player seat.', $matchId);
+        }
+
+        if (array_key_exists('expectedSeq', $cmd) && $cmd['expectedSeq'] !== null) {
+            if (! is_int($cmd['expectedSeq']) || $cmd['expectedSeq'] !== $game->eventSeq) {
+                return self::error(
+                    $game,
+                    $seat,
+                    'CONFLICT',
+                    'Stale game state; resync required.',
+                    $matchId,
+                );
+            }
+        }
+
+        $type = $cmd['type'] ?? null;
+        if (! is_string($type) || $type === '') {
+            return self::error($game, $seat, 'INVALID_COMMAND', 'Command type is required.', $matchId);
+        }
+
+        $wasEnabled = $game->eventsEnabled();
+        if (! $wasEnabled) {
+            $game->enableEvents(true);
+        }
+        // Flush any stale events emitted before this command began.
+        $game->drainEvents();
+
+        $choiceBefore = $game->choiceAwaiting();
+
+        try {
+            self::execute($game, $seat, $type, $cmd);
+        } catch (GameException $e) {
+            $game->drainEvents();
+            if (! $wasEnabled) {
+                $game->enableEvents(false);
+            }
+
+            return self::error($game, $seat, 'ILLEGAL_ACTION', $e->getMessage(), $matchId);
+        } catch (\InvalidArgumentException $e) {
+            $game->drainEvents();
+            if (! $wasEnabled) {
+                $game->enableEvents(false);
+            }
+
+            return self::error($game, $seat, 'INVALID_COMMAND', $e->getMessage(), $matchId);
+        }
+
+        $choiceAfter = $game->choiceAwaiting();
+        $rawEvents = $game->drainEvents();
+
+        // Emit choice lifecycle transitions if pendingChoice changed during execution.
+        if ($choiceBefore !== null && ($choiceAfter === null || ($choiceAfter['id'] ?? null) !== ($choiceBefore['id'] ?? null))) {
+            $game->eventSeq++;
+            $rawEvents[] = [
+                'seq' => $game->eventSeq,
+                'turn' => $game->stage === Game::MULLIGAN ? 0 : $game->turn,
+                'step' => $game->stage === Game::MULLIGAN ? 'mulligan' : $game->step->value,
+                'type' => GameEvent::CHOICE_RESOLVED,
+                'visibility' => GameEvent::PUBLIC,
+                'data' => [
+                    'choiceId' => $choiceBefore['id'] ?? null,
+                    'type' => (string) ($choiceBefore['type'] ?? ''),
+                    'seat' => (int) ($choiceBefore['seat'] ?? -1),
+                ],
+            ];
+        }
+        if ($choiceAfter !== null && ($choiceBefore === null || ($choiceAfter['id'] ?? null) !== ($choiceBefore['id'] ?? null))) {
+            $game->eventSeq++;
+            $rawEvents[] = [
+                'seq' => $game->eventSeq,
+                'turn' => $game->stage === Game::MULLIGAN ? 0 : $game->turn,
+                'step' => $game->stage === Game::MULLIGAN ? 'mulligan' : $game->step->value,
+                'type' => GameEvent::CHOICE_OPENED,
+                'visibility' => GameEvent::PUBLIC,
+                'data' => [
+                    'choiceId' => $choiceAfter['id'] ?? null,
+                    'type' => (string) ($choiceAfter['type'] ?? ''),
+                    'seat' => (int) ($choiceAfter['seat'] ?? -1),
+                ],
+            ];
+        }
+
+        if (! $wasEnabled) {
+            $game->enableEvents(false);
+        }
+
+        return [
+            'ok' => true,
+            'seq' => $game->eventSeq,
+            'events' => GameEvent::redactForSeat($rawEvents, $seat),
+            'rawEvents' => $rawEvents,
+            'view' => GameView::forSeat($game, $seat, $matchId),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $cmd
+     */
+    private static function execute(Game $game, int $seat, string $type, array $cmd): void
+    {
+        match ($type) {
+            'keep' => $game->keep($seat),
+            'mulligan' => $game->mulligan($seat),
+            'bottom' => $game->bottom($seat, self::intList($cmd['cardIds'] ?? [])),
+            'reveal_companion' => $game->revealCompanion($seat, self::requireInt($cmd, 'cardId')),
+            'play_land' => $game->playLand($seat, self::requireInt($cmd, 'cardId'), (string) ($cmd['how'] ?? '')),
+            'cast' => $game->cast(
+                $seat,
+                self::requireInt($cmd, 'cardId'),
+                (int) ($cmd['x'] ?? 0),
+                self::stringList($cmd['targets'] ?? []),
+                is_array($cmd['how'] ?? null) ? $cmd['how'] : (string) ($cmd['how'] ?? ''),
+            ),
+            'special_play' => self::executeSpecialPlay($game, $seat, $cmd),
+            'activate' => $game->activate(
+                $seat,
+                self::requireInt($cmd, 'objectId'),
+                self::requireInt($cmd, 'index'),
+                self::stringList($cmd['targets'] ?? []),
+                isset($cmd['x']) ? (int) $cmd['x'] : null,
+            ),
+            'declare_attackers' => $game->declareAttackers(
+                $seat,
+                self::intList($cmd['attackerIds'] ?? []),
+                self::stringMap($cmd['targets'] ?? []),
+            ),
+            'declare_blockers' => $game->declareBlockers(
+                $seat,
+                self::blockerMap($cmd['blocks'] ?? []),
+            ),
+            'choose_trigger_targets' => $game->chooseTriggerTargets($seat, self::stringList($cmd['targets'] ?? [])),
+            'keep_targets' => $game->keepTargets($seat),
+            'choose' => self::executeChoice($game, $seat, $cmd),
+            'pass' => $game->pass($seat),
+            'set_auto_pass' => $game->setAutoPass($seat, (bool) ($cmd['autoPass'] ?? true)),
+            'concede' => $game->concede($seat),
+            default => throw new \InvalidArgumentException("Unknown command type '{$type}'."),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $cmd
+     */
+    private static function executeSpecialPlay(Game $game, int $seat, array $cmd): void
+    {
+        $kind = (string) ($cmd['kind'] ?? '');
+        $cardId = self::requireInt($cmd, 'cardId');
+        $x = isset($cmd['x']) ? (int) $cmd['x'] : null;
+
+        match ($kind) {
+            'cycle' => $game->cycle($seat, $cardId, $x),
+            'unearth' => $game->unearth($seat, $cardId),
+            'plot' => $game->plot($seat, $cardId),
+            'foretell' => $game->foretell($seat, $cardId),
+            'transmute' => $game->transmute($seat, $cardId),
+            'bloodrush' => $game->bloodrush($seat, $cardId),
+            'ninjutsu' => $game->ninjutsu($seat, $cardId, isset($cmd['returnedId']) ? (int) $cmd['returnedId'] : null),
+            'suspend' => $game->suspend($seat, $cardId, $x),
+            'regrow' => $game->regrow($seat, $cardId),
+            'embalm', 'eternalize' => $game->embalm($seat, $cardId, (string) ($cmd['way'] ?? $kind)),
+            default => throw new \InvalidArgumentException("Unknown special_play kind '{$kind}'."),
+        };
+    }
+
+    /**
+     * Unified router for every `pendingChoice` type (plus cleanup discard).
+     *
+     * @param array<string, mixed> $cmd
+     */
+    private static function executeChoice(Game $game, int $seat, array $cmd): void
+    {
+        $kind = (string) ($cmd['kind'] ?? ($game->choiceAwaiting()['type'] ?? ''));
+        $choiceId = (int) ($cmd['choiceId'] ?? ($game->choiceAwaiting()['id'] ?? 0));
+        $value = $cmd['value'] ?? null;
+
+        if (OptionalChoices::has($kind)) {
+            $game->chooseOptional($seat, $kind, $choiceId, (string) $value);
+
+            return;
+        }
+
+        match ($kind) {
+            'entry_life' => $game->chooseEntryLife($seat, $choiceId, (string) $value),
+            'fabricate' => $game->chooseFabricate($seat, $choiceId, (string) $value),
+            'mode' => $game->chooseMode($seat, (int) $value),
+            'discard' => $game->discard($seat, self::intList($value ?? [])),
+            'surveil', 'scry' => $game->arrange($seat, self::intList($value ?? [])),
+            'look' => $game->take($seat, self::intList($value ?? [])),
+            'pick' => $game->choosePick($seat, $choiceId, $value === null ? null : (int) $value),
+            'word' => $game->chooseWord($seat, $choiceId, (string) $value),
+            'sacrifice' => $game->chooseSacrifice($seat, $choiceId, self::intList($value ?? [])),
+            'damage_order' => $game->chooseDamageOrder($seat, $choiceId, (string) $value),
+            'trigger_order' => $game->chooseNextTrigger($seat, $choiceId, (int) $value),
+            'ward_payment' => $game->chooseWardPayment($seat, $choiceId, (string) $value),
+            'optional_recover' => $game->chooseRecover($seat, $choiceId, (string) $value),
+            'optional_madness' => $game->chooseMadness(
+                $seat,
+                $choiceId,
+                (string) $value,
+                self::stringList($cmd['targets'] ?? []),
+                (int) ($cmd['x'] ?? 0),
+            ),
+            default => throw new \InvalidArgumentException("Unknown choice kind '{$kind}'."),
+        };
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function error(Game $game, ?int $seat, string $code, string $message, string $matchId): array
+    {
+        return [
+            'ok' => false,
+            'error' => $code,
+            'message' => $message,
+            'seq' => $game->eventSeq,
+            'events' => [],
+            'rawEvents' => [],
+            'view' => GameView::forSeat($game, $seat, $matchId),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $cmd
+     */
+    private static function requireInt(array $cmd, string $key): int
+    {
+        if (! isset($cmd[$key]) || ! is_int($cmd[$key])) {
+            throw new \InvalidArgumentException("Command field '{$key}' must be an integer.");
+        }
+
+        return $cmd[$key];
+    }
+
+    /**
+     * @param mixed $values
+     *
+     * @return int[]
+     */
+    private static function intList(mixed $values): array
+    {
+        if (! is_array($values)) {
+            throw new \InvalidArgumentException('Expected a list of integers.');
+        }
+
+        return array_values(array_map('intval', $values));
+    }
+
+    /**
+     * @param mixed $values
+     *
+     * @return string[]
+     */
+    private static function stringList(mixed $values): array
+    {
+        if (! is_array($values)) {
+            throw new \InvalidArgumentException('Expected a list of strings.');
+        }
+
+        return array_values(array_map('strval', $values));
+    }
+
+    /**
+     * @param mixed $values
+     *
+     * @return array<int, string>
+     */
+    private static function stringMap(mixed $values): array
+    {
+        if (! is_array($values)) {
+            throw new \InvalidArgumentException('Expected an attacker target map.');
+        }
+        $out = [];
+        foreach ($values as $k => $v) {
+            $out[(int) $k] = (string) $v;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param mixed $values
+     *
+     * @return array<int, int|int[]>
+     */
+    private static function blockerMap(mixed $values): array
+    {
+        if (! is_array($values)) {
+            throw new \InvalidArgumentException('Expected a blocker assignment map.');
+        }
+        $out = [];
+        foreach ($values as $blockerId => $attackers) {
+            if (is_array($attackers)) {
+                $ids = array_values(array_map('intval', $attackers));
+                if ($ids !== []) {
+                    $out[(int) $blockerId] = count($ids) === 1 ? $ids[0] : $ids;
+                }
+            } else {
+                $out[(int) $blockerId] = (int) $attackers;
+            }
+        }
+
+        return $out;
+    }
+}

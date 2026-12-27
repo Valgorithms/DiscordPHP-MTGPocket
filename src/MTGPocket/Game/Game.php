@@ -25,6 +25,8 @@ use MTGPocket\Game\Effects\SpellEffects;
 use MTGPocket\Game\Effects\TokenEffects;
 use MTGPocket\Game\Effects\ZoneEffects;
 use MTGPocket\Game\Mana\ManaCost;
+use MTGPocket\Game\Protocol\EmitsEvents;
+use MTGPocket\Game\Protocol\GameEvent;
 use Random\Engine\Xoshiro256StarStar;
 use Random\Randomizer;
 
@@ -50,6 +52,7 @@ use Random\Randomizer;
  */
 final class Game
 {
+    use EmitsEvents;
     use WardObservation;
     use WardExecution;
     use Entering;
@@ -860,6 +863,7 @@ final class Game
         $this->endBans('next turn');
         $this->step = Step::Untap;
         $this->log("Turn {$this->turn}: {$this->players[$this->active]->name}.", $this->active);
+        $this->emit(GameEvent::TURN_CHANGED, ['turn' => $this->turn, 'activeSeat' => $this->active]);
         $this->enterStep(Step::Untap);
     }
 
@@ -879,6 +883,7 @@ final class Game
         $this->passes = 0;
         $this->priority = null;
         $this->declared = [];
+        $this->emit(GameEvent::STEP_CHANGED, ['turn' => $this->turn, 'activeSeat' => $this->active, 'step' => $step->value]);
 
         switch ($step) {
             case Step::Untap:
@@ -2920,6 +2925,15 @@ final class Game
             'riders' => array_values(array_unique([...($payment['riders'] ?? []), ...array_map(fn (array $kind) => "with {$kind[0]} {$kind[1]}", $rule['enters'] ?? []), ...(($rule['after'] ?? null) === 'bottom' ? ['then bottom'] : [])]))]);
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
+        $this->emit(GameEvent::STACK_PUSHED, [
+            'stackId' => $committed['id'],
+            'objectId' => $object->id,
+            'controller' => $seat,
+            'kind' => 'spell',
+            'label' => $options['faceDown'] ? 'Face-down spell' : $object->name(),
+            'targets' => $targets,
+            'x' => $x,
+        ]);
         $this->copiedByMana($committed);
         if ($options['alt'] === 'warp') {
             $this->warpedTurn = $this->turn;
@@ -4225,6 +4239,13 @@ final class Game
         $item = array_pop($this->stack);
         $object = $this->objects[$item['object']];
         $ability = self::isAbility($item);
+        $this->emit(GameEvent::STACK_RESOLVED, [
+            'stackId' => (int) $item['id'],
+            'objectId' => (int) $item['object'],
+            'controller' => (int) $item['controller'],
+            'kind' => $ability ? 'ability' : 'spell',
+            'label' => $ability ? (string) ($item['label'] ?? $object->name()) : $object->name(),
+        ]);
         if (! $ability && ($object->zone !== GameObject::STACK || $object->incarnation !== $item['incarnation'])) {
             return;
         }
@@ -5054,12 +5075,17 @@ final class Game
         }
         if (! $tapped && $object->tapped && $object->counter('stun') > 0) {
             $object->addCounters('stun', -1);
+            $this->emit(GameEvent::COUNTERS_CHANGED, ['id' => $object->id, 'kind' => 'stun', 'delta' => -1, 'total' => $object->counter('stun')]);
         } else {
+            $wasTapped = $object->tapped;
             if ($tapped && ! $object->tapped) {
                 $this->happens('tapped', $object->controller, $object);
                 $this->tappers[$object->id] = $this->doer;
             }
             $object->tapped = $tapped;
+            if ($wasTapped !== $tapped) {
+                $this->emit(GameEvent::TAPPED_CHANGED, ['id' => $object->id, 'tapped' => $tapped]);
+            }
         }
     }
 
@@ -6716,6 +6742,22 @@ final class Game
         $this->log("{$line}.", $ability['controller'], $move === null ? null : $move.self::targetNotation($named), ($ability['text'] ?? '') === '' ? null : "{$line}: {$ability['text']}");
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($execution, $committed);
+        $this->emit(GameEvent::STACK_PUSHED, [
+            'stackId' => $committed['id'],
+            'objectId' => (int) $ability['source'],
+            'controller' => (int) $ability['controller'],
+            'kind' => 'ability',
+            'label' => (string) $ability['label'],
+            'targets' => $targets,
+            'x' => (int) ($ability['x'] ?? 0),
+        ]);
+        if ($verb === 'triggers') {
+            $this->emit(GameEvent::TRIGGER_FLASHED, [
+                'sourceId' => (int) $ability['source'],
+                'controller' => (int) $ability['controller'],
+                'label' => (string) $ability['label'],
+            ]);
+        }
 
         return $committed;
     }
@@ -8222,6 +8264,16 @@ final class Game
                 $strongest = $id;
             }
         }
+        $this->emit(GameEvent::COMBAT_ATTACKERS, [
+            'seat' => $seat,
+            'attackers' => array_map(
+                fn (int $id): array => [
+                    'id' => $id,
+                    'target' => is_string($this->attackers[$id] ?? true) ? $this->attackers[$id] : 'p:'.$this->defender(),
+                ],
+                $ids,
+            ),
+        ]);
         foreach ($ids === [] ? [] : $this->watchers($seat) as $permanent) {
             // `… create that many tokens`
             $this->eventAmount = count($ids);
@@ -8748,6 +8800,17 @@ final class Game
             }
         }
         $this->log($lines === [] ? "{$this->players[$seat]->name} does not block." : implode('; ', $lines).'.', $seat, $moves === [] ? null : 'blk '.implode(', ', $moves));
+        $this->emit(GameEvent::COMBAT_BLOCKERS, [
+            'seat' => $seat,
+            'blocks' => array_map(
+                fn (int $blockerId, int $attackerId): array => [
+                    'blockerId' => $blockerId,
+                    'attackerIds' => [$attackerId, ...array_map('intval', $this->extraBlocks[$blockerId] ?? [])],
+                ],
+                array_keys($this->blockers),
+                array_values($this->blockers),
+            ),
+        ]);
         foreach (array_keys($blocks) as $id) {
             $this->happens('blocked', $seat, $this->objects[(int) $id]);
         }
@@ -9082,6 +9145,9 @@ final class Game
         }
         $amount = $this->lifeInstead('lose', $seat, $amount);
         $this->players[$seat]->life -= $amount;
+        if ($amount !== 0) {
+            $this->emit(GameEvent::LIFE_CHANGED, ['seat' => $seat, 'delta' => -$amount, 'life' => $this->players[$seat]->life]);
+        }
         $this->lostLife($seat, $amount);
     }
 
@@ -9175,8 +9241,17 @@ final class Game
                 $this->players[(int) $parts[1]]->poison += $this->playerCountersBecome($amount, 'poison', $source->controller, (int) $parts[1]);
             } else {
                 $this->players[(int) $parts[1]]->life -= $lost = $this->lifeLostTo((int) $parts[1], $this->lifeInstead('lose', (int) $parts[1], $amount));
+                if ($lost !== 0) {
+                    $this->emit(GameEvent::LIFE_CHANGED, ['seat' => (int) $parts[1], 'delta' => -$lost, 'life' => $this->players[(int) $parts[1]]->life]);
+                }
                 $this->lostLife((int) $parts[1], $lost);
             }
+            $this->emit(GameEvent::DAMAGE_DEALT, [
+                'sourceId' => $source->id,
+                'target' => $target,
+                'amount' => $amount,
+                'combat' => $combat,
+            ]);
             $this->happens('hitter', $source->controller, $source);
             $this->hasDealt($source, $combat, $amount);
             // `target creature that dealt damage to you this turn`
@@ -9265,6 +9340,12 @@ final class Game
                 }
             }
             // Observe actual combat damage after all prevention, before state-based deaths.
+            $this->emit(GameEvent::DAMAGE_DEALT, [
+                'sourceId' => $source->id,
+                'target' => $target,
+                'amount' => $amount,
+                'combat' => $combat,
+            ]);
             if ($combat && $this->isCreature($source) && $this->isCreature($object)) {
                 foreach ($this->watchers($source->controller) as $permanent) {
                     $this->trigger($permanent, 'your_creature_combat_damages_creature', $source->controller);
@@ -9365,6 +9446,7 @@ final class Game
         }
         $player = $this->players[$seat];
         $player->life += $amount;
+        $this->emit(GameEvent::LIFE_CHANGED, ['seat' => $seat, 'delta' => $amount, 'life' => $player->life]);
         $first = $player->gainedTurn !== $this->turn;
         [$player->gained, $player->gainedTurn] = [($first ? 0 : $player->gained) + $amount, $this->turn];
         $this->eventAmount = $amount;
@@ -10472,6 +10554,25 @@ final class Game
         $host = $leaves && $object->definition()->isEquipment() ? $this->objects[$object->attachedTo ?? -1] ?? null : null;
         $this->removeFromZone($object);
         $object->moveTo($zone);
+        $moveVisibility = GameEvent::zoneMoveVisibility($from, $intended, $object->owner, $object->faceDown);
+        $moveBase = [
+            'id' => $object->id,
+            'incarnation' => $object->incarnation,
+            'from' => $from,
+            'to' => $intended,
+            'owner' => $object->owner,
+            'controller' => $object->controller,
+            'faceDown' => $object->faceDown,
+        ];
+        $this->emit(
+            GameEvent::ZONE_MOVED,
+            $moveBase + [
+                'cardKey' => $object->printed()->key,
+                'name' => $object->name(),
+            ],
+            $moveVisibility,
+            $moveVisibility === GameEvent::PUBLIC ? null : $moveBase,
+        );
         if ($zone === GameObject::EXILE) {
             $this->touch($object);
         }
@@ -10537,7 +10638,7 @@ final class Game
                 });
             }
         }
-        if ($zone === GameObject::EXILE) {
+        if ($intended === GameObject::EXILE) {
             $this->happens('exiled', $object->owner, $object);
             $this->tell('one:exiled', $object->owner, $object, ['how' => ["from:{$from}"]]);
         }
@@ -11001,6 +11102,7 @@ final class Game
             $this->priority = null;
             $this->winner = $alive === [] ? null : array_key_first($alive);
             $this->log($this->winner === null ? 'The game is a draw.' : "{$this->players[$this->winner]->name} wins the game!");
+            $this->emit(GameEvent::GAME_OVER, ['winner' => $this->winner]);
             $this->recordPosition();
         }
     }
@@ -11058,6 +11160,7 @@ final class Game
         $this->priority = null;
         $this->winner = null;
         $this->log("{$reason} The game is a draw.");
+        $this->emit(GameEvent::GAME_OVER, ['winner' => null, 'reason' => $reason]);
         $this->recordPosition();
     }
 

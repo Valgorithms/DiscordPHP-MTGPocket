@@ -52,6 +52,14 @@ trait Counters
         }
         $n = $this->countersBecome($object, $kind, $n, $by ?? $object->controller, $paid);
         $object->addCounters($kind, $n);
+        if ($n !== 0) {
+            $this->emit(Protocol\GameEvent::COUNTERS_CHANGED, [
+                'id' => $object->id,
+                'kind' => $kind,
+                'delta' => $n,
+                'total' => $object->counter($kind),
+            ]);
+        }
         $this->countersWerePut($object, $kind, $n, $by ?? $object->controller);
 
         return $n;
