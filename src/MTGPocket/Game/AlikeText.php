@@ -45,7 +45,7 @@ final class AlikeText
         if (preg_match('/^ with the same controller as THE OTHER TARGET\b/', $text, $m)) {
             return [[Selector::counted('seat_is', 'target seat'), 'not:'.Selector::counted('id_is', 'target id')], strlen($m[0]), false];
         }
-        if (! preg_match("/^ that (?<not>(?:doesn't|don't) )?shares? (?:(?<no>no )|an? |at least one )(?<what>".self::WHAT.')s? with (?<whose>.+)/', $text, $m)) {
+        if (! preg_match("/^ that (?<not>(?:doesn't|don't) )?shares? (?:(?<no>no )|an? |at least one )(?<what>".self::WHAT.')s?(?<worth> or mana value)? with (?<whose>.+)/', $text, $m)) {
             return null;
         }
         // `THAT`: what the trigger is about; see AmountText.
@@ -65,6 +65,15 @@ final class AlikeText
             $terms[0] = "not:{$terms[0]}";
         }
 
+        // Thought Prison: `that shares a color or mana value with the exiled card`
+        if (($m['worth'] ?? '') !== '') {
+            if (count($terms) !== 1 || str_starts_with($terms[0], 'not:') || ! str_contains($whose[0][0], '_#names,exile,')) {
+                return null;
+            }
+            // With nothing exiled, there is no mana value either.
+            $exiled = explode('_#names,', $whose[0][0])[1];
+            $terms[0] .= "|mv_is_#total,mv,{$exiled},when,counts,1,{$exiled},else,999";
+        }
         if (str_starts_with($m['whose'], 'THE OTHER THAT')) {
             $terms[] = 'not:'.Selector::counted('id_is', 'event id');
         }

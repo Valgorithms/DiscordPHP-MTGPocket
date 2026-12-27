@@ -1215,6 +1215,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
         if ($choice['to'] === 'top' && $choice['take'] === count($choice['cards']) && ($act['all'] ?? null) === 'left') {
             return implode("\n", [...$lines, 'Choose them in the order you want to draw them. Those you leave out stay below, as they are.']);
         }
+        if (isset($act['halves'])) {
+            $first = intdiv(count($choice['cards']) + 1, 2);
+            $lines = ['The first pile:', ...array_slice($lines, 1, $first), 'The second pile:', ...array_slice($lines, $first + 1)];
+
+            return implode("\n", [...$lines, 'Choose a card of the pile to turn face up. The other pile stays face down, and another player chooses one of the piles.']);
+        }
         if (isset($act['piles'])) {
             $lines[0] = 'Separate these into two piles:';
 

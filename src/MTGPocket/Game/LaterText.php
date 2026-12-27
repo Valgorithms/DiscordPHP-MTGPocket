@@ -69,6 +69,12 @@ trait LaterText
      */
     private static function laterEffects(string $text): ?array
     {
+        // Tamiyo, Field Researcher: `Choose up to two target creatures. Until your next turn, whenever either of those creatures …`, one ability about both.
+        if (preg_match('/^(Choose up to) two (target creature)s(\. [^."]*\bwhenever )either of those creatures ([^."]+\.?)$/i', $text, $m)) {
+            $one = self::laterEffects("{$m[1]} one {$m[2]}{$m[3]}that creature {$m[4]}");
+
+            return array_column($one ?? [], 'type') !== ['chosen', 'later'] ? null : [['distinctTargets' => 2] + $one[0], ...$one];
+        }
         if (! preg_match('/\b(?:at (?:the beginning|end) of |this turn\'s next|this turn, |when CARDNAME leaves |until (?:end of turn|your next turn|the end of your next turn), when|when that (?:token|creature) (?:dies|leaves the battlefield), |when you lose control of )/i', $text)) {
             return null;
         }
@@ -315,7 +321,12 @@ trait LaterText
         }
         $does = (string) preg_replace('/\b'.self::THOSE.'\b/', 'CARDNAME', $does);
         // `You may draw a card at the beginning of the next upkeep.`: asked then.
-        $effects = preg_match('/^you may /i', $does) ? self::askedLater($does) : self::effects("{$does}.") ?? ($does === 'Destroy CARDNAME' ? [['type' => 'destroy', 'self' => true]] : null);
+        $effects = preg_match('/^you may /i', $does) ? self::askedLater($does) : self::effects("{$does}.") ?? match ($does) {
+            'Destroy CARDNAME' => [['type' => 'destroy', 'self' => true]],
+            // Grinning Totem: what is still exiled then.
+            "Put CARDNAME into its owner's graveyard" => [['type' => 'from_exile', 'of' => 'now {any}', 'to' => 'graveyard', 'self' => true]],
+            default => null,
+        };
         // Which one a target, a player or a payment is about is known only now, and "its" power only then.
         // `… sacrifice that token unless you pay an amount of {E} equal to its mana value`: that one does not change.
         $known = $about && ($effects[0]['type'] ?? null) === 'optional_cost' && ($effects[0]['xIs'] ?? null) === 'self mv' ? [array_diff_key($effects[0], ['xIs' => true])] : $effects;

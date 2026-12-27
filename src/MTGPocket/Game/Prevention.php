@@ -537,7 +537,7 @@ trait Prevention
                 continue;
             }
             if ($asking !== null && array_filter($ability['effects'], fn (array $effect) => ! in_array($effect['type'], self::AT_ONCE, true) || isset($effect['among'])) !== []) {
-                array_push($asking, ...$this->insteadSteps($made, $controller, $ability['effects'], $amount, $incarnation));
+                array_push($asking, ...$this->insteadSteps($made, $controller, $ability['effects'], $amount, $incarnation, $hits));
 
                 continue;
             }

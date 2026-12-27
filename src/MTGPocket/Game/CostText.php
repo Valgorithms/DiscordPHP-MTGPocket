@@ -506,6 +506,19 @@ trait CostText
 
             return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + ($m[1] === 'must' ? ['must' => true] : []) + $cost + ['then' => [], 'else' => $else]];
         }
+        // `Draw a card. Then if you control eight or more lands, you may discard a card. If you do, …`: asked only then.
+        if (preg_match('/^(.+?\.) (?:Then )?if ([^.,]+), (you may [^.]+\. If you do, (.+))$/is', $text, $m) && ! preg_match('/\b(?:it|its|them|their|that|those)\b/', (string) preg_replace("/\bto its owner's hand\b/", '', $m[4]))
+            && ($if = self::condition($m[2])) !== null && ($before = self::effects($m[1])) !== null && array_column($before, 'target') === []) {
+            // What to discard is asked as with any other payment.
+            $paid = self::costedEffects((string) preg_replace('/^(You may discard) a card\b/', '$1 one card', ucfirst($m[3])));
+
+            return count($paid ?? []) !== 1 ? null : [...$before, $paid[0] + ['ifCondition' => $if]];
+        }
+        // `Draw a card. You may sacrifice an artifact. If you don't, …`: after something that this is not about.
+        if (preg_match("/^(.+?\\.) (?:Then )?(you may [^.]+\\. If you don't, (.+))$/is", $text, $m) && ! preg_match('/\b(?:it|its|them|their|that|those)\b/', str_replace('to cast that spell', '', $m[3]))
+            && ($before = self::effects($m[1])) !== null && array_column($before, 'target') === [] && ($paid = self::costedEffects($m[2])) !== null) {
+            return [...$before, ...$paid];
+        }
         // `Put a counter on CARDNAME, then sacrifice it unless you pay …`: only the sacrifice is spared; see joinedEffects().
         if (preg_match('/^(.+) unless you ([^.]+)\.?$/', $text, $m) && ! preg_match('/\. |, then /', $m[1])) {
             // `you lose 1 life unless you sacrifice CARDNAME`: what does it is no cost that is planned.

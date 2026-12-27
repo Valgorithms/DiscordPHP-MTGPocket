@@ -320,8 +320,8 @@ trait OwnChoiceText
     /** What is chosen among, as a selector; for cards, as a search says it. */
     private static function kindOfTheirs(string $text, bool $cards): ?string
     {
-        if ($cards && preg_match('/^cards?$/', $text)) {
-            return 'any';
+        if ($cards && preg_match('/^cards?( not chosen this way)?$/', $text, $m)) {
+            return isset($m[1]) ? 'not:now:chosen' : 'any';
         }
         // `a permanent of their choice that shares a card type with the sacrificed permanent`
         $read = ObjectText::read($text, str_contains($text, ' that shares ') || str_contains($text, ' with {X} '));

@@ -63,10 +63,15 @@ trait Permissions
             $cards = array_merge(...array_map(fn (GamePlayer $player) => $player->graveyard, $this->players));
         } elseif (isset($fx->effect['grave']) || isset($fx->effect['hand']) || isset($fx->effect['theirs'])) {
             $player = $this->players[isset($fx->effect['theirs']) ? $this->opponent($fx->controller) : $fx->controller];
-            $cards = isset($fx->effect['hand']) ? $player->hand : $player->graveyard;
+            $cards = [...isset($fx->effect['hand']) ? $player->hand : [], ...isset($fx->effect['hand']) && ! isset($fx->effect['grave']) ? [] : $player->graveyard];
         } else {
             // Quintorius, Loremaster: a card in exile can be the target as well.
             $cards = in_array($fx->affected?->zone, [GameObject::GRAVEYARD, GameObject::EXILE], true) ? [$fx->affected->id] : [];
+        }
+        // `copy the other`: when both have that name, it is either of them.
+        if (isset($fx->effect['besides'])) {
+            $rest = array_values(array_filter($cards, fn (int $id) => ! $this->selects($this->objects[$id], Selector::group($fx->effect['besides']), $fx->controller, $fx->source)));
+            $cards = $rest === [] && count($cards) > 1 ? $cards : $rest;
         }
         // `cards you own exiled this way`
         $cards = ($fx->effect['owned'] ?? false) ? array_values(array_filter($cards, fn (int $id) => $this->objects[$id]->owner === $fx->controller)) : $cards;
@@ -101,10 +106,12 @@ trait Permissions
             // `You may cast Equipment spells this way without paying their mana costs.`: that way comes first.
             $this->permit($ids, $rule['also'] + ['lasts' => $rule['lasts']], $fx, $x);
         }
-        $ids = ($rule['copy'] ?? false) ? $this->copiedCards(array_merge(...array_fill(0, $rule['copies'] ?? 1, $ids)), $fx->controller) : $ids;
+        $times = $rule['copies'] ?? 1;
+        $times = is_string($times) ? max(0, min(self::MOST_X, $this->quantity($times, $fx->source, $fx->controller, $fx->sourceIncarnation, $fx->target))) : $times;
+        $ids = ($rule['copy'] ?? false) ? $this->copiedCards(array_merge([], ...array_fill(0, $times, $ids)), $fx->controller) : $ids;
         $slot = $this->countedSlot(['filter' => $rule['filter'] ?? 'any'], $fx, $x ?? $fx->x);
         $cards = array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $card) => (in_array($card->zone, [GameObject::EXILE, GameObject::GRAVEYARD, GameObject::OUTSIDE], true) || $rule['lasts'] === 'now')
-            && $this->fitsSearch($card, $slot) && ! (($rule['cast'] ?? false) && $card->printed()->isLand())));
+            && $card->printed()->cost->manaValue() <= ($rule['total'] ?? PHP_INT_MAX) && $this->fitsSearch($card, $slot) && ! (($rule['cast'] ?? false) && $card->printed()->isLand())));
         $lasts = $rule['lasts'];
         $source = $fx->source->id;
         if ($lasts === 'another') {
@@ -113,7 +120,8 @@ trait Permissions
                 $this->objects[$id]->mayPlay = array_values(array_filter($this->objects[$id]->mayPlay, fn (array $one) => $one['lasts'] !== 'another' || $one['source'] !== $source));
             }
         }
-        $group = isset($rule['most']) && $rule['most'] < count($cards) ? ['group' => $this->nextChoiceId++, 'most' => $rule['most']] : [];
+        $group = isset($rule['most']) && $rule['most'] < count($cards) || isset($rule['total']) && $cards !== []
+            ? ['group' => $this->nextChoiceId++, 'most' => $rule['most'] ?? count($cards)] + array_intersect_key($rule, ['total' => true]) : [];
         $whose = fn (GameObject $card): int => match ($rule['owner'] ?? false) {
             false => $fx->controller,
             'opp' => $this->opponent($card->owner),
@@ -191,9 +199,11 @@ trait Permissions
         }
         // Nor how many cards in a hand could be cast.
         $names = isset($rule['hand']) ? 'a card from their hand' : implode(', ', array_map(self::openName(...), $cards));
-        $this->log("{$this->players[$fx->controller]->name} may cast {$names}".(($rule['free'] ?? false) ? ' without paying its mana cost.' : '.'));
+        // Allure of the Unknown: it waits for whoever may cast, as long as nothing else of yours depends on it.
+        $by = ($rule['owner'] ?? false) === 'opp' && ! isset($rule['done']) && ! isset($rule['undone']) ? $this->opponent($cards[0]->owner) : $fx->controller;
+        $this->log("{$this->players[$by]->name} may cast {$names}".(($rule['free'] ?? false) ? ' without paying its mana cost.' : '.'));
         $this->pendingTriggers[] = [
-            'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller,
+            'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $by,
             'effects' => [['type' => 'offered', 'cards' => array_map(fn (GameObject $card) => [$card->id, $card->incarnation], $cards)] + ($else === null ? [] : ['else' => $else]) + array_intersect_key($rule, ['done' => true, 'undone' => true, 'must' => true])], 'kinds' => [],
             'label' => "{$fx->source->name()}'s offer", 'text' => "Cast {$names} now, or pass.",
         ];
@@ -519,7 +529,11 @@ trait Permissions
             foreach ($other->id === $id ? [] : $other->mayPlay as $index => $one) {
                 if (($one['group'] ?? null) === $rule['group']) {
                     $other->mayPlay[$index]['most']--;
-                    if ($other->mayPlay[$index]['most'] === 0) {
+                    // `with total mana value 6 or less`
+                    if (isset($one['total'])) {
+                        $other->mayPlay[$index]['total'] -= $this->objects[$id]->printed()->cost->manaValue();
+                    }
+                    if ($other->mayPlay[$index]['most'] === 0 || $other->printed()->cost->manaValue() > ($other->mayPlay[$index]['total'] ?? PHP_INT_MAX)) {
                         array_splice($other->mayPlay, $index, 1);
                     }
                 }
@@ -552,7 +566,7 @@ trait Permissions
     {
         foreach ($object->mayPlay as $rule) {
             if (! is_array($rule) || ! isset($this->players[$rule['by'] ?? -1]) || ! is_string($rule['lasts'] ?? null) || ! is_int($rule['source'] ?? null) || ! is_int($rule['incarnation'] ?? null)
-                || ! is_int($rule['until'] ?? 0) || ! is_int($rule['from'] ?? 0) || ! is_int($rule['more'] ?? 0) || isset($rule['follows']) && ! (is_array($rule['follows']['effects'] ?? null) && is_string($rule['follows']['text'] ?? null)) || isset($rule['group']) && ! is_int($rule['most'] ?? null)) {
+                || ! is_int($rule['until'] ?? 0) || ! is_int($rule['from'] ?? 0) || ! is_int($rule['more'] ?? 0) || isset($rule['follows']) && ! (is_array($rule['follows']['effects'] ?? null) && is_string($rule['follows']['text'] ?? null)) || isset($rule['group']) && ! is_int($rule['most'] ?? null) || ! is_int($rule['total'] ?? 0)) {
                 throw new GameException('Invalid saved permission to play a card.');
             }
         }

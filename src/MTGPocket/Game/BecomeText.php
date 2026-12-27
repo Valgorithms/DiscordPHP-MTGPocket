@@ -425,8 +425,8 @@ trait BecomeText
         if (preg_match('/^(.+?) that\'s no longer an? (Equipment|Planeswalker)(.*)$/', $text, $m)) {
             [$text, $change['sheds']] = [$m[1].$m[3], $m[2]];
         }
-        if (preg_match('/^(.+?) named ([A-Z][\w\' -]+)$/', $text, $m)) {
-            [$text, $change['name']] = [$m[1], $m[2]];
+        if (preg_match('/^(.+?) named ([A-Z](?:(?! with )[\w\' -])+)( with .+)?$/', $text, $m)) {
+            [$text, $change['name']] = [$m[1].($m[3] ?? ''), str_replace('_', ', ', $m[2])];
         }
         if (preg_match('/^(.*?)(?:^| )with (.+)$/', $text, $m)) {
             if (! self::hadToo((string) preg_replace('/^(?=power and toughness each equal to )/', 'base ', $m[2]), $found, $where)) {

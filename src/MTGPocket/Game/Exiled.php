@@ -241,7 +241,7 @@ trait Exiled
     private function copiedCards(array $ids, int $owner): array
     {
         $copies = [];
-        foreach (array_filter($ids, fn (int $id) => $this->objects[$id]->zone === GameObject::EXILE) as $id) {
+        foreach (array_filter($ids, fn (int $id) => in_array($this->objects[$id]->zone, [GameObject::EXILE, GameObject::HAND], true)) as $id) {
             $copy = new GameObject($this->nextId++, $owner, ['token' => true] + $this->copiableCard($this->objects[$id], true), GameObject::EXILE);
             $this->objects[$copy->id] = $copy;
             $copies[] = $this->exile[] = $copy->id;

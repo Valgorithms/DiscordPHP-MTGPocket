@@ -263,9 +263,9 @@ trait ExileText
         $found = [];
         foreach ($sentences as $sentence) {
             $last = array_key_last($found);
-            if ($last !== null && ($found[$last] === 'Choose a card exiled with CARDNAME' || stripos($found[$last], 'Choose an exiled card ') === 0 || preg_match('/^Choose an? .+ card (?:exiled this way|from among them) and copy it(?: \w+ times)?$/i', $found[$last])) && preg_match('/^You may (?:play|cast) (?:that card|it|the cop(?:y|ies)) /', $sentence)) {
+            if ($last !== null && ($found[$last] === 'Choose a card exiled with CARDNAME' || stripos($found[$last], 'Choose an exiled card ') === 0 || preg_match('/^Choose an? .+ card (?:exiled this way|from among them|in that hand) and copy it(?: \w+ times)?$/i', $found[$last])) && preg_match('/^You may (?:play|cast) (?:that card|it|the cop(?:y|ies)) /', $sentence)) {
                 $found[$last] .= '. '.$sentence;
-            } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|them|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME|each instant or sorcery card exiled with CARDNAME)$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
+            } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|them|(?:that|those|the exiled) cards?|(?:each|a|the other) card exiled with CARDNAME|each instant or sorcery card exiled with CARDNAME)(?: twice| \w+ times| X times, where X is .+| for each .+)?$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
                 $found[$last] .= '. '.$sentence;
             } elseif ($last !== null && preg_match('/^If you (?:do|don\'t), /', $sentence) && preg_match('/\bcopy .*\byou may cast the cop(?:y|ies)\b[^.]*$/i', $found[$last]) && self::castCopies("{$found[$last]}. {$sentence}") !== null) {
                 $found[$last] .= '. '.$sentence;
@@ -294,12 +294,12 @@ trait ExileText
                 : ['type' => 'may_play', 'of' => ($m['whose'] === 'you own' ? 'you' : 'opp').' {'.($m['counter'] === '' ? 'any' : "counter:{$m['counter']}").'}', 'choose' => true] + $rule[0];
         }
         // `Choose an instant or sorcery card exiled this way and copy it three times. You may cast the copies …`
-        if (preg_match('/^Choose an? (?<kind>.+ card) (?:exiled this way|from among them) and copy it(?: (?<times>\w+) times)?\. (?<may>.+)$/i', $sentence, $m)) {
+        if (preg_match('/^Choose an? (?<kind>.+ card) (?<from>exiled this way|from among them|in that hand) and copy it(?: (?<times>\w+) times)?\. (?<may>.+)$/i', $sentence, $m)) {
             $rule = self::castCopies('Copy it. '.$m['may']);
             $kind = self::searchedKind($m['kind']);
             $times = $m['times'] === '' ? 1 : self::amount($m['times']);
 
-            return $rule === null || $kind === null || ! is_int($times) || isset($rule['filter']) ? null : ['choose' => true, 'filter' => $kind] + ($times > 1 ? ['copies' => $times] : []) + $rule;
+            return $rule === null || $kind === null || ! is_int($times) || isset($rule['filter']) ? null : ['choose' => true, 'filter' => $kind] + ($times > 1 ? ['copies' => $times] : []) + ($m['from'] === 'in that hand' ? ['shown' => true] + array_diff_key($rule, ['exiled' => true]) : $rule);
         }
         // `Choose a card exiled with CARDNAME. You may play that card this turn.`
         if (preg_match('/^Choose a card exiled with CARDNAME\. (.+)$/i', $sentence, $m)) {
@@ -307,7 +307,7 @@ trait ExileText
 
             return ($rule[1] ?? null) !== strlen($m[1]) ? null : ['type' => 'may_play', 'linked' => true, 'choose' => true] + $rule[0];
         }
-        if (! preg_match('/^(?:then )?copy (?<which>it|them|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME|each instant or sorcery card exiled with CARDNAME)(?:\.|,)? (?:then )?(?<may>you may cast .*?\bthe cop(?:y|ies)\b.*)$/is', $sentence, $m)) {
+        if (! preg_match('/^(?:then )?copy (?<which>it|them|(?:that|those|the exiled) cards?|(?:each|a|the other) card exiled with CARDNAME|each instant or sorcery card exiled with CARDNAME)(?<times> twice| (?:\w+|X) times(?:, where X is (?<count>.+?))?| for each (?<each>.+?))?(?:\.|,)? (?:then )?(?<may>you may cast .*?\bthe cop(?:y|ies)\b.*)$/is', $sentence, $m)) {
             return null;
         }
         $may = (string) preg_replace(['/\b(any number|up to \w+|one) of the copies\b/i', '/\bthe copies\b/i', '/\bthe copy\b/i'], ['$1 of COPIES', 'those cards', 'that card'], $m['may']);
@@ -317,10 +317,24 @@ trait ExileText
             return null;
         }
 
-        return ['type' => 'may_play'] + match (strtolower($m['which'])) {
+        // `Copy that card X times, where X is …`
+        $times = match (true) {
+            ($m['count'] ?? '') !== '' => self::quantity($m['count']),
+            ($m['each'] ?? '') !== '' => self::numberOf($m['each']),
+            ($m['times'] ?? '') === '' => 1,
+            trim($m['times']) === 'twice' => 2,
+            default => self::amount(explode(' ', trim($m['times']))[0]),
+        };
+        if ($times === null || $times === 'X') {
+            return null;
+        }
+
+        return ['type' => 'may_play'] + ($times === 1 ? [] : ['copies' => $times]) + match (strtolower($m['which'])) {
             'each card exiled with cardname' => ['linked' => true],
             'each instant or sorcery card exiled with cardname' => ['linked' => true, 'filter' => 'instant|sorcery'],
             'a card exiled with cardname' => ['linked' => true, 'choose' => true],
+            // Spellweaver Helix: than the one with the name of the spell this is about.
+            'the other card exiled with cardname' => ['linked' => true, 'choose' => true, 'besides' => '{called_is_#that,named}'],
             'the exiled card' => ['of' => 'one {any}'],
             'the exiled cards' => ['of' => 'them {any}'],
             default => ['exiled' => true],

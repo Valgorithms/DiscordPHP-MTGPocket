@@ -294,6 +294,8 @@ trait ConditionText
             (bool) preg_match('/^(?:CARDNAME|it) has an (even|odd) number of (?:(\S+) )?counters on it$/', $text, $m) => "parity {$m[1]} counters self ".(($m[2] ?? '') === '' ? 'any' : $m[2]),
             $text === 'you have the most life or are tied for most life' => 'NOT counts 1 lives most opp less lives most you',
             $text === "CARDNAME isn't attacking or blocking" => 'NOT self {attacking|blocking}',
+            // Mindblaze: `the number of cards with the chosen name revealed this way is equal to the chosen number`
+            (bool) preg_match('/^(the number of .+) is equal to the chosen number$/', $text, $m) && ($count = self::quantity($m[1])) !== null => "NOT counts 1 {$count} versus chosen_number",
             $text === 'two or more players are tied for lowest life total' => 'NOT counts 1 lives most you versus lives most opp',
             // From exile, lands and spells alike.
             (bool) preg_match("/^you (played|didn't play) a card from exile this turn$/", $text, $m) => $m[1] === 'played' ? 'happened you played_exile - 1 {any} OR happened you cast_exile - 1 {any}'

@@ -65,7 +65,7 @@ trait CopyText
             '/\b(copy CARDNAME) and may choose (?:a new target|new targets) for (?:the|that) copy\b/',
             // `Exile up to one target instant card from your graveyard. If you do, copy it. You may cast the copy.`: with none exiled, there is no copy.
             '/\. If you do, (copy (?:it|that card|them|those cards)\. You may cast )/',
-            '/\b([Yy])ou may copy (a card exiled with CARDNAME)\. If you do, y(ou may cast the copy\b)/',
+            '/\b([Yy])ou may copy ((?:a|the other) card exiled with CARDNAME)\. If you do, y(ou may cast the copy\b)/',
             '/\b([Cc]opy )(?:them|those exiled cards)(?=\. You may cast )/',
             // `Whenever you cast an Adventure instant or sorcery spell, copy it.`
             '/\ban Adventure (instant or sorcery spell)(?=, copy )/',

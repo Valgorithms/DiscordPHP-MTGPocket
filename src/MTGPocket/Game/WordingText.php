@@ -1100,6 +1100,38 @@ trait WordingText
         // Spellshift, Tibalt's Trickery.
         '/( until they reveal an instant or sorcery card\. )That player (may cast that card without paying its mana cost\. Then )the player shuffles\./' => '$1They $2they shuffle.',
         '/\bIts controller mills that many cards, then (exiles cards from the top of their library until they exile a nonland card )with a different name than that spell\. (They may cast that card without paying its mana cost\. Then they put the exiled cards )(on the bottom)/' => 'Its controller mills X cards, where X is the chosen number. Its controller $1that doesn\'t have the same name as the countered spell. $2that weren\'t cast this way $3',
+        // Black Widow, Super Spy.
+        '/(?<=\. If you don\'t, )you may cast the exiled nonland card until end of turn and (mana of any type can be spent to cast that spell\.)/' => 'you may cast nonland cards exiled this way this turn, and $1',
+        // Allure of the Unknown, with two players.
+        '/(\bAn opponent exiles a nonland card from among them, then you put the rest into your hand\. )That opponent may cast the exiled card /' => '$1Its owner\'s opponent may cast it ',
+        // Brilliant Ultimatum.
+        '/(\bseparates those cards into two piles\. You may play lands and cast spells from )one of those piles\. If you cast a spell this way, you cast it without paying its mana cost\./' => '$1among them without paying their mana costs.',
+        // Hostile Negotiations.
+        '/\bExile the top three cards of your library in a face-down pile, then exile the top three cards of your library in another face-down pile\. Look at the cards in each pile, then turn a pile of your choice face up\. An opponent chooses one of those piles\. /' => 'Exile the top six cards of your library face down. You separate those cards into two halves. ',
+        // Jace, Architect of Thought, with two players.
+        '/\bFor each player, search that player\'s library for a nonland card and exile it, then that player shuffles\./' => 'Search your library for a nonland card, exile it, then shuffle. Search an opponent\'s library for a nonland card, exile it, then that player shuffles.',
+        // Say Its Name.
+        '/^Exile CARDNAME and (two other cards named CARDNAME from your graveyard): /m' => 'Exile CARDNAME from your graveyard, Exile $1: ',
+        // Uldaros Theorix.
+        '/\bexile up to one target nonland card of each card type from your graveyard\./' => 'exile up to one target nonland artifact card from your graveyard, up to one target battle card from your graveyard, up to one target nonland creature card from your graveyard, up to one target nonland enchantment card from your graveyard, up to one target instant card from your graveyard, up to one target planeswalker card from your graveyard, and up to one target sorcery card from your graveyard.',
+        // Grinning Totem: nothing can be played between the beginning of a turn and its upkeep.
+        '/\bUntil the beginning of your next upkeep, you may play that card\. (At the beginning of your next upkeep, )if you haven\'t played it, put it (into its owner\'s graveyard\.)/' => '$1put that card $2 You may play cards exiled this way until your next turn.',
+        // Leonardo da Vinci.
+        '/\bIf the discarded card was an artifact card, exile it from your graveyard\. If you do, (create a token that\'s a copy of )(?:it|the exiled card)\b/' => 'Exile each artifact card discarded this way. If a card was exiled this way, $1the exiled card',
+        // Thought Prison.
+        '/\byou may have target player reveal their hand\. If you do, choose (a nonland card from it and exile that card\.)/' => 'target player reveals their hand. You may choose $1',
+        // The Irencrag.
+        '/(\byou may have CARDNAME become a legendary Equipment artifact named )(\w+), ([\w\' ]+)\. If you do, it gains ((?:(?! and loses ).)+) and loses (all other abilities\.)/' => '$1$2_$3 with $4 and lose $5',
+        // Kotose, the Silent Spider: every other card is nonbasic.
+        '/\btarget card other than a basic land card\b/' => 'target nonbasic card',
+        // Mindblaze: up to 20, as for every number a player chooses, and first, since the name is what is kept.
+        '/^(Choose a nonland card name) and a number greater than 0\. Target player reveals their library\. If that library contains exactly the chosen number of cards with the chosen name, ([^.]+\.) Then that player shuffles\.$/m' => 'Choose a number between 1 and 20. $1. Target player reveals the top X cards of their library, where X is the number of cards in their library. Then that player shuffles. If the number of cards with the chosen name revealed this way is equal to the chosen number, $2',
+        // Spellweaver Helix
+        '/^Whenever a player casts a card(, if it has the same name as one of the cards exiled with CARDNAME, you may copy the other)(\. If you do, you may cast the copy )/m' => 'Whenever a player casts a spell$1 card exiled with CARDNAME$2',
+        // Shrouded Lore
+        '/(\bchooses a card)( in your graveyard\. You may pay \{B\}\. If you do, repeat this process) except that opponent can\'t choose a card already chosen for CARDNAME\./' => '$1 not chosen this way$2.',
+        // Reversal of Fortune.
+        '/\bYou may copy (an instant or sorcery card) in it\. If you do, y(ou may cast the copy without paying its mana cost\.)/' => 'Choose $1 in that hand and copy it. Y$2',
         // Rite of Ruin: the six orders there are.
         '/\bChoose an order for artifacts, creatures, and lands\. Each player sacrifices one permanent of their choice of the first type, sacrifices two of their choice of the second type, then sacrifices three of their choice of the third type\./' => 'Choose from among artifacts then creatures then lands; artifacts then lands then creatures; creatures then artifacts then lands; creatures then lands then artifacts; lands then artifacts then creatures; lands then creatures then artifacts. If the chosen word is artifacts then creatures then lands, each player sacrifices an artifact of their choice, sacrifices two creatures of their choice, then sacrifices three lands of their choice. If the chosen word is artifacts then lands then creatures, each player sacrifices an artifact of their choice, sacrifices two lands of their choice, then sacrifices three creatures of their choice. If the chosen word is creatures then artifacts then lands, each player sacrifices a creature of their choice, sacrifices two artifacts of their choice, then sacrifices three lands of their choice. If the chosen word is creatures then lands then artifacts, each player sacrifices a creature of their choice, sacrifices two lands of their choice, then sacrifices three artifacts of their choice. If the chosen word is lands then artifacts then creatures, each player sacrifices a land of their choice, sacrifices two artifacts of their choice, then sacrifices three creatures of their choice. If the chosen word is lands then creatures then artifacts, each player sacrifices a land of their choice, sacrifices two creatures of their choice, then sacrifices three artifacts of their choice.',
         // Vulcan Mind-Meld, with two players.

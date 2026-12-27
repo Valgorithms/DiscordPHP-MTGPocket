@@ -22,8 +22,8 @@ namespace MTGPocket\Game;
  */
 trait PilesText
 {
-    /** What cards are separated into. Of two piles that are not alike, the first is the one everybody sees. */
-    private const string TWO_PILES = '(two piles|a face-down pile and a face-up pile)';
+    /** What cards are separated into. Of two piles that are not alike, the first is the one everybody sees; two halves are piles already, one of which is turned face up. */
+    private const string TWO_PILES = '(two piles|two halves|a face-down pile and a face-up pile)';
 
     /**
      * Says what is separated, then who does it, then where each pile goes:
@@ -140,7 +140,7 @@ trait PilesText
             }
             $by = ['' => 'you', 'you' => 'you', 'an' => 'opponent', 'target' => 'target'][strtolower(explode(' ', $m[1])[0])];
 
-            return [[['to' => 'stay', 'piles' => $by] + ($m[2] === 'two piles' ? [] : ['down' => true]) + (isset($m[3]) ? ['for' => 'owner'] : []) + ($by === 'target' ? ['target' => 'opponent'] : [])], $m[0]];
+            return [[['to' => 'stay', 'piles' => $by] + ($m[2] === 'two piles' ? [] : ['down' => true]) + ($m[2] === 'two halves' ? ['halves' => true] : []) + (isset($m[3]) ? ['for' => 'owner'] : []) + ($by === 'target' ? ['target' => 'opponent'] : [])], $m[0]];
         }
         $place = self::TOP_PLACE;
         if (preg_match("/^puts? a card from one pile ({$place})(?=\$|[.,] )/i", $text, $m) && ($to = self::topPlace($m[1])) !== null) {
