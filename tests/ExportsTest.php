@@ -116,7 +116,7 @@ final class ExportsTest extends PocketTestCase
 
         $this->assertSame('Fire // Ice', $main['ContainedObjects'][6]['Nickname']);
         $mountain = $main['ContainedObjects'][7];
-        $this->assertSame('https://api.scryfall.com/cards/named?format=image&version=large&exact=Mountain', $main['CustomDeck'][intdiv($mountain['CardID'], 100)]['FaceURL']);
+        $this->assertSame('https://cards.scryfall.io/large/front/f/a/fa712fb1-8840-4e26-9211-2653919fed91.jpg', $main['CustomDeck'][intdiv($mountain['CardID'], 100)]['FaceURL']);
 
         // One card is a card, not a deck.
         $this->assertSame('Card', $side['Name']);

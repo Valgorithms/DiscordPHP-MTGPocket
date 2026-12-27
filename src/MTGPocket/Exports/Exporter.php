@@ -333,8 +333,8 @@ final class Exporter
     }
 
     /**
-     * A card's large Scryfall image. Basic lands, which have no printing of
-     * their own, and cards no pool knows any more are looked up by name.
+     * A card's large Scryfall image. Cards no pool knows any more are looked
+     * up by name.
      *
      * @param array  $card
      * @param string $face `front` or `back`.
