@@ -127,6 +127,14 @@ trait WordChoices
         }
         if (str_starts_with($what, 'random ')) {
             $this->askToChoose($seat, $source, substr($what, 7), $then, $fear);
+            if ($then !== null) {
+                // As something resolves: `chosen` is all that what follows asks for.
+                $source->chosen = $this->random()->shuffleArray($this->pendingChoice['options'])[0];
+                $this->pendingChoice = null;
+                $this->log("Chance chooses {$source->chosen} for {$source->name()}.");
+
+                return;
+            }
             $this->chooseWord($seat, $this->pendingChoice['id'], $this->random()->shuffleArray($this->pendingChoice['options'])[0]);
 
             return;
@@ -244,10 +252,17 @@ trait WordChoices
     {
         if (! isset($fx->effect['said'])) {
             $this->askToChoose($fx->controller, $fx->source, $fx->effect['what'] ?? 'type', $fx->effect, $fx->effect['fear'] ?? false);
-        } elseif ($fx->source->definition()->chooses === null && str_contains((string) ($fx->source->definition()->card['text'] ?? ''), ' chosen ')) {
-            // Its other abilities may ask for it.
+        } elseif ($fx->source->definition()->chooses === null && (preg_match('/^(?:random )?(?:word|number) /', $fx->effect['what'] ?? '') || str_contains((string) ($fx->source->definition()->card['text'] ?? ''), ' chosen '))) {
+            // Its other abilities may ask for it, or what follows, however the card says it.
             $fx->source->chosen = $fx->effect['said'];
         }
+    }
+
+    /** `note_life`: `note your life total`, kept where a chosen number would be. */
+    private function effectNoteLife(EffectContext $fx): void
+    {
+        $fx->source->chosen = (string) $this->players[$fx->controller]->life;
+        $this->log("{$this->players[$fx->controller]->name}'s life total of {$fx->source->chosen} is noted.");
     }
 
     /** @return string[] The colors, those most common in the mana costs of a player's cards first. */

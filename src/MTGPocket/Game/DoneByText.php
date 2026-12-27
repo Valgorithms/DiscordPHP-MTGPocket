@@ -35,6 +35,8 @@ trait DoneByText
         "enchanted creature's controller" => ['worn' => true], "enchanted permanent's controller" => ['worn' => true], "enchanted land's controller" => ['worn' => true],
         'enchanted player' => ['toEnchanted' => true],
         "cardname's owner" => ['owner' => true],
+        // Of what was a target before.
+        'its controller' => ['sameTarget' => true, 'theirs' => 'controller'],
         'an opponent' => ['each' => 'opponent'], 'defending player' => ['each' => 'opponent'],
     ];
 
@@ -117,6 +119,10 @@ trait DoneByText
     private static function waysOfDoing(string $line, array $ways): array
     {
         $doing = [];
+        // A player who is dealt damage has no controller.
+        if (preg_match('/\bany (?:other )?target\b.*\bits controller\b/is', $line)) {
+            return [];
+        }
         // No card in a hand or graveyard is tapped, or attacks.
         if (preg_match('/\b(?:tapped|untapped|attacking|blocking) (?:\w+ )?cards?\b/', $line)) {
             return [];
@@ -173,17 +179,19 @@ trait DoneByText
     private static function saidToYou(string $does): ?string
     {
         // `That player puts …` in the next sentence is still about them.
-        $does = (string) preg_replace('/(?<=\. )(?:Then )?(?:That player|The player|They) (?='.self::DOES_WHAT.')/', '', $does);
+        $does = (string) preg_replace('/(?<=\. )(?:Then )?(?:[Tt]hat player|[Tt]he player|[Tt]hey) (?='.self::DOES_WHAT.')/', '', $does);
         $does = (string) preg_replace(["/\\b(?:that|the) player's\\b/", '/\b(?:that|the) player (control|own)s\b/', '/\b(?:that|the) player\b/'], ['their', 'they $1', 'they'], $does);
         $does = (string) preg_replace(['/\bdoing (?=they\b)/', '/(?<=\. )(?:That player|They) may /'], ['', 'they may '], $does);
         // Damage of the card itself is the same, whoever is dealt it.
         $does = (string) preg_replace('/(?<=\bOtherwise, )(CARDNAME) deals (\w+ damage) to (?:them|they)(?=\.|$)/', '$1 dealing $2 to THEM', $does);
         // Whose source deals damage does not change with who is told to do something, and `it` is what came before.
+        $does = str_replace("Then they put the exiled cards that weren't cast this way", "Then put the exiled cards that weren't cast this way", $does);
+        $does = str_replace("the other player's library", 'RIVALLIBRARY', $does);
         if (preg_match('/\b(?:you|your|yours|players?|opponents?|target|teammate)\b|\bCARDNAME deals\b|^\w+ (?:it|them|that \w+|those \w+)\b/i', $does)) {
             return null;
         }
         $does = (string) preg_replace_callback('/(?<=^|, |, then |, and | and | or |\. |\bthey )(?:(may )(\w+)|('.self::DOES_WHAT.'))\b/i', fn (array $m) => $m[1] !== '' ? "you may {$m[2]}" : self::SAID_TO_YOU[strtolower($m[3])] ?? substr($m[3], 0, -1), $does);
-        $does = str_replace(['they you may ', ' dealing ', ' to THEM'], ['they may ', ' deals ', ' to you'], $does);
+        $does = str_replace(['they you may ', ' dealing ', ' to THEM', 'RIVALLIBRARY'], ['they may ', ' deals ', ' to you', "an opponent's library"], $does);
         $does = (string) preg_replace(['/ of their choice\b/', '/ (?:they|that player) chooses?\b/', '/\btheir\b(?! mana costs\b)/', '/\btheirs\b/', '/\bthey\b/', '/\bthemsel(?:f|ves)\b/', '/\b(until you (?:exile|reveal))s\b/', '/\b([Ii]f you) (?:has|does)\b/'], ['', '', 'your', 'yours', 'you', 'yourself', '$1', '$1 do'], $does);
 
         $does = implode(' ', array_map(ucfirst(...), preg_split('/(?<=\.) /', $does)));

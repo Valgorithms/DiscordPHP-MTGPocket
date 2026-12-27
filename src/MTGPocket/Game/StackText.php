@@ -147,6 +147,10 @@ trait StackText
      */
     private static function spellOrPermanent(string $words): ?string
     {
+        // `target spell, nonland permanent, or card in a graveyard`
+        if (preg_match('/^(target spell), ([^,]+), or card in a graveyard$/i', $words, $m)) {
+            return ($kind = self::spellOrPermanent("{$m[1]} or {$m[2]}")) === null ? null : "oneof{{$kind} // graveyard}";
+        }
         if (! preg_match('/^(up to one )?(other )?target (.*\bspell\b.*)$/i', $words, $m)) {
             return null;
         }

@@ -356,6 +356,7 @@ trait ConditionText
             (bool) preg_match('/^creatures you control have total toughness (\w+) or greater$/', $text, $m) => $with('total_toughness', $m[1]),
             (bool) preg_match('/^you attacked with creatures with total power (\w+) or greater this combat$/', $text, $m) => $with('attack_power', $m[1]),
             // The X that was paid; see XText.
+            (bool) preg_match('/^X is (\d+)(?: or (\d+) or more)?$/', $text, $m) => "counts {$m[1]} x AND NOT counts ".((int) $m[1] + 1).' x'.(isset($m[2]) ? " OR counts {$m[2]} x" : ''),
             (bool) preg_match('/^X is (\w+) or (more|greater|less)$/', $text, $m) && is_int($n = self::amount($m[1])) => $m[2] === 'less' ? 'NOT counts '.($n + 1).' x' : "counts {$n} x",
             (bool) preg_match('/^a library has (\w+) or fewer cards in it$/', $text, $m) && is_int($n = self::amount($m[1])) => "library_le {$n} OR opp_library_le {$n}",
             (bool) preg_match('/^there are (\w+) or more cards in a single graveyard$/', $text, $m) && is_int($n = self::amount($m[1])) => "graveyard {$n} OR opp_graveyard {$n}",
@@ -394,6 +395,8 @@ trait ConditionText
             (bool) preg_match('/^prior seat is (.+)$/', $text, $m) => "prior seat {$m[1]}",
             $text === 'CARDNAME was kicked at all' => 'was_kicked',
             (bool) preg_match("/^the discovered card's mana value is less than (\\w+)$/", $text, $m) && is_int($n = self::amount($m[1])) => 'counts 1 did discovered {mv_le_'.($n - 1).'}',
+            // Sigarda's Splendor.
+            $text === 'your life total is greater than or equal to the last noted life total for CARDNAME' => 'NOT counts 1 chosen_number less life',
             $text === 'CARDNAME was the second spell you cast this turn' => 'cast_nth 2',
             $text === 'CARDNAME was cast from your hand' => 'cast_as hand',
             (bool) preg_match("/^you didn't cast CARDNAME(?<hand> from your hand)?$/", $text, $m) => isset($m['hand']) ? 'NOT cast_hand' : 'NOT cast_it',
@@ -780,6 +783,10 @@ trait ConditionText
         // `you've cast a spell named Peer Through Depths this turn`
         if (preg_match('/^you(?:\'ve)? cast a spell( named [^,]+) this turn$/', $text, $named) && ($name = NameText::limit($named[1])) !== null && $name[1] === strlen($named[1])) {
             return 'happened you cast - 1 {'.$name[0][0].'}';
+        }
+        // Grim Reminder: `you cast a spell with the same name as the found card this turn`.
+        if (preg_match('/^you cast a spell( with the same name as .+) this turn$/', $text, $named) && ($name = NameText::limit($named[1])) !== null && $name[1] === strlen($named[1])) {
+            return 'happened you cast - 1 {'.implode('&', $name[0]).'}';
         }
         // `an opponent cast a red instant or sorcery spell this turn`: the color is said of both.
         if ($did === 'cast' && preg_match('/^(white|blue|black|red|green) (instant or sorcery)$/', $m['what'] ?? '', $both) && ($m['with'] ?? '') === '') {

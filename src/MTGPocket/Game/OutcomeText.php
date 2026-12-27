@@ -149,6 +149,8 @@ trait OutcomeText
                     },
                     $value
                 );
+                // `You may repeat this process`, which was `You may you lose …`.
+                $read[$key] = str_replace('ou may you ', 'ou may ', (string) $read[$key]);
             } elseif (is_int($value) && ($value > self::POISON || $value === self::CROWNING || self::deedOfLife($value) !== null) && $value <= self::WINNING) {
                 return null;
             }

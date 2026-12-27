@@ -147,6 +147,7 @@ trait HappeningText
         ['draw a card', 'did:drew'],
         // Of the first card each turn; see Standing.
         ['reveal an? (?:(?<kind>.+) )?card this way', 'one:shown'],
+        ['reveal an? (?<kind>.*\bcard .+) this way', 'one:shown'],
         ['draw a card except the first one (?:you|they) draw in each of (?:your|their) draw steps', 'did:drew', ['how' => ['further']]],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
@@ -507,7 +508,7 @@ trait HappeningText
         }
         if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|another player|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
             $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'another player' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
-            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^copies\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', 'copy', '$1'], $m[3]);
+            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^copies\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash|reveal)s\b/'], ['search', 'copy', '$1'], $m[3]);
 
             return self::doing($does, $by);
         }

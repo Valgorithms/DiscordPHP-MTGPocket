@@ -153,6 +153,7 @@ final class EffectTable
         'pump' => 'effectPump',
         'base_pt' => 'effectPump',
         'choose_word' => 'effectChooseWord',
+        'note_life' => 'effectNoteLife',
         'choose_type' => 'effectChooseWord',
         'tap' => 'effectTap',
         'untap' => 'effectTap',

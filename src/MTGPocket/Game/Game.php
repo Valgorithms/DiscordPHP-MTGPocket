@@ -5597,6 +5597,7 @@ final class Game
                 if ($by !== null && $by !== $item['controller']) {
                     $this->happens('thwarted', $item['controller'], $object);
                 }
+                $this->happens('foiled', $item['controller'], $object);
                 $this->tell('one:countered', $item['controller'], $object, ['whose' => $by]);
                 if ($to !== GameObject::GRAVEYARD) {
                     // One cast from a graveyard for its flashback cost is exiled instead of going anywhere else.
@@ -5803,7 +5804,7 @@ final class Game
         }
         // `happened you sacrificed other 1 {artifact}`, `gy 2 {instant|sorcery}`, `self {creature}`.
         if (preg_match('/^happened (you|opp|any) ([\w:+\/-]+) (other|-) (\d+) (\{.+\})$/', $condition, $m)) {
-            return $this->timesHappened($m[2], $m[1], $m[5], $m[3] === 'other' ? $source->id : null, $controller) >= (int) $m[4];
+            return $this->timesHappened($m[2], $m[1], str_contains($m[5], '_#') ? $this->countedOut($m[5], $source, $controller) : $m[5], $m[3] === 'other' ? $source->id : null, $controller) >= (int) $m[4];
         }
         if (preg_match('/^counts (\d+) (.+)$/', $condition, $m)) {
             return $this->quantity($m[2], $source, $controller, $incarnation) >= (int) $m[1];
@@ -6360,6 +6361,8 @@ final class Game
                     ($there || in_array($event, ['dies', 'to_graveyard', 'cycled', 'one:discarded'], true) && $context === ($event === 'one:discarded' ? $source->id : $context) && $source->zone === GameObject::GRAVEYARD) && ($effect['self'] ?? false)
                         && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'suspend', 'later'], true) => ['graveyardSelf' => $source->incarnation]
                             + (($effect['attachTo'] ?? null) === 'that' ? ['attachTo' => $context] : []) + $effect,
+                    // Gemstone Caverns: from the opening hand it is in.
+                    $event === 'opening' && ($effect['self'] ?? false) && $effect['type'] === 'return_self' => ['graveyardSelf' => $source->incarnation] + $effect,
                     // The God-Eternals, exiled: `you may put it into its owner's library third from the top`.
                     $event === 'one:left' && ($effect['self'] ?? false) && $effect['type'] === 'top_self' && $context === $source->id => ['graveyardSelf' => $source->incarnation] + $effect,
                     // `When enchanted creature dies, return CARDNAME to its owner's hand.`: the Aura is put there next (rule 400.7).
@@ -9936,9 +9939,10 @@ final class Game
                 $this->happened[] = ['step_drew', $seat, 1, ''];
             }
             $this->tell('did:drew', $seat, null, ['nth' => $player->drawn + 1, 'how' => $first ? [] : ['further']]);
-            // `Reveal the first card you draw on each of your turns.`
-            if ($player->drawn === 0 && ($this->isRuled('shows first', $seat) || $seat === $this->active && $this->isRuled('shows own', $seat))) {
-                $this->log("{$player->name} reveals {$this->objects[$id]->name()}, the first card they drew this turn.", $seat);
+            // `Reveal the first card you draw on each of your turns.`, `The chosen player reveals each card they draw.`
+            $every = $this->isRuled('shows each', $seat);
+            if ($every || $player->drawn === 0 && ($this->isRuled('shows first', $seat) || $seat === $this->active && $this->isRuled('shows own', $seat))) {
+                $this->log("{$player->name} reveals {$this->objects[$id]->name()}, ".($every ? 'which they drew.' : 'the first card they drew this turn.'), $seat);
                 $this->tell('one:shown', $seat, $this->objects[$id]);
             }
             // Miracle (rule 702.94): revealed as the first card drawn this turn.
@@ -10100,7 +10104,7 @@ final class Game
         }
         // `Each other creature you control enters with an additional +1/+1 counter on it.`, `Creatures you control enter …`: itself too.
         $there = array_filter(array_map(fn (int $id) => $this->objects[$id], array_merge(...array_column($this->players, 'graveyard'))), fn (GameObject $card) => str_contains(implode("\n", $card->printed()->keywords), 'there entering {'));
-        foreach ([...array_filter($this->permanents(), fn (GameObject $o) => $o->id !== $object->id), $object, ...$there] as $permanent) {
+        foreach ([...array_filter($this->rulers(), fn (GameObject $o) => $o->id !== $object->id), $object, ...$there] as $permanent) {
             foreach ($permanent->zone === GameObject::GRAVEYARD ? array_map(fn (string $word) => str_starts_with($word, 'there ') ? substr($word, 6) : '', $permanent->printed()->keywords) : $this->keywords($permanent) as $word) {
                 // `… as a Mutant in addition to its other types`: from then on, whatever becomes of the one that says so.
                 if (preg_match('/^entering \{(.+?)\} is (\w+)$/', $word, $m) && $this->selects($object, Selector::group($m[1]), $permanent->controller, $permanent)) {

@@ -107,6 +107,9 @@ trait DescribedText
     {
         $chosen = (string) preg_replace(['/\bthe '.self::CHOSEN.'(?: or colors)? of your choice\b/', '/\bthe chosen (?:creature|basic land|card) type\b/', '/\bthat color\b/'], ['the chosen $1', 'the chosen type', 'the chosen color'], $line);
 
+        // `Flip a coin for show`, as ChanceText says it.
+        $unsupported = str_replace(' for show', '', $unsupported);
+
         return array_filter($unsupported, fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line) || $chosen !== $line && str_contains($chosen, trim($unread, '•. '))) !== [];
     }
 

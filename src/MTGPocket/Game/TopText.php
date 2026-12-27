@@ -52,7 +52,7 @@ trait TopText
 
     /** Where a card can go. */
     private const string TOP_PLACE = "(?:into (?:their|your) library third from the top|into (?:your|their|its owner's|that player's) (?:hand|graveyard)|into exile(?! until)|onto the battlefield(?: tapped(?: and attacking)?)?(?: face down(?: manifested| cloaked)?)?(?: under (?:your|an opponent's|their) control)?(?: with \w+ [^.,]+? counters? on it)?"
-        ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
+        ."|(?:back )?on (?:the )?top(?: of (?:your|their|that|that player's) library)?(?: in any order)?|into exile with an? \\w+ counter on it|into exile until CARDNAME leaves the battlefield|as discarded|aside for its owner|on the bottom(?: of (?:your|their|that|that player's) library)?(?: in (?:a random|any) order)?|back in any order|back)";
 
     /** How such an effect starts, wherever it is in a sentence. */
     private const string TOP_STARTS = "(?:(?:separate all |take the (?=found |exiled |aimed |cards they own )|(?:you|an opponent) separates? those cards into |look at (?:your graveyard|a graveyard|an opponent's graveyard|other cards in (?:your|a) graveyard|the milled cards|what was (?:buried|discarded)|own cards buried)\\b|(?:you may |(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|its owner|that \\w+'s controller) )?(?:(?:look(?:s)? at|reveals?|exiles?) (?:the (?:top|bottom) |that many cards from the (?:top|bottom) )|(?:reveals?|exiles?) cards from the top of ))"
@@ -81,7 +81,8 @@ trait TopText
             }
             for ($most = count($sentences) - 1; $most > $i; $most--) {
                 $whole = $m[2].'. '.implode('. ', array_slice($sentences, $i + 1, $most - $i));
-                if (self::topCards($whole) !== null) {
+                // `Doing its controller reveals cards …. They may cast that card …`: see DoneByText.
+                if (self::topCards($whole) !== null || preg_match('/\bdoing $/i', $m[1]) && self::doneBy("doing {$whole}") !== null) {
                     array_splice($sentences, $i, $most - $i + 1, [$m[1].$whole]);
 
                     break;
@@ -250,6 +251,9 @@ trait TopText
             return null;
         }
         $may = $m['may'] !== '';
+        // Thieves' Auction: the same again, until there are no more.
+        $m['then'] = (string) preg_replace('/\. Repeat this until no cards are left(?=\.?$)/i', '', $m['then'], 1, $rounds);
+        $top += $rounds > 0 ? ['rounds' => true] : [];
         // Nothing of it happens unless they do.
         $then = $may ? (string) preg_replace('/^(\.| and [^.]+\.) If you do, /', '$1 ', $m['then'], 1) : $m['then'];
         if (($acts = self::topActs($then, $top)) === null) {
@@ -434,7 +438,7 @@ trait TopText
             } elseif (preg_match("/^(you may )?(put|exile|choose)s? (up to )?(any number|\\w+)(?: of (?:them|those cards|the revealed cards|(those \\w+ cards)))?(?<lot> at random)?(?: (?<place>{$place}))?(?: paying (?<life>\d+) life for each|(?<whole> as one))?(?=\$|[.,] | and )/i", $then, $m) && ! preg_match('/^(?:it|them|that|those|the|all|your|their|cards?)$/i', $m[4])
                 && ($count = strtolower($m[4]) === 'any number' ? 'any' : self::amount($m[4])) !== null && $count !== 0) {
                 $to = self::topPlace(($m['place'] ?? '') !== '' ? $m['place'] : (strtolower($m[2]) === 'exile' ? 'into exile' : ''));
-                if ($to === null || $to['to'] === 'stay' && strtolower($m[2]) === 'put') {
+                if ($to === null || $to['to'] === 'stay' && ! isset($to['kept']) && strtolower($m[2]) === 'put') {
                     return null;
                 }
                 $act = $to + ['slots' => [['filter' => 'any', 'count' => $count]]] + (($m['lot'] ?? '') === '' ? [] : ['random' => true]) + (($m[5] ?? '') !== '' && isset($top['until']) ? ['of' => 'hits'] : []) + ($m[1].$m[3] !== '' || $count === 'any' ? ['may' => true] : [])
@@ -629,6 +633,8 @@ trait TopText
 
         return match (true) {
             $words === '' => ['to' => 'stay'],
+            // Struggle for Sanity: none of the cards any more.
+            $words === 'aside for its owner' => ['to' => 'stay', 'kept' => true],
             str_ends_with($words, 'hand') => ['to' => 'hand'],
             str_ends_with($words, 'graveyard') => ['to' => 'graveyard'],
             $words === 'as discarded' => ['to' => 'discard'],

@@ -130,7 +130,9 @@ trait QuotedText
                 if (str_contains($quote, $name)) {
                     // Its own name in an ability it gives itself is itself; in one it gives another, it is still the giver.
                     $before = substr($text, 0, (int) strpos($text, $m[0]));
-                    if (! preg_match('/(?:'.preg_quote($name, '/').'|\b[Tt]his \w+|\bIf '.preg_quote($name, '/').' (?:is|has) [^,."]+, (?:it|he|she|they)) (?:gets?|gains?|has|have|becomes?)\b[^".]*$/', $before)) {
+                    if (! preg_match('/(?:'.preg_quote($name, '/').'|\b[Tt]his \w+|\bIf '.preg_quote($name, '/').' (?:is|has) [^,."]+, (?:it|he|she|they)) (?:gets?|gains?|has|have|becomes?)\b[^".]*$/', $before)
+                        // Sakashima the Impostor: what it has as a copy.
+                        && ! preg_match('/\bYou may have '.preg_quote($name, '/').' enter as a copy of [^".]*$/', $before)) {
                         return $m[0];
                     }
                     $quote = (string) preg_replace('/(^|[.:] )'.preg_quote($name, '/').'/', "\$1This {$type}", $quote);

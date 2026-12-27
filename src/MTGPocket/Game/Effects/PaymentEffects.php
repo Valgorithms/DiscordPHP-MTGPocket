@@ -83,8 +83,10 @@ trait PaymentEffects
             return;
         }
         $fx->affected->echoPaid = true;
+        $cost = $fx->affected->definition()->altCosts['echo'];
+        $cost = $cost === '#life' ? '{'.max(0, $this->players[$fx->controller]->life).'}' : $cost;
         if (! $this->isRuled('way free echo', $fx->controller)) {
-            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $fx->affected->definition()->altCosts['echo'], $fx->affected->printed()->costItems['echo'] ?? [], [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:echoed']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $cost, $fx->affected->printed()->costItems['echo'] ?? [], [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:echoed']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
         }
     }
 

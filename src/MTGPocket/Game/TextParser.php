@@ -2102,9 +2102,10 @@ final class TextParser
             } elseif (preg_match('/^(dash|evoke|warp|plot|blitz|freerunning|prowl|surge|spectacle|cleave|web-slinging|mutate) '.self::COST.'$/i', $part, $m)) {
                 // Other ways to cast it: see Game::castOptions().
                 $found['altCosts'][str_replace('-', '', strtolower($m[1]))] = $m[2];
-            } elseif (preg_match('/^echo '.self::COST.'$/i', $part, $m) && ! $spell) {
+            } elseif (preg_match('/^echo (?:'.self::COST.'|as much as your life total)$/i', $part, $m) && ! $spell) {
                 // Echo (rule 702.30): see Game::applyEffect().
-                $found['altCosts']['echo'] = $m[1];
+                // Volcano Hellion: worked out as it is paid.
+                $found['altCosts']['echo'] = $m[1] ?? '#life';
                 $found['triggered'][] = ['text' => $part, 'event' => 'upkeep', 'effects' => [['type' => 'echo', 'self' => true]]];
             } elseif ($word === 'epic' && $spell) {
                 $found['effects'][] = ['type' => 'epic'];
@@ -3410,6 +3411,13 @@ final class TextParser
 
             return true;
         }
+        // Hand of Vecna: as much as there is, so nothing to choose.
+        if ($line === 'Equip—Pay 1 life for each card in your hand.') {
+            $result['activated'][] = ['text' => $line, 'cost' => ['mana' => '', 'items' => self::costOf('Pay X life', true)['items'] ?? []], 'effects' => [['type' => 'attach', 'target' => 'creature_you_control']],
+                'sorcery' => true, 'once' => false, 'xIs' => 'hand you'];
+
+            return true;
+        }
         // `Equip—Pay 3 life.`, `Equip {3}. This ability costs {1} less to activate for each other Equipment you control.`
         if (preg_match('/^Equip(?: |—)(.+?)\.(?: (This ability costs .+\.)| Activate only (once) each turn\.)?$/u', $line, $match) && ($cost = self::costOf($match[1])) !== null) {
             if (($match[2] ?? '') !== '' && ($less = self::abilityChange($match[2])) === null) {
@@ -3757,7 +3765,7 @@ final class TextParser
         // `X can't be 0.`: Game::abilityXs() never offers it.
         $text = $xCost ? (string) preg_replace('/ X can\'t be 0\.$/', '', $text) : $text;
         // `X is the mana value of that card.`: there is only one X to choose.
-        $fixedX = $xCost && preg_match('/^(.+\.) X is (the mana value of (?:that|the exiled) card)\.$/', $text, $m) ? self::quantity(str_replace('that card', 'the exiled card', $m[2])) : null;
+        $fixedX = $xCost && preg_match('/^(.+\.) X is (the mana value of (?:that|the exiled) card|the number of cards in your hand)\.$/', $text, $m) ? self::quantity(str_replace('that card', 'the exiled card', $m[2])) : null;
         $text = $fixedX === null ? $text : $m[1];
         $effects = self::effects($text);
         // An X that nothing says is no number, and one that is paid does something.
