@@ -30,6 +30,9 @@ final class Quest
         'win' => 'ranked game won',
         'rental' => 'ranked game played with a rental deck',
         'pack' => 'pack opened',
+        // Only in the standalone game, which has no ranked games; see `config/arena.php`.
+        'game' => 'game of any kind played',
+        'beat' => 'game of any kind won',
     ];
 
     /**
