@@ -79,6 +79,7 @@ final class GameView
 
             $view = [
                 'protocolVersion' => self::PROTOCOL_VERSION,
+                'rulesMode' => $game->rulesMode(),
                 'matchId' => $matchId !== '' ? $matchId : $game->id,
                 'seq' => $game->eventSeq,
                 'stage' => $game->stage,
@@ -418,7 +419,7 @@ final class GameView
             ];
         }
 
-        $safe = array_diff_key($choice, ['resume' => true, 'then' => true, 'else' => true, 'items' => true]);
+        $safe = array_diff_key($choice, ['resume' => true, 'then' => true, 'else' => true, 'items' => true, 'beyond' => true]);
         if (OptionalChoices::has($type)) {
             $targetName = '';
             if (isset($choice['target']) && str_starts_with((string) $choice['target'], 'p:')) {

@@ -172,6 +172,11 @@ final class GameCommandDispatcher
                 $seat,
                 self::blockerMap($cmd['blocks'] ?? []),
             ),
+            'assign_combat_damage' => $game->assignCombatDamage(
+                $seat,
+                (int) ($cmd['choiceId'] ?? ($game->choiceAwaiting()['id'] ?? 0)),
+                self::damageMap($cmd['distribution'] ?? ($cmd['value'] ?? [])),
+            ),
             'choose_trigger_targets' => $game->chooseTriggerTargets($seat, self::stringList($cmd['targets'] ?? [])),
             'keep_targets' => $game->keepTargets($seat),
             'choose' => self::executeChoice($game, $seat, $cmd),
@@ -234,6 +239,11 @@ final class GameCommandDispatcher
             'word' => $game->chooseWord($seat, $choiceId, (string) $value),
             'sacrifice' => $game->chooseSacrifice($seat, $choiceId, self::intList($value ?? [])),
             'damage_order' => $game->chooseDamageOrder($seat, $choiceId, (string) $value),
+            'combat_damage' => $game->assignCombatDamage($seat, $choiceId, self::damageMap($value ?? ($cmd['distribution'] ?? []))),
+            'legend_rule' => $game->chooseLegend($seat, $choiceId, (int) $value),
+            'commander_return' => $game->chooseCommanderReturn($seat, $choiceId, (string) $value),
+            'replacement_order' => $game->chooseReplacementOrder($seat, $choiceId, (string) $value),
+            'soulbond_pair' => $game->chooseSoulbond($seat, $choiceId, $value === null ? null : (int) $value),
             'trigger_order' => $game->chooseNextTrigger($seat, $choiceId, (int) $value),
             'ward_payment' => $game->chooseWardPayment($seat, $choiceId, (string) $value),
             'optional_recover' => $game->chooseRecover($seat, $choiceId, (string) $value),
@@ -342,6 +352,27 @@ final class GameCommandDispatcher
             } else {
                 $out[(int) $blockerId] = (int) $attackers;
             }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param mixed $values
+     *
+     * @return array<string, int>
+     */
+    private static function damageMap(mixed $values): array
+    {
+        if (! is_array($values)) {
+            throw new \InvalidArgumentException('Expected a combat damage distribution map.');
+        }
+        $out = [];
+        foreach ($values as $target => $amount) {
+            if (! is_int($amount)) {
+                throw new \InvalidArgumentException('Combat damage amounts must be integers.');
+            }
+            $out[(string) $target] = $amount;
         }
 
         return $out;
