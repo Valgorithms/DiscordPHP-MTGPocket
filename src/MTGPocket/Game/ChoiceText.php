@@ -180,6 +180,9 @@ trait ChoiceText
      */
     private static function choosingSentence(string $sentence): ?array
     {
+        if (preg_match('/^note your life total$/i', $sentence)) {
+            return [['type' => 'note_life']];
+        }
         if ($sentence === 'Choose several colors') {
             return [['type' => 'choose_word', 'what' => 'colors']];
         }
@@ -189,6 +192,10 @@ trait ChoiceText
         }
         if (preg_match('/^choose ((?:a permanent|[a-z]+(?:, [a-z]+)*,? or) [a-z]+)$/i', $sentence, $m) && preg_match('/^card type |^word (?:Odd|Land)/', $what = (string) self::chosenAsItEnters($m[1]))) {
             return [['type' => 'choose_word', 'what' => $what]];
+        }
+        // Tibalt's Trickery: `Choose 1, 2, or 3 at random.`
+        if (preg_match('/^choose ((?:\d+, )+or \d+ at random)$/i', $sentence, $m)) {
+            return [['type' => 'choose_word', 'what' => (string) self::chosenAsItEnters($m[1])]];
         }
         if (preg_match('/^choose (?:(a number between \d+ and \d+)|an? '.self::CHOSEN.'( for protection)?)$/i', $sentence, $m) !== 1) {
             return null;

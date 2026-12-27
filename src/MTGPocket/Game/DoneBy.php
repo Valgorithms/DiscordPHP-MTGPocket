@@ -43,6 +43,8 @@ trait DoneBy
             $effect['owner'] ?? false => [$source->owner],
             isset($effect['besides']) => array_filter($this->turnOrderSeats(), fn (int $seat) => $seat !== $source->enchantedPlayer),
             $effect['toEnchanted'] ?? false => array_filter([$source->enchantedPlayer], is_int(...)),
+            // `Counter target spell. Its controller …`: with two players, whoever owns it.
+            isset($effect['theirs']) => array_filter([$this->targetOwner($target)], is_int(...)),
             str_starts_with((string) $target, 'p:') => [(int) substr((string) $target, 2)],
             default => [],
         };
@@ -50,6 +52,8 @@ trait DoneBy
         $seats = array_filter($seats, fn (int $seat) => ! isset($effect['who']) || $this->conditionMet($effect['who'], $source, $seat));
         // `Each player loses life equal to the number of cards they own exiled this way.`: whoever exiled them.
         $all = preg_match('/exile now \{[^}]*\bowned\b/', (string) json_encode($effect['does'])) === 1 ? ['all' => true] : [];
+        // `… that don't share a creature type with the chosen creature they control`: chosen before.
+        $all += preg_match('/\bdid,chosen,theirs\b/', (string) json_encode($effect['does'])) === 1 ? ['known' => true] : [];
         $steps = [];
         foreach ($seats as $seat) {
             if (! $this->players[$seat]->lost) {
@@ -71,7 +75,7 @@ trait DoneBy
     private function acting(array $item, array $effect): array
     {
         $this->doer = $effect['seat'];
-        $this->happenedFirst = $effect['since'] ?? count($this->happened);
+        $this->happenedFirst = $effect['since'] ?? (isset($effect['known']) ? $this->happenedFirst : count($this->happened));
         // `Each player exiles all cards from their hand, then draws that many cards.`: as many as they exiled; afterwards it is all of them again.
         $apart = [...$item['apart'] ?? [], ...$this->exiledNow];
         $all = isset($effect['since']) || isset($effect['all']);

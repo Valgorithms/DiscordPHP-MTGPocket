@@ -146,6 +146,14 @@ final class NameText
 
             return [[$called(['CARDNAME' => 'self named', 'the targeted card' => 'target named'][$m[1]] ?? 'event named')], strlen($m[0])];
         }
+        // Grim Reminder: what the search before has set aside. Tibalt's Trickery: what was countered before.
+        if (preg_match('/^the (found card|countered spell)(?![\w\'-])/', $text, $m)) {
+            return [[$called('names did '.($m[1] === 'found card' ? 'found' : 'foiled').' {any}')], strlen($m[0])];
+        }
+        // Winnowing: each compared to what was chosen of the same player.
+        if (preg_match('/^the chosen creature they control(?![\w\'-])/', $text, $m)) {
+            return [[$called('names did chosen theirs')], strlen($m[0])];
+        }
         // `with the same name as equipped creature`, `… as the sacrificed creature`
         if (preg_match('/^(?:(?:enchanted|equipped)|(the sacrificed)) (?:creature|permanent|artifact|land|enchantment)(?![\w\'-])/', $text, $m)) {
             return [[$called(isset($m[1]) ? 'sacrificed named' : 'host named')], strlen($m[0])];

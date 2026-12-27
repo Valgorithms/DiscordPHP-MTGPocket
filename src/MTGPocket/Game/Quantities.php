@@ -194,7 +194,7 @@ trait Quantities
             }
             if (preg_match('/^(types|kins|hues|lands) (another )?(\w+) ([\w:]+) (.+)$/', $count, $m)) {
                 $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
-                $found = array_filter($this->among($m[3], $m[4], $m[5], $controller, $source, $which), fn (GameObject $o) => $m[2] === '' || $o !== $asked);
+                $found = array_filter($m[3] === 'did' ? $this->doneOf($m[4], $m[5], $controller, $asked) : $this->among($m[3], $m[4], $m[5], $controller, $source, $which), fn (GameObject $o) => $m[2] === '' || $o !== $asked);
 
                 return implode('+', array_unique(array_map(fn (GameObject $o) => $this->alikeTo($m[1], "o:{$o->id}"), array_values($found)))) ?: '0';
             }
@@ -208,7 +208,7 @@ trait Quantities
 
     /**
      * The names of some objects, as their numbers: `board you {creature}`,
-     * `grave you {any}`, `exile with {any}`, or `chosen`.
+     * `grave you {any}`, `exile with {any}`, `did found|foiled {any}`, or `chosen`.
      *
      * @return string Joined by `+`; 0 for none.
      */
@@ -220,7 +220,7 @@ trait Quantities
         $but = str_starts_with($of, 'another ') ? $asked : null;
         [$where, $who, $kind] = explode(' ', (string) preg_replace('/^another /', '', $of), 3);
         $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
-        $names = array_map(fn (GameObject $o) => $o->faceDown || $o === $but ? [] : Selector::namesOf($o->name()), $this->among($where, $who, $kind, $controller, $source, $which));
+        $names = array_map(fn (GameObject $o) => $o->faceDown || $o === $but ? [] : Selector::namesOf($o->name()), $where === 'did' ? $this->doneOf($who, $kind, $controller, $asked) : $this->among($where, $who, $kind, $controller, $source, $which));
 
         return implode('+', array_map(Selector::nameNumber(...), array_unique(array_merge([], ...array_values($names))))) ?: '0';
     }
@@ -602,6 +602,21 @@ trait Quantities
         }
 
         return array_values($done);
+    }
+
+    /**
+     * The same, or with `theirs` for the kind only what the player of the one compared to it controls.
+     *
+     * @param string          $deed
+     * @param string          $kind
+     * @param int             $controller
+     * @param GameObject|null $asked
+     *
+     * @return GameObject[]
+     */
+    private function doneOf(string $deed, string $kind, int $controller, ?GameObject $asked): array
+    {
+        return $kind === 'theirs' ? array_values(array_filter($this->done($deed, '{any}', $controller), fn (GameObject $o) => $o->controller === ($asked?->controller ?? $controller))) : $this->done($deed, $kind, $controller);
     }
 
     /**

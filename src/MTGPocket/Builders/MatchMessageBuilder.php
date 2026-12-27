@@ -1202,7 +1202,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $top = $choice['top'];
         $act = $top['acts'][0] ?? [];
         $whose = $top['by'] === $top['of'] ? 'your library' : $game->players[$top['of']]->name."'s library";
-        $hand = $game->players[$top['of']]->name."'s hand".(isset($top['also']) ? ' and graveyard' : '');
+        $hand = $game->players[$top['of']]->name."'s hand".(isset($top['also']) ? " and {$top['also']}" : '');
         $lines = [match ($top['how']) {
             'grave' => 'From your graveyard, ',
             'hand' => $choice['seat'] === $top['of'] ? 'From your hand, ' : "From {$hand}, ",

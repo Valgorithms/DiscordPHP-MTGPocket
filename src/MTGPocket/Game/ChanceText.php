@@ -61,7 +61,9 @@ trait ChanceText
             }
             // `For each flip you won, create a token that's a copy of that creature.`
             $line = (string) preg_replace("/\bFor each (flip you won|flip you win), create a token that's a copy of ([^.,]+)\./", 'Create X tokens that are copies of $2, where X is the number of $1.', $line);
-            $whole[] = preg_match('/\b(?:comes?|came) up (?:heads|tails)\b/', $line) ? (string) preg_replace('/\b([Ff]lips? (?:\w+|that many) coins?)\b/', '$1 for show', $line) : $line;
+            // Mana Clash: `each player whose coin comes up tails`, wherever that is not a creature's coin.
+            $line = (string) preg_replace('/\beach player whose coin (?:comes|came) up (heads|tails)\b/', 'each player who got a coin that came up $1', $line);
+            $whole[] = preg_match('/\b(?:comes?|came) up (?:heads|tails)\b/', $line) ? (string) preg_replace('/\b([Ff]lips? (?:\w+|that many) coins?)\b(?! for show)/', '$1 for show', $line) : $line;
         }
 
         return $whole;
@@ -187,6 +189,10 @@ trait ChanceText
                 : "counts {$n} way ".($m['win'] !== null ? 'won' : 'lost').'_flip any',
             (bool) preg_match('/^(?:they|that player|the player|your opponent) guessed (right|wrong)$/', $text, $m) => "counts 1 way guessed_{$m[1]} any",
             (bool) preg_match('/^(?:it|the coin|(?<both>both coins)) comes? up (?<face>heads|tails)$/', $text, $m, PREG_UNMATCHED_AS_NULL) => 'counts '.($m['both'] === null ? 1 : 2)." way {$m['face']} any",
+            (bool) preg_match('/^you got a coin that came up (heads|tails)$/', $text, $m) => "counts 1 way {$m[1]} you",
+            (bool) preg_match('/^a coin came up (heads|tails) this way$/', $text, $m) => "counts 1 way {$m[1]} any",
+            // Fiery Gambit.
+            (bool) preg_match('/^you won (\w+) or more flips and lost none$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} way won_flip any AND NOT counts 1 way lost_flip any",
             (bool) preg_match('/^any of those results was (\d+) or higher$/', $text, $m) => "counts {$m[1]} that_many",
             (bool) preg_match('/^the result is (\d+)$/', $text, $m) => "counts {$m[1]} way rolled any AND NOT counts ".((int) $m[1] + 1).' way rolled any',
             (bool) preg_match('/^the result is (\d+) or (?:(?<more>higher|greater|more)|less)$/', $text, $m) => isset($m['more']) ? "counts {$m[1]} way rolled any" : 'NOT counts '.((int) $m[1] + 1).' way rolled any',

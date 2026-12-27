@@ -20,6 +20,9 @@ namespace MTGPocket\Game;
  */
 trait Elsewhere
 {
+    /** Whether the card that is about to go to a graveyard was cycled: `if it wasn't cycled, exile it instead`. */
+    private bool $cycling = false;
+
     /**
      * The rule that sends an object elsewhere, if there is one. Of several,
      * its own comes first, then the oldest.
@@ -56,7 +59,7 @@ trait Elsewhere
     private function wouldGo(GameObject $object, array $would, GameObject $holder): bool
     {
         $here = $object->zone === GameObject::BATTLEFIELD;
-        if (! ($would['tokens'] ?? false) && $object->definition()->isToken()
+        if ($this->cycling && isset($would['cycled']) || ! ($would['tokens'] ?? false) && $object->definition()->isToken()
             || $would['event'] !== 'one:binned' && ! $here
             || $would['event'] === 'one:died' && ! $this->isCreature($object) && ! $object->definition()->isPlaneswalker()) {
             return false;

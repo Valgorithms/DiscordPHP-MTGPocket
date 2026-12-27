@@ -51,7 +51,7 @@ trait ElsewhereText
 
             return true;
         }
-        if (! preg_match('/^If (?<what>[^.]+ '.self::WOULD_GO.'(?: or [^.]+? '.self::WOULD_GO.')?), (?<does>[^.]+)\.(?<more> When you do, .+)?$/', $line, $m)) {
+        if (! preg_match('/^If (?<what>[^.]+ '.self::WOULD_GO.'(?: or [^.]+? '.self::WOULD_GO.')?(?: and it wasn\'t cycled)?), (?<does>[^.]+)\.(?<more> When you do, .+)?$/', $line, $m)) {
             return false;
         }
         $does = (string) preg_replace(['/^instead /', '/ instead$/'], '', $m['does'], 1, $instead);
@@ -129,6 +129,10 @@ trait ElsewhereText
             [$one, $two] = [self::wouldGo($m[1]), self::wouldGo($m[2])];
 
             return $one === null || $two === null ? null : [...$one, ...$two];
+        }
+        // Abandoned Sarcophagus.
+        if (preg_match('/^(.+) and it wasn\'t cycled$/', $what, $m)) {
+            return ($would = self::wouldGo($m[1])) === null ? null : array_map(fn (array $one) => $one + ['cycled' => false], $would);
         }
         $limits = '';
         $tokens = ! preg_match('/\bcards?\b/', $what);

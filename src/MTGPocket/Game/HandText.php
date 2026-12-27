@@ -47,6 +47,12 @@ trait HandText
      */
     private static function handSeen(string $text): ?array
     {
+        // `Target player reveals their hand and the top card of their library.`
+        if (preg_match('/^(\w+ \w+ reveals their hand) and the top card of their library(\..+)$/is', $text, $m)) {
+            $seen = self::handSeen($m[1].$m[2]);
+
+            return $seen === null ? null : [['also' => 'library'] + $seen[0], $seen[1]];
+        }
         $top = ['type' => 'top', 'how' => 'hand', 'count' => 1];
         $all = '(?<then>(?:[.,] | and ).+)$';
         if (preg_match("/^(?<may>you may )?look at (?<whose>target opponent's|target player's|that player's|an opponent's|its controller's|their) hand{$all}/is", $text, $m)) {
@@ -202,6 +208,11 @@ trait HandText
      */
     private static function openingHand(string $line): ?array
     {
+        // Gemstone Caverns: the first upkeep is the one of the player who starts.
+        if (preg_match('/^(If CARDNAME is in your opening hand and you\'re not the starting player, you may begin the game with CARDNAME on the battlefield with an? (\w+) counter on it\.) If you do, (exile a card from your hand\.)$/', $line, $m)) {
+            return ['text' => $line, 'event' => 'opening', 'if' => 'NOT your_turn', 'effects' => [['type' => 'optional_cost', 'text' => 'You may begin the game with CARDNAME on the battlefield with a '.$m[2].' counter on it', 'mana' => '', 'items' => [],
+                'then' => [['type' => 'return_self', 'self' => true, 'counters' => [$m[2] => 1]], ...self::effects(ucfirst($m[3])) ?? []]]]];
+        }
         if (! preg_match('/^You may reveal CARDNAME from your opening hand\. If you do, (?<does>.+)\.$/s', $line, $m)) {
             return null;
         }

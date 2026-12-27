@@ -239,6 +239,9 @@ trait AmountText
         if (preg_match('/^the (?:least|lowest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'slightest '.self::STATS[$m[1]].' '.substr($among, 6);
         }
+        if ($text === 'the difference between the powers of the creatures chosen this way') {
+            return 'most power did chosen {any} less slightest power did chosen {any}';
+        }
         // `its power`, of the one that was chosen; see ChosenText.
         if (preg_match('/^the total (power|toughness|mana value|toxic value) of the chosen creature$/', $text, $m)) {
             return 'total '.(self::STATS[$m[1]] ?? 'toxic').' did chosen {any}';

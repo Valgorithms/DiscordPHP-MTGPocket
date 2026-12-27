@@ -627,6 +627,10 @@ final class ObjectText
         if (preg_match('/^ of those just now(?![\w-])/', $text, $m)) {
             return [['one_is_#those'], strlen($m[0]), false];
         }
+        // Hand of Vecna: what it is attached to, or any with that name.
+        if (preg_match('/^ with it attached or named ([A-Z]\w+)(?![\w-])/', $text, $m)) {
+            return [["host|named:{$m[1]}"], strlen($m[0]), false];
+        }
         // `Put a stun counter on either of them. Then put a stun counter on either of them.`: both can be chosen each time.
         if (preg_match('/^ of that pair just now(?![\w-])/', $text, $m)) {
             return [['one_is_#either'], strlen($m[0]), false];

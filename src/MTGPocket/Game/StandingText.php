@@ -223,6 +223,9 @@ trait StandingText
         if (preg_match('/^Reveal the first card you draw (?:each turn|(?<own>on each of your turns))$/', $line, $m)) {
             return isset($m['own']) ? 'shows own you' : 'shows first you';
         }
+        if ($line === 'Your opponents reveal each card they draw') {
+            return 'shows each opp';
+        }
         if ($line === 'You may foretell cards from your hand on any player\'s turn') {
             return 'foretells always you';
         }
