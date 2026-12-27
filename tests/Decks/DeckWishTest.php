@@ -75,7 +75,7 @@ final class DeckWishTest extends TestCase
     {
         $answer = ['task' => 'question', 'colors' => ['blue', 'red'], 'style' => 'slow', 'themes' => ['Angel'], 'cards_wanted' => [], 'cards_unwanted' => []];
         $wish = self::read('build me an aggressive goblin deck, not blue', false, $answer);
-        self::assertSame(['build', ['R'], ['U'], 'fast', ['Goblin']], [$wish->task, $wish->colors, $wish->barred, $wish->style, $wish->themes]);
+        self::assertSame(['build', [], ['U'], 'fast', ['Goblin']], [$wish->task, $wish->colors, $wish->barred, $wish->style, $wish->themes]);
     }
 
     public function testNothingTheAiMakesUpGetsThrough(): void

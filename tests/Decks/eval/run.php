@@ -16,6 +16,8 @@ declare(strict_types=1);
  *
  *   php tests/Decks/eval/run.php                                   the words alone, no AI needed
  *   php tests/Decks/eval/run.php --ollama http://host:11434 --model NAME [--questions] [--from 0 --to 99]
+ *   php tests/Decks/eval/run.php --wishes more-wishes.json ...     other wishes, which the reading was not written for
+ *   php tests/Decks/eval/run.php --ollama ... --model NAME --picks what decks the AI makes when it picks the cards itself
  *
  * It uses the cards of the set that comes with the game and plays with nobody's
  * real cards or words. `--questions` also prints the AI's answers to the questions,
@@ -29,7 +31,7 @@ use MTGPocket\Decks\DeckWish;
 require __DIR__.'/../../../vendor/autoload.php';
 ini_set('memory_limit', '-1');
 
-$options = getopt('', ['ollama:', 'model:', 'questions', 'from:', 'to:']);
+$options = getopt('', ['ollama:', 'model:', 'questions', 'from:', 'to:', 'wishes:', 'picks']);
 $pool = json_decode((string) file_get_contents(FirstSet::FILE), true)['cards'];
 $random = new Random\Randomizer(new Random\Engine\Mt19937(7));
 $owned = [];
@@ -78,7 +80,41 @@ $wrong = static function (array $case, DeckWish $wish): array {
     return $wrong;
 };
 
-$cases = array_slice(json_decode((string) file_get_contents(__DIR__.'/wishes.json'), true), (int) ($options['from'] ?? 0), ((int) ($options['to'] ?? 999)) - (int) ($options['from'] ?? 0));
+$cases = array_slice(json_decode((string) file_get_contents(__DIR__.'/'.basename($options['wishes'] ?? 'wishes.json')), true), (int) ($options['from'] ?? 0), ((int) ($options['to'] ?? 999)) - (int) ($options['from'] ?? 0));
+if (isset($options['picks'], $options['ollama'])) {
+    $lines = $counts = [];
+    foreach ($owned as ['count' => $count, 'card' => $card]) {
+        $counts[$card['name']] = min(4, $count);
+        $lines[] = "{$count}x {$card['name']} | ".($card['manaCost'] ?? '').' | '.($card['type'] ?? '');
+    }
+    $legal = $asked = 0;
+    foreach (array_filter($cases, static fn (array $case): bool => $case['task'] === 'build' && ! ($case['open'] ?? false)) as $case) {
+        $asked++;
+        $text = $ask([
+            ['role' => 'system', 'content' => "You build Magic: The Gathering decks. A deck has at least 40 cards, about 17 of them lands. Use only cards the player owns, never more copies than they own and at most 4 of each. Basic lands (Plains, Island, Swamp, Mountain, Forest) are free.\nThe player owns:\n".implode("\n", $lines)],
+            ['role' => 'user', 'content' => $case['say']],
+        ], ['type' => 'object', 'properties' => ['cards' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'count' => ['type' => 'integer']], 'required' => ['name', 'count']]]], 'required' => ['cards']], 1500);
+        $size = $lands = 0;
+        $faults = $picked = [];
+        foreach (json_decode($text, true)['cards'] ?? [] as ['name' => $name, 'count' => $count]) {
+            $size += $count;
+            $picked[$name] = ($picked[$name] ?? 0) + $count;
+            $lands += in_array($name, ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'], true) ? $count : 0;
+        }
+        foreach ($picked as $name => $count) {
+            if (in_array($name, ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'], true)) {
+                continue;
+            }
+            isset($counts[$name]) ? ($count > $counts[$name] && $faults[] = "{$count}x {$name}, may have {$counts[$name]}") : $faults[] = "{$name} is not owned";
+        }
+        $size < 40 && $faults[] = "only {$size} cards";
+        $legal += $faults === [] ? 1 : 0;
+        printf("%-60s %d cards, %d basic lands: %s\n", $case['say'], $size, $lands, implode('; ', array_slice($faults, 0, 4)) ?: 'can be played');
+    }
+    echo "{$asked} decks picked by the AI, {$legal} can be played\n";
+    exit;
+}
+
 $right = ['words' => 0, 'ai' => 0];
 foreach ($cases as $case) {
     $begun = $case['open'] ?? false;
