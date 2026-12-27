@@ -33,7 +33,7 @@ final class DefaultProtocolAdapter implements ProtocolAdapterInterface
     {
         if (class_exists('MTGPocket\\Game\\Protocol\\GameView') && method_exists('MTGPocket\\Game\\Protocol\\GameView', 'forSeat')) {
             /** @var array<string, mixed> $view */
-            $view = \MTGPocket\Game\Protocol\GameView::forSeat($game, $seat);
+            $view = \MTGPocket\Game\Protocol\GameView::forSeat($game, $seat, $game->id);
             $view['seq'] ??= $seq;
 
             return $view;
@@ -171,11 +171,19 @@ final class DefaultProtocolAdapter implements ProtocolAdapterInterface
     public function dispatch(Game $game, int $seat, array $command, int &$seq): array
     {
         if (class_exists('MTGPocket\\Game\\Protocol\\GameCommandDispatcher') && method_exists('MTGPocket\\Game\\Protocol\\GameCommandDispatcher', 'dispatch')) {
-            /** @var list<array<string, mixed>> $events */
-            $events = \MTGPocket\Game\Protocol\GameCommandDispatcher::dispatch($game, $seat, $command);
-            $seq++;
+            /** @var array<string, mixed> $result */
+            $result = \MTGPocket\Game\Protocol\GameCommandDispatcher::dispatch($game, $seat, $command);
+            if (! ($result['ok'] ?? false)) {
+                $error = (string) ($result['error'] ?? 'Command failed.');
+                if (($result['code'] ?? '') === 'CONFLICT') {
+                    throw new \RuntimeException("Stale command sequence: {$error}");
+                }
 
-            return $events;
+                throw new GameException($error);
+            }
+            $seq = is_int($result['seq'] ?? null) ? $result['seq'] : ($seq + 1);
+
+            return array_values((array) ($result['rawEvents'] ?? $result['events'] ?? []));
         }
 
         $type = (string) ($command['type'] ?? $command['command'] ?? '');
@@ -185,37 +193,40 @@ final class DefaultProtocolAdapter implements ProtocolAdapterInterface
 
         $beforeLogCount = count($game->log);
 
+        $objectId = (int) ($command['cardId'] ?? $command['objectId'] ?? 0);
+        $cardIds = array_map('intval', (array) ($command['cardIds'] ?? $command['cards'] ?? []));
+
         match ($type) {
             'keep' => $game->keep($seat),
             'mulligan' => $game->mulligan($seat),
-            'bottom' => $game->bottom($seat, array_map('intval', (array) ($command['cards'] ?? []))),
-            'play_land' => $game->playLand($seat, (int) ($command['objectId'] ?? 0), (string) ($command['how'] ?? '')),
+            'bottom' => $game->bottom($seat, $cardIds),
+            'play_land' => $game->playLand($seat, $objectId, (string) ($command['how'] ?? '')),
             'cast' => $game->cast(
                 $seat,
-                (int) ($command['objectId'] ?? 0),
+                $objectId,
                 (int) ($command['x'] ?? 0),
                 array_map('strval', (array) ($command['targets'] ?? [])),
                 (string) ($command['how'] ?? ''),
             ),
             'activate' => $game->activate(
                 $seat,
-                (int) ($command['objectId'] ?? 0),
-                (int) ($command['abilityIndex'] ?? 0),
+                $objectId,
+                (int) ($command['index'] ?? $command['abilityIndex'] ?? 0),
                 array_map('strval', (array) ($command['targets'] ?? [])),
                 isset($command['x']) ? (int) $command['x'] : null,
             ),
             'declare_attackers' => $game->declareAttackers(
                 $seat,
-                array_map('intval', (array) ($command['attackers'] ?? [])),
+                array_map('intval', (array) ($command['attackerIds'] ?? $command['attackers'] ?? [])),
                 (array) ($command['targets'] ?? []),
             ),
             'declare_blockers' => $game->declareBlockers(
                 $seat,
                 (array) ($command['blocks'] ?? []),
             ),
-            'discard' => $game->discard($seat, array_map('intval', (array) ($command['cards'] ?? []))),
+            'discard' => $game->discard($seat, $cardIds),
             'pass' => $game->pass($seat),
-            'set_auto_pass' => $game->setAutoPass($seat, (bool) ($command['enabled'] ?? true)),
+            'set_auto_pass' => $game->setAutoPass($seat, (bool) ($command['autoPass'] ?? $command['enabled'] ?? true)),
             'concede' => $game->concede($seat),
             'choose' => $this->dispatchChoice($game, $seat, $command),
             default => throw new GameException("Unsupported command type: {$type}"),
@@ -246,8 +257,8 @@ final class DefaultProtocolAdapter implements ProtocolAdapterInterface
         match ($kind) {
             'mode' => $game->chooseMode($seat, (int) ($command['index'] ?? 0)),
             'word' => $game->chooseWord($seat, $choiceId, (string) ($command['value'] ?? '')),
-            'pick' => $game->choosePick($seat, $choiceId, isset($command['objectId']) ? (int) $command['objectId'] : null),
-            'sacrifice' => $game->chooseSacrifice($seat, $choiceId, array_map('intval', (array) ($command['cards'] ?? []))),
+            'pick' => $game->choosePick($seat, $choiceId, isset($command['cardId']) ? (int) $command['cardId'] : (isset($command['objectId']) ? (int) $command['objectId'] : null)),
+            'sacrifice' => $game->chooseSacrifice($seat, $choiceId, array_map('intval', (array) ($command['cardIds'] ?? $command['cards'] ?? []))),
             'trigger' => $game->chooseTriggerTargets($seat, array_map('strval', (array) ($command['targets'] ?? []))),
             'trigger_order' => $game->chooseNextTrigger($seat, $choiceId, (int) ($command['option'] ?? 0)),
             'damage_order' => $game->chooseDamageOrder($seat, $choiceId, (string) ($command['option'] ?? '')),
