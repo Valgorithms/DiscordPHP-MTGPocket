@@ -18,10 +18,11 @@ declare(strict_types=1);
  * Usage:
  *   php bin/mtgpocket-server.php --host 127.0.0.1 --port 45304 \
  *       --db var/data/mtgpocket.sqlite --token-file config/sidecar-mtgpocket-token.txt \
- *       [--verifier-url http://127.0.0.1:8080/verified/] [--data var/data]
+ *       [--verifier-url http://127.0.0.1:8080/verified/] [--data var/data] [--help-spool <folder>]
  *
  * `--data` (or MTGPOCKET_DATA) is where players' cards, points and decks and
  * the card pools are kept: the Discord bot's own directory, so both share them.
+ * `--help-spool` (or MTGPOCKET_HELP_SPOOL) is where Civ13's Ask for Help answers about decks.
  */
 
 use MTGPocket\Arena\ArenaDesk;
@@ -42,7 +43,8 @@ $baseDir = dirname(__DIR__);
 ini_set('memory_limit', '-1'); // every imported set is kept in memory, as in bot.php
 loadEnv($baseDir.'/.env', false);
 
-$opts = getopt('', ['host:', 'port:', 'db:', 'token-file:', 'verifier-url:', 'data:']);
+$opts = getopt('', ['host:', 'port:', 'db:', 'token-file:', 'verifier-url:', 'data:', 'help-spool:']);
+$helpSpool = is_string($opts['help-spool'] ?? null) ? $opts['help-spool'] : (getenv('MTGPOCKET_HELP_SPOOL') ?: null);
 $dataPath = is_string($opts['data'] ?? null) ? $opts['data'] : (getenv('MTGPOCKET_DATA') ?: $baseDir.'/var/data');
 $host = is_string($opts['host'] ?? null) ? $opts['host'] : (getenv('MTGPOCKET_SERVER_HOST') ?: ArenaServer::DEFAULT_HOST);
 $port = is_string($opts['port'] ?? null) ? (int) $opts['port'] : (int) (getenv('MTGPOCKET_SERVER_PORT') ?: ArenaServer::DEFAULT_PORT);
@@ -59,7 +61,7 @@ $auth = LoopbackAuth::fromTokenFile($tokenFile);
 $store = new SqliteStore($dbPath);
 $verifier = $verifierUrl !== '' ? VerifierClient::fromHttpUrl($verifierUrl) : null;
 $sessions = new SessionMint($store, $verifier);
-$desk = ArenaDesk::open($dataPath);
+$desk = ArenaDesk::open($dataPath, helpSpool: $helpSpool);
 $desk->warm();
 $players = new ArenaPlayers($desk, $store, $verifier);
 $rooms = new MatchRoomManager($store, $sessions, players: $players);
