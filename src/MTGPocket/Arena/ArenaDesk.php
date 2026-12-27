@@ -36,7 +36,7 @@ use MTGPocket\Pocket;
  */
 final class ArenaDesk
 {
-    /** Cards on one page of the collection. */
+    /** Most cards on one page of the collection. */
     public const int PAGE = 40;
 
     /** Most cards of one deck: a page of lands more than anyone needs, and no more than a request should hold. */
@@ -81,7 +81,7 @@ final class ArenaDesk
      *
      * @param string               $id      The player's record, a Discord id, or `b.` and a ckey.
      * @param string               $name    Their name.
-     * @param array<string, mixed> $request `do`, and what that needs.
+     * @param array<string, mixed> $request `do`, and what that needs. `show` also gets a page of cards as it is after that.
      *
      * @throws \InvalidArgumentException When it cannot be done; the message is for the player.
      *
@@ -113,6 +113,10 @@ final class ArenaDesk
             throw new \InvalidArgumentException(self::plain($e->getMessage()), 0, $e);
         } catch (DailyPackUnavailableException $e) {
             throw new \InvalidArgumentException('You have opened the free pack of today already.', 0, $e);
+        }
+
+        if (is_array($request['show'] ?? null)) {
+            $answer += ['cards' => $this->cards($id, $request['show'])];
         }
 
         return $answer + ['home' => $this->home($id)];
@@ -392,7 +396,7 @@ final class ArenaDesk
     /**
      * One page of the player's cards, or with `all` of all cards there are.
      *
-     * @param array<string, mixed> $request `page`, `set`, `color`, `rarity`, `name`, `all`.
+     * @param array<string, mixed> $request `page`, `set`, `color`, `rarity`, `name`, `all`, and `size` for smaller pages.
      *
      * @return array<string, mixed>
      */
@@ -408,7 +412,8 @@ final class ArenaDesk
         }
         $entries = $this->pocket->collection->entries($looked, $filters);
         $used = $this->pocket->deckBuilder->copiesInUse($id);
-        $pages = max(1, (int) ceil(count($entries) / self::PAGE));
+        $size = max(1, min(self::PAGE, (int) ($request['size'] ?? self::PAGE)));
+        $pages = max(1, (int) ceil(count($entries) / $size));
         $page = max(0, min($pages - 1, (int) ($request['page'] ?? 0)));
 
         return [
@@ -422,7 +427,7 @@ final class ArenaDesk
                 'used' => $used[$entry['card']['uuid']]['count'] ?? 0,
                 'buy' => $this->pocket->shop->buyPrice($entry['card']),
                 'sell' => $this->pocket->shop->sellPrice($entry['card']),
-            ], array_slice($entries, $page * self::PAGE, self::PAGE)),
+            ], array_slice($entries, $page * $size, $size)),
         ];
     }
 

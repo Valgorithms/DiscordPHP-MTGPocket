@@ -527,7 +527,7 @@ final class MatchRoomManager
     {
         $tip = Tutorial::tip($game, $seat, $game->decision($seat), $begun === null ? [] : ['cast' => true]);
 
-        return $tip === null ? null : ucfirst(strtr($tip, ['**' => '', 'The ✅ cards' => 'The cards with a green edge', 'the bot' => 'your opponent']));
+        return $tip === null ? null : ucfirst(preg_replace('/\bthe bot\b/', 'your opponent', strtr($tip, ['**' => '', 'The ✅ cards' => 'The cards with a green edge'])));
     }
 
     /**

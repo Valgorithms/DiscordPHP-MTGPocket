@@ -110,6 +110,7 @@ final class ArenaTest extends StorageTestCase
         self::assertSame([$mine['found'], 1], [$mine['have'], $mine['pages']]);
         $all = self::ask($desk, 'cards', ['all' => true, 'page' => 1])['cards'];
         self::assertSame([271, 1, ArenaDesk::PAGE, $mine['have']], [$all['found'], $all['page'], count($all['cards']), $all['have']]);
+        self::assertSame([28, 10], [($few = self::ask($desk, 'cards', ['all' => true, 'size' => 10])['cards'])['pages'], count($few['cards'])]);
         self::assertSame('Burst Lightning', self::ask($desk, 'cards', ['name' => 'burst'])['cards']['cards'][0]['name']);
 
         $made = self::ask($desk, 'auto_deck')['deck'];
@@ -130,9 +131,12 @@ final class ArenaTest extends StorageTestCase
             self::assertSame('Goblin Raid', $desk->seat(self::ANN)['deckName']);
         }
         $serra = array_values(array_filter(self::ask($desk, 'cards', ['all' => true, 'name' => 'Serra Angel'])['cards']['cards'], static fn (array $card): bool => $card['count'] === 0))[0];
+        $spare = self::ask($desk, 'open_pack', ['with' => 'free', 'color' => 'G'])['pack']['cards'][0];
+        $sold = self::ask($desk, 'sell', ['card' => $spare['key'], 'show' => ['name' => $spare['name']]]);
+        self::assertSame([1, 0], [$sold['sold']['cards'], $sold['cards']['found']], 'The page of cards is as it is after the sale.');
         self::assertStringContainsString('You own 0 Serra Angel', self::refused(fn () => self::ask($desk, 'save_deck', ['name' => 'Not mine', 'cards' => [$serra['key'] => 1]])));
         self::refused(fn () => self::ask($desk, 'save_deck', ['name' => 'Huge', 'cards' => ['basic:Mountain' => 1000]]));
-        self::refused(fn () => self::ask($desk, 'buy', ['card' => $serra['key']]));
+        self::refused(fn () => self::ask($desk, 'buy', ['card' => $serra['key'], 'count' => 99]));
         self::refused(fn () => self::ask($desk, 'open_pack', ['with' => 'points']));
         self::assertCount(1, self::ask($desk, 'delete_deck', ['deck' => $id])['home']['decks']);
         self::refused(fn () => self::ask($desk, 'deck', ['deck' => $id]));

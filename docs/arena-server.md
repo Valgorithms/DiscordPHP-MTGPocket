@@ -29,12 +29,14 @@ Requests without `X-Sidecar-Token` may list tables and watch. With it, `X-Civ13-
 | `home` | | |
 | `starter` | `starter`: one of `home.starters`, once | |
 | `open_pack` | `with`: `free` (one a day), `won` or `points`; `set`, `color` | `pack` |
-| `cards` | `page`, `set`, `color`, `rarity`, `name`; `all` for cards that are not owned too | `cards` |
+| `cards` | `page`, `size` (40 at most), `set`, `color`, `rarity`, `name`; `all` for cards that are not owned too | `cards` |
 | `deck`, `use_deck`, `delete_deck` | `deck` | `deck` for the first |
 | `save_deck` | `name`, `cards` (key => copies), `deck` to change one | `deck` |
 | `auto_deck` | `colors`: a deck of the player's best cards, not saved | `deck` |
 | `buy`, `sell` | `card`, `count` | `bought`, `sold` |
 | `sell_extras` | | `sold` |
+
+With `show`, what `cards` takes, any of them answers with that page of cards as well, as it is afterwards.
 
 What starter decks hold, what battles there are and what everything pays is in `config/arena.php`. The first set, Foundations, comes with the server (`resources/pools`); `php bin/import-cards.php` adds more.
 

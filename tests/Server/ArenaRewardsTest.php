@@ -90,7 +90,7 @@ final class ArenaRewardsTest extends StorageTestCase
             }
         }
         self::assertNotEmpty(array_filter($tips));
-        self::assertDoesNotMatchRegularExpression('/[*`✅]|the bot/u', implode(' ', array_filter($tips)));
+        self::assertDoesNotMatchRegularExpression('/[*`✅]|the bot\b|opponentt/u', implode(' ', array_filter($tips)));
         $won = $view['winner'] === 0;
         self::assertSame($won, $view['result']['first']);
         $home = $this->desk->handle('b.ann', 'Ann', [])['home'];
