@@ -141,8 +141,8 @@ final class MatchRoomManager
         $game = count($gameSeats) === 2
             ? Game::start($matchId, $gameSeats, $seed, $life)
             : Game::startMultiplayer($matchId, $gameSeats, $seed, $life);
-        if (($body['rulesStrict'] ?? false) === true && method_exists($game, 'enableStrictCr')) {
-            $game->enableStrictCr(true);
+        if (($body['rulesStrict'] ?? false) === true && method_exists($game, 'setRulesMode')) {
+            $game->setRulesMode(Game::RULES_STRICT);
         }
         if (method_exists($game, 'enableEvents')) {
             $game->enableEvents(true);
@@ -214,16 +214,65 @@ final class MatchRoomManager
     }
 
     /**
+     * `GET /api/v1/matches`
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listActiveMatches(): array
+    {
+        $list = [];
+        foreach (array_keys($this->rooms) as $matchId) {
+            $list[] = $this->summary($matchId);
+        }
+
+        return $list;
+    }
+
+    /**
      * `GET /api/v1/matches/{id}/view`
      *
      * @return array<string, mixed>
      */
-    public function view(string $matchId, ?string $playerId = null): array
+    public function view(string $matchId, ?string $playerId = null, ?int $seatOverride = null): array
     {
         $room = $this->requireRoom($matchId);
-        $seat = $playerId !== null ? $room['game']->seatOf($playerId) : null;
+        $seat = $seatOverride ?? ($playerId !== null ? $this->resolveSeat($room['game'], $playerId) : null);
 
         return $this->protocol->viewForSeat($room['game'], $seat, $room['seq']);
+    }
+
+    /**
+     * Resolves a seat index for `$playerId`, checking direct seat ID match first
+     * and falling back to linked SQLite account identities (`discord` / `byond_ckey`).
+     */
+    public function resolveSeat(Game $game, string $playerId): ?int
+    {
+        $seat = $game->seatOf($playerId);
+        if ($seat !== null) {
+            return $seat;
+        }
+
+        // If $playerId is an account_id UUID, check if any seated player resolves to that account.
+        foreach ($game->players as $idx => $player) {
+            $pid = $player->id;
+            if (str_starts_with($pid, 'd:') && ctype_digit(substr($pid, 2))) {
+                if ($this->store->findAccountByIdentity('discord', substr($pid, 2)) === $playerId) {
+                    return $idx;
+                }
+            } elseif ($this->store->findAccountByIdentity('byond_ckey', strtolower($pid)) === $playerId) {
+                return $idx;
+            }
+        }
+
+        // If $playerId is `d:<discord_id>` or a ckey, check if its account_id is seated.
+        $accountId = null;
+        if (str_starts_with($playerId, 'd:') && ctype_digit(substr($playerId, 2))) {
+            $accountId = $this->store->findAccountByIdentity('discord', substr($playerId, 2));
+        } else {
+            $accountId = $this->store->findAccountByIdentity('byond_ckey', strtolower($playerId));
+        }
+
+        return $accountId !== null ? $game->seatOf($accountId) : null;
     }
 
     /**
@@ -237,7 +286,7 @@ final class MatchRoomManager
     {
         $room = &$this->requireRoom($matchId);
         $game = $room['game'];
-        $seat = $game->seatOf($playerId);
+        $seat = $this->resolveSeat($game, $playerId);
         if ($seat === null) {
             throw new GameException('You are not seated in this match.');
         }

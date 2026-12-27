@@ -218,4 +218,76 @@ final class ArenaServerTest extends StorageTestCase
         self::assertSame(0x1, $frames[0]['opcode']);
         self::assertSame('{"type":"pass"}', $frames[0]['payload']);
     }
+
+    public function testPublicGatewayPlaytestRoutesAndStrictRulesMode(): void
+    {
+        [, , , , $server] = $this->makeStack();
+
+        // Unauthorized mutating /api/v1 routes are rejected.
+        self::assertSame(401, $server->handleRequest(new ServerRequest('POST', '/api/v1/matches/create', [], '{}'))->getStatusCode());
+        self::assertSame(401, $server->handleRequest(new ServerRequest('POST', '/api/v1/sessions/mint', [], '{}'))->getStatusCode());
+
+        // 1-click Practice vs Bot via X-Sidecar-Token + X-Civ13-User + rulesStrict: true.
+        $headers = [
+            'X-Sidecar-Token' => self::TOKEN,
+            'X-Civ13-User' => 'd:123456789012345678',
+            'X-Civ13-Name' => 'ValPlaytester',
+        ];
+        $create = $server->handleRequest(new ServerRequest(
+            'POST',
+            '/api/v1/matches/create',
+            $headers,
+            json_encode(['mode' => 'casual', 'practice' => true, 'rulesStrict' => true], JSON_THROW_ON_ERROR),
+        ));
+        self::assertSame(201, $create->getStatusCode(), (string) $create->getBody());
+        $created = json_decode((string) $create->getBody(), true);
+        self::assertTrue($created['ok']);
+        self::assertSame(0, $created['seat']);
+        self::assertNotEmpty($created['matchId']);
+        self::assertNotEmpty($created['ticket']);
+        self::assertSame('strict', $created['view']['rulesMode'] ?? null);
+        self::assertCount(7, $created['view']['players'][0]['hand']);
+        self::assertArrayNotHasKey('hand', $created['view']['players'][1]);
+
+        $matchId = $created['matchId'];
+
+        // GET /api/v1/matches lists active rooms.
+        $list = $server->handleRequest(new ServerRequest('GET', '/api/v1/matches'));
+        self::assertSame(200, $list->getStatusCode());
+        $listed = json_decode((string) $list->getBody(), true);
+        self::assertTrue($listed['ok']);
+        self::assertCount(1, $listed['matches']);
+        self::assertSame($matchId, $listed['matches'][0]['matchId']);
+
+        // GET /api/v1/matches/{id}/view works via X-Civ13-User, ?seat=0, and minted WS ticket.
+        $hdrView = json_decode((string) $server->handleRequest(new ServerRequest('GET', "/api/v1/matches/{$matchId}/view", $headers))->getBody(), true);
+        self::assertSame(0, $hdrView['viewerSeat']);
+        $seatView = json_decode((string) $server->handleRequest(
+            (new ServerRequest('GET', "/api/v1/matches/{$matchId}/view", ['X-Sidecar-Token' => self::TOKEN]))->withQueryParams(['seat' => '0'])
+        )->getBody(), true);
+        self::assertSame(0, $seatView['viewerSeat']);
+        $ticketView = json_decode((string) $server->handleRequest(
+            (new ServerRequest('GET', "/api/v1/matches/{$matchId}/view"))->withQueryParams(['ticket' => $created['ticket']])
+        )->getBody(), true);
+        self::assertSame(0, $ticketView['viewerSeat']);
+
+        // POST /api/v1/matches/{id}/command resolves seat from X-Civ13-User and runs PracticeBot.
+        $cmdResp = $server->handleRequest(new ServerRequest(
+            'POST',
+            "/api/v1/matches/{$matchId}/command",
+            $headers,
+            json_encode(['type' => 'keep', 'expectedSeq' => $created['seq']], JSON_THROW_ON_ERROR),
+        ));
+        self::assertSame(200, $cmdResp->getStatusCode(), (string) $cmdResp->getBody());
+        $cmdData = json_decode((string) $cmdResp->getBody(), true);
+        self::assertTrue($cmdData['ok']);
+        self::assertSame('playing', $cmdData['view']['stage']);
+
+        // POST /api/v1/sessions/mint mints a fresh ticket from X-Civ13-User.
+        $mintResp = $server->handleRequest(new ServerRequest('POST', '/api/v1/sessions/mint', $headers, '{}'));
+        self::assertSame(200, $mintResp->getStatusCode(), (string) $mintResp->getBody());
+        $minted = json_decode((string) $mintResp->getBody(), true);
+        self::assertNotEmpty($minted['token']);
+        self::assertSame('123456789012345678', $minted['discord_id']);
+    }
 }

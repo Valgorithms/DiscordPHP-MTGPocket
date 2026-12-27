@@ -121,10 +121,89 @@ final class ArenaServer
                 return self::jsonResponse(200, $this->rooms->replay($m[1]));
             }
 
+            if ($method === 'GET' && $path === '/api/v1/matches') {
+                return self::jsonResponse(200, ['ok' => true, 'matches' => $this->rooms->listActiveMatches()]);
+            }
+
+            if ($method === 'POST' && $path === '/api/v1/sessions/mint') {
+                if (! $this->auth->verifyHeaders($headers)) {
+                    return self::jsonResponse(401, ['error' => 'Unauthorized']);
+                }
+                $body = self::decodeJsonBody((string) $request->getBody());
+                $body = self::enrichMintPayload($body, $headers);
+                $wsBase = sprintf('ws://%s:%d', $this->host, $this->port);
+
+                return self::jsonResponse(200, $this->rooms->mintSession($body, $wsBase));
+            }
+
+            if ($method === 'POST' && $path === '/api/v1/matches/create') {
+                if (! $this->auth->verifyHeaders($headers)) {
+                    return self::jsonResponse(401, ['error' => 'Unauthorized']);
+                }
+                $body = self::decodeJsonBody((string) $request->getBody());
+                $headerUser = self::headerValue($headers, 'X-Civ13-User');
+                $headerName = self::headerValue($headers, 'X-Civ13-Name');
+                $defaultId = $headerUser !== '' ? $headerUser : 'guest';
+                $defaultName = $headerName !== '' ? $headerName : $defaultId;
+
+                if (! is_array($body['seats'] ?? null) || $body['seats'] === []) {
+                    $body['seats'] = [['id' => $defaultId, 'name' => $defaultName]];
+                }
+
+                $created = $this->rooms->createMatch($body);
+                $primaryId = (string) ($created['players'][0]['id'] ?? $defaultId);
+                $view = $this->rooms->view($created['matchId'], $primaryId);
+
+                $ticket = null;
+                $wsUrl = null;
+                try {
+                    $mintPayload = self::enrichMintPayload(['tableId' => $created['tableId']], $headers, $primaryId);
+                    $wsBase = sprintf('ws://%s:%d', $this->host, $this->port);
+                    $minted = $this->rooms->mintSession($mintPayload, $wsBase);
+                    $ticket = $minted['token'] ?? null;
+                    $wsUrl = $minted['wsUrl'] ?? null;
+                } catch (\Throwable) {
+                    // Practice match still works over HTTP even if ticket minting is unavailable.
+                }
+
+                return self::jsonResponse(201, [
+                    'ok' => true,
+                    'matchId' => $created['matchId'],
+                    'seat' => $view['viewerSeat'] ?? 0,
+                    'seq' => $created['seq'],
+                    'view' => $view,
+                    'events' => [],
+                    'ticket' => $ticket,
+                    'wsUrl' => $wsUrl,
+                    'players' => $created['players'],
+                    'summary' => $created['summary'],
+                ]);
+            }
+
+            if (preg_match('#^/api/v1/matches/([A-Za-z0-9_-]{1,32})/command$#', $path, $m) === 1 && $method === 'POST') {
+                if (! $this->auth->verifyHeaders($headers)) {
+                    return self::jsonResponse(401, ['error' => 'Unauthorized']);
+                }
+                $body = self::decodeJsonBody((string) $request->getBody());
+                $playerId = (string) ($body['playerId'] ?? $body['account_id'] ?? $body['ckey'] ?? self::headerValue($headers, 'X-Civ13-User'));
+                if ($playerId === '') {
+                    return self::jsonResponse(400, ['error' => 'Missing playerId in command payload.']);
+                }
+
+                return self::jsonResponse(200, ['ok' => true] + $this->rooms->handleCommand($m[1], $playerId, $body));
+            }
+
             if (preg_match('#^/api/v1/matches/([A-Za-z0-9_-]{1,32})/view$#', $path, $m) === 1 && $method === 'GET') {
                 $playerId = null;
-                if ($this->auth->verifyHeaders($headers) && isset($query['playerId']) && is_string($query['playerId'])) {
-                    $playerId = $query['playerId'];
+                $seatOverride = null;
+                if ($this->auth->verifyHeaders($headers)) {
+                    if (isset($query['seat']) && is_numeric($query['seat'])) {
+                        $seatOverride = (int) $query['seat'];
+                    } elseif (isset($query['playerId']) && is_string($query['playerId']) && $query['playerId'] !== '') {
+                        $playerId = $query['playerId'];
+                    } elseif (($hdrUser = self::headerValue($headers, 'X-Civ13-User')) !== '') {
+                        $playerId = $hdrUser;
+                    }
                 } elseif (isset($query['ticket']) && is_string($query['ticket'])) {
                     $session = $this->sessions->consume($query['ticket']);
                     if ($session === null) {
@@ -133,7 +212,7 @@ final class ArenaServer
                     $playerId = $session['account_id'];
                 }
 
-                return self::jsonResponse(200, $this->rooms->view($m[1], $playerId));
+                return self::jsonResponse(200, $this->rooms->view($m[1], $playerId, $seatOverride));
             }
 
             return self::jsonResponse(404, ['error' => 'Not found']);
@@ -299,6 +378,55 @@ final class ArenaServer
                 $this->rooms->unsubscribe($wsMatchId, $wsSubId);
             }
         });
+    }
+
+    /**
+     * Case-insensitive lookup for a single HTTP header value.
+     *
+     * @param array<string, list<string>|string> $headers
+     */
+    private static function headerValue(array $headers, string $name): string
+    {
+        $target = strtolower($name);
+        foreach ($headers as $key => $value) {
+            if (strtolower((string) $key) !== $target) {
+                continue;
+            }
+            $raw = is_array($value) ? (string) ($value[0] ?? '') : (string) $value;
+
+            return trim($raw);
+        }
+
+        return '';
+    }
+
+    /**
+     * Populates `discord_id` or `ckey` on a mint payload from `X-Civ13-User` when omitted.
+     *
+     * @param array<string, mixed>               $body
+     * @param array<string, list<string>|string> $headers
+     *
+     * @return array<string, mixed>
+     */
+    private static function enrichMintPayload(array $body, array $headers, ?string $fallbackUser = null): array
+    {
+        if (! empty($body['ckey']) || ! empty($body['discord_id'])) {
+            return $body;
+        }
+        $user = self::headerValue($headers, 'X-Civ13-User');
+        if ($user === '' && $fallbackUser !== null) {
+            $user = $fallbackUser;
+        }
+        if ($user === '') {
+            $user = 'guest';
+        }
+        if (str_starts_with($user, 'd:') && ctype_digit(substr($user, 2))) {
+            $body['discord_id'] = substr($user, 2);
+        } else {
+            $body['ckey'] = $user;
+        }
+
+        return $body;
     }
 
     /**
