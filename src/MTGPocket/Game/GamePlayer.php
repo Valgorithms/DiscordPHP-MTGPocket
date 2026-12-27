@@ -100,6 +100,9 @@ final class GamePlayer
     /** How many turns of the game were this player's, with the one it is. */
     public int $turns = 0;
 
+    /** @var array<string, int> How often they did something in this whole game that a card of theirs asks about: `cast NAME`, `cycled NAME`. */
+    public array $ever = [];
+
     /** @var int[] Object ids; the last is the top. */
     public array $library = [];
 
@@ -182,6 +185,7 @@ final class GamePlayer
             'speedTurn' => $this->speedTurn,
             'lifeMark' => $this->lifeMark,
             'turns' => $this->turns,
+            'ever' => $this->ever,
             'drawn' => $this->drawn,
             'gained' => $this->gained,
             'gainedTurn' => $this->gainedTurn,
@@ -230,6 +234,7 @@ final class GamePlayer
         $player->speedTurn = (int) ($data['speedTurn'] ?? 0);
         $player->lifeMark = (int) ($data['lifeMark'] ?? $player->life);
         $player->turns = (int) ($data['turns'] ?? 0);
+        $player->ever = array_map(intval(...), (array) ($data['ever'] ?? []));
         $player->drawn = (int) ($data['drawn'] ?? 0);
         $player->drawnTurn = (int) ($data['drawnTurn'] ?? 0);
         $player->expended = (int) ($data['expended'] ?? 0);

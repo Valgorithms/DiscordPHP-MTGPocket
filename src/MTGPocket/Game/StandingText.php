@@ -150,8 +150,8 @@ trait StandingText
             return $which === null ? null : 'unpaid '.($m['life'] !== '' ? 'life' : 'sacrifice').(isset($m['but']) ? ' nomana' : ' ever')." {{$which}}";
         }
         $whose = ['you' => 'you', 'players' => 'any', 'each player' => 'any', 'each opponent' => 'opp', 'your opponents' => 'opp'];
-        if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?<what>upkeep|draw|untap) steps?$/i', $line, $m)) {
-            return 'skips '.$whose[strtolower($m['who'] ?: 'you')]." {$m['what']} step";
+        if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?:(?<what>upkeep|draw|untap) steps?|(?<phase>main|combat) phases)$/i', $line, $m)) {
+            return 'skips '.$whose[strtolower($m['who'] ?: 'you')].(isset($m['phase']) ? " {$m['phase']} phase" : " {$m['what']} step");
         }
         if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) (?:(?<lives>don\'t lose the game for having 0 or less life)|can\'t draw more than one card each turn)$/i', $line, $m)) {
             return (($m['lives'] ?? '') !== '' ? 'lives on ' : 'draws one ').$whose[strtolower($m['who'])];

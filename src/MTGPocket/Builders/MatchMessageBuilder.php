@@ -1238,7 +1238,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'shuffle' => ' Then the library is shuffled.',
             default => ' The rest go on the bottom in a random order.',
         };
-        $lines[] = ($choice['may'] ? 'You may choose '.($choice['take'] === 1 ? 'one' : "up to {$choice['take']}") : "Choose {$choice['take']}")." to {$goes}.{$others}";
+        $many = ($act['whole'] ?? false) && $choice['take'] > 1 ? "all {$choice['take']} or none" : ($choice['take'] === 1 ? 'one' : "up to {$choice['take']}");
+        $pays = isset($act['life']) ? " You pay {$act['life']} life for each." : '';
+        $lines[] = ($choice['may'] ? "You may choose {$many}" : "Choose {$choice['take']}")." to {$goes}.{$pays}{$others}";
 
         return implode("\n", $lines);
     }

@@ -27,7 +27,7 @@ namespace MTGPocket\Game;
 trait OutcomeText
 {
     /** Phrases {@see withoutOutcomes()} may swap. */
-    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventures? into\b|\bslows? down\b|\bsheds? every counter\b|\brises? to nine\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\bexchanges? hand and\b|\brecruits?\b|\bloses? all unspent mana\b|\blets? you (?:control them during their next|choose)\b/i';
+    private const string OUTCOMES = '/\bgets? \w+ poison counters?\b|\bdeals (?:combat )?damage to [^.]*, [^.]*\bgets? that many poison counters\b|\bwho has \w+ or more poison counters\b|\b(?:wins?|loses?) the game\b|\bbecomes? the monarch\b|\bventures? into\b|\bslows? down\b|\bsheds? every counter\b|\brises? to nine\b|\bsifts? through time\b|\bscrambles? the battlefield\b|\btakes? the initiative\b|\bwho has the initiative\b|\b(?:repeats?|begins?) this process\b|\bexchanges? hand and\b|\brecruits?\b|\bloses? all unspent mana\b|\blets? you (?:control them during their next|choose)\b/i';
 
     /** The life lost that stands for winning, by an opponent, and for losing. */
     private const int WINNING = 98000;
@@ -69,6 +69,9 @@ trait OutcomeText
         94040 => ['lose all unspent mana', ['type' => 'drain_pool']],
         // `Exchange your hand and graveyard.`; see TextParser::REWORDED.
         94041 => ['exchange hand and graveyard', ['type' => 'exchange_zones', 'with' => 'graveyard']],
+        // Timesifter and Scrambleverse; see Turns and Control.
+        94045 => ['sift through time', ['type' => 'sift']],
+        94046 => ['scramble the battlefield', ['type' => 'scramble']],
         94042 => ['exchange hand and library', ['type' => 'exchange_zones', 'with' => 'library']],
         94020 => ['recruit', ['type' => 'done_by', 'says' => 'Draw a card, then discard a card. If you discarded a nonland card this way, create a 1/1 white Human Soldier creature token.']],
     ];

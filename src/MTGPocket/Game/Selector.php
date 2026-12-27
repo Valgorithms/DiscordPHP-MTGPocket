@@ -441,6 +441,8 @@ final class Selector
             // Rule 712.1.
             'twofaced' => in_array($card->card['layout'] ?? null, ['transform', 'modal_dfc', 'meld', 'reversible_card'], true),
             'acts' => self::hasActivated($card, $value),
+            // Rule 700.2: `Choose one —`, not the halves of a split card.
+            'modal' => $card->modes !== [] && ! $card->split,
             'hues' => count($card->colors) === (int) $value,
             // Without reminder text; a basic land has the ability of its type.
             'vanilla' => trim((string) preg_replace('/\([^)]*\)/', '', $card->text)) === '' && ! $card->isLand(),
@@ -470,6 +472,7 @@ final class Selector
             // A creature card's printed power or toughness.
             default => match (self::number($term)[0] ?? null) {
                 'mv' => self::compare($term, $card->cost->manaValue()),
+                'hues' => self::compare($term, count($card->colors)),
                 null => self::isCalled($card, $term) || self::isChosen($card, $term)
                     || preg_match('/^alike_(\w+?)_is_([\d+]+)$/', $term, $m) && self::share($m[2], self::likeness($card, $m[1])),
                 'pow' => $card->isCreature() && is_numeric($card->power) && self::compare($term, (int) $card->power),
@@ -504,7 +507,7 @@ final class Selector
      */
     public static function number(string $term): ?array
     {
-        return preg_match('/^(mv|pow|tou|bpow|btou|size|id|seat|owner)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
+        return preg_match('/^(mv|pow|tou|bpow|btou|size|hues|id|seat|owner)_(lt|le|ge|is)_(-?\d+)$/', $term, $m) ? [$m[1], $m[2], (int) $m[3]] : null;
     }
 
     /**

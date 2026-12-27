@@ -99,7 +99,11 @@ trait Replacing
             [$holder, $rule] = $rules[$key];
             $used = [...$beyond, $key];
             $does = $rule['effects'];
-            $by = $holder->controller;
+            $by = ($rule['them'] ?? false) ? $seat : $holder->controller;
+            if ($holder->card['once'] ?? false) {
+                // `The next time you would draw a card this turn, …`
+                $this->command = array_values(array_diff($this->command, [$holder->id]));
+            }
             $this->log("{$holder->name()} replaces a card {$this->players[$seat]->name} would draw.");
             if (! ($rule['may'] ?? false)) {
                 while (($does[0]['type'] ?? null) === 'draw' && array_diff_key($does[0], ['type' => true, 'amount' => true, 'you' => true]) === [] && is_int($does[0]['amount'])) {

@@ -1034,6 +1034,11 @@ final class Game
                 break;
 
             case Step::PrecombatMain:
+                if ($this->skips('main phase', $this->active)) {
+                    $this->enterStep($this->stepAfter());
+
+                    return;
+                }
                 $this->mains++;
                 // After your draw step, each of your Sagas gets a lore counter (rule 714.3b).
                 foreach ($this->permanents($this->active) as $object) {
@@ -1083,6 +1088,11 @@ final class Game
                 break;
 
             case Step::PostcombatMain:
+                if ($this->skips('main phase', $this->active)) {
+                    $this->enterStep($this->stepAfter());
+
+                    return;
+                }
                 $this->mains++;
                 // "At the beginning of your second main phase, …", "At the beginning of each of your postcombat main phases, …"
                 foreach ($this->watchers($this->active) as $object) {
@@ -2243,10 +2253,22 @@ final class Game
             : self::withoutMore(self::effectsCast($card, $options, $x), $targets);
     }
 
+    /**
+     * How many targets a spell has with one more for each time it was kicked; see {@see forX()}.
+     *
+     * @param array $options `kicked` and `kicks`, as cast or on the stack.
+     *
+     * @return \Closure(array): int
+     */
+    private static function forEachKick(array $options): \Closure
+    {
+        return fn (array $effect): int => $effect['targets'] === '1 + kicked' ? 1 + (($options['kicked'] ?? false) ? max(1, (int) ($options['kicks'] ?? 0)) : 0) : 0;
+    }
+
     /** @return array[] What a spell does, cast this way, with one effect for each target. */
     private static function effectsCast(CardDefinition $card, array $options, ?int $x): array
     {
-        return self::forX($card->spellEffects($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)), $x ?? 0);
+        return self::forX($card->spellEffects($options['modes'], $options['kicked'] || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)), $x ?? 0, self::forEachKick($options));
     }
 
     /**
@@ -2748,7 +2770,7 @@ final class Game
         $kinds = self::castTargetKinds($card, $options, $this, $x);
         $targets = array_values($targets);
         $effects = $options['faceDown'] || $options['bestowed'] || $options['alt'] === 'mutate' || $card->aura !== null ? []
-            : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $x);
+            : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $x, self::forEachKick($options));
         $this->checkTargets($kinds, $targets, $seat, $card->name, $object, $effects);
         $targets = array_map(fn (string $target) => $this->pinTarget($target), $targets);
         $observation = $this->prepareWardObservation($targets, $seat);
@@ -3626,6 +3648,7 @@ final class Game
             $caster->noncreatureCastTurn = $this->turn;
         }
         $this->happens('cast', $seat, $spell);
+        $this->didEver('cast', $seat, $spell);
         if ($from === GameObject::HAND) {
             $this->happens('cast_hand', $seat, $spell);
         } elseif ($from === GameObject::EXILE) {
@@ -4787,6 +4810,12 @@ final class Game
 
                 continue;
             }
+            // `Put CARDNAME into its owner's library seventh from the top.`, likewise.
+            if (in_array($effect['type'], ['top_self', 'bottom_self'], true) && ($effect['self'] ?? false) && ! isset($effect['either']) && ! self::isAbility($item)) {
+                $item['under'] = $effect['type'] === 'top_self' ? (int) ($effect['under'] ?? 0) : PHP_INT_MAX;
+
+                continue;
+            }
             // `If you do, exile CARDNAME …` on a spell: `exile_spell`, inside something else.
             if ($effect['type'] === 'exile' && ($effect['self'] ?? false) && ! self::isAbility($item)) {
                 $effect = ['type' => 'exile_spell'] + $effect;
@@ -4964,6 +4993,13 @@ final class Game
         if ($resolved && ($item['toHand'] ?? false)) {
             $this->moveTo($object, GameObject::HAND);
             $this->log("{$object->name()} returns to {$this->players[$object->owner]->name}'s hand.");
+
+            return;
+        }
+        if ($resolved && isset($item['under'])) {
+            $this->moveTo($object, GameObject::LIBRARY);
+            $this->underTheTop($object, $item['under']);
+            $this->log("{$object->name()} is put into {$this->players[$object->owner]->name}'s library.");
 
             return;
         }
@@ -5710,6 +5746,10 @@ final class Game
 
             return $m[1] === 'prime' ? $n > 1 && array_filter($n > 3 ? range(2, (int) sqrt($n)) : [], fn (int $by) => $n % $by === 0) === [] : $n % 2 === ($m[1] === 'odd' ? 1 : 0);
         }
+        // `you've cycled a card named … four or more times this game`; see GamePlayer::$ever.
+        if (preg_match('/^ever (\d+) (.+)$/', $condition, $m)) {
+            return ($this->players[$controller]->ever[str_replace(' self', " {$source->printed()->name}", $m[2])] ?? 0) >= (int) $m[1];
+        }
         // `if the chosen word is Khans`; see ChoiceText.
         if (str_starts_with($condition, 'chosen ')) {
             return $source->chosen === substr($condition, 7);
@@ -5972,6 +6012,24 @@ final class Game
     }
 
     /**
+     * Writes down for the whole game what a player did with a card that asks
+     * about it (`… four or more times this game`).
+     *
+     * @param string     $what   `cast` or `cycled`.
+     * @param int        $seat
+     * @param GameObject $object
+     *
+     * @return void
+     */
+    private function didEver(string $what, int $seat, GameObject $object): void
+    {
+        if (str_contains($object->printed()->text, ' this game')) {
+            $key = "{$what} {$object->printed()->name}";
+            $this->players[$seat]->ever[$key] = ($this->players[$seat]->ever[$key] ?? 0) + 1;
+        }
+    }
+
+    /**
      * How often something happened this turn to an object of a kind.
      *
      * @param string   $what       See {@see happens()}.
@@ -6016,7 +6074,7 @@ final class Game
         unset($choose['more']);
         // `choose up to X, where X is the number of Lesson cards in your graveyard`
         if (! is_int($choose['max'])) {
-            $choose['max'] = $choose['max'] === 'X' ? $x : $this->quantity($choose['max'], $source, $controller);
+            $choose['max'] = $choose['max'] === 'X' ? $x : $this->quantity($choose['max'], $source, $controller, one: $this->castSpell === null ? null : "o:{$this->castSpell}");
         }
 
         return $more === null || ! $this->conditionMet($more['if'], $source, $controller) ? $choose
@@ -6223,13 +6281,15 @@ final class Game
         $told = str_starts_with($event, 'one:') || str_starts_with($event, 'did:');
         $subject = $context;
         // A card that was in a graveyard already, and not one that has just been put there.
-        $there = in_array($incarnation, [null, $source->incarnation], true) && ! in_array($event, self::OF_THE_CARD, true)
+        $ownEvent = in_array($event, self::OF_THE_CARD, true);
+        $there = in_array($incarnation, [null, $source->incarnation], true) && ! $ownEvent
             ? ($this->isSuspended($source) ? GameObject::EXILE : ($source->zone === GameObject::GRAVEYARD ? GameObject::GRAVEYARD : null)) : null;
         foreach ($abilities ?? $definition->triggersOn($event) as $ability) {
             if ($this->notAPlayer !== null && ! in_array($this->notAPlayer, $ability['orTo'] ?? [], true)) {
                 continue;
             }
-            if ($abilities === null && ! in_array($ability['from'] ?? null, $there === GameObject::EXILE ? [GameObject::EXILE] : [$there, 'either'], true)) {
+            // `When you cycle CARDNAME, put it onto the battlefield from your graveyard.` is about the card wherever it is.
+            if ($abilities === null && ! ($ownEvent && isset($ability['from'])) && ! in_array($ability['from'] ?? null, $there === GameObject::EXILE ? [GameObject::EXILE] : [$there, 'either'], true)) {
                 continue;
             }
             if ($told) {
@@ -6297,7 +6357,7 @@ final class Game
                     (bool) preg_match('/^\??(?:.+&)?other(?:&|$)/', $effect['target'] ?? '') => ['target' => preg_replace('/^(\??(?:.+&)?)other(?=&|$)/', "\$1not:id:{$source->id}", $effect['target'])] + $effect,
                     (bool) preg_match('/^\??(nonland_)?permanent_other$/', $effect['target'] ?? '') => ['target' => str_replace('_other', "_not_{$source->id}", $effect['target'])] + $effect,
                     // `When CARDNAME dies, return it to its owner's hand.`: the card it became in the graveyard (rule 400.7).
-                    ($there || in_array($event, ['dies', 'to_graveyard', 'one:discarded'], true) && $context === ($event === 'one:discarded' ? $source->id : $context) && $source->zone === GameObject::GRAVEYARD) && ($effect['self'] ?? false)
+                    ($there || in_array($event, ['dies', 'to_graveyard', 'cycled', 'one:discarded'], true) && $context === ($event === 'one:discarded' ? $source->id : $context) && $source->zone === GameObject::GRAVEYARD) && ($effect['self'] ?? false)
                         && in_array($effect['type'], ['bounce', 'return_self', 'bottom_self', 'top_self', 'exile', 'suspend', 'later'], true) => ['graveyardSelf' => $source->incarnation]
                             + (($effect['attachTo'] ?? null) === 'that' ? ['attachTo' => $context] : []) + $effect,
                     // The God-Eternals, exiled: `you may put it into its owner's library third from the top`.

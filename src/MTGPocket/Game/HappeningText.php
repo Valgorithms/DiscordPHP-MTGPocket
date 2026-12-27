@@ -133,7 +133,7 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|their hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|(?:you|they) don\'t own) ?[^,]*?)?(?: from (?<from>your hand|their hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         ['cast a spell (?<linked>exiled with CARDNAME)', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
@@ -805,8 +805,9 @@ trait HappeningText
     {
         // `spells you don't own`: said of the card.
         [$limit, $own] = str_ends_with($limit, " you don't own") ? [substr($limit, 0, -strlen(" you don't own")), true] : [$limit, false];
+        [$limit, $lent] = str_ends_with($limit, " they don't own") ? [substr($limit, 0, -strlen(" they don't own")), true] : [$limit, false];
         $selector = self::spellsNamed($words, (string) preg_replace('/^ that has (?=flash|convoke)/', ' with ', $limit));
 
-        return $selector === null || preg_match(self::MOVING, $selector) ? null : '{'.($own ? ($selector === 'any' ? '' : "{$selector}&").'not:owned' : $selector).'}';
+        return $selector === null || preg_match(self::MOVING, $selector) ? null : '{'.($own || $lent ? ($selector === 'any' ? '' : "{$selector}&").($own ? 'not:owned' : 'borrowed') : $selector).'}';
     }
 }

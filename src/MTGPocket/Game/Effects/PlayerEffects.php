@@ -95,7 +95,9 @@ trait PlayerEffects
             return;
         }
         $one = array_key_exists('with', $fx->effect) ? $fx->effect['with'] : "p:{$fx->controller}";
-        if ($one === null || $fx->target === null) {
+        if (($fx->effect['each'] ?? null) === 'opponent') {
+            $other = 1 - $fx->controller;
+        } elseif ($one === null || $fx->target === null) {
             return;
         }
         $one = (int) substr($one, 2);

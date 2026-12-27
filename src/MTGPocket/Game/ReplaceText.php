@@ -106,8 +106,14 @@ trait ReplaceText
         if (preg_match('/^(?:(?:that player|you) skips? that draw|skip that draw)(?: and (.+)|(\.))$/', $does, $skip)) {
             $does = $skip[1];
         } elseif ($rule['who'] !== 'you') {
-            // Whatever that player does instead is not read.
-            return null;
+            // `a player would draw a card, that player exiles that card face up instead.`: done by that player, as `them`.
+            // `… that player does as follows: …`: said as it would be to them.
+            if (preg_match('/^that player does as follows: (.+)$/i', $does, $theirs)) {
+                $does = $theirs[1];
+            } elseif (! preg_match('/^(?:that player|they) (.+)$/i', $does, $theirs) || ($does = self::saidToYou($theirs[1])) === null) {
+                return null;
+            }
+            $rule['them'] = true;
         }
         $effects = match ($does) {
             '' => [],

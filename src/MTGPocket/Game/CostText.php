@@ -228,6 +228,8 @@ trait CostText
             $item = ['do' => 'life', 'n' => 0, 'half' => true];
         } elseif (preg_match('/^pay (\w+) life$/', $text, $m)) {
             $item = ['do' => 'life', 'n' => $count($m[1])];
+        } elseif (preg_match('/^(?:an|each) opponent gains (\w+) life$/', $text, $m)) {
+            $item = ['do' => 'give_life', 'n' => $count($m[1])];
         } elseif (preg_match('/^pay (?:((?:\{E\})+)|(\w+) \{E\})$/', $text, $m)) {
             $item = ['do' => 'energy', 'n' => isset($m[2]) ? $count($m[2]) : substr_count($m[1], '{E}')];
         } elseif (preg_match('/^collect evidence (\d+|X)$/', $text, $m)) {

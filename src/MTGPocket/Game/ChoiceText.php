@@ -70,6 +70,10 @@ trait ChoiceText
         if ($text === 'a permanent type') {
             return 'card type Artifact|Battle|Creature|Enchantment|Land|Planeswalker';
         }
+        // `2, 3, or 4 at random`
+        if (preg_match('/^((?:\d+, )+or \d+)( at random)?$/', $text, $m)) {
+            return (isset($m[2]) ? 'random ' : '').'number '.implode('|', self::listed($m[1]));
+        }
         $words = self::listed($text);
         if (count($words) < 2 || preg_grep('/^[A-Z]?[a-z]+$/', $words, PREG_GREP_INVERT) !== []) {
             return null;
@@ -95,8 +99,8 @@ trait ChoiceText
      */
     public static function chosenLimit(string $text): ?array
     {
-        if (preg_match('/^ with (?:an? )?mana values? of the chosen quality(?![\w\'-])/', $text, $m)) {
-            return [['parity_is_chosen'], strlen($m[0]), false];
+        if (preg_match('/^ with(out)? (?:an? )?mana values? of the chosen quality(?![\w\'-])/', $text, $m)) {
+            return [[(isset($m[1]) ? 'not:' : '').'parity_is_chosen'], strlen($m[0]), false];
         }
         // `Each player chooses a creature type. …`: of any of these.
         if (preg_match('/^ of a type chosen this way(?![\w\'-])/', $text, $m)) {
@@ -180,6 +184,9 @@ trait ChoiceText
             return [['type' => 'choose_word', 'what' => 'colors']];
         }
         // `Choose creature or land`, `Choose a permanent type`.
+        if (preg_match('/^choose (from among [^;]+; .+)$/i', $sentence, $m)) {
+            return [['type' => 'choose_word', 'what' => (string) self::chosenAsItEnters(lcfirst($m[1]))]];
+        }
         if (preg_match('/^choose ((?:a permanent|[a-z]+(?:, [a-z]+)*,? or) [a-z]+)$/i', $sentence, $m) && preg_match('/^card type |^word (?:Odd|Land)/', $what = (string) self::chosenAsItEnters($m[1]))) {
             return [['type' => 'choose_word', 'what' => $what]];
         }
@@ -259,6 +266,13 @@ trait ChoiceText
             return 'spell not:colorless';
         }
         $known = ['everything' => 'any', 'each of your opponents' => 'opp', 'you' => 'you', 'snow' => 'snow', 'Arcane' => 'sub:Arcane', 'each color' => 'not:colorless', 'colorless' => 'colorless', 'monocolored' => 'monocolored', 'multicolored' => 'multicolored', 'sorceries' => 'sorcery'];
+        // Emrakul, the World Anew.
+        if ($text === 'spells') {
+            return 'spell any';
+        }
+        if ($text === 'permanents that were cast this turn') {
+            return 'permanent&did:cast';
+        }
         $terms = [];
         foreach (preg_split('/, and |, | and (?:from )?/', $text) as $one) {
             $term = $known[$one] ?? match (true) {
@@ -271,6 +285,7 @@ trait ChoiceText
                 $one === "each of the exiled card's card types" => implode('&', AlikeText::limit(' that shares a card type with the exiled card')[0]),
                 $one === 'creatures of the chosen type' => 'creature&kind_is_chosen',
                 $one === 'each mana value of the chosen quality' => 'parity_is_chosen',
+                $one === 'each mana value other than the chosen number' => 'not:'.Selector::counted('mv_is', 'chosen_number'),
                 (bool) preg_match('/^mana value (\d+) or (greater|less)$/', $one, $m) => 'mv_'.($m[2] === 'greater' ? 'ge' : 'le')."_{$m[1]}",
                 // `Demons`, `Zombies`: also what is no creature.
                 (bool) preg_match('/^[A-Z][a-z]+s$/', $one) && ($type = self::subtypeOf($one)) !== null => self::typeSelector($type),

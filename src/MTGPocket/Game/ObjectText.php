@@ -34,7 +34,7 @@ final class ObjectText
         'colorless' => 'colorless', 'colored' => 'not:colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'two-color' => 'hues:2', 'three-color' => 'hues:3', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified', 'renowned' => 'renowned',
         'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'blocked' => 'blocked', 'attached' => 'stuck:creature', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
-        'face-down' => 'facedown', 'face-up' => 'not:facedown', 'double-faced' => 'twofaced',
+        'face-down' => 'facedown', 'face-up' => 'not:facedown', 'double-faced' => 'twofaced', 'modal' => 'modal',
     ];
 
     /** Rule 700.12: a word for several creature types. */
@@ -607,6 +607,10 @@ final class ObjectText
         }
         if (preg_match('/^ that ha(?:s|ve)(?= )/', $text, $m) && ($with = self::limit(' with'.substr($text, strlen($m[0])), $counts)) !== null) {
             return [$with[0], $with[1] + strlen($m[0]) - strlen(' with'), $with[2]];
+        }
+        // `a creature card that's exactly that many colors plus one`, of what was sacrificed.
+        if (preg_match('/^ with exactly one more color than the sacrificed creature(?![\w\'-])/', $text, $m)) {
+            return [[Selector::counted('hues_is', '1 + sacrificed colors')], strlen($m[0]), false];
         }
         // `a spell that's exactly two colors`, `spells with exactly three colors`
         if (preg_match('/^ (?:(?:that(?:\'s| is| are|\'re)|with)|(that isn\'t|that aren\'t)) exactly (one|two|three|four|five) colors?(?![\w\'-])/', $text, $m)) {

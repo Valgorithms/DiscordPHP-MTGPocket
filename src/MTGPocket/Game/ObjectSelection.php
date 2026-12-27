@@ -61,6 +61,8 @@ trait ObjectSelection
                 'you' => $object->controller === $controller,
                 'opp' => $object->controller !== $controller,
                 'owned' => $object->owner === $controller,
+                // `a spell they don't own`, whoever `they` are.
+                'borrowed' => $object->owner !== $object->controller,
                 // `Create X … tokens. … destroy all other creatures.`: a spell is no creature, so other than those.
                 'host' => $object->id === $source?->attachedTo,
                 'other' => $object->id !== $source?->id && ! ($source?->zone === GameObject::STACK && in_array($object->id, $this->handledLast(), true)),
@@ -248,6 +250,7 @@ trait ObjectSelection
                 'creature' => $creature,
                 'you' => $controller === $source?->controller,
                 'owned' => $object->owner === $source?->controller,
+                'borrowed' => $object->owner !== $controller,
                 'opp' => $source !== null && $controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),

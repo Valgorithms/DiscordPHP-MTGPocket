@@ -103,6 +103,7 @@ trait AmountText
         'players in the game' => 'opponents + 1',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
         'times? that spell was kicked' => 'that kicked',
+        'times? a mode was chosen for that spell' => 'that modes',
         'times? CARDNAME has mutated' => 'mutated',
         'times? this ability has resolved this turn' => 'times resolved @',
         'colors that (?:creature|permanent) was' => 'its: colors',
@@ -149,6 +150,10 @@ trait AmountText
         }
         if (preg_match('/ spent (?:to|this way)\b/', $text) && ($spent = self::spentAmount($text)) !== null) {
             return $spent;
+        }
+        // Gaea's Liege: two counts, by whether it is attacking.
+        if (preg_match('/^(.+) while CARDNAME is attacking and (.+) while it isn\'t$/', $text, $m)) {
+            return ($one = self::quantity($m[1])) === null || ($other = self::quantity($m[2])) === null ? null : "{$one} when self {attacking} else {$other}";
         }
         if (preg_match('/^(.+) minus (\w+)$/', $text, $m) && is_int($n = self::amount($m[2]))) {
             return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - {$n}";

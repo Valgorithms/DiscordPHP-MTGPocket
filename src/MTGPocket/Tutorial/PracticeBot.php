@@ -310,7 +310,9 @@ final class PracticeBot
                 // What others may then take from its own hand is what it needs the least.
                 $own = ($choice['top']['how'] ?? null) === 'hand' && $choice['top']['of'] === $seat;
                 $order = ($choice['to'] ?? null) === 'battlefield' || $own ? $order : array_reverse($order);
-                $taken = array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []);
+                // What costs life is worth it only while there is plenty.
+                $price = $choice['top']['acts'][0]['life'] ?? 0;
+                $taken = array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) && ($price === 0 || $game->players[$seat]->life - $price * (count($taken) + 1) > 10) ? [...$taken, $id] : $taken, []);
                 $game->take($seat, $game->findsTooFew($taken) ? [] : $taken);
 
                 return true;

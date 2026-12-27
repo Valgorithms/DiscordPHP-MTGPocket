@@ -232,13 +232,17 @@ trait ZoneEffects
             if (($fx->effect['said'] ?? null) === 'bottom') {
                 $this->toTheBottom($fx->affected->id);
             }
-            // `third from the top`: under as many of its cards, or at the bottom.
-            $library = &$this->players[$fx->affected->owner]->library;
-            if ($under > 0 && $fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {
-                $id = array_pop($library);
-                array_splice($library, max(0, count($library) - $under), 0, [$id]);
-            }
-            unset($library);
+            $this->underTheTop($fx->affected, $under);
+        }
+    }
+
+    /** `third from the top`: a card that was just put on top goes under as many cards, or to the bottom. */
+    private function underTheTop(GameObject $card, int $under): void
+    {
+        $library = &$this->players[$card->owner]->library;
+        if ($under > 0 && $card->zone === GameObject::LIBRARY && end($library) === $card->id) {
+            $id = array_pop($library);
+            array_splice($library, max(0, count($library) - $under), 0, [$id]);
         }
     }
 

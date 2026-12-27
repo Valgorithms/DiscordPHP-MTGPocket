@@ -66,10 +66,10 @@ trait Searches
         return count($search['slots']) < 2 || $this->fillsSlots(array_values($ids), $search['slots']);
     }
 
-    /** Whether a search for `exactly two cards` would end with some, but not as many. */
+    /** Whether a search for `exactly two cards`, or an act about all of some cards or none, would end with some, but not as many. */
     public function findsTooFew(array $ids): bool
     {
-        return $ids !== [] && count($ids) < ($this->pendingChoice['search']['exactly'] ?? 0);
+        return $ids !== [] && count($ids) < ($this->pendingChoice['search']['exactly'] ?? (($this->pendingChoice['top']['acts'][0]['whole'] ?? false) ? $this->pendingChoice['take'] : 0));
     }
 
     /** How many of `a creature card and a land card` there are at once among some cards. */
