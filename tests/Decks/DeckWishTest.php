@@ -111,4 +111,20 @@ final class DeckWishTest extends TestCase
         self::assertSame(['role' => 'user', 'content' => 'goblins'], $form['messages'][array_key_last($form['messages'])]);
         self::assertStringContainsString('looking at a deck of theirs', $form['messages'][0]['content']);
     }
+
+    public function testAWordOfTheGameIsExplainedOnlyWhenThatIsAsked(): void
+    {
+        foreach (['what does deathtouch do' => 'deathtouch', 'explain what trample means' => 'trample', 'scry?' => 'scry', "what's a token" => 'token', 'what does first strike mean?' => 'first strike',
+            'what is my best card with flying' => null, 'more trample' => null, 'what beats flying' => null] as $words => $word) {
+            self::assertSame($word, self::read($words, true)->word, $words);
+        }
+    }
+
+    public function testAWishThatTheAiTakesForAQuestionIsStillAWish(): void
+    {
+        self::assertSame('build', self::read('wizards casting spells', false, ['task' => 'question', 'about' => 'other'])->task);
+        $wish = self::read('warum verliere ich immer?', true, ['task' => 'question', 'about' => 'deck']);
+        self::assertSame(['question', 'deck'], [$wish->task, $wish->about]);
+        self::assertSame('build', self::read("I'm new, what should I play?", false, ['task' => 'question', 'about' => 'what to play'])->task);
+    }
 }

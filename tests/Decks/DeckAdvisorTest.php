@@ -178,14 +178,17 @@ final class DeckAdvisorTest extends TestCase
         $owned = self::some(260, 5);
         [$advisor, $deck] = self::build($owned, 'green and white');
         $wish = DeckWish::read('why do I lose to flyers?', $advisor->names(), $advisor->types(), true);
-        $messages = $advisor->question($deck['main'], $wish);
-        self::assertSame(['role' => 'user', 'content' => 'why do I lose to flyers?'], $messages[1]);
-        // As Ask for Help takes it, with everything around it.
-        self::assertLessThan(15_500, strlen((string) json_encode($messages)));
-        self::assertStringContainsString('17 lands', $messages[0]['content']);
-        $mine = $advisor->names()[0];
-        self::assertSame("Play **{$mine}**. It has **flying**.", $advisor->checked("Play **{$mine}**. Buy **Black Lotus** soon. It has **flying**."));
-        self::assertSame('', $advisor->checked('Try **Black Lotus**.'));
-        self::assertStringContainsString('40 cards in all', implode(' ', $advisor->plainAnswer($deck['main'], $wish)));
+        self::assertSame('facing', $wish->about);
+        $said = implode(' ', $advisor->answer($deck['main'], $wish));
+        self::assertStringContainsString('flying or reach', $said);
+        // Every card it names is one of theirs.
+        foreach (array_keys(DeckWish::ABOUT) as $about) {
+            $lines = $advisor->answer($deck['main'], new DeckWish('?', DeckWish::QUESTION, themes: ['flying'], with: [$advisor->names()[0]], about: $about, word: 'trample'));
+            self::assertNotSame([], $lines);
+            preg_match_all('/\\*\\*(.+?)\\*\\*/', implode(' ', $lines), $named);
+            self::assertSame([], array_diff($named[1], $advisor->names()), $about);
+            self::assertNotSame([], $advisor->answer([], new DeckWish('?', DeckWish::QUESTION, about: $about)));
+        }
+        self::assertStringContainsString('17 lands', $advisor->answer($deck['main'], new DeckWish('?', DeckWish::QUESTION, about: 'lands'))[0]);
     }
 }

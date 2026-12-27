@@ -20,8 +20,7 @@ declare(strict_types=1);
  *   php tests/Decks/eval/run.php --ollama ... --model NAME --picks what decks the AI makes when it picks the cards itself
  *
  * It uses the cards of the set that comes with the game and plays with nobody's
- * real cards or words. `--questions` also prints the AI's answers to the questions,
- * what was left of them after checking, and which sentences were dropped.
+ * real cards or words. `--questions` also prints the answers to the questions.
  */
 
 use MTGPocket\Arena\FirstSet;
@@ -61,7 +60,8 @@ $ask = static function (array $messages, ?array $schema, int $tokens) use ($opti
 $wrong = static function (array $case, DeckWish $wish): array {
     $wrong = in_array($wish->task, (array) $case['task'], true) ? [] : ["task {$wish->task}"];
     if ($wish->task === DeckWish::QUESTION) {
-        return $wrong; // The rest is not used for a question.
+        // The rest is not used for a question.
+        return isset($case['about']) && $case['about'] !== $wish->about ? [...$wrong, "about {$wish->about}"] : $wrong;
     }
     $same = static fn (array $a, array $b): bool => array_diff($a, $b) === [] && array_diff($b, $a) === [];
     foreach (['colors', 'barred', 'with', 'without'] as $key) {
@@ -132,10 +132,8 @@ foreach ($cases as $case) {
         $line .= ' AI: '.(implode(', ', $with) ?: 'ok').(is_array($filled) ? '' : ' UNREADABLE '.$text);
     }
     echo $line, "\n";
-    if (isset($options['questions'], $options['ollama']) && $wish->task === DeckWish::QUESTION) {
-        $answer = $ask($advisor->question($begun ? $open : [], $wish), null, 260);
-        $kept = $advisor->checked($answer);
-        echo "    Q: {$case['say']}\n    A: ", str_replace("\n", "\n       ", $kept), "\n", $kept === trim($answer) ? '' : "    BEFORE CHECKING: {$answer}\n";
+    if (isset($options['questions']) && $wish->task === DeckWish::QUESTION) {
+        echo '    ', implode("\n    ", $advisor->answer($begun ? $open : [], $wish)), "\n";
     }
 }
 printf("%d wishes, right with the words alone: %d%s\n", count($cases), $right['words'], isset($options['ollama']) ? ", with the AI: {$right['ai']}" : '');

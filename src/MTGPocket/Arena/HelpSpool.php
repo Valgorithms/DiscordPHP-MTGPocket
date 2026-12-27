@@ -97,7 +97,7 @@ final class HelpSpool
     /**
      * What became of a request.
      *
-     * @return array{status: string, answer?: string, retry_seconds?: int} `status` is `waiting`, `ok`, or why there is no answer.
+     * @return array{status: string, answer?: string} `status` is `waiting`, `ok`, or why there is no answer.
      */
     public function answer(string $id): array
     {
@@ -119,9 +119,7 @@ final class HelpSpool
         if (($response['status'] ?? null) === 'ok' && is_string($answer)) {
             return ['status' => 'ok', 'answer' => $answer];
         }
-        $retry = $response['retry_seconds'] ?? null;
-
-        return ['status' => is_string($response['status'] ?? null) && $response['status'] !== 'ok' ? $response['status'] : 'unavailable'] + (is_int($retry) ? ['retry_seconds' => $retry] : []);
+        return ['status' => is_string($response['status'] ?? null) && $response['status'] !== 'ok' ? $response['status'] : 'unavailable'];
     }
 
     /** Takes a request back. */

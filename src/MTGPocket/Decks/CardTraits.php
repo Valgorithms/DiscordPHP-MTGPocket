@@ -29,7 +29,7 @@ final class CardTraits
     /** Subjects a deck can be about besides a creature type: id => [what it is called, what its cards say or have]. */
     public const array SUBJECTS = [
         'flying' => ['flying', '/\bflying\b/i'],
-        'tokens' => ['many small creatures', '/\bcreates? (?!.*(?:Treasure|Food|Clue|Map|Blood) token).*\btokens?\b/i'],
+        'tokens' => ['many small creatures', '/(?<!would )\bcreates? (?!.*(?:Treasure|Food|Clue|Map|Blood) token).*\btokens?\b/i'],
         'counters' => ['+1/+1 counters', '/\+1\/\+1 counter/i'],
         'lifegain' => ['gaining life', '/\blifelink\b|\bgains? (?:\d+|X|that much|twice that much) life\b|whenever you gain life/i'],
         'graveyard' => ['the graveyard', '/\bgraveyard\b|\bflashback\b|\bmill\b/i'],
@@ -282,7 +282,8 @@ final class CardTraits
             preg_match("/\bexile (?:up to one )?(?:other )?{$target}(?! (?:card|you (?:control|own)))/i", $text) === 1 && ! preg_match('/exile .*then return/i', $text) => 'exiles a creature',
             preg_match('/\bdeals? (\d+|X) damage to (any target|target (?:[a-z]+ )?(?:creature|attacking|blocking)[a-z ]*|up to one target creature)/i', $text, $m) === 1 && ($m[1] === 'X' || (int) $m[1] >= 2) => "deals {$m[1]} damage to ".(str_starts_with($m[2], 'any') ? 'any target' : 'a creature'),
             preg_match('/target creature[^.\n]* gets? -(\d+|X)\/-(?:[2-9]|\d\d|X)/i', $text) === 1 => 'shrinks a creature enough to kill it',
-            preg_match('/\bfights? (?:up to one )?(?:another )?target creature|deals damage equal to its power to (?:up to one )?target creature/i', $text) === 1 => 'has your creature fight another',
+            preg_match('/\bfights? (?:up to one )?(?:another )?target creature/i', $text) === 1 => 'has your creature fight another',
+            preg_match('/deals damage equal to its power to (?:up to one )?(?:another )?target creature/i', $text) === 1 => 'has your creature hit another',
             in_array('Aura', $this->subtypes, true) && preg_match("/enchanted creature can't attack|doesn't untap|loses all abilities/i", $text) === 1 => 'stops a creature',
             preg_match('/\beach opponent sacrifices a|target (?:player|opponent) sacrifices a creature/i', $text) === 1 => 'makes the opponent sacrifice a creature',
             default => null,

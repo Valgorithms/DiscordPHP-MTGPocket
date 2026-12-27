@@ -68,7 +68,7 @@ final class ArenaDesk
         $missions = ArenaBook::fromFile(new CardPool(FirstSet::CODE))->missions();
         $pocket = new Pocket($dataDirectory, $generator, $clock, $random, questBook: $missions);
 
-        return new self($pocket, ArenaBook::fromFile(FirstSet::ensure($pocket->pools)), $clock, $generator, new DeckHelp($helpSpool === null ? null : new HelpSpool($helpSpool, $clock), $clock));
+        return new self($pocket, ArenaBook::fromFile(FirstSet::ensure($pocket->pools)), $clock, $generator, new DeckHelp($helpSpool === null ? null : new HelpSpool($helpSpool, $clock)));
     }
 
     /** Reads every card pool now, which takes a moment, and not when the first player looks. */

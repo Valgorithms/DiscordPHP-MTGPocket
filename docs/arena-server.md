@@ -76,8 +76,8 @@ Points, cards and decks are the Discord bot's own records, kept in `--data` (or 
 - `deck`: a proposed deck like that of `auto_deck`, not saved. A question has none, nor does a wish the player has too few cards for.
 - `changes`: for `improve`, what goes out and in: `out`, `in`, `count`, `why`.
 
-The game picks every card itself (`src/MTGPocket/Decks/`), out of cards the player owns, so a proposed deck can be played. The AI only reads the words into a form, and answers questions from facts that the game worked out; sentences that name cards the player doesn't own are cut.
+The game picks every card itself (`src/MTGPocket/Decks/`), out of cards the player owns, so a proposed deck can be played. The AI only reads the words into a form: what the player wants, or what a question is about. The game words every answer itself from what it counts, because the AI got rules wrong and praised cards for what they don't do when it was asked to answer.
 
-The AI is Civ13's Ask for Help service. `--help-spool` (or `MTGPOCKET_HELP_SPOOL`) names the folder it answers in; Civ13's host scripts set both sides up. Without it, or while the service is away, the words are read without the AI and questions get what can be counted about the deck.
+The AI is Civ13's Ask for Help service. `--help-spool` (or `MTGPOCKET_HELP_SPOOL`) names the folder it answers in; Civ13's host scripts set both sides up. Without it, or while the service is away, the words are read without the AI.
 
 `php tests/Decks/eval/run.php` scores how well wishes are understood, with `--ollama` and `--model` for the AI.

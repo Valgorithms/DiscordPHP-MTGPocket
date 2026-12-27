@@ -120,22 +120,11 @@ final class DeckHelpTest extends StorageTestCase
         $desk = $this->desk();
         $this->serviceIsUp();
         $deck = $desk->handle(self::ANN, 'Ann', ['do' => 'deck', 'deck' => $desk->handle(self::ANN, 'Ann', [])['home']['decks'][0]['id']])['deck'];
-        $waiting = self::help($desk, ['words' => 'why do I lose?', 'cards' => self::cards($deck)]);
-        $this->answer(['status' => 'ok', 'answer' => '{"task":"question","colors":[],"style":"balanced","themes":[],"cards_wanted":[],"cards_unwanted":[]}']);
-        self::assertArrayHasKey('waiting', self::help($desk, ['id' => $waiting['id']]));
-
-        $request = $this->asked();
-        self::assertArrayNotHasKey('schema', $request['card_help']);
-        self::assertStringContainsString($deck['cards'][0]['name'], $request['card_help']['messages'][0]['content']);
-        // Two requests so close together can be too many for the service: it is asked once more.
-        $this->answer(['status' => 'rate_limited', 'retry_seconds' => 2]);
-        self::assertArrayHasKey('waiting', self::help($desk, ['id' => $waiting['id']]));
-        self::assertFileDoesNotExist($this->spool.'/1.ready');
-        $this->now += 2;
-        self::assertArrayHasKey('waiting', self::help($desk, ['id' => $waiting['id']]));
-        $this->answer(['status' => 'ok', 'answer' => "You draw too few lands. Buy **Black Lotus**.\nKeep **{$deck['cards'][0]['name']}**."]);
+        $waiting = self::help($desk, ['words' => 'warum verliere ich immer?', 'cards' => self::cards($deck)]);
+        $this->answer(['status' => 'ok', 'answer' => '{"task":"question","about":"deck","colors":[],"style":"balanced","themes":[],"cards_wanted":[],"cards_unwanted":[]}']);
         $help = self::help($desk, ['id' => $waiting['id']]);
-        self::assertSame(['question', ['You draw too few lands.', "Keep **{$deck['cards'][0]['name']}**."]], [$help['task'], $help['lines']]);
+        self::assertSame('question', $help['task']);
+        self::assertStringContainsString('40 cards in all', $help['lines'][0]);
         self::assertArrayNotHasKey('deck', $help);
     }
 
@@ -153,10 +142,8 @@ final class DeckHelpTest extends StorageTestCase
         self::assertArrayNotHasKey('waiting', self::help($desk, ['words' => 'my best deck']));
         $this->serviceIsUp();
         $waiting = self::help($desk, ['words' => 'what now?']);
-        $this->answer(['status' => 'unavailable']);
-        self::assertArrayHasKey('waiting', self::help($desk, ['id' => $waiting['id']]));
-        $this->answer(['status' => 'unavailable']);
-        self::assertStringContainsString("can't answer questions right now", self::help($desk, ['id' => $waiting['id']])['lines'][0]);
+        $this->answer(['status' => 'rate_limited', 'retry_seconds' => 2]);
+        self::assertSame('question', self::help($desk, ['id' => $waiting['id']])['task']);
     }
 
     private function answerTooLate(ArenaDesk $desk): void
