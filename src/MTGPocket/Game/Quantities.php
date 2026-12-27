@@ -27,7 +27,7 @@ trait Quantities
         if (is_string($of)) {
             return (string) preg_replace('/(?<![\w#,:{])x(?![\w}])/', (string) $x, $of);
         }
-        foreach (['xIs', 'times'] as $key) {
+        foreach (['xIs', 'yIs', 'times'] as $key) {
             if (is_string($of[$key] ?? null)) {
                 $of[$key] = self::knowingX($of[$key], $x);
             }
@@ -40,6 +40,10 @@ trait Quantities
     private static function plainly(array $effect, int $x): ?int
     {
         $count = is_string($effect['xIs'] ?? null) ? self::knowingX($effect['xIs'], $x) : '';
+        // `twice X instead if X is 6 or more`, `X instead if its madness cost was paid`: which has an X only then.
+        if (preg_match('/^(.+) when (?:counts (\d+) (\d+)|cast_as madness) else (.+)$/', $count, $m)) {
+            $count = ($m[2] === '' ? $x > 0 : (int) $m[3] >= (int) $m[2]) ? $m[1] : $m[4];
+        }
 
         return $effect['total'] !== '#X' ? null : match (true) {
             ctype_digit($count) => (int) $count,
@@ -87,6 +91,11 @@ trait Quantities
             $x = max(0, $this->quantity($effect['xIs'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
             unset($effect['xIs']);
             $effect = self::filledIn($effect, $x);
+        }
+        // `an X/Y token, where X is … and Y is …`
+        if (isset($effect['yIs'])) {
+            $effect['token']['toughness'] = (string) max(0, $this->quantity($effect['yIs'], $source, $controller, $incarnation, $target, $effect['one'] ?? null));
+            unset($effect['yIs']);
         }
         if (isset($effect['times'])) {
             // `Target attacking creature gets +1/+1 for each other attacking creature`: other than that one.
@@ -174,7 +183,7 @@ trait Quantities
                 return implode('+', array_unique([...$this->handledLast(), ...(str_starts_with((string) $target, 'o:') ? [explode(':', (string) $target)[1]] : [])])) ?: '0';
             }
             // `Put a stun counter on one of them.`: what the step before was done to.
-            if ($count === 'those') {
+            if (in_array($count, ['those', 'either'], true)) {
                 return implode('+', $this->handledLast()) ?: '0';
             }
             // `that shares a color with it`, `… with a creature you control`; see AlikeText.
@@ -183,9 +192,9 @@ trait Quantities
 
                 return $this->alikeTo($m[2], $one);
             }
-            if (preg_match('/^(types|kins|hues|lands) (another )?(\w+) (\w+) (.+)$/', $count, $m)) {
+            if (preg_match('/^(types|kins|hues|lands) (another )?(\w+) ([\w:]+) (.+)$/', $count, $m)) {
                 $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
-                $found = array_filter($this->among($m[3], $m[4], $m[5], $controller, $source, $which), fn (GameObject $o) => $m[2] === '' || $o !== $asked);
+                $found = array_filter($m[3] === 'did' ? $this->doneOf($m[4], $m[5], $controller, $asked) : $this->among($m[3], $m[4], $m[5], $controller, $source, $which), fn (GameObject $o) => $m[2] === '' || $o !== $asked);
 
                 return implode('+', array_unique(array_map(fn (GameObject $o) => $this->alikeTo($m[1], "o:{$o->id}"), array_values($found)))) ?: '0';
             }
@@ -199,7 +208,7 @@ trait Quantities
 
     /**
      * The names of some objects, as their numbers: `board you {creature}`,
-     * `grave you {any}`, `exile with {any}`, or `chosen`.
+     * `grave you {any}`, `exile with {any}`, `did found|foiled {any}`, or `chosen`.
      *
      * @return string Joined by `+`; 0 for none.
      */
@@ -211,7 +220,7 @@ trait Quantities
         $but = str_starts_with($of, 'another ') ? $asked : null;
         [$where, $who, $kind] = explode(' ', (string) preg_replace('/^another /', '', $of), 3);
         $which = fn (string $word): ?string => $word === 'self' ? "o:{$source->id}:".($incarnation ?? $source->incarnation) : $target;
-        $names = array_map(fn (GameObject $o) => $o->faceDown || $o === $but ? [] : Selector::namesOf($o->name()), $this->among($where, $who, $kind, $controller, $source, $which));
+        $names = array_map(fn (GameObject $o) => $o->faceDown || $o === $but ? [] : Selector::namesOf($o->name()), $where === 'did' ? $this->doneOf($who, $kind, $controller, $asked) : $this->among($where, $who, $kind, $controller, $source, $which));
 
         return implode('+', array_map(Selector::nameNumber(...), array_unique(array_merge([], ...array_values($names))))) ?: '0';
     }
@@ -255,6 +264,10 @@ trait Quantities
         if (str_starts_with($count, 'met ') && ! str_contains($count, ' + ')) {
             return (int) $this->conditionMet(substr($count, 4), $source, $controller);
         }
+        // `twice X instead if X is 6 or more`: one of two amounts.
+        if (preg_match('/^(.+) when (.+) else (.+)$/', $count, $m)) {
+            return $of($m[$this->conditionMet($m[2], $source, $controller) ? 1 : 3]);
+        }
         // `for each opponent who controls fewer creatures than you`; see EachWhoText.
         if (preg_match('/^seats (player|opponent) ([^+]+)$/', $count, $m)) {
             return count(array_filter(array_keys($this->players), fn (int $seat) => ! $this->players[$seat]->lost && ($m[1] === 'player' || $seat !== $controller) && $this->conditionMet($m[2], $source, $seat)));
@@ -280,6 +293,10 @@ trait Quantities
         if (preg_match('/^(\d+) \* (.+)$/', $count, $m)) {
             return (int) $m[1] * $of($m[2]);
         }
+        // `2ˣ`
+        if (preg_match('/^2 \^ (.+)$/', $count, $m)) {
+            return 2 ** min(20, max(0, $of($m[1])));
+        }
         if (preg_match('/^(half|third)_(up|down) (.+)$/', $count, $m)) {
             $share = $of($m[3]) / ($m[1] === 'half' ? 2 : 3);
 
@@ -296,7 +313,7 @@ trait Quantities
             'self' => "o:{$source->id}:".($incarnation ?? $source->incarnation),
             'host' => $source->attachedTo === null ? null : "o:{$source->attachedTo}",
             'target' => $target,
-            default => $one,
+            default => str_starts_with($word, 'o:') ? $word : $one,
         };
         [$word, $rest] = explode(' ', $count, 2) + [1 => ''];
         if (in_array($word, ['self', 'host', 'target', 'prior', 'that', 'sacrificed'], true)) {
@@ -308,6 +325,9 @@ trait Quantities
         }
         if ($count === 'cursed_seat') {
             return $source->enchantedPlayer ?? -1;
+        }
+        if ($count === 'slung self') {
+            return array_sum(array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "slung by {$source->id}"), 2));
         }
         if ($count === 'curses') {
             return count(array_filter($this->permanents(), fn (GameObject $o) => $source->enchantedPlayer !== null && $o->enchantedPlayer === $source->enchantedPlayer && in_array('Curse', $o->definition()->subtypes, true)));
@@ -336,7 +356,8 @@ trait Quantities
         $player = $this->players[$controller];
 
         return match ($word) {
-            'did' => count($this->done($first, $second, $controller)),
+            // With what it asks worked out: `each card with the chosen name revealed this way`.
+            'did' => count($this->done($first, str_contains($second, '#') ? $this->countedOut($second, $source, $controller, null, $incarnation, $target) : $second, $controller)),
             // Of the players, whoever did the most of it.
             'did_most' => max(array_map(fn (int $seat) => count($this->done("{$first}:you", $second, $seat)), array_keys($this->players))),
             'way' => $this->muchDone($first, $second, $controller),
@@ -350,7 +371,10 @@ trait Quantities
             'raiders' => count(array_filter(array_slice($this->happened, (array_key_last(array_filter($this->happened, fn (array $fact) => $fact[0] === 'combat')) ?? -1) + 1), fn (array $fact) => $fact[0] === 'attacked' && $fact[1] === $controller)),
             'countered' => array_sum(array_map(fn (GameObject $o) => $this->countersOn("o:{$o->id}", $first), $this->among('board', ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which))),
             'alike' => $this->mostAlike($this->among('board', $first, $second, $controller, $source, $which)),
-            'board', 'grave', 'exile' => count($this->among($word, $first, $second, $controller, $source, $which)),
+            'namesakes' => max([0, ...array_count_values(array_filter(array_map(fn (GameObject $o) => $o->definition()->name, $this->among('board', $first, $second, $controller, $source, $which)), fn (string $name) => $name !== ''))]),
+            // As the spell that says so was cast; see Game::hadAsCast().
+            'as_cast' => preg_match('/(?<= |^)count:'.crc32($count).'=(\d+)/', $source->castAs, $m) ? (int) $m[1] : 0,
+            'board', 'grave', 'exile', 'held' => count($this->among($word, $first, $second, $controller, $source, $which)),
             'named' => count(array_filter(
                 $second === 'grave' ? $this->among('grave', $first, '{any}', $controller, $source, $which) : $this->among('board', $first, $second, $controller, $source, $which),
                 fn (GameObject $o) => $o->definition()->name === $source->printed()->name
@@ -359,12 +383,15 @@ trait Quantities
             'slightest' => min($this->statistics($first, $second, $controller, $source, $which) ?: [0]),
             'total' => array_sum($this->statistics($first, $second, $controller, $source, $which)),
             'various' => count(array_unique($this->statistics($first, $second, $controller, $source, $which))),
+            // How many of some keywords any of them has.
+            'abilities' => count(array_filter(explode(',', $second), fn (string $keyword) => array_filter($this->among('board', 'all', $first, $controller, $source, $which), fn (GameObject $o) => $this->hasKeyword($o, str_replace('_', ' ', $keyword))) !== [])),
             // How many kinds of counters are on them.
             'tallies' => count(array_unique(array_merge([], ...array_map(fn (GameObject $o) => array_map(strval(...), array_keys(array_filter($o->counters))), array_values($this->among('board', 'all', $rest, $controller, $source, $which)))))),
             'cardtypes' => count(array_filter(
                 ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'],
                 fn (string $type) => array_filter(in_array($first, ['exile', 'board'], true) ? $this->among($first, ...explode(' ', $second, 2), controller: $controller, source: $source, which: $which) : (match ($first) {
                     'did' => $this->done(...explode(' ', $second, 2), controller: $controller),
+                    'both' => [...$this->among('board', 'you', '{permanent}', $controller, $source, $which), ...$this->among('grave', 'you', '{any}', $controller, $source, $which)],
                     // Of spells cast this turn, wherever those are now.
                     'cast' => array_map(fn (array $fact) => $this->objects[$fact[2]], array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast' && $fact[1] === $controller)),
                     default => $this->among('grave', $first, '{any}', $controller, $source, $which),
@@ -397,6 +424,9 @@ trait Quantities
             'pips' => array_sum(array_map(fn (int $id) => self::symbolsOf($this->objects[$id], [$second]), $this->players[$controller]->graveyard)),
             // Domain: a land with more than one of the types counts for each.
             'ring' => $player->ringBearer === null ? 0 : $this->statistic($rest, $player->ringBearer),
+            // The facts say how many each time; see Counters::countersWerePut().
+            'given' => array_sum(array_map(fn (array $fact) => $fact[0] === "given {$first}" && $fact[1] === $controller ? $fact[2] : 0, $this->happened)),
+            'tempted' => $player->ring,
             'used' => array_sum(array_map(fn (array $fact) => $fact[0] === 'used_energy' && $fact[1] === $controller ? $fact[2] : 0, $this->happened)),
             'domain' => count(array_intersect(
                 ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
@@ -463,6 +493,13 @@ trait Quantities
      */
     private function among(string $where, string $who, string $kind, int $controller, GameObject $source, \Closure $which): array
     {
+        if ($where === 'did') {
+            return $this->done($who, $kind, $controller);
+        }
+        // Spells cast this turn, wherever those are now.
+        if ($where === 'cast') {
+            return array_map(fn (array $fact) => $this->objects[$fact[2]], array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast' && ($who === 'any' || ($fact[1] === $controller) === ($who === 'you'))));
+        }
         if ($where === 'exile') {
             // `cards that player owns in exile`
             $who = str_starts_with($who, 'its:') || $who === 'target' ? (string) ($this->seatsOf($who, $controller, $which)[0] ?? PHP_INT_MAX) : $who;
@@ -476,10 +513,10 @@ trait Quantities
 
             return array_filter($tops, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term)));
         }
-        if ($where === 'grave') {
-            $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $this->players[$seat]->graveyard, $seats)));
+        if ($where === 'grave' || $where === 'held') {
+            $cards = array_map(fn (int $id) => $this->objects[$id], array_merge([], ...array_map(fn (int $seat) => $where === 'held' ? $this->players[$seat]->hand : $this->players[$seat]->graveyard, $seats)));
 
-            return array_filter($cards, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => Selector::cardTerm($o->definition(), $term)));
+            return array_filter($cards, fn (GameObject $o) => Selector::fits($selector, fn (string $term) => $term === 'other' ? $o->id !== $source->id : Selector::cardTerm($o->definition(), $term)));
         }
 
         return array_filter($this->permanents(), fn (GameObject $o) => in_array($o->controller, $seats, true) && $this->selects($o, $selector, $controller, $source));
@@ -499,7 +536,7 @@ trait Quantities
     private function statistics(string $statistic, string $among, int $controller, GameObject $source, \Closure $which): array
     {
         $words = explode(' ', $among, 3);
-        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile', 'did'], true) ? $words : ['board', ...explode(' ', $among, 2)];
+        [$where, $who, $kind] = in_array($words[0], ['board', 'grave', 'exile', 'held', 'did'], true) ? $words : ['board', ...explode(' ', $among, 2)];
         if ($where === 'did') {
             // As it was when it left the battlefield, if it did.
             return array_map(fn (GameObject $o) => $this->statistic($statistic, in_array($who, ['left', 'sacrificed', 'back'], true) && $o->lastKnownStatistics !== [] ? "o:{$o->id}:".array_key_last($o->lastKnownStatistics) : "o:{$o->id}"), $this->done($who, $kind, $controller));
@@ -510,10 +547,19 @@ trait Quantities
             'name' => array_map(fn (GameObject $o) => $o->name(), $objects),
             'cost' => array_map(fn (GameObject $o) => (string) $o->definition()->cost, $objects),
             'colors' => array_merge([], ...array_map(fn (GameObject $o) => $o->definition()->colors, $objects)),
+            'pair' => array_map(fn (GameObject $o) => self::inOrder($o->definition()->colors), array_values(array_filter($objects, fn (GameObject $o) => count($o->definition()->colors) === 2))),
             'subtypes' => array_merge([], ...array_map(fn (GameObject $o) => $this->isCreature($o) ? self::creatureTypesOf($o) : $o->definition()->subtypes, $objects)),
             'size' => array_merge([], ...array_map(fn (GameObject $o) => [$this->power($o), $this->toughness($o)], $objects)),
             default => array_map(fn (GameObject $o) => $this->statistic($statistic, "o:{$o->id}"), $objects),
         };
+    }
+
+    /** Two colors as one word, the same whichever of them is named first. */
+    private static function inOrder(array $colors): string
+    {
+        sort($colors);
+
+        return implode('', $colors);
     }
 
     /** @return string[] The creature types that are written on it. */
@@ -556,6 +602,21 @@ trait Quantities
         }
 
         return array_values($done);
+    }
+
+    /**
+     * The same, or with `theirs` for the kind only what the player of the one compared to it controls.
+     *
+     * @param string          $deed
+     * @param string          $kind
+     * @param int             $controller
+     * @param GameObject|null $asked
+     *
+     * @return GameObject[]
+     */
+    private function doneOf(string $deed, string $kind, int $controller, ?GameObject $asked): array
+    {
+        return $kind === 'theirs' ? array_values(array_filter($this->done($deed, '{any}', $controller), fn (GameObject $o) => $o->controller === ($asked?->controller ?? $controller))) : $this->done($deed, $kind, $controller);
     }
 
     /**
@@ -648,6 +709,8 @@ trait Quantities
 
         return match ($statistic) {
             'power' => $known['power'] ?? ($here ? $this->power($object) : (int) $object->definition()->power),
+            // How much greater its power is than its base power.
+            'growth' => $here ? max(0, $this->power($object) - $this->basePower($object)) : 0,
             'toughness' => $known['toughness'] ?? ($here ? $this->toughness($object) : (int) $object->definition()->toughness),
             'mv' => match (true) {
                 $here => $object->battlefieldManaValue(),
@@ -655,6 +718,8 @@ trait Quantities
                 default => $object->definition()->cost->manaValue(),
             },
             'colors' => count($object->definition()->colors),
+            // How many modes were chosen for a spell.
+            'modes' => count(array_merge([], ...array_map(fn (array $item) => $item['modes'] ?? [], array_filter($this->stack, fn (array $item) => $item['object'] === $object->id && ($item['kind'] ?? '') !== 'ability')))),
             // A changeling has every creature type there is, about three hundred (rule 702.73a).
             'kinds' => in_array('changeling', $object->definition()->keywords, true) ? 300 : count(self::creatureTypesOf($object)),
             'bushido' => array_sum(array_map(fn (string $word) => preg_match('/^bushido (\d+)$/', $word, $m) ? (int) $m[1] : 0, $object->definition()->keywords)),
@@ -666,6 +731,8 @@ trait Quantities
             // For `with the same name as that creature`; see Selector::nameNumber().
             'named' => Selector::nameNumber($object->faceDown ? '' : $object->name()),
             'id' => $object->id,
+            // What was chosen as it entered.
+            'picked' => $this->pickedNow($object->lastKnownDamage[(int) $incarnation]['object']['picked'] ?? $object->picked),
             'kicked' => $object->kicks,
             // `4 or more damage was dealt to it this turn`
             'dealt_out' => array_sum(array_map(fn (array $fact) => $fact[0] === "dealt by {$object->id}" ? $fact[2] : 0, $this->happened)),
@@ -729,7 +796,7 @@ trait Quantities
             if (! is_array($effect)) {
                 continue;
             }
-            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} (\\w+)/", $count, $m) ? str_replace($m[0], match (true) {
+            $known = fn (string $text): string => Selector::count($text, fn (string $count) => preg_match("/\\b{$word} \\w/", $count) ? (string) preg_replace_callback("/\\b{$word} (\\w+)/", fn (array $m) => match (true) {
                 $m[1] === 'foes' => explode(':', $one)[1].' foes',
                 in_array($m[1], AlikeText::SHARED, true) => $this->alikeTo($m[1], $one),
                 default => (string) $this->statistic($m[1], $one),
@@ -750,7 +817,7 @@ trait Quantities
                     }
                 }
             }
-            foreach (['xIs', 'times'] as $count) {
+            foreach (['xIs', 'yIs', 'times'] as $count) {
                 if (is_string($effect[$count] ?? null) && preg_match("/\\b{$word} /", $effect[$count].' ')) {
                     // A mana value stays what it was, and a spell is gone once it resolves.
                     $effect[$count] = (string) preg_replace_callback("/\\b{$word} (mv|colors|kicked|spent[\\w#.]*)/", fn (array $m) => (string) $this->statistic($m[1], $one), $effect[$count]);

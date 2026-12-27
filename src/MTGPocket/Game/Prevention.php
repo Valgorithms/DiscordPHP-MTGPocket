@@ -485,6 +485,10 @@ trait Prevention
         [$prevented, $this->prevented] = [$this->prevented, []];
         foreach ($prevented as ['by' => $entry, 'amount' => $amount, 'source' => $source, 'target' => $target]) {
             $then = $entry['after'];
+            // `If damage from a red source is prevented this way, …`
+            if (isset($then['of']) && ! $this->objectFits($source, $then['of'], null, $this->objects[$entry['source']])) {
+                continue;
+            }
             $amount = match ($then['times'] ?? null) {
                 'twice' => 2 * $amount,
                 'half down' => intdiv($amount, 2),
@@ -533,7 +537,7 @@ trait Prevention
                 continue;
             }
             if ($asking !== null && array_filter($ability['effects'], fn (array $effect) => ! in_array($effect['type'], self::AT_ONCE, true) || isset($effect['among'])) !== []) {
-                array_push($asking, ...$this->insteadSteps($made, $controller, $ability['effects'], $amount, $incarnation));
+                array_push($asking, ...$this->insteadSteps($made, $controller, $ability['effects'], $amount, $incarnation, $hits));
 
                 continue;
             }

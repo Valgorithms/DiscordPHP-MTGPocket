@@ -30,7 +30,7 @@ namespace MTGPocket\Game;
 trait CommandText
 {
     /** What can be said by an emblem or for a while, as a made-up keyword that {@see CommandZone::rulers()} are asked for. */
-    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|you can\'t gain life|players can\'t gain life|players can\'t search libraries|permanents can\'t phase in|opponents can\'t gain life)$'
+    private const string RULES = '/^(?:no maximum hand size|players have no maximum hand size|look at top any time|look at face-down any time|look at their top any time|opponents hands revealed|play from top|lands from top|lands from graveyard|creatures from top|additional land|you have hexproof|you have shroud|life stays at \d+|life can\'t change|you can\'t lose the game|your opponents can\'t lose the game|you can\'t gain life|players can\'t gain life|players can\'t search libraries|permanents can\'t phase in|opponents can\'t gain life)$'
         .'|^(?:you protected |'.self::MAY_PLAY.'|'.self::FORBIDS.'|'.self::ENDOWS.'|'.self::UNCOUNTERED.'|'.self::FLASH.'|'.self::UNSPENT.'|'.self::LOYALTY.'|'.self::STANDS.'|counters \{|tokens times |entering \{|tapping )/';
 
     /**
@@ -47,6 +47,18 @@ trait CommandText
         if (preg_match('/^(?<who>(?:target|that) (?:player|opponent)) can\'t gain life (?<for>for the rest of the game|this turn)$/i', $sentence, $m)) {
             $m['text'] = "You can't gain life.";
             $for = $m['for'] === 'this turn' ? ['lasts' => 'turn'] : [];
+        } elseif (preg_match('/^until end of turn, if (?<who>target player) would draw a card, instead that player skips that draw and you draw a card$/i', $sentence, $m)) {
+            // Plagiarize: with two players you are that player's opponent, or that player, for whom nothing changes.
+            [$m['text'], $for] = ['If you would draw a card, instead you skip that draw and each opponent draws a card.', ['lasts' => 'turn', 'others' => true]];
+        } elseif (preg_match('/^the next time (?<who>(?:target|that) player|you) would draw a card this turn, instead (?<does>.+)$/i', $sentence, $m)) {
+            // `The next time you would draw a card this turn, …`: what it says is so until it happens.
+            $does = strtolower($m['who']) === 'you' ? $m['does'] : self::saidToYou((string) preg_replace('/^(?:they|that player) /', '', $m['does']).'.');
+            if ($does === null) {
+                return null;
+            }
+            [$m['text'], $for] = ['If you would draw a card, instead '.lcfirst(rtrim($does, '.')).'.', ['lasts' => 'turn', 'once' => true]];
+        } elseif (preg_match('/^(?:(?<who>(?:target|that) player) skips|(?<you>skip)) each (?<what>draw step|main phase|combat phase) this turn$/i', $sentence, $m)) {
+            [$m['text'], $m['who'], $for] = ["Skip your {$m['what']}s.", isset($m['you']) && $m['you'] !== '' ? 'you' : $m['who'], ['lasts' => 'turn']];
         } elseif (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
             return null;
         }
@@ -68,7 +80,7 @@ trait CommandText
     private static function rulesForNow(string $sentence): ?array
     {
         $sentence = (string) preg_replace('/^you gain ((?:hexproof|shroud|protection from [^.]+) until )/i', 'You have $1', $sentence);
-        if (preg_match('/^(You have [^.]+) (until end of turn|until your next turn)$|^(.+) (for the rest of the game)$/', $sentence, $m)) {
+        if (preg_match('/^(You have [^.]+) (until end of turn|until your next turn)$|^(.+) (for the rest of the game|for as long as you control CARDNAME)$/', $sentence, $m)) {
             [$when, $rule] = [end($m), ucfirst($m[3] ?? $m[1])];
         } elseif (preg_match('/^(until end of turn|until your next turn|until the end of your next turn|this turn), (.+)$/i', $sentence, $m)) {
             [$when, $rule] = [strtolower($m[1]), ucfirst($m[2])];
@@ -92,7 +104,7 @@ trait CommandText
             return null;
         }
         // `If you control a creature with power 4 or greater, creatures can't block this turn.`: asked once, as anything else is.
-        if (preg_match('/\btarget\b|CARDNAME|\bX\b|(?<!^The )"(?!legend rule"|(?<=legend rule") doesn)| — |^Other |^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere', 'replaced', ...(str_starts_with($rule, 'At the beginning of each combat, ') ? ['each_combat'] : [])]) !== []) {
+        if (preg_match('/\btarget\b|CARDNAME|\bX\b|(?<!^The )"(?!legend rule"|(?<=legend rule") doesn)| — |^(?:All |Each )?[Oo]ther |\bother than that\b|THE OTHER TARGET|^If (?!.*\bwould\b)/', $rule) || ($says = self::rulesIn("{$rule}.")) === null || array_diff(array_column($says->triggered, 'event'), ['prevent', 'elsewhere', 'replaced', ...(str_starts_with($rule, 'At the beginning of each combat, ') ? ['each_combat'] : [])]) !== []) {
             return null;
         }
         // What changes permanents changes those there are now (rule 611.2c); who can't attack or block is about any.
@@ -102,7 +114,7 @@ trait CommandText
             }
         }
 
-        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn', 'for the rest of the game' => 'game'][$when], 'you' => true]];
+        return [['type' => 'emblem', 'text' => "{$rule}.", 'lasts' => ['this turn' => 'turn', 'until end of turn' => 'turn', 'until your next turn' => 'next turn', 'until the end of your next turn' => 'end of next turn', 'for the rest of the game' => 'game', 'for as long as you control CARDNAME' => 'controlled'][$when], 'you' => true]];
     }
 
     /** Whether an emblem does all that a text says. */

@@ -86,6 +86,10 @@ trait SpentText
     /** `the amount of {S} spent to cast CARDNAME`, and with `the number of` left off or `for each`: `mana from a Cave spent to cast it`. */
     private static function spentAmount(string $text): ?string
     {
+        // `for each {B} or {R} spent this way`: for what was just paid.
+        if (preg_match('/^(?:the amount of )?(\{[WUBRGC]\})(?: or (\{[WUBRGC]\}))? spent this way$/', $text, $m)) {
+            return implode(' + ', array_map(fn (string $kind) => 'paid '.self::spentKind($kind), array_slice($m, 1)));
+        }
         if (! preg_match('/^(?:the amount of )?(?<kind>(?:mana|\{|colors? of).*?) (?:that was )?spent to (?<on>cast (?:CARDNAME|THAT|it|that spell)|activate this ability)$/', $text, $m) || ($kind = self::spentKind($m['kind'])) === null) {
             return null;
         }

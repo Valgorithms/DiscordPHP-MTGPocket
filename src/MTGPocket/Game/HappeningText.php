@@ -89,20 +89,25 @@ trait HappeningText
         ['blocks (?<to>.+)', 'one:pairs', ['how' => ['blocker'], 'about' => 'to']],
         ['blocks two or more creatures', 'one:blocked', ['least' => 2]],
         ['becomes blocked', 'one:stopped'],
+        ['leaves your control', 'one:handed', ['by' => 'opp']],
         ['becomes blocked by (?<to>.+)', 'one:pairs', ['how' => ['attacker'], 'about' => 'to']],
         ['blocks or becomes blocked by (?<to>.+)', 'one:pairs', ['about' => 'to']],
         ['deals (?<how>combat |noncombat )?damage', 'one:hit'],
         ['deals (?<least>\w+) or more damage', 'one:hit'],
+        ['deals (?<how>combat |noncombat )?damage to (?<to>an? .+) equal to that creature\'s toughness', 'one:hit', ['about' => 'to', 'how' => ['exact']]],
         ['deals (?<how>combat |noncombat )?damage to (?<to>.+)', 'one:hit', ['about' => 'to']],
         ['deals (?<least>\w+) or more damage to (?<to>.+)', 'one:hit', ['about' => 'to']],
         ['is dealt (?<least>\w+) or more damage', 'one:hurt'],
         ['is dealt (?<how>combat |noncombat |excess |excess noncombat )?damage', 'one:hurt'],
         ['becomes tapped', 'one:tapped'],
+        ['becomes tapped without being declared as an attacker', 'one:tapped', ['how' => ['undeclared']]],
         ['becomes untapped', 'one:untapped'],
         ['is tapped for mana', 'one:produced'],
-        ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls)?', 'one:targeted'],
+        ['becomes the target of (?<what>a spell or ability|a spell|an ability|an instant or sorcery spell|an Aura spell)(?<whose> you control| an opponent controls| of a land you control named [A-Z][^,.]+)?', 'one:targeted'],
         ['has an ability activated(?: that isn\'t a mana ability)?', 'one:activated'],
         ['is turned face up', 'one:shown'],
+        ['loses one or more (?<how>\S+ )?counters', 'one:shed', ['how' => ['all']]],
+        ['loses an? (?<how>\S+ )?counter', 'one:shed', ['how' => ['each']]],
         ['transforms', 'one:turned'],
         ['transforms into (?:CARDNAME|an? (?<kind>.+))', 'one:turned'],
         ['becomes renowned', 'one:renowned'],
@@ -128,11 +133,13 @@ trait HappeningText
     private const array DOINGS = [
         ['cast (?<nth>your|their) (?<n>first|second|third|fourth) (?:(?<kind>.+) )?spell each turn', 'one:cast'],
         ['cast (?:a|an|another) (?:(?<kind>.+) )?spell other than your first spell each turn', 'one:cast', ['after' => 1]],
-        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|you don\'t own) ?[^,]*?)?(?: from (?<from>your hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
+        ['cast (?:a|an|another) (?:(?<kind>.+?) )?spell(?<limit> (?:with|that has|that\'s both|that\'s exactly|that shares an?|(?:you|they) don\'t own) ?[^,]*?)?(?: from (?<from>your hand|their hand|your graveyard|a graveyard|your library|exile|anywhere other than (?:your|their) hand))?(?: that targets (?<to>[^,]+))?', 'one:cast'],
         ['cast a spell (?<linked>exiled with CARDNAME)', 'one:cast'],
         // What the rows above leave open, as a target on the stack is described; see StackText.
         ['cast an? (?<stack>(?:.+ )?spell(?: .+)?)', 'one:cast'],
         ['copy a (?:(?<kind>.+) )?spell', 'one:copied'],
+        ['waterbend, earthbend, firebend, or airbend', 'did:bent'],
+        ['choose to put one or more cards on the bottom of (?:your|their) library while scrying', 'did:sank'],
         ['copy an (?<kind>.+) spell', 'one:copied'],
         ['tap CARDNAME for mana', 'one:produced', ['is' => 'self']],
         ['tap (?<object>.+) for mana', 'one:produced'],
@@ -140,6 +147,7 @@ trait HappeningText
         ['draw a card', 'did:drew'],
         // Of the first card each turn; see Standing.
         ['reveal an? (?:(?<kind>.+) )?card this way', 'one:shown'],
+        ['reveal an? (?<kind>.*\bcard .+) this way', 'one:shown'],
         ['draw a card except the first one (?:you|they) draw in each of (?:your|their) draw steps', 'did:drew', ['how' => ['further']]],
         ['draw (?:your|their) (?<n>first|second|third|fourth) card each turn', 'did:drew'],
         ['discard an? (?:(?<kind>.+) )?card', 'one:discarded'],
@@ -152,6 +160,7 @@ trait HappeningText
         ['lose life', 'did:lost'],
         ['lose exactly (?<exactly>\w+) life', 'did:lost'],
         ['proliferate', 'did:proliferated'],
+        ['manifest dread', 'did:dreaded'],
         ['investigate', 'did:investigated'],
         ['discover', 'did:discovered'],
         ['face a dilemma', 'did:dilemma'],
@@ -185,13 +194,21 @@ trait HappeningText
         ['play an? (?<kind>.+)', 'one:played'],
         ['activate a loyalty ability(?: of an? (?<kind>.+))?', 'one:activated', ['how' => ['loyalty']]],
         ['activate an? (?<how>exhaust|boast) ability', 'one:activated'],
+        // `…, if you removed two or more loyalty counters to activate it, …`: said of the event itself.
+        ['remove two or more loyalty counters to activate a loyalty ability', 'one:activated', ['how' => ['downward']]],
+        ['activate an eternalize or embalm ability', 'one:activated', ['how' => ['eternalize|embalm']]],
         ['activate CARDNAME\'s (?<how>exhaust|boast) ability', 'one:activated', ['is' => 'self']],
         ['activate an ability(?: of an? (?<kind>.+?))?(?<how> that isn\'t a mana ability)', 'one:activated'],
         ['activate an ability of an? (?<kind>.+)', 'one:activated'],
         ['activate an? (?<stack>(?:.+ )?ability(?: .+)?)', 'one:activated'],
+        // With two players they are those of the other one.
+        ['attack one or more planeswalkers you control', 'did:besieged'],
+        ['attack an? (?<kind>planeswalker) you control with one or more creatures', 'one:besieged'],
         ['attack with (?<crowd>.+)', 'did:attacked'],
         ['attack a player(?: or planeswalker)? with (?<crowd>.+)', 'did:attacked'],
         ['become the target of (?<what>a spell or ability|a spell|an ability)(?<whose> you control| an opponent controls)?', 'did:targeted'],
+        // Once, however many of them are targeted at once.
+        ['with all you control become the target of (?<what>a spell or ability)(?<whose> an opponent controls)', 'did:aimed'],
         ['(?:are|is) dealt (?<how>combat |noncombat )?damage', 'did:hurt'],
         ['(?:are|is) dealt (?<least>\w+) or more damage(?: by a single source)?', 'did:hurt'],
     ];
@@ -235,6 +252,9 @@ trait HappeningText
         if (! self::$telling || ! preg_match('/^(?:When(?:ever)? |(?=At ))/', $line, $m)) {
             return false;
         }
+        if (self::doneByItsCaster($line, $result)) {
+            return true;
+        }
         for ($at = strpos($line, ', '); $at !== false; $at = strpos($line, ', ', $at + 1)) {
             if (($said = self::eventSaid(substr($line, strlen($m[0]), $at - strlen($m[0])))) !== null && self::happeningDoes($line, $said, substr($line, $at + 2), $result)) {
                 return true;
@@ -248,6 +268,34 @@ trait HappeningText
         }
 
         return false;
+    }
+
+    /**
+     * `Whenever a player casts a spell from their hand, that player exiles
+     * it, then …`: read as what you do with a spell you cast, and done by
+     * whoever cast it.
+     *
+     * @param string $line
+     * @param array  $result
+     *
+     * @return bool
+     */
+    private static function doneByItsCaster(string $line, array &$result): bool
+    {
+        if (! preg_match('/^Whenever (?<casts>a player casts [^,.]+), (?:that player exiles it|(?<you>exile it))(?:, then |\. (?:If the player does, |Then )?)(?<does>.+)$/', $line, $m)
+            || ($m['you'] === '') === str_starts_with($m['does'], 'that player ') || ($said = self::eventSaid($m['casts'])) === null) {
+            return false;
+        }
+        $does = self::saidToYou((string) preg_replace('/^(?:that player|they) /', '', $m['does']));
+        $does = str_replace('. Then you put all cards exiled with CARDNAME ', '. Afterwards, put all cards exiled with CARDNAME ', $does ?? '');
+        $yours = ['triggered' => []];
+        if ($does === '' || ! self::happeningDoes($line, ['player' => 'you'] + $said, lcfirst($does), $yours) || count($yours['triggered']) !== 1) {
+            return false;
+        }
+        $yours['triggered'][0]['effects'] = [['thatPlayer' => true, 'type' => 'done_by', 'does' => [['entering' => true, 'type' => 'exile'], ...$yours['triggered'][0]['effects']]]];
+        $result['triggered'][] = $yours['triggered'][0];
+
+        return true;
     }
 
     /**
@@ -277,7 +325,7 @@ trait HappeningText
             return self::triggerBody($line, $event, $does, $extra, $result);
         }
         // `each other player`, `each other creature`: other than one this does not say.
-        if (preg_match('/\beach other\b/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
+        if (preg_match('/\beach other\b(?! card exiled with )/', $does) && (($extra['is'] ?? null) !== 'self' && ! str_contains($does, 'each other creature you control'))) {
             return false;
         }
         // Massacre Girl: `Whenever a creature dies this turn, each creature other than CARDNAME gets -1/-1 until end of turn.`
@@ -300,7 +348,7 @@ trait HappeningText
         }
         $told = $said['player'];
         // `Whenever CARDNAME becomes the target of a spell, that spell's controller loses 5 life.`
-        if (in_array($event, ['one:targeted', 'did:targeted'], true)) {
+        if (in_array($event, ['one:targeted', 'did:targeted', 'did:aimed'], true)) {
             $does = (string) preg_replace("/\\bthat (?:spell|ability|spell or ability)'s controller\\b/", 'that player', $does);
         }
         // `Whenever a creature dies, its controller loses 1 life.`
@@ -311,6 +359,10 @@ trait HappeningText
             // `When enchanted creature dies, exile the top card of its owner's library.`
             if (preg_match("/\\bexile the top (?:\\w+ )?cards? of its owner's library/", $does) && ! str_contains($does, 'that player')) {
                 [$does, $told] = [str_replace("its owner's library", "that player's library", $does), 'owner'];
+            }
+            // `When that creature dies, its owner loses the game.`
+            if (preg_match('/^its owner (?:loses|gains|draws|discards|mills|sacrifices) [^."]+\.$/', $does)) {
+                [$does, $told] = ['that player'.substr($does, strlen('its owner')), 'owner'];
             }
         }
         // `Whenever CARDNAME deals combat damage to a creature, that creature's controller loses that much life.`
@@ -349,7 +401,7 @@ trait HappeningText
         if (str_starts_with($event, 'one:') && ($extra['is'] ?? null) !== 'self' && ! isset($extra['about'])) {
             $does = (string) preg_replace("/(?<=equal to |where X is )(?:its|that (?:creature|permanent|spell)'s) (?=(?:power|toughness|mana value)\\b)/", "THAT's ", $does);
         }
-        if ($told === null || $told === 'you' || str_contains($does, 'target') || preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', preg_match('/\b(?:exile|look at) the top\b/', $does) ? (string) preg_replace('/\b(?:play|cast) (?:it|that card|that spell)\b|\bexile it face down\b|\bit remains exiled\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
+        if ($told === null || $told === 'you' || str_contains($does, 'target') || ! preg_match('/^(?:doing )?that player (?:exiles|reveals) the top card of their library\. /', $does) && preg_match('/\b(?:it|its|that (?!player\b|many\b|much\b)\w+)\b/', preg_match('/\b(?:exile|look at) the top\b/', $does) ? (string) preg_replace('/\b(?:play|cast) (?:it|that card|that spell)\b|\bexile it face down\b|\bit remains exiled\b|\bwhere X is its (?:power|toughness|mana value)\b/', '', $does) : $does)
             || ($effects = self::effects(self::aboutEvent($event, str_replace('that player', 'target player', $does)))) === null || ($effects = self::aboutThatPlayer($effects, in_array($told, ['owner', 'doer'], true) ? $told : (isset($whom) ? 'whom' : (isset($whose) ? 'whose' : true)))) === null) {
             return false;
         }
@@ -420,14 +472,29 @@ trait HappeningText
             return ['event' => 'one:tapped', 'extra' => ['by' => 'opp', 'kind' => $kind, 'how' => ['yours']] + ($m['some'] === '' ? [] : ['batch' => true]), 'player' => 'opp'];
         }
         // `When a spell or ability an opponent controls causes you to discard CARDNAME, …`
-        if (preg_match('/^a spell or ability(?<whose> you control| an opponent controls)? (?<does>causes you to discard CARDNAME|counters a spell|causes a player to shuffle their library)$/', $words, $m)) {
+        if (preg_match('/^a spell or ability(?<whose> you control| an opponent controls)? (?<does>causes you to discard (?:CARDNAME|a card)|causes a land to be put into your graveyard from the battlefield|counters a spell|causes a player to shuffle their library)$/', $words, $m)) {
             $whose = ['' => [], ' you control' => ['how' => ['yours']], ' an opponent controls' => ['how' => ['theirs']]][$m['whose']];
 
             return match ($m['does']) {
                 'counters a spell' => ['event' => 'one:countered', 'extra' => $whose, 'player' => null],
                 'causes a player to shuffle their library' => ['event' => 'did:shuffled', 'extra' => ['how' => ['caused', ...$whose['how'] ?? []]], 'player' => 'any'],
+                'causes you to discard a card' => ['event' => 'one:discarded', 'extra' => ['by' => 'you'] + $whose, 'player' => null],
+                // `… causes a land to be put into your graveyard from the battlefield`
+                'causes a land to be put into your graveyard from the battlefield' => ['event' => 'one:buried', 'extra' => ['kind' => '{land}', 'how' => ['to:your graveyard', ...$whose['how'] ?? []]], 'player' => null],
                 default => ['event' => 'one:discarded', 'extra' => ['is' => 'self'] + $whose, 'player' => null],
             };
+        }
+        // `Whenever a white instant or sorcery spell causes you to gain life, …`
+        if (preg_match('/^an? (?<spell>[a-z ]+ spell) causes you to gain life$/', $words, $m) && ($spell = self::onStack($m['spell'])) !== null) {
+            return ['event' => 'did:gained', 'extra' => ['by' => 'you', 'stack' => $spell], 'player' => 'you'];
+        }
+        // `Whenever an instant or sorcery spell you control that targets only a single creature deals damage to that creature, …`
+        if (preg_match('/^an? (?<spell>[a-z ]+ spell you control that targets only a single (?<what>creature|permanent)) (?<does>deals damage to )that \k<what>$/', $words, $m) && ($spell = self::onStack($m['spell'])) !== null) {
+            return ['event' => 'one:hit', 'extra' => ['by' => 'you', 'to' => "{{$m['what']}}", 'about' => 'to', 'stack' => $spell], 'player' => null];
+        }
+        // `Whenever you pay CARDNAME's cumulative upkeep, …`
+        if (preg_match('/^CARDNAME\'s (cumulative upkeep|echo cost) is paid$/', $words, $m)) {
+            return ['event' => $m[1] === 'echo cost' ? 'one:echoed' : 'one:upkept', 'extra' => ['is' => 'self'], 'player' => null];
         }
         // `Whenever the first noncreature spell of a turn is cast, …`: whoever cast those before it.
         if (preg_match('/^the (?<n>first|second|third|fourth|fifth) (?:(?<kind>[a-z ]+) )?spell of a turn is cast$/', $words, $m) && ($kind = ($m['kind'] ?? '') === '' ? '{any}' : self::spellKind($m['kind'], '')) !== null) {
@@ -441,7 +508,7 @@ trait HappeningText
         }
         if (preg_match("/^(?:(you)(?:'re dealt| )|(an opponent|another player|enchanted opponent|enchanted player|a player|one or more players) )(.+)$/", str_replace("you're dealt", 'you are dealt', $words), $m)) {
             $by = $m[1] !== '' ? 'you' : ['an opponent' => 'opp', 'another player' => 'opp', 'enchanted opponent' => 'enchanted', 'enchanted player' => 'enchanted'][$m[2]] ?? null;
-            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^copies\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash)s\b/'], ['search', 'copy', '$1'], $m[3]);
+            $does = $m[1] !== '' ? $m[3] : (string) preg_replace(['/^searches\b/', '/^copies\b/', '/^(cast|draw|tap|discard|sacrifice|gain|lose|play|activate|attack|become|proliferate|shuffle|clash|reveal)s\b/'], ['search', 'copy', '$1'], $m[3]);
 
             return self::doing($does, $by);
         }
@@ -455,6 +522,11 @@ trait HappeningText
         }
         $card = isset($extra['card']);
         unset($extra['card']);
+        // `If a card would be put into enchanted player's graveyard from anywhere, …`
+        if ($card && str_starts_with($does, "is put into enchanted player's graveyard from anywhere")) {
+            $does = str_replace("enchanted player's", 'a', $does);
+            $extra += ['by' => 'enchanted'];
+        }
         if ($card && preg_match("/^is put into (your|an opponent's|a) graveyard/", $does, $m)) {
             // Whose graveyard says whose card it is, which is who the event is about.
             $extra += ['your' => ['by' => 'you'], 'a' => []][$m[1]] ?? ['by' => 'opp'];
@@ -647,7 +719,7 @@ trait HappeningText
                 $how[] = 'linked';
             }
             if (($m['from'] ?? '') !== '') {
-                $how[] = str_starts_with($m['from'], 'anywhere') ? 'away' : "from:{$m['from']}";
+                $how[] = str_starts_with($m['from'], 'anywhere') ? 'away' : ($m['from'] === 'their hand' ? 'from:hand' : "from:{$m['from']}");
             }
             if (trim($m['how'] ?? '') !== '') {
                 // Mana abilities do not use the stack, so none is ever told of.
@@ -673,7 +745,7 @@ trait HappeningText
             // However many deal it to them at once.
             $extra += $event === 'did:hurt' && ! isset($more['least']) ? ['once' => true] : [];
 
-            return ['event' => $event, 'extra' => array_filter(['how' => $how] + $more + $extra, fn (mixed $value) => $value !== []), 'player' => $event === 'did:targeted' ? null : ($by === 'enchanted' ? 'any' : $by ?? 'any')];
+            return ['event' => $event, 'extra' => array_filter(['how' => $how] + $more + $extra, fn (mixed $value) => $value !== []), 'player' => in_array($event, ['did:targeted', 'did:aimed'], true) ? null : ($by === 'enchanted' ? 'any' : $by ?? 'any')];
         }
 
         return null;
@@ -687,6 +759,10 @@ trait HappeningText
             'an ability' => ['ability'],
             'an instant or sorcery spell' => ['instant|sorcery'],
             'an Aura spell' => ['aura'],
+            default => [],
+        }, ...match (true) {
+            // `an ability of a land you control named Labyrinth of Skophos`
+            str_contains($whose, ' named ') => ['yours', 'of '.explode(' named ', $whose)[1]],
             default => [],
         }, ...match ($whose) {
             ' you control' => ['yours'],
@@ -730,8 +806,9 @@ trait HappeningText
     {
         // `spells you don't own`: said of the card.
         [$limit, $own] = str_ends_with($limit, " you don't own") ? [substr($limit, 0, -strlen(" you don't own")), true] : [$limit, false];
+        [$limit, $lent] = str_ends_with($limit, " they don't own") ? [substr($limit, 0, -strlen(" they don't own")), true] : [$limit, false];
         $selector = self::spellsNamed($words, (string) preg_replace('/^ that has (?=flash|convoke)/', ' with ', $limit));
 
-        return $selector === null || preg_match(self::MOVING, $selector) ? null : '{'.($own ? ($selector === 'any' ? '' : "{$selector}&").'not:owned' : $selector).'}';
+        return $selector === null || preg_match(self::MOVING, $selector) ? null : '{'.($own || $lent ? ($selector === 'any' ? '' : "{$selector}&").($own ? 'not:owned' : 'borrowed') : $selector).'}';
     }
 }

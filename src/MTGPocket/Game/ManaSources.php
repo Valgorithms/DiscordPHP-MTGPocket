@@ -80,9 +80,12 @@ trait ManaSources
             [$what, $kind] = preg_match('/^([^{]*?) ?(\{.+\})$/', $limit, $m) ? [$m[1], $m[2]] : [$limit, null];
             [$verb, $how] = explode(' ', $what, 2) + [1 => ''];
             $fits = match (true) {
+                // Jegantha: how much of it is for generic mana, ManaPayer sees to.
+                $what === 'symbols' => true,
                 $what === 'x' => str_contains($on['mana'] ?? '', '{X}'),
                 $what === 'c' => str_contains($on['mana'] ?? '', '{C}'),
                 $what === 'face up' => $does === 'activate' && self::isSpecialAction($on['ability']),
+                $what === 'level' => ($on['ability']['effects'][0]['type'] ?? null) === 'class_level',
                 $verb === 'other' => $how === '' ? $does === 'other' : $does === $how,
                 $verb !== $does => false,
                 $verb === 'activate' => ! self::isSpecialAction($on['ability']) && ($how === '' || ($on['ability']['effects'][0]['type'] ?? '') === 'attach'),
@@ -119,12 +122,13 @@ trait ManaSources
      * @param int    $tax     Generic mana added, for commander tax, or taken off for affinity.
      * @param bool   $convoke   Untapped creatures can be tapped for {1} or one mana of their color (rule 702.51).
      * @param bool   $improvise Untapped artifacts can be tapped for {1} (rule 702.126).
+     * @param int    $least     How much mana it costs at least; see {@see Costs::leastSpellCost()}.
      *
      * @return array{life: int, pool: array<string, int>, tap: int[], float: array<string, int>, made: array<int, string>, ways: array<int, array>, limited: array<int, int>, riders: string[], mana: int[], convoked: int[]}|null
      *         `ways` are those of {@see ManaText} its sources are used in, `limited` how much is taken from which limited
      *         mana in the pool, `riders` what the mana does to the spell, and `mana` what is tapped for mana.
      */
-    private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false): ?array
+    private function payFor(int $seat, string $mana, int $life = 0, array $without = [], int $x = 0, int $tax = 0, bool $convoke = false, bool $improvise = false, int $least = 0): ?array
     {
         if ($mana !== '' && $this->spendsAnyMana($seat, ($this->spending['do'] ?? '') === 'cast' ? $this->spending['object']->printed() : null, ($this->spending['do'] ?? '') === 'activate' ? $this->spending['object'] : null)) {
             // What takes mana off takes off generic mana only, so that comes first.
@@ -141,12 +145,12 @@ trait ManaSources
         foreach (preg_grep('/^x paid /', $own) as $keyword) {
             $mana = str_replace('{X}', str_repeat(substr($keyword, 7), $x), $mana);
         }
-        $only = array_values(preg_grep('/^paid by /', $own));
+        $only = array_values(preg_grep(($this->spending['options']['alt'] ?? null) === 'conditional' ? '/^(?:instead )?paid by /' : '/^paid by /', $own));
         $mana = $this->lifeForMana($seat, $mana);
         $player = $this->players[$seat];
         $sources = [];
         foreach (array_diff_key($this->manaSources($seat), array_flip($without)) as $id => $source) {
-            if ($only !== [] && ! $this->objectFits($this->objects[$id], substr($only[0], 8), null, $this->objects[$id])) {
+            if ($only !== [] && ! $this->objectFits($this->objects[$id], strstr($only[0], '{'), null, $this->objects[$id])) {
                 continue;
             }
             $ways = [array_diff_key($source, ['alts' => true]), ...$source['alts'] ?? []];
@@ -179,6 +183,9 @@ trait ManaSources
             if ($tax !== 0) {
                 $payment['mana']['generic'] = max(0, ($payment['mana']['generic'] ?? 0) + $tax);
             }
+            if (($short = $least - array_sum($payment['mana'])) > 0) {
+                $payment['mana']['generic'] = ($payment['mana']['generic'] ?? 0) + $short;
+            }
             if (array_sum($payment['mana']) > $most) {
                 continue;
             }
@@ -192,7 +199,7 @@ trait ManaSources
                 if ($total > 0 && $total > $player->life || $unpaid && $payment['life'] > 0 || array_sum(array_column($chosen, 'energy')) > $player->energy) {
                     continue;
                 }
-                [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits, $plan['snow'], $snow);
+                [$plan['pool'], $plan['limited']] = $player->manaPool->split($plan['pool'], $limits, $plan['snow'], $snow, $plan['symbols']);
                 $riders = [];
                 foreach ([...array_map(fn (int $id) => [$chosen[$id]['riders'] ?? [], $id], array_keys($chosen)), ...array_map(fn (int $index) => [$player->manaPool->limited()[$index]['riders'], $player->manaPool->limited()[$index]['source']], array_keys($plan['limited']))] as [$all, $id]) {
                     foreach ($all as $rider) {
@@ -445,6 +452,10 @@ trait ManaSources
      */
     private function readyWays(array $ability, GameObject $object, int $seat, array $tapping, ?int &$helpers): array
     {
+        // Thran Portal: `Mana abilities of CARDNAME cost an additional 1 life to activate.`
+        foreach (preg_grep('/^mana abilities take \d+ life$/', $this->keywords($object)) as $keyword) {
+            $ability['life'] = ($ability['life'] ?? 0) + (int) substr($keyword, 20);
+        }
         if (isset($ability['counter']) && $object->counter($ability['counter']) <= 0
             || isset($ability['if']) && ! $this->conditionMet($ability['if'], $object, $seat) || isset($ability['unless']) && $this->conditionMet($ability['unless'], $object, $seat)
             || ($ability['energy'] ?? 0) > $this->players[$seat]->energy || ($ability['life'] ?? 0) >= $this->players[$seat]->life

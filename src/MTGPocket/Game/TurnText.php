@@ -24,7 +24,7 @@ namespace MTGPocket\Game;
 trait TurnText
 {
     /** Words {@see withoutTurns()} may swap. */
-    private const string TURNS = '/\bextra turns?\b|\badditional (?:combat|main|beginning) phases?\b|\badditional upkeep step\b|\bskips? \w+ next\b/i';
+    private const string TURNS = '/\bextra turns?\b|\badditional (?:combat|main|beginning) phases?\b|\badditional (?:upkeep|end) step\b|\bskips? \w+ next\b/i';
 
     /** The life lost that stands for extra turns; each adds one. */
     private const int TAKING = 92000;
@@ -46,6 +46,7 @@ trait TurnText
         6 => ['there is an additional combat phase after the second main phase this turn followed by an additional main phase', ['combat', 'main'], true],
         7 => ['there is an additional main phase after this phase', ['main']],
         8 => ['there is an additional land combat phase after this phase', ['land combat']],
+        9 => ['there is an additional end step after this step', ['end step']],
     ];
 
     /** A line with its turns, phases and steps swapped for losing life. */
@@ -72,12 +73,12 @@ trait TurnText
         }, $line);
         $after = 'after this(?: main| combat)? (?:phase|step)';
         $line = (string) preg_replace_callback(
-            "/\\b(?:(?<first>{$after}|after the second main phase this turn), )?(?<there>there(?: is|'s| are)|you get|that player gets) (?<n>an|two) additional (?<what>(?:land )?combat phase|main phase|beginning phase|upkeep step)s?(?<followed>,? followed by an additional main phase)?(?: (?<last>{$after}))?(?<then>,? followed by an additional main phase)?\\b/i",
+            "/\\b(?:(?<first>{$after}|after the second main phase this turn), )?(?<there>there(?: is|'s| are)|you get|that player gets) (?<n>an|two) additional (?<what>(?:land )?combat phase|main phase|beginning phase|upkeep step|end step)s?(?<followed>,? followed by an additional main phase)?(?: (?<last>{$after}))?(?<then>,? followed by an additional main phase)?\\b/i",
             function (array $m): string {
                 $m += ['followed' => '', 'last' => '', 'then' => ''];
                 $when = $m['first'] !== '' ? $m['first'] : $m['last'];
                 $said = $when === '' ? '' : ($m['n'] === 'an' ? 'there is an' : 'there are two')." additional {$m['what']}".($m['n'] === 'an' ? '' : 's')
-                    .(stripos($when, 'second') !== false ? ' after the second main phase this turn' : (str_ends_with($when, 'step') ? ' after this step' : ($m['what'] === 'upkeep step' ? ' after this step' : ' after this phase')))
+                    .(stripos($when, 'second') !== false ? ' after the second main phase this turn' : (str_ends_with($when, 'step') ? ' after this step' : (str_ends_with($m['what'], ' step') ? ' after this step' : ' after this phase')))
                     .($m['followed'].$m['then'] !== '' ? ' followed by an additional main phase' : '');
                 $n = array_search($said, array_combine(array_keys(self::ADDED), array_column(self::ADDED, 0)), true);
 

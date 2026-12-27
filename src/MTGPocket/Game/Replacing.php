@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game;
 
+use MTGPocket\Game\Effects\EffectContext;
+
 /**
  * Applies what happens instead of something that would happen to a player
  * or to what they make; see {@see ReplaceText}.
@@ -47,13 +49,19 @@ trait Replacing
                         'you' => $holder->controller === $seat,
                         'opp' => $holder->controller !== $seat,
                         default => true,
-                    } && (! isset($rule['holds']) || $this->conditionMet($rule['holds'], $holder, $holder->controller))) {
+                    } && (! ($rule['caused'] ?? false) || $this->causedBy($seat)) && (! isset($rule['holds']) || $this->conditionMet($rule['holds'], $holder, $holder->controller))) {
                     $rules[$key] = [$holder, $rule];
                 }
             }
         }
 
         return $rules;
+    }
+
+    /** Whether what happens now is done by a spell or ability of this player, also one that has another player do it. */
+    private function causedBy(int $seat): bool
+    {
+        return $this->doer !== null && ($this->resolving['by'] ?? $this->resolving['controller'] ?? $this->doer) === $seat;
     }
 
     /**
@@ -91,7 +99,11 @@ trait Replacing
             [$holder, $rule] = $rules[$key];
             $used = [...$beyond, $key];
             $does = $rule['effects'];
-            $by = $holder->controller;
+            $by = ($rule['them'] ?? false) ? $seat : $holder->controller;
+            if ($holder->card['once'] ?? false) {
+                // `The next time you would draw a card this turn, …`
+                $this->command = array_values(array_diff($this->command, [$holder->id]));
+            }
             $this->log("{$holder->name()} replaces a card {$this->players[$seat]->name} would draw.");
             if (! ($rule['may'] ?? false)) {
                 while (($does[0]['type'] ?? null) === 'draw' && array_diff_key($does[0], ['type' => true, 'amount' => true, 'you' => true]) === [] && is_int($does[0]['amount'])) {
@@ -154,7 +166,7 @@ trait Replacing
      *
      * @return array[]
      */
-    private function insteadSteps(GameObject $holder, int $seat, array $does, int $x = 0, ?int $incarnation = null): array
+    private function insteadSteps(GameObject $holder, int $seat, array $does, int $x = 0, ?int $incarnation = null, ?string $aim = null): array
     {
         $incarnation ??= $holder->incarnation;
         $item = [
@@ -163,7 +175,7 @@ trait Replacing
         ];
         $self = $holder->zone === GameObject::BATTLEFIELD && $holder->incarnation === $incarnation ? [$holder->id, $incarnation] : null;
 
-        return [[['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...$this->stepsFor($does, null), [['type' => 'stand_in'], null]];
+        return [[['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...array_map(fn (array $step) => isset($step[0]['hits']) ? [$step[0], $aim] : $step, $this->stepsFor($does, null)), [['type' => 'stand_in'], null]];
     }
 
     /** Goes on with such steps: as part of what is resolving, or by themselves. */
@@ -208,17 +220,21 @@ trait Replacing
      * @param int   $seat
      * @param array $token
      * @param int   $n
+     * @param list<array{0: string, 1: array|null}> $chosen What their player chose of the rules that say `may`; see {@see asksOtherTokens()}.
      *
      * @return list<array{0: array, 1: int, 2: bool}> Each kind, how many, and whether it is what would have been created or stands in for it.
      */
-    private function tokensInstead(int $seat, array $token, int $n): array
+    private function tokensInstead(int $seat, array $token, int $n, array $chosen = []): array
     {
         $made = [];
-        $look = [[$token, $this->tokensBecome($seat, $n), true, []]];
+        foreach ($chosen as [$key, $as]) {
+            $token = $as ?? $token;
+        }
+        $look = [[$token, $this->tokensBecome($seat, $n), true, array_column($chosen, 0)]];
         while ($look !== []) {
             [$card, $many, $own, $used] = array_shift($look);
-            $rules = $many <= 0 ? [] : array_filter($this->replacements('create', $seat, $used), fn (array $found) => ! isset($found[1]['kind'])
-                || $this->matchesFilter(CardDefinition::of(['token' => true] + $card), $found[1]['kind']));
+            $rules = $many <= 0 ? [] : array_filter($this->replacements('create', $seat, $used), fn (array $found) => ! isset($found[1]['may']) && (! isset($found[1]['kind'])
+                || $this->matchesFilter(CardDefinition::of(['token' => true] + $card), $found[1]['kind'])));
             if ($rules === []) {
                 $made[] = [$card, $many, $own];
 
@@ -237,6 +253,51 @@ trait Replacing
         }
 
         return $made;
+    }
+
+    /**
+     * Asks a player who may create other tokens instead whether they do:
+     * one rule after another, and the effect goes on once all are answered.
+     *
+     * @param int           $seat Who creates them.
+     * @param EffectContext $fx
+     *
+     * @return bool Whether something is asked now.
+     */
+    private function asksOtherTokens(int $seat, EffectContext $fx): bool
+    {
+        $chosen = $fx->effect['tokensAs'] ?? [];
+        $rules = $fx->amount <= 0 ? [] : array_filter($this->replacements('create', $seat, array_column($chosen, 0)), fn (array $found) => isset($found[1]['may'])
+            && (! ($found[1]['first'] ?? false) || $this->timesHappened('created', 'you', '{any}', null, $seat) === 0));
+        foreach ($rules as $key => [$holder, $rule]) {
+            $kinds = [];
+            foreach ($rule['may'] as $as) {
+                $host = $as === 'host' ? $this->objects[$holder->attachedTo ?? -1] ?? null : null;
+                if ($as !== 'host' || $host?->zone === GameObject::BATTLEFIELD) {
+                    $kinds[$host === null ? $as['name'] : "Copy of {$host->name()}"] = $host === null ? $as : $this->copiableCard($host, true);
+                }
+            }
+            if ($kinds !== []) {
+                $then = ['tokensAs' => $chosen, 'asking' => [$key, $kinds]] + $fx->effect;
+                $this->askForWord($seat, $holder, 'tokens', ['those', ...array_map(strval(...), array_keys($kinds))], $then);
+                $this->pendingChoice['aim'] = $fx->target;
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** An effect that creates tokens, with the answer its player just gave to {@see asksOtherTokens()}. */
+    private static function withTokensChosen(array $effect): array
+    {
+        if (! isset($effect['asking'], $effect['said'])) {
+            return $effect;
+        }
+        $effect['tokensAs'][] = [$effect['asking'][0], $effect['asking'][1][$effect['said']] ?? null];
+
+        return array_diff_key($effect, ['asking' => true, 'said' => true]);
     }
 
     /**

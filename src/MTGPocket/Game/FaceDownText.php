@@ -37,15 +37,16 @@ trait FaceDownText
      */
     private static function turnedOver(string $sentence, string $targets): ?array
     {
-        if (preg_match("/^turn (?:(?<one>{$targets})|(?<it>it|CARDNAME)|(?<own>a permanent you control)) face (?<way>up|down)$/i", $sentence, $m)) {
+        if (preg_match("/^turn (?:(?<one>{$targets})|(?<it>it|CARDNAME)|(?<that>that permanent)|(?<own>a permanent you control)) face (?<way>up|down)$/i", $sentence, $m)) {
             return ['type' => 'turn_face', 'up' => strtolower($m['way']) === 'up'] + match (true) {
                 $m['one'] !== '' => ['target' => self::TARGETS[strtolower($m['one'])]],
                 $m['it'] !== '' => ['self' => true],
+                $m['that'] !== '' => ['sameTarget' => true],
                 default => ['among' => $m['way'] === 'up' ? 'facedown&you' : 'not:facedown&you'],
             };
         }
-        if (preg_match("/^look at ({$targets})$/i", $sentence, $m) && self::isPermanentTarget($m[1])) {
-            return ['type' => 'look_under', 'target' => self::TARGETS[strtolower($m[1])]];
+        if (preg_match("/^(look at|reveal) ({$targets})$/i", $sentence, $m) && self::isPermanentTarget($m[2])) {
+            return ['type' => 'look_under', 'target' => self::TARGETS[strtolower($m[2])]] + (strcasecmp($m[1], 'reveal') === 0 ? ['shows' => true] : []);
         }
 
         return preg_match("/^you may look at each face-down creature that's attacking or blocking$/i", $sentence) ? ['type' => 'look_under', 'all' => 'creature&facedown&attacking|creature&facedown&blocking'] : null;
@@ -69,7 +70,7 @@ trait FaceDownText
         $who = "(?:(?<who>its controller|its owner|that player|you) )?";
         // `the top X cards` said the long way.
         $sentence = (string) preg_replace('/\ba number of cards from the top of (your) library equal to (.+)$/', 'the top X cards of $1 library, where X is $2', $sentence);
-        if (! preg_match("/^(?<before>|.*?(?:, then |,? and |, |: ))(?<may>you may )?{$who}(?<how>manifest|cloak)s? (?:(?<dread>dread)|(?<top>the top (?:card|\\w+ cards) of [^.,]*?library)(?<x>, where X is .+?)?|an? card from your (?<hand>hand)|(?<some>one|two) of (?:them|those cards))(?<then>(?:,? then |,? and | if |, ).+)?$/i", $sentence, $m, PREG_UNMATCHED_AS_NULL)) {
+        if (! preg_match("/^(?<before>|.*?(?:, then |,? and |, |: ))(?<may>you may )?{$who}(?<how>manifest|cloak)s? (?:(?<dread>dread)|(?<top>the top (?:card|\\w+ cards) of [^.,]*?library)(?<x>, where X is .+?)?|(?<n>an?|two|three) cards? from your (?<hand>hand)s?|(?<some>one|two) of (?:them|those cards))(?<then>(?:,? then |,? and | if |, ).+)?$/i", $sentence, $m, PREG_UNMATCHED_AS_NULL)) {
             return $sentence;
         }
         $down = 'onto the battlefield face down '.(strtolower($m['how']) === 'cloak' ? 'cloaked' : 'manifested');
@@ -79,7 +80,7 @@ trait FaceDownText
         }
         $may = (string) $m['may'];
         if ($m['hand'] !== null) {
-            return "{$m['before']}{$may}put a card from your hand {$down}{$then}";
+            return "{$m['before']}{$may}put {$m['n']} card".(str_starts_with(strtolower($m['n']), 'a') ? '' : 's')." from your hand {$down}{$then}";
         }
         if ($m['some'] !== null) {
             return "{$m['before']}{$may}put {$m['some']} of them {$down}{$then}";

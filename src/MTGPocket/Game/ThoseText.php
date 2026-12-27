@@ -44,6 +44,13 @@ trait ThoseText
      */
     private static function aboutThose(string $sentence, array $effects): ?array
     {
+        // `If there are two or more instant and/or sorcery cards in your graveyard, untap each land put onto the battlefield this way.`
+        if (preg_match('/^(?:Spell mastery — )?If (?<if>[^,]+), (?<does>.+ this way)$/', $sentence, $m) && ! preg_match('/\b(?:it|they|them|that|those|this way)\b/', $m['if'])) {
+            $if = self::condition($m['if']);
+            $done = $if === null ? null : self::aboutThose(ucfirst($m['does']), $effects);
+
+            return $done === null ? null : array_map(fn (array $effect) => $effect + ['ifCondition' => $if], $done);
+        }
         // `Untap all Forests put onto the battlefield this way.`
         if (preg_match('/^(?<does>Tap|Untap|Put .+ counters? on) (?:all|each) (?:of the )?(?<what>\w+(?: \w+)?) (?:put|returned) onto the battlefield this way$/', str_replace('returned to the', 'returned onto the', $sentence), $m)) {
             $found = ObjectText::read($m['what']);
@@ -76,6 +83,20 @@ trait ThoseText
 
             return $found === null ? null : [['type' => 'each_done', 'did' => "{$did} wherever", 'effects' => $found]];
         }
+        // `At end of combat, tap each creature that was blocked by one of those creatures this turn.`: the same for each of those.
+        if (preg_match('/^(?:At [^,]+, )?(?:tap|untap|destroy|exile) each [^.]+? by one of those creatures\b/i', $sentence)) {
+            $found = self::alone('Untap target creature. '.str_replace('one of those creatures', 'that creature', $sentence).'.', 'sorcery');
+
+            return $found->unsupported !== [] ? null : [['type' => 'each_done', 'did' => "{$did} wherever", 'effects' => array_slice($found->effects, 1)]];
+        }
+        // `For each of those tokens, you may attach an Equipment you control to it.`
+        if (preg_match('/^For each of (?:them|those tokens), (?<does>you may (?!pay|have)[^.]+ it)$/', $sentence, $m) && ($did === 'those')) {
+            $found = self::effects('Create a 1/1 red Goblin creature token. '.ucfirst($m['does']).'.');
+            $offer = count($found ?? []) === 2 && $found[1]['type'] === 'optional_cost' && $found[1]['items'] === [] && ! isset($found[1]['else']) ? $found[1] : null;
+            $does = $offer['then'] ?? [];
+
+            return count($does) !== 1 || ($does[0]['did'] ?? null) !== 'those' ? null : [['type' => 'each_done', 'did' => 'those', 'effects' => [['sameTarget' => true, 'then' => $does[0]['effects']] + $offer]]];
+        }
         // `Exile those creatures and all Auras attached to them.`
         if (preg_match('/^Exile (?:them|those \w+) and all (Auras|Equipment) attached to them$/', $sentence, $m)) {
             $found = self::alone("Exile target creature and all {$m[1]} attached to it.", 'sorcery')->effects;
@@ -90,7 +111,7 @@ trait ThoseText
         // `… and they gain vigilance until end of turn`: said of them, too.
         $said = [];
         foreach (preg_split('/ and (?=(?:they|those creatures) )/', $sentence) as $part) {
-            $part = self::saidOfOne(ucfirst($part), in_array(end($effects)['type'], self::MADE, true));
+            $part = self::saidOfOne(ucfirst($part), in_array(end($effects)['type'], [...self::MADE, 'pump'], true) && $did === 'those');
             if ($part === null) {
                 return null;
             }
@@ -110,6 +131,10 @@ trait ThoseText
         }
         if ($last['type'] === 'each_done') {
             return in_array($last['did'], ['those', 'group'], true) ? $last['did'] : null;
+        }
+        // `That land becomes a 0/0 … creature. Put a +1/+1 counter on it …`: still what was found before it.
+        if ($last['type'] === 'pump' && ($last['those'] ?? false)) {
+            return 'those';
         }
         if (in_array($last['type'], self::MADE, true)) {
             return ($last['to'] ?? 'battlefield') === 'battlefield' ? 'those' : null;
@@ -144,18 +169,45 @@ trait ThoseText
 
             return $aim === null || $does === null ? null : [...array_map(fn (array $effect) => ['type' => 'chosen'] + $effect, $aim), ['type' => 'each_done', 'did' => 'those', 'byLot' => true, 'effects' => $does]];
         }
-        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose an? (?<what>(?!card\b)[^.,]+? among [^.,]+|(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
+        if ($after === [] || ! preg_match('/^(?:Then )?[Cc]hoose (?:an?|(?<other>another)) (?<what>(?!card\b)[^.,]+? among [^.,]+|(?!card\b)[^.,]+?)(?<whose> you control| an opponent controls|)(?: on the battlefield)?$/', $sentence, $m)) {
             return null;
         }
-        $kind = self::whatFits($m['what']);
-        $found = $kind === null ? null : self::effects("Choose target {$m['what']}{$m['whose']}. ".implode('. ', $after).'.');
+        // `… with power equal to the least power among creatures on the battlefield`
+        $theirs = str_ends_with($m['what'], ' your opponents control');
+        $measured = $m['whose'] === '' && str_contains($m['what'], ' among ') ? ObjectText::read((string) preg_replace('/ on the battlefield$/', '', $m['what']).($theirs ? '' : ' on the battlefield'), true) : null;
+        $m['whose'] = $theirs ? ' an opponent controls' : $m['whose'];
+        $kind = $measured !== null ? ($measured['rest'] === '' && $measured['noun'] === '' ? $measured['selector'] : null) : self::whatFits($m['what']);
+        $found = $kind === null ? null : self::effects('Choose target '.(string) preg_replace('/ with [^,]+ among .+$/', '', $m['what'])."{$m['whose']}. ".implode('. ', $after).'.');
         if (($found[0]['type'] ?? null) !== 'chosen' || count($found) < 2) {
             return null;
         }
         // `Destroy all other creatures and planeswalkers.`: than the one that is chosen.
         $does = array_map(fn (array $effect) => str_contains((string) ($effect['all'] ?? ''), 'one_is_#stays') ? ['sameTarget' => true] + $effect : $effect, array_slice($found, 1));
 
-        return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => $kind.self::whose($m['whose']), 'effects' => $does]];
+        return array_column($does, 'target') !== [] || array_column($does, 'sameTarget') === [] ? null : [['type' => 'each_done', 'did' => 'it', 'among' => ($m['other'] === '' ? '' : 'other&').$kind.self::whose($m['whose']), 'effects' => $does]];
+    }
+
+    /**
+     * `For each attacking creature, its owner puts it on their choice of the
+     * top or bottom of their library.`: to each of them, one after the other.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function doneToEvery(string $sentence): ?array
+    {
+        if (! preg_match('/^(?:Then )?for each (?<what>[^.,"]+?)(?<whose> you control| an opponent controls|), (?<does>.*\b(?:it|its|that \w+)\b.*)$/i', rtrim($sentence, '.'), $m) || preg_match('/ (?:this way|chosen|exiled with|that)\b/', $m['what'])
+            || ($kind = self::whatFits($m['what'])) === null) {
+            return null;
+        }
+        $found = self::effects("Choose target {$m['what']}{$m['whose']}. ".ucfirst($m['does']).'.');
+        $does = array_slice($found ?? [], 1);
+        if (($found[0]['type'] ?? null) !== 'chosen' || $does === [] || array_filter($does, fn (array $effect) => ! ($effect['sameTarget'] ?? false)) !== [] || array_column($does, 'target') !== []) {
+            return null;
+        }
+
+        return [['type' => 'each_done', 'did' => "all {$kind}".self::whose($m['whose']), 'effects' => $does]];
     }
 
     /**
@@ -188,6 +240,11 @@ trait ThoseText
         }
         $all = self::effects(implode('. ', [...$before, ucfirst($m['does'])]).'.');
         $then = array_slice($all ?? [], 0, count($effects)) == $effects ? array_slice($all ?? [], count($effects)) : [];
+        // `Tap target creature. You may put a stun counter on it.`: read as one with what came before, had it been no choice.
+        if ($then === [] && self::isObjectTarget($aimed[0]) && ! str_contains($aimed[0], 'card')) {
+            $all = self::effects('Choose target creature. '.ucfirst($m['does']).'.');
+            $then = ($all[0]['type'] ?? null) === 'chosen' ? array_slice($all, 1) : [];
+        }
 
         return $then === [] || array_filter($then, fn (array $effect) => ! ($effect['sameTarget'] ?? false) || isset($effect['target']) || isset($effect['ifCondition']) || $effect['type'] === 'optional_cost') !== [] ? null
             : [['type' => 'optional_cost', 'text' => $asked, 'mana' => '', 'items' => [], 'then' => $then, 'sameTarget' => true]];

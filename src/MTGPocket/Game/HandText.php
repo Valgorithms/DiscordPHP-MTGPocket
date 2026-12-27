@@ -36,7 +36,7 @@ trait HandText
     /** How such an effect starts. */
     private const string HAND_STARTS = "(?:you may look at that player's hand|look at (?:target opponent's|target player's|that player's|an opponent's|its controller's|their) hand"
         ."|(?:(?:target opponent|target player|that player|each player|each opponent|defending player|its controller|they|you) )?reveals? (?:their|your) hand"
-        ."|(?:target opponent|target player|that player|defending player|its controller|they) reveals? (?:an?|\\w+|a number of|that many) cards? (?:at random )?from their hand)\\b";
+        ."|(?:target opponent|target player|that player|defending player|its controller|they) reveals? (?:an?|\\w+|a number of|that many) cards? (?:at random )?from their hand|reveal a card at random from your hand)\\b";
 
     /**
      * Whose hand is seen, by whom, and what is said about it then.
@@ -47,6 +47,12 @@ trait HandText
      */
     private static function handSeen(string $text): ?array
     {
+        // `Target player reveals their hand and the top card of their library.`
+        if (preg_match('/^(\w+ \w+ reveals their hand) and the top card of their library(\..+)$/is', $text, $m)) {
+            $seen = self::handSeen($m[1].$m[2]);
+
+            return $seen === null ? null : [['also' => 'library'] + $seen[0], $seen[1]];
+        }
         $top = ['type' => 'top', 'how' => 'hand', 'count' => 1];
         $all = '(?<then>(?:[.,] | and ).+)$';
         if (preg_match("/^(?<may>you may )?look at (?<whose>target opponent's|target player's|that player's|an opponent's|its controller's|their) hand{$all}/is", $text, $m)) {
@@ -63,7 +69,10 @@ trait HandText
                 'defending player' => "an opponent's",
                 default => "{$who}'s",
             }];
-        } elseif (preg_match('/^(?<who>target opponent|target player|that player|defending player|its controller|they) reveals? (?:(?<n>an?|\w+|that many) cards?|a number of cards) (?<random>at random )?from their hand(?<random2> at random)?(?: equal to (?<equal>[^.]+?)|, where X is (?<x>[^.]+?))?(?<then>(?:\. | and (?=you ))(?:.+))$/is', $text, $m)) {
+        } elseif (preg_match('/^(?:(?<who>target opponent|target player|that player|defending player|its controller|they) )?reveals? (?:(?<n>an?|\w+|that many) cards?|a number of cards) (?<random>at random )?from (?<hand>their|your) hand(?<random2> at random)?(?: equal to (?<equal>[^.]+?)|, where X is (?<x>[^.]+?))?(?<then>(?:\. | and (?=you ))(?:.+))$/is', $text, $m)) {
+            if (($m['hand'] === 'your') !== ($m['who'] === '')) {
+                return null;
+            }
             $n = $m['n'] === '' ? 'X' : (in_array($m['n'], ['a', 'an'], true) ? 1 : ($m['n'] === 'that many' ? ['xIs' => 'that_many'] : self::amount($m['n'])));
             if (($amount = $m['equal'].$m['x']) !== '') {
                 $x = $n === 'X' && ($x = self::quantity($amount)) !== null ? self::pointed([['type' => 'top', 'xIs' => $x]]) : null;
@@ -75,9 +84,21 @@ trait HandText
             $top['count'] = $n;
             $first = ['to' => 'stay', 'slots' => [['filter' => 'any', 'count' => is_array($n) ? 'X' : $n]], 'by' => 'owner', 'narrows' => true, 'reveal' => true] + ($m['random'].$m['random2'] === '' ? [] : ['random' => true]);
             $who = strtolower($m['who']);
-            $said = ['who' => '', 'whose' => ['they' => "that player's", 'defending player' => "an opponent's"][$who] ?? "{$who}'s"];
+            $said = ['who' => '', 'whose' => ['they' => "that player's", 'defending player' => "an opponent's", '' => 'your'][$who] ?? "{$who}'s"];
         } else {
             return null;
+        }
+        // `You choose a nonland card from it or a card from their graveyard. Exile that card.`, `…, then choose an artifact card from their graveyard. Exile the chosen cards.`
+        if (preg_match('/^\. You choose an? (?<held>[^.]*?)cards? from it(?<or> or |, then choose )an? (?<buried>[^.]*?)cards? from their graveyard\. Exile (?:that card|the chosen cards)(?<then>.*)$/s', $m['then'], $both)) {
+            [$held, $buried] = array_map(fn (string $words) => $words === '' ? 'any' : self::searchedKind("{$words}card"), [$both['held'], $both['buried']]);
+            if ($held === null || $buried === null) {
+                return null;
+            }
+            $slot = fn (array $in): array => ['filter' => 'any', 'count' => 1, 'in' => $in];
+            $first = ['to' => 'exile', 'slots' => $both['or'] === ' or ' ? [$slot([GameObject::HAND => $held, GameObject::GRAVEYARD => $buried])]
+                : [$slot([GameObject::HAND => $held]), $slot([GameObject::GRAVEYARD => $buried])]];
+            $m['then'] = $both['then'];
+            $top['also'] = 'graveyard';
         }
         $then = self::handInWords($m['then'], $top);
 
@@ -187,6 +208,11 @@ trait HandText
      */
     private static function openingHand(string $line): ?array
     {
+        // Gemstone Caverns: the first upkeep is the one of the player who starts.
+        if (preg_match('/^(If CARDNAME is in your opening hand and you\'re not the starting player, you may begin the game with CARDNAME on the battlefield with an? (\w+) counter on it\.) If you do, (exile a card from your hand\.)$/', $line, $m)) {
+            return ['text' => $line, 'event' => 'opening', 'if' => 'NOT your_turn', 'effects' => [['type' => 'optional_cost', 'text' => 'You may begin the game with CARDNAME on the battlefield with a '.$m[2].' counter on it', 'mana' => '', 'items' => [],
+                'then' => [['type' => 'return_self', 'self' => true, 'counters' => [$m[2] => 1]], ...self::effects(ucfirst($m[3])) ?? []]]]];
+        }
         if (! preg_match('/^You may reveal CARDNAME from your opening hand\. If you do, (?<does>.+)\.$/s', $line, $m)) {
             return null;
         }

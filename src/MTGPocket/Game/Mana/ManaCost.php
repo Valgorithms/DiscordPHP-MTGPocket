@@ -118,7 +118,7 @@ final class ManaCost implements \Stringable
                 $ways[] = ['life' => 2];
             } elseif (ctype_digit($part)) {
                 $ways[] = ['generic' => (int) $part];
-            } elseif (in_array($part, self::TYPES, true)) {
+            } elseif ($part === self::SNOW || in_array($part, self::TYPES, true)) {
                 $ways[] = [$part => 1];
             } else {
                 throw new \InvalidArgumentException("{{$symbol}} is not a mana symbol.");

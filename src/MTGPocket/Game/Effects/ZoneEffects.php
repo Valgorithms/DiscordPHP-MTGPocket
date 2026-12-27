@@ -39,8 +39,11 @@ trait ZoneEffects
             return;
         }
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD && (! ($fx->effect['ifYours'] ?? false) || $fx->affected->controller === $fx->controller)) {
-            $this->log("{$this->players[$fx->affected->controller]->name} sacrifices {$fx->affected->name()}.");
+            $this->log("{$this->players[$seat = $fx->affected->controller]->name} sacrifices {$fx->affected->name()}.");
             $this->sacrifice($fx->affected);
+            if (isset($fx->effect['draws'])) {
+                $this->draw($seat, $fx->effect['draws']);
+            }
         }
     }
 
@@ -48,10 +51,11 @@ trait ZoneEffects
     private function effectExploit(EffectContext $fx): void
     {
         // The game exploits a token or a creature with total power and toughness 2 or less.
-        $fodder = $fx->affected === null ? null : $this->weakest($fx->controller, fn (GameObject $o) => $o->id !== $fx->affected->id && $this->isCreature($o));
+        $fodder = $fx->affected === null ? null : $this->weakest($fx->controller, fn (GameObject $o) => $o->id !== $fx->affected->id && $this->isCreature($o) && $this->canBeSacrificed($o));
         if ($fodder !== null && ($fodder->definition()->isToken() || $this->power($fodder) + $this->toughness($fodder) <= 2)) {
             $this->log("{$fx->affected->name()} exploits {$fodder->name()}.");
-            $this->moveTo($fodder, GameObject::GRAVEYARD);
+            $this->happens("exploited by {$fx->affected->id}/{$fx->affected->incarnation}", $fx->controller, $fodder);
+            $this->sacrifice($fodder);
             $this->trigger($fx->affected, 'exploits', $fx->controller);
             $this->tell('one:exploits', $fx->controller, $fx->affected, ['to' => $fodder]);
         }
@@ -94,6 +98,17 @@ trait ZoneEffects
 
             return;
         }
+        if ($fx->affected?->zone === GameObject::STACK) {
+            // `Whenever you cast your first spell each turn, exile it, …`
+            foreach ($this->stack as $item) {
+                if (! self::isAbility($item) && $item['object'] === $fx->affected->id) {
+                    $this->fromTheStack("s:{$item['id']}", GameObject::EXILE);
+
+                    return;
+                }
+            }
+            // No longer there: the spell that is resolving right now, which exiles itself.
+        }
         // "… until this leaves the battlefield": nothing is exiled if it already has (rule 610.3c).
         if ($fx->effect['until'] ?? false) {
             if ($fx->self === null || $fx->self->zone !== GameObject::BATTLEFIELD || $fx->affected === null) {
@@ -122,6 +137,7 @@ trait ZoneEffects
             $object->exiledBy = 'airbend';
             $object->exiledOn = $this->turn;
             $this->log("{$object->name()} is airbent.");
+            $this->bends('air', $fx->controller);
         }
     }
 
@@ -152,7 +168,7 @@ trait ZoneEffects
             $host = match ($fx->effect['attachTo'] ?? null) {
                 null => null,
                 'target' => $this->targetObject((string) $fx->target),
-                default => $this->objects[$fx->effect['attachTo']] ?? null,
+                default => is_string($fx->effect['attachTo']) ? $this->targetObject($fx->effect['attachTo']) : $this->objects[$fx->effect['attachTo']] ?? null,
             };
             $host = $host?->zone === GameObject::BATTLEFIELD ? $host : null;
             $card = ($fx->effect['transformed'] ?? false) ? $fx->affected->printed()->back : $fx->affected->printed();
@@ -174,7 +190,9 @@ trait ZoneEffects
                 ($fx->effect['yours'] ?? false) ? $fx->controller : $fx->affected->owner,
                 transformed: (bool) ($fx->effect['transformed'] ?? false),
                 tapped: (bool) ($fx->effect['tapped'] ?? false),
-                entryState: array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
+                // `… with an additional loyalty counter on it if it's a planeswalker`: it may be more than one of them.
+                entryState: (isset($fx->effect['countersIf']) && $card !== null ? ['counters' => array_merge($fx->effect['counters'] ?? [], ...array_column(array_filter($fx->effect['countersIf'], fn (array $one) => $this->matchesFilter($card, $one['filter'])), 'counters'))] : [])
+                    + array_intersect_key($fx->effect, ['counters' => true, 'down' => true])
                     + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : [])
                     + ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed])
             );
@@ -191,6 +209,7 @@ trait ZoneEffects
             $library = &$this->players[$fx->affected->owner]->library;
             if ($fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {
                 array_unshift($library, array_pop($library));
+                $this->happens('tucked', $fx->affected->owner, $fx->affected);
             }
             unset($library);
         }
@@ -213,13 +232,17 @@ trait ZoneEffects
             if (($fx->effect['said'] ?? null) === 'bottom') {
                 $this->toTheBottom($fx->affected->id);
             }
-            // `third from the top`: under as many of its cards, or at the bottom.
-            $library = &$this->players[$fx->affected->owner]->library;
-            if ($under > 0 && $fx->affected->zone === GameObject::LIBRARY && end($library) === $fx->affected->id) {
-                $id = array_pop($library);
-                array_splice($library, max(0, count($library) - $under), 0, [$id]);
-            }
-            unset($library);
+            $this->underTheTop($fx->affected, $under);
+        }
+    }
+
+    /** `third from the top`: a card that was just put on top goes under as many cards, or to the bottom. */
+    private function underTheTop(GameObject $card, int $under): void
+    {
+        $library = &$this->players[$card->owner]->library;
+        if ($under > 0 && $card->zone === GameObject::LIBRARY && end($library) === $card->id) {
+            $id = array_pop($library);
+            array_splice($library, max(0, count($library) - $under), 0, [$id]);
         }
     }
 
@@ -313,7 +336,9 @@ trait ZoneEffects
             $card = $this->objects[$id];
             $before = "o:{$id}:{$card->incarnation}";
             $from = $card->zone === GameObject::GRAVEYARD ? 'graveyard' : 'hand';
-            $this->putOntoBattlefield($card, $fx->controller, tapped: $effect['tapped'] ?? false, entryState: $this->arrival($fx->effect, $fx));
+            // Summoner's Grimoire: only some of them enter tapped and attacking.
+            $charges = isset($effect['charges']) && $this->matchesFilter($card->printed(), $effect['charges']);
+            $this->putOntoBattlefield($card, $fx->controller, tapped: $charges || ($effect['tapped'] ?? false), entryState: $this->arrival(($charges ? ['attacking' => true] : []) + $fx->effect, $fx));
             $this->log("{$this->players[$fx->controller]->name} puts {$card->name()} onto the battlefield from their {$from}.");
             $this->followed[$before] = "o:{$id}:{$card->incarnation}";
         }
@@ -387,7 +412,10 @@ trait ZoneEffects
                     $fx->effect['yours'] ?? false => $fx->controller,
                     $fx->effect['under'] ?? false => $this->opponent($fx->controller),
                     default => $fx->affected->owner,
-                }, tapped: $fx->effect['tapped'] ?? false, entryState: array_intersect_key($fx->effect, ['down' => true]));
+                }, tapped: $fx->effect['tapped'] ?? false, entryState: array_intersect_key($fx->effect, ['down' => true])
+                    + (($fx->effect['attacking'] ?? false) && in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true) ? ['attacking' => true] : []));
+                // `If it's a Spirit, put a +1/+1 counter on it.` after it: the one that came back.
+                $this->followed[(string) $fx->target] = "o:{$fx->affected->id}:{$fx->affected->incarnation}";
                 $this->log("{$fx->affected->name()} is exiled and returns to the battlefield.");
             }
         }
@@ -511,6 +539,7 @@ trait ZoneEffects
         $self = $fx->self ?? ((isset($fx->effect['from']) || in_array($fx->effect['event'] ?? null, ['to_graveyard_anywhere', 'to_graveyard_from_library'], true)) && $fx->source->zone === GameObject::GRAVEYARD ? $fx->source : null);
         if ($self !== null && $self->zone !== GameObject::LIBRARY && $self->zone !== GameObject::STACK) {
             $this->log("{$self->name()} is shuffled into {$this->players[$self->owner]->name}'s library.");
+            $this->happens('shuffled_in', $self->owner, $self);
             $this->moveTo($self, GameObject::LIBRARY);
             $this->shuffle($self->owner);
         }

@@ -61,13 +61,17 @@ trait ObjectSelection
                 'you' => $object->controller === $controller,
                 'opp' => $object->controller !== $controller,
                 'owned' => $object->owner === $controller,
+                // `a spell they don't own`, whoever `they` are.
+                'borrowed' => $object->owner !== $object->controller,
                 // `Create X … tokens. … destroy all other creatures.`: a spell is no creature, so other than those.
                 'host' => $object->id === $source?->attachedTo,
                 'other' => $object->id !== $source?->id && ! ($source?->zone === GameObject::STACK && in_array($object->id, $this->handledLast(), true)),
                 'id' => $object->id === (int) $value,
                 'tapped' => $object->tapped,
+                // Who chooses this target; see OnStack::theirsToChoose().
+                Selector::THEIRS_TO_CHOOSE => true,
                 'attacking' => isset($this->attackers[$object->id]),
-                'attacks' => isset($this->attackers[$object->id]) && ($object->controller !== $controller) === ($value === 'you') && $this->attackedBy($object->id) === null,
+                'attacks' => $value === 'battle' ? isset($this->attackers[$object->id]) && ($this->attackedBy($object->id) ?: null)?->definition()->is('Battle') === true : isset($this->attackers[$object->id]) && ($value === 'worn' ? $source?->enchantedPlayer === $this->opponent($object->controller) : ($object->controller !== $controller) === ($value === 'you')) && $this->attackedBy($object->id) === null,
                 'lone' => count($this->attackers) === 1,
                 'blocking' => isset($this->blockers[$object->id]),
                 // Once blockers are declared (rule 509.1h).
@@ -83,6 +87,7 @@ trait ObjectSelection
                 'cast' => in_array((string) $value, explode(' ', $object->castAs), true),
                 'within' => $object->battlefieldManaValue() <= count($this->players[$object->controller]->graveyard),
                 'bulky' => $this->isCreature($object) && $this->toughness($object) > $this->power($object),
+                'paired' => ($partner = $this->partner($object)) !== null && ($value === '' || $this->hasKeyword($partner, $value)),
                 'square' => $this->isCreature($object) && $this->toughness($object) === $this->power($object),
                 'grown' => $this->isCreature($object) && $this->power($object) > $this->basePower($object),
                 'commander' => $this->isCommander($object),
@@ -245,12 +250,15 @@ trait ObjectSelection
                 'creature' => $creature,
                 'you' => $controller === $source?->controller,
                 'owned' => $object->owner === $source?->controller,
+                'borrowed' => $object->owner !== $controller,
                 'opp' => $source !== null && $controller !== $source->controller,
                 'counter' => Selector::hasCounters($counters, $value),
                 'commander' => $this->isCommander($object),
                 'now' => $this->wasNow($object, $value),
                 'did' => $this->didThisTurn($object, $value, $source?->controller ?? $object->controller),
                 'crewed_by' => $source !== null && $this->didThisTurn($source, "crew of {$object->id}/{$object->incarnation}", $source->controller),
+                // `if it exploited that creature`
+                'exploited' => $source !== null && array_filter($this->happened, fn (array $fact) => $fact[0] === "exploited by {$source->id}/{$source->incarnation}" && $fact[2] === $object->id) !== [],
                 'card' => Selector::cardTerm($object->printed(), $value),
                 'victim' => $source !== null && $this->isVictim($onField ? $object->damagedBy : $left['object']['damagedBy'] ?? [], $value, $source),
                 'host' => $object->id === $source?->attachedTo,
@@ -260,6 +268,7 @@ trait ObjectSelection
                 'bulky' => $creature && ($onField ? $this->toughness($object) > $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) > (int) ($known['power'] ?? $card->power)),
                 'square' => $creature && ($onField ? $this->toughness($object) === $this->power($object) : (int) ($known['toughness'] ?? $card->toughness) === (int) ($known['power'] ?? $card->power)),
                 'grown' => $creature && $onField && $this->selects($object, $name, $object->controller, $source),
+                'paired' => $onField && $this->selects($object, $term, $object->controller, $source),
                 // How it is on the battlefield, or was as it left.
                 'tapped', 'attacking', 'blocking', 'unblocked', 'blocked', 'enchanted', 'equipped', 'modified', 'renowned', 'goaded', 'suspected', 'facedown', 'transformed' => $onField
                     ? $this->selects($object, $name, $object->controller, $source) : in_array($name, $left['was'] ?? [], true),
@@ -284,15 +293,17 @@ trait ObjectSelection
     }
 
     /**
-     * Whether something was dealt damage this turn by a source (`self`), by what that is attached to (`host`), or by any its controller has (`you`).
+     * Whether something was dealt damage this turn by a source (`self`), by what that is attached to (`host`),
+     * by one an effect was about (`=ID`), or by any its controller has (`you`).
      *
      * @param int[] $by
      */
     private function isVictim(array $by, string $of, GameObject $source): bool
     {
-        return match ($of) {
-            'self' => in_array($source->id, $by, true),
-            'host' => $source->attachedTo !== null && in_array($source->attachedTo, $by, true),
+        return match (true) {
+            $of === 'self' => in_array($source->id, $by, true),
+            $of[0] === '=' => in_array((int) substr($of, 1), $by, true),
+            $of === 'host' => $source->attachedTo !== null && in_array($source->attachedTo, $by, true),
             // `you`, or `you+Spider` for one of a kind.
             default => array_filter($by, fn (int $id) => ($this->objects[$id] ?? null)?->controller === $source->controller
                 && ($of === 'you' || $this->isOfType($this->objects[$id], substr($of, 4), $source))) !== [],

@@ -100,8 +100,8 @@ final class NameText
     {
         $who = "target (?:opponent|player)|its (?:owner|controller)|that (?:player|spell's controller|creature's controller)";
         $cards = '(?<many>any number of|all|each|an?|up to \w+) cards?(?: from it)? with (?<name>that name|the chosen name|the same name(?: as (?:that (?:card|spell|creature|permanent|land|artifact|enchantment)|it))?)';
-        if (preg_match("/^search (?:(?<who>{$who})'s graveyard, hand, and library|the graveyard, hand, and library of (?<whose>{$who})) for {$cards}(?:,? and exile them|, exile (?:them|those cards))(?:, then that player shuffles)?$/i", $text, $m)) {
-            $found = ['do' => 'exile', 'from' => ['graveyard', 'hand', 'library']];
+        if (preg_match("/^search (?:(?<who>{$who})'s (?<zones>graveyard, hand, and library|library)|the graveyard, hand, and library of (?<whose>{$who})) for {$cards}(?:,? and exile them|, exile (?:them|those cards))(?:, then that player shuffles)?$/i", $text, $m)) {
+            $found = ['do' => 'exile', 'from' => ($m['zones'] ?? '') === 'library' ? ['library'] : ['graveyard', 'hand', 'library']];
         } elseif (preg_match("/^(?:then )?(?<who>{$who}) (?:reveals their hand and )?(?<do>discards|exiles) {$cards}(?: from their hand(?<also> and graveyard)?)?$/i", $text, $m)) {
             $found = ['do' => $m['do'] === 'exiles' ? 'exile' : 'discard', 'from' => isset($m['also']) ? ['graveyard', 'hand'] : ['hand']];
             if (isset($m['also']) && $found['do'] === 'discard') {
@@ -135,7 +135,7 @@ final class NameText
     public static function whose(string $text): ?array
     {
         $called = fn (string $count): string => Selector::counted('called_is', $count);
-        if (preg_match('/^(THE (?:OTHER )?TARGET(?: OF ITS CONTROLLER)?|CARDNAME|(?:that|this) (?:card|spell|creature|permanent|artifact|enchantment|land|token|planeswalker)|it)(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^(THE (?:OTHER )?TARGET(?: OF ITS CONTROLLER)?|CARDNAME|the targeted card|(?:that|this) (?:card|spell|creature|permanent|artifact|enchantment|land|token|planeswalker)|it)(?![\w\'-])/', $text, $m)) {
             if (str_starts_with($m[1], 'THE ')) {
                 return [[
                     $called('target named'),
@@ -144,7 +144,15 @@ final class NameText
                 ], strlen($m[0])];
             }
 
-            return [[$called($m[1] === 'CARDNAME' ? 'self named' : 'event named')], strlen($m[0])];
+            return [[$called(['CARDNAME' => 'self named', 'the targeted card' => 'target named'][$m[1]] ?? 'event named')], strlen($m[0])];
+        }
+        // Grim Reminder: what the search before has set aside. Tibalt's Trickery: what was countered before.
+        if (preg_match('/^the (found card|countered spell)(?![\w\'-])/', $text, $m)) {
+            return [[$called('names did '.($m[1] === 'found card' ? 'found' : 'foiled').' {any}')], strlen($m[0])];
+        }
+        // Winnowing: each compared to what was chosen of the same player.
+        if (preg_match('/^the chosen creature they control(?![\w\'-])/', $text, $m)) {
+            return [[$called('names did chosen theirs')], strlen($m[0])];
         }
         // `with the same name as equipped creature`, `… as the sacrificed creature`
         if (preg_match('/^(?:(?:enchanted|equipped)|(the sacrificed)) (?:creature|permanent|artifact|land|enchantment)(?![\w\'-])/', $text, $m)) {
@@ -152,6 +160,12 @@ final class NameText
         }
         if (preg_match('/^(?:the exiled card|(?:a|one of the) cards? exiled with (?:CARDNAME|it))(?![\w\'-])/', $text, $m)) {
             return [[$called('names exile with {any}')], strlen($m[0])];
+        }
+        if (preg_match('/^the card you discarded(?![\w\'-])/', $text, $m)) {
+            return [[$called('names did discarded:you {any}')], strlen($m[0])];
+        }
+        if (preg_match('/^a spell (?:that was )?cast this turn(?![\w\'-])/', $text, $m)) {
+            return [[$called('names cast any {any}')], strlen($m[0])];
         }
         // Crown of Convergence.
         if (preg_match('/^the top card of your library(?![\w\'-])/', $text, $m)) {

@@ -26,7 +26,7 @@ trait Costs
     /** Everything an item of a cost can have a player do. */
     private const array COST_DOES = [
         'sacrifice', 'exile', 'tap', 'untap', 'return', 'discard', 'discard_hand', 'exile_hand', 'put_back', 'reveal', 'exile_graveyard', 'bury',
-        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach', 'craft',
+        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach', 'craft', 'take', 'exile_spell', 'give_life',
     ];
 
     /** Whether something saved is a list of cost items. */
@@ -47,7 +47,8 @@ trait Costs
     /**
      * Those of what a cost could take that go together: enough for a total
      * power or mana value, or as many as it asks for that share a name, a
-     * color or a creature type, or that each have a name of their own.
+     * color or a creature type, or that each have a name of their own, or
+     * those with so many card types among them.
      *
      * @param GameObject[] $found Those worth the least first.
      * @param array        $item
@@ -71,10 +72,23 @@ trait Costs
 
             return $total >= $least ? $picks : [];
         }
+        if (isset($item['types'])) {
+            // Those that add the most types first.
+            [$picks, $types] = [[], []];
+            while ($found !== [] && count($types) < $item['types']) {
+                $adds = array_map(fn (GameObject $o) => count(array_diff($o->definition()->types, $types)), $found);
+                $picks[] = $most = $found[$at = array_search(max($adds), $adds, true)];
+                $types = array_unique([...$types, ...$most->definition()->types]);
+                unset($found[$at]);
+            }
+
+            return count($types) >= $item['types'] ? $picks : [];
+        }
         $groups = [];
         foreach ($found as $object) {
             $is = $object->definition();
             foreach (match ($item['alike']) {
+                'graveyard' => [$object->owner],
                 'creature type' => $this->hasKeyword($object, 'changeling') ? array_keys($groups + array_flip($is->subtypes)) : $is->subtypes,
                 'color' => $is->colors,
                 default => [$is->name],
@@ -125,10 +139,11 @@ trait Costs
         foreach ($items as $item) {
             $n = $this->costAmount($seat, $item);
             $picks = [];
-            if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert'], true)) {
+            if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert', 'give_life'], true)) {
                 if (match ($item['do']) {
                     'life' => ($life -= $n) < 0 || $n > 0 && ($this->lifeIsFixed($seat) || $this->isUnpaid('life')),
                     'energy' => ($energy -= $n) < 0,
+                    'give_life' => $this->cantGainLife($this->opponent($seat)) || $this->lifeIsFixed($this->opponent($seat)),
                     'evidence' => $this->evidence($seat, $source->id, $n) === null,
                     'exert' => $source->zone !== GameObject::BATTLEFIELD,
                     default => ($library -= $n) < 0,
@@ -153,7 +168,7 @@ trait Costs
                 } else {
                     $n = match (true) {
                         $item['do'] === 'discard_hand', $item['all'] ?? false => count($picks),
-                        isset($item['total']), isset($item['alike']) => count($picks = $this->together($picks, $item)),
+                        isset($item['total']), isset($item['alike']), isset($item['types']) => count($picks = $this->together($picks, $item)),
                         // Any number of counters go on one permanent.
                         $item['do'] === 'put' => min(1, $n),
                         default => $n,
@@ -161,7 +176,7 @@ trait Costs
                     if ($item['do'] === 'put' && isset($item['most']) && $item['n'] > max([0, ...array_map(fn (GameObject $o) => $this->statistic($item['most'], "o:{$o->id}"), $picks)])) {
                         return null;
                     }
-                    if (count($picks) < $n || $n === 0 && (isset($item['total']) || isset($item['alike']))) {
+                    if (count($picks) < $n || $n === 0 && (isset($item['total']) || isset($item['alike']) || isset($item['types']))) {
                         return null;
                     }
                     $picks = array_slice($picks, 0, $n);
@@ -253,10 +268,17 @@ trait Costs
                 return [...$cheapest($cards($player->hand), false), ...array_values(array_filter($this->permanents($seat), $fits))];
             case 'exile_graveyard':
             case 'bury':
-                return $cheapest($cards($player->graveyard), true);
+                return $cheapest($cards(($item['whose'] ?? '') === 'any' ? array_merge(...array_map(fn (GamePlayer $one) => $one->graveyard, $this->players)) : $player->graveyard), true);
             case 'craft':
                 // A card in the graveyard is worth less than what is on the battlefield.
                 return [...$cheapest($cards($player->graveyard), true), ...$this->costCandidates($seat, $source, ['do' => 'exile'] + $item)];
+            case 'exile_spell':
+                // A copy is worth less than a card.
+                $spells = array_filter($this->stack, fn (array $one) => ! self::isAbility($one) && $one['controller'] === $seat);
+                $worth = fn (array $one) => [(int) ! ($one['copy'] ?? false), $this->objects[$one['object']]->definition()->cost->manaValue()];
+                usort($spells, fn (array $a, array $b) => $worth($a) <=> $worth($b));
+
+                return array_values(array_filter(array_map(fn (array $one) => $this->objects[$one['object']], $spells), $fits));
             case 'process':
                 if ($item['with'] ?? false) {
                     return array_values($this->exiledCards('with {any}', $source, $seat, $source->incarnation));
@@ -277,9 +299,10 @@ trait Costs
         if (in_array($item['do'], ['remove', 'put'], true) && ! isset($item['what'])) {
             return $source->zone === GameObject::BATTLEFIELD ? [$source] : [];
         }
-        $found = array_filter($this->permanents($seat), fn (GameObject $o) => $fits($o) && match ($item['do']) {
+        $found = array_filter($this->permanents(($item['whose'] ?? '') === 'any' ? null : $seat), fn (GameObject $o) => $fits($o) && match ($item['do']) {
             'tap' => ! $o->tapped,
             'untap' => $o->tapped,
+            'take' => $o->controller !== $seat,
             'return' => ! isset($item['tapped']) || $o->tapped === $item['tapped'],
             default => true,
         } && ($o->id !== $source->id || ! ($item['other'] ?? false)));
@@ -356,7 +379,15 @@ trait Costs
                 case 'exile_graveyard':
                 case 'craft':
                     $say("exiles {$names}");
+                    // `When CARDNAME is exiled from the battlefield while you're activating a craft ability, …`
+                    $this->crafting = $item['do'] === 'craft';
                     $each(GameObject::EXILE);
+                    $this->crafting = false;
+                    break;
+                case 'exile_spell':
+                    foreach ($picks as $object) {
+                        $this->fromTheStack('s:'.array_values(array_filter($this->stack, fn (array $one) => ! self::isAbility($one) && $one['object'] === $object->id))[0]['id'], GameObject::EXILE);
+                    }
                     break;
                 case 'return':
                     $say("returns {$names} to hand");
@@ -386,12 +417,13 @@ trait Costs
                     break;
                 case 'put_back':
                 case 'bury':
-                    $say($item['do'] === 'bury' ? "puts {$names} on the bottom of their library" : 'puts '.count($picks).' from hand on top of their library');
+                    $say($item['do'] === 'bury' ? "puts {$names} on the bottom of ".($picks[0]->owner === $seat ? 'their' : 'its owner\'s').' library' : 'puts '.count($picks).' from hand on top of their library');
                     foreach ($picks as $object) {
                         $this->moveTo($object, GameObject::LIBRARY);
                         // The top is the end; see GameObject::LIBRARY.
-                        $rest = array_values(array_diff($player->library, [$object->id]));
-                        $player->library = $item['do'] === 'bury' ? [$object->id, ...$rest] : [...$rest, $object->id];
+                        $owner = $this->players[$object->owner];
+                        $rest = array_values(array_diff($owner->library, [$object->id]));
+                        $owner->library = $item['do'] === 'bury' ? [$object->id, ...$rest] : [...$rest, $object->id];
                     }
                     break;
                 case 'reveal':
@@ -419,6 +451,9 @@ trait Costs
                     $this->lostLife($seat, $much);
                     $say("pays {$much} life");
                     break;
+                case 'give_life':
+                    $this->gainLife($this->opponent($seat), $item['n']);
+                    break;
                 case 'energy':
                     $this->usesEnergy($seat, $item['n']);
                     $this->happened[] = ['energy', $seat, $item['n'], ''];
@@ -439,6 +474,12 @@ trait Costs
                     $say("exerts {$source->name()}");
                     $this->happens('exerted', $seat, $source);
                     $this->tell('one:exerted', $seat, $source);
+                    break;
+                case 'take':
+                    $say("gains control of {$names}");
+                    foreach ($picks as $object) {
+                        $this->giveControl($object, $seat, 'always');
+                    }
                     break;
                 case 'behold':
                     $say(($item['exile'] ?? false ? 'beholds and exiles' : 'beholds')." {$names}");
@@ -462,7 +503,7 @@ trait Costs
                         foreach (isset($item['kind']) ? [$item['kind']] : array_keys($object->counters) as $kind) {
                             $take = min($item['each'] ?? false ? 1 : $left, $object->counter($kind));
                             if ($take > 0) {
-                                $object->addCounters($kind, -$take);
+                                $this->takeOff($object, $kind, $take);
                                 $this->tookOff($kind, $take, $seat);
                                 if ($kind === 'time') {
                                     $this->timeRunsOut($object);
@@ -510,6 +551,8 @@ trait Costs
             // With `or pay {2}`, that instead when it cannot.
             ...self::itemsToCast($card, $options, isset($card->costItems['additional']) && $this->orPay($seat, $spell->id, $card) !== ''),
             ...array_merge([], ...array_map(fn (int $splicer) => $this->objects[$splicer]->printed()->costItems['splice'] ?? [], $options['splice'])),
+            // `… as though it had flash if you behold a Dragon as an additional cost to cast it.`: when it has to be.
+            ...$this->itemsForFlash($seat, $spell, $options),
         ];
 
         return $x === null ? array_values(array_filter($items, fn (array $item) => ! self::itemsLeaveX([$item]))) : self::itemsWithX($items, $x);
@@ -533,6 +576,7 @@ trait Costs
                 'entwine' => $options['entwined'],
                 'kicker' => self::isKicked($options),
                 'flashback', 'buyback' => $options[$way],
+                'escape' => $options['grave'] === $way,
                 default => $options['alt'] === $way,
             }) {
                 // For each time it is kicked, and for each mode beyond the first.
@@ -615,7 +659,9 @@ trait Costs
         $you = ($change['who'] ?? '') === 'self' ? $seat : $asker->controller;
         if (isset($change['if']) && ! $this->conditionMet($change['if'], $asker, $you) || ($change['offTurn'] ?? false) && $seat === $this->active
             // Before the targets are chosen: as cheap as it could be.
-            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $you, $targets))) {
+            || isset($change['spellTargets']) && ($targets === null && ($change['amount'] < 0 || ($change['more'] ?? false)) || ! $this->aimedAt($change['spellTargets'], $asker, $you, $targets))
+            // `if it targets a creature whose controller has eight or more cards in their graveyard`
+            || isset($change['whose']) && array_filter($targets ?? [], fn ($target) => ($aimed = $this->targetObject((string) $target)) !== null && $this->conditionMet($change['whose'], $asker, $aimed->controller)) === []) {
             return [0, '', ''];
         }
         $times = match (true) {
@@ -651,6 +697,9 @@ trait Costs
         }
         if (str_starts_with($kind, 'you|')) {
             return in_array("p:{$seat}", $targets ?? [], true) || $this->aimedAt(substr($kind, 4), $asker, $seat, $targets);
+        }
+        if (preg_match('/^(?:spell|onstack)\{/', $kind)) {
+            return array_filter($this->stack, fn (array $item) => ($targets === null || in_array("s:{$item['id']}", $targets, true)) && $this->fitsOnStack($item, $kind, $seat, $asker)) !== [];
         }
         [$where, $what] = preg_match('/^(spell|card):(.+)$/', $kind, $m) ? [$m[1], $m[2]] : ['', $kind];
         $aimed = [];
@@ -746,6 +795,9 @@ trait Costs
         foreach ($this->permanents() as $permanent) {
             foreach ($permanent->definition()->abilityCosts as $change) {
                 if ($this->gained($permanent, $change) && (! isset($change['sort']) || $sort($change['sort'])) && ! (($change['other'] ?? false) && $permanent->id === $object->id) && match (true) {
+                    isset($change['there']) && $change['there'] !== $object->zone => false,
+                    // Of those this player activates, also for mana.
+                    ($change['first'] ?? false) && ($permanent->controller !== $seat || $this->timesHappened('activated', 'you', $change['of'], null, $seat) + $this->timesHappened('activated for mana', 'you', $change['of'], null, $seat) > 0) => false,
                     isset($change['of']) => $this->selects($object, Selector::described($change['of']), $permanent->controller, $permanent),
                     $change['own'] ?? false => $object === $permanent,
                     default => $permanent->controller === $seat,
@@ -763,6 +815,25 @@ trait Costs
         }
 
         return [$tax, $mana, $floor];
+    }
+
+    /** A cost with the loyalty counters it takes now: `Planeswalkers' loyalty abilities you activate cost an additional [+1] to activate.` */
+    private function loyaltyCost(int $seat, array $cost): array
+    {
+        if (! is_int($cost['loyalty'] ?? null)) {
+            return $cost;
+        }
+        foreach ($this->standing('loyal more you') as [$ruler, $n]) {
+            $cost['loyalty'] += $ruler->controller === $seat ? (int) $n : 0;
+        }
+
+        return $cost;
+    }
+
+    /** `Each spell that would cost less than three mana to cast costs three mana to cast.`: how much every spell costs at least, once all else is counted. */
+    private function leastSpellCost(): int
+    {
+        return max([0, ...array_map(fn (array $rule) => (int) explode(' ', $rule[1])[1], $this->standing('costs least'))]);
     }
 
     /** Whether an ability is one of equip. */

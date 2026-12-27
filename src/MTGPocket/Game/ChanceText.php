@@ -53,7 +53,7 @@ trait ChanceText
         $whole = [];
         foreach ($lines as $line) {
             $last = array_key_last($whole);
-            if ($last !== null && preg_match('/^'.self::ROLLED.'/', $line) && preg_match('/^(?<rolls>.*\b[Rr]oll a d\d+\b[^.]*\.(?: '.self::ROLLED.'.+?)*)(?<limit> Activate only [^.|]+\.)?$/s', $whole[$last], $m)) {
+            if ($last !== null && preg_match('/^'.self::ROLLED.'/', $line) && preg_match('/^(?<rolls>.*\b[Rr]oll a d\d+\b[^.]*\.(?: If the result is 0 or less, [^.|]+\.)?(?: '.self::ROLLED.'.+?)*)(?<limit> Activate only [^.|]+\.)?$/s', $whole[$last], $m)) {
                 // `1 | Trapped! — You lose 3 life.`: the name is flavor.
                 $whole[$last] = "{$m['rolls']} ".preg_replace('/ \| [A-Z][\w\'! ]* — /u', ' | ', $line).($m['limit'] ?? '');
 
@@ -61,7 +61,9 @@ trait ChanceText
             }
             // `For each flip you won, create a token that's a copy of that creature.`
             $line = (string) preg_replace("/\bFor each (flip you won|flip you win), create a token that's a copy of ([^.,]+)\./", 'Create X tokens that are copies of $2, where X is the number of $1.', $line);
-            $whole[] = preg_match('/\b(?:comes?|came) up (?:heads|tails)\b/', $line) ? (string) preg_replace('/\b([Ff]lips? (?:\w+|that many) coins?)\b/', '$1 for show', $line) : $line;
+            // Mana Clash: `each player whose coin comes up tails`, wherever that is not a creature's coin.
+            $line = (string) preg_replace('/\beach player whose coin (?:comes|came) up (heads|tails)\b/', 'each player who got a coin that came up $1', $line);
+            $whole[] = preg_match('/\b(?:comes?|came) up (?:heads|tails)\b/', $line) ? (string) preg_replace('/\b([Ff]lips? (?:\w+|that many) coins?)\b(?! for show)/', '$1 for show', $line) : $line;
         }
 
         return $whole;
@@ -96,6 +98,21 @@ trait ChanceText
 
             return $n === null ? null : [$flip + (is_string($n) && $n !== 'X' ? ['amount' => '#X', 'xIs' => 'chosen_number'] : ['amount' => $n])];
         }
+        // `Target opponent guesses whether a card with that name is in your hand.`: a condition, and what they say of it.
+        if (preg_match('/^(?<who>target opponent|an opponent|that player) guesses whether (?<what>.+)$/i', $sentence, $m)) {
+            $what = (string) preg_replace_callback('/\bis greater than (\d+)$/', fn (array $n) => 'is '.((int) $n[1] + 1).' or greater', $m['what']);
+            $what = (string) preg_replace([
+                '/^a card with (?:that|the chosen) name is in your hand$/',
+                "/^the (?:chosen )?card's mana value is (\\d+) or greater$/",
+                '/^the top card of your library is the chosen kind$/',
+            ], ['counts 1 held you {called_is_#names,chosen}', 'counts 1 did chosen {mv_ge_$1}', 'top {kind_is_chosen}'], $what, 1, $known);
+
+            return $known === 0 ? null : [['type' => 'guess', 'is' => $what] + (strtolower($m['who']) === 'target opponent' ? ['target' => 'opponent'] : [])];
+        }
+        // `Choose a card in your hand.`: only its player knows which.
+        if (preg_match('/^choose a card in your hand$/i', $sentence)) {
+            return [['type' => 'edict', 'do' => 'choose', 'zone' => 'hand', 'you' => true, 'kind' => 'any', 'amount' => 1]];
+        }
         // `Roll a six-sided die`
         $sentence = (string) preg_replace_callback('/^roll an? (four|six|eight|ten|twelve|twenty)-sided die$/i', fn (array $m) => 'Roll a d'.self::DICE[strtolower($m[1])], $sentence);
         if (preg_match('/^roll a d(?<sides>\d+)(?: and subtract (?<less>.+))?$/i', $sentence, $m)) {
@@ -124,7 +141,7 @@ trait ChanceText
      */
     private static function rolledEffects(string $text): ?array
     {
-        if (! str_contains($text, ' | ') || ! preg_match('/^(?<rolls>[^|]*\broll a d\d+\b[^.|]*\.) (?<rows>\d+(?:—\d+)? \| .+)$/is', $text, $m) || ($effects = self::effects($m['rolls'])) === null) {
+        if (! str_contains($text, ' | ') || ! preg_match('/^(?<rolls>[^|]*\broll a d\d+\b[^.|]*\.(?: If the result is 0 or less, [^.|]+\.)?) (?<rows>\d+(?:—\d+)? \| .+)$/is', $text, $m) || ($effects = self::effects($m['rolls'])) === null) {
             return null;
         }
         preg_match_all('/'.self::ROLLED.'(.+?)(?= \d+(?:—\d+)? \| |$)/s', $m['rows'], $rows, PREG_SET_ORDER);
@@ -132,10 +149,16 @@ trait ChanceText
         // `Create two of those tokens.`: as the row before made one.
         $made = preg_match('/^Create an? ([^."]+ token)\.$/', $rows[0][3] ?? '', $one) ? $one[1] : null;
         foreach ($rows as [, $from, $to, $does]) {
+            // `Create one of those tokens.`, however long the row before says what they are.
+            $does = preg_match('/^Create one of those tokens\.(?=$| )/', $does, $one) ? $rows[0][3].substr($does, strlen($one[0])) : $does;
             $does = $made === null ? $does : (string) preg_replace('/^Create (\w+) of those tokens\.$/', "Create \$1 {$made}s.", $does);
             // `It gets +1/+0 until end of turn.`: with nothing chosen before, that is the card itself.
             $does = array_column($effects, 'target') === [] ? (string) preg_replace('/^It (?=gets |gains )/', 'CARDNAME ', $does) : $does;
             $all = self::effects("{$m['rolls']} {$does}");
+            // `Choose target creature you control. Roll a d20. … Create a token that's a copy of that creature.`: the die is between the two.
+            if ($all === null && preg_match('/^(Choose target [^.]+\.) Roll a d\d+\.$/i', $m['rolls'], $aim) && ($about = self::effects("{$aim[1]} {$does}")) !== null && ($about[0]['type'] ?? null) === 'chosen') {
+                $all = [...array_slice($effects, 0, $before), ...array_slice($about, 1)];
+            }
             if ($all === null || array_slice($all, 0, $before) != array_slice($effects, 0, $before)) {
                 return null;
             }
@@ -164,7 +187,12 @@ trait ChanceText
         return match (true) {
             (bool) preg_match('/^you (?:(?<win>win|won)|lose|lost) (?:(?<n>the|a|\w+) flips?|(?<more>\w+) or more flips)(?: this way)?$/', $text, $m, PREG_UNMATCHED_AS_NULL) => ($n = $m['more'] !== null ? self::amount($m['more']) : (in_array($m['n'], ['the', 'a'], true) ? 1 : self::amount($m['n']))) === null ? null
                 : "counts {$n} way ".($m['win'] !== null ? 'won' : 'lost').'_flip any',
+            (bool) preg_match('/^(?:they|that player|the player|your opponent) guessed (right|wrong)$/', $text, $m) => "counts 1 way guessed_{$m[1]} any",
             (bool) preg_match('/^(?:it|the coin|(?<both>both coins)) comes? up (?<face>heads|tails)$/', $text, $m, PREG_UNMATCHED_AS_NULL) => 'counts '.($m['both'] === null ? 1 : 2)." way {$m['face']} any",
+            (bool) preg_match('/^you got a coin that came up (heads|tails)$/', $text, $m) => "counts 1 way {$m[1]} you",
+            (bool) preg_match('/^a coin came up (heads|tails) this way$/', $text, $m) => "counts 1 way {$m[1]} any",
+            // Fiery Gambit.
+            (bool) preg_match('/^you won (\w+) or more flips and lost none$/', $text, $m) && is_int($n = self::amount($m[1])) => "counts {$n} way won_flip any AND NOT counts 1 way lost_flip any",
             (bool) preg_match('/^any of those results was (\d+) or higher$/', $text, $m) => "counts {$m[1]} that_many",
             (bool) preg_match('/^the result is (\d+)$/', $text, $m) => "counts {$m[1]} way rolled any AND NOT counts ".((int) $m[1] + 1).' way rolled any',
             (bool) preg_match('/^the result is (\d+) or (?:(?<more>higher|greater|more)|less)$/', $text, $m) => isset($m['more']) ? "counts {$m[1]} way rolled any" : 'NOT counts '.((int) $m[1] + 1).' way rolled any',

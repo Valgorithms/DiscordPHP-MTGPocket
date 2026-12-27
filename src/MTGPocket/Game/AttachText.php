@@ -53,6 +53,10 @@ trait AttachText
         if (! preg_match('/^attach (?<what>.+?) to (?<to>CARDNAME|THATONE|(?:up to one )?(?:another )?target .+|an? .+|another .+)$/i', $sentence, $m)) {
             return null;
         }
+        // Glamer Spinners
+        if (preg_match('/^attach all (?<gear>'.self::GEAR.')s? (?:enchanting|attached to) target (?<from>\w+) to another \k<from> with the same controller$/i', $sentence, $all) && ($onto = self::oneThing("another {$all['from']}")) !== null) {
+            return [['type' => 'attach', 'with' => 'that', 'gear' => 'sub:'.$all['gear'], 'target' => $all['from'], 'among' => $all['from'], 'apart' => 'theirs']];
+        }
         // `Attach target Aura attached to a creature to another creature.`: than the one it is attached to.
         if (str_starts_with($m['what'], 'target ') && preg_match('/^an(other .+?)(?<same> with the same controller)?$/', $m['to'], $other)) {
             [$gear, $onto] = [self::oneThing($m['what']), self::oneThing('a '.substr($other[1], 6))];
@@ -148,9 +152,9 @@ trait AttachText
     private static function unattaches(string $what, string $from): ?array
     {
         if ($from !== '') {
-            $host = $what === 'all Equipment' ? self::oneThing($from) : null;
+            $host = in_array($what, ['all Equipment', 'an Equipment'], true) ? self::oneThing($from) : null;
 
-            return $host === null ? null : [['type' => 'unattach', 'from' => true] + $host];
+            return $host === null ? null : [['type' => 'unattach', 'from' => true] + ($what === 'an Equipment' ? ['single' => true] : []) + $host];
         }
         if ($what === 'CARDNAME') {
             return [['type' => 'unattach', 'self' => true]];
@@ -161,7 +165,7 @@ trait AttachText
         }
         $gear = self::oneThing($what);
 
-        return isset($gear['target']) || isset($gear['entering']) ? [['type' => 'unattach'] + $gear] : null;
+        return isset($gear['target']) || isset($gear['entering']) || isset($gear['among']) ? [['type' => 'unattach'] + $gear] : null;
     }
 
     /**
@@ -195,6 +199,8 @@ trait AttachText
     {
         return match (true) {
             (bool) preg_match('/^all '.self::GEAR.'(?: on the battlefield)?$/', $words) => ['all' => 'sub:'.explode(' ', $words)[1]],
+            // Rhuk, Hexgold Nabber: also what was attached to it as it died.
+            (bool) preg_match('/^all ('.self::GEAR.') attached to that creature$/', $words, $m) => ['all' => "sub:{$m[1]}&".Selector::counted('one_is', 'event foes attached now')],
             (bool) preg_match('/^all '.self::GEAR.' you control$/', $words) => ['all' => 'sub:'.explode(' ', $words)[1].'&you'],
             (bool) preg_match('/^any number of '.self::GEAR.' you control$/', $words) => ['among' => 'sub:'.explode(' ', $words)[3].'&you', 'several' => 99],
             default => null,

@@ -93,14 +93,37 @@ trait FaceDown
         }
     }
 
-    /** `look_under`: its controller looks at face-down creatures, one or `all` of a kind, and knows them from then on. */
+    /** `look_under`: its controller looks at face-down creatures, one or `all` of a kind, and knows them from then on, or `shows` them to everyone. */
     private function effectLookUnder(EffectContext $fx): void
     {
         $looked = isset($fx->effect['all']) ? $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) : [$fx->affected];
         foreach (array_filter($looked, fn (?GameObject $o) => $o?->faceDown ?? false) as $object) {
-            $object->seenBy = array_values(array_unique([...$object->seenBy, $fx->controller]));
-            $this->log("{$this->players[$fx->controller]->name} looks at a face-down creature.");
+            $shows = $fx->effect['shows'] ?? false;
+            $object->seenBy = array_values(array_unique([...$object->seenBy, ...$shows ? array_keys($this->players) : [$fx->controller]]));
+            $this->log($this->players[$fx->controller]->name.($shows ? " reveals a face-down permanent: it is {$object->printed()->name}." : ' looks at a face-down creature.'));
         }
+    }
+
+    /** A card just exiled is face down, and one player may look at it as long as it is there. */
+    private function exiledFaceDown(GameObject $card, ?int $seat): void
+    {
+        $card->exiledBy = 'face down';
+        $card->seenBy = $seat === null ? [] : [$seat];
+    }
+
+    /**
+     * The cards exiled face down that a player may look at.
+     *
+     * @param int $seat
+     *
+     * @return GameObject[]
+     */
+    public function seenInExile(int $seat): array
+    {
+        $looks = array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'look at exiled with'));
+
+        return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $this->exile), fn (GameObject $card) => $card->exiledBy === 'face down'
+            && (in_array($seat, $card->seenBy, true) || array_filter($looks, fn (GameObject $o) => $this->isLinked($card, $o)) !== [])));
     }
 
     /**
@@ -113,6 +136,6 @@ trait FaceDown
      */
     public function maySeeUnder(int $seat, GameObject $object): bool
     {
-        return $object->controller === $seat || in_array($seat, $object->seenBy, true) || array_filter($this->permanents($seat), fn (GameObject $o) => $this->hasKeyword($o, 'look at face-down any time')) !== [];
+        return $object->controller === $seat || in_array($seat, $object->seenBy, true) || array_filter($this->rulers($seat), fn (GameObject $o) => $this->hasKeyword($o, 'look at face-down any time')) !== [];
     }
 }

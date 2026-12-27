@@ -112,6 +112,41 @@ trait Battles
         return $attacks;
     }
 
+    /**
+     * What a creature attacks if able: the player (true), or what it is told to attack.
+     *
+     * @param GameObject $creature
+     * @param int|true   $at       What it was going to attack.
+     *
+     * @return int|true|null Null when it need not attack.
+     */
+    private function hasToAttack(GameObject $creature, int|true $at): int|true|null
+    {
+        $has = $this->hasKeyword($creature, 'attacks each combat if able') ? $at : null;
+        foreach (preg_grep('/^attacks (?:o\d+|the player) if able$/', $this->keywords($creature)) as $keyword) {
+            $target = (int) substr($keyword, strlen('attacks o'));
+            if ($keyword === 'attacks the player if able' || in_array($target, $this->attackTargets(), true)) {
+                return $target ?: true;
+            }
+        }
+
+        return $has;
+    }
+
+    /**
+     * `Each opponent must attack you … with at least one creature each combat if able.`
+     *
+     * @return int[] Those one of which the active player has to attack with; none when they need not, or when it would cost them something.
+     */
+    public function oneMustAttack(): array
+    {
+        return ! $this->isRuled('attack once', $this->active) ? [] : array_values(array_filter(
+            $this->attackCandidates(),
+            fn (int $id) => $this->combatPrice([$id], 'attack') === ''
+                && array_intersect(["can't attack or block alone", "can't attack alone", "can't attack unless a creature with greater power also attacks"], $this->keywords($this->objects[$id])) === []
+        ));
+    }
+
     /** `planeswalker` or `battle`: what a permanent is to those who attack it. */
     private static function attackedAs(GameObject $object): string
     {

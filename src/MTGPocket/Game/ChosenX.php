@@ -199,6 +199,8 @@ trait ChosenX
     /** Whether a player can pay what a cost with its X chosen asks for besides mana. */
     private function canPayApartFromMana(int $seat, GameObject $object, array $cost): bool
     {
+        $cost = $this->loyaltyCost($seat, $cost);
+
         return ! (($cost['loyalty'] ?? 0) < 0 && $object->counter('loyalty') < -$cost['loyalty'])
             && $this->costPlan($seat, $object, $cost['items'] ?? [], self::givesUpItself($cost)) !== null;
     }
@@ -260,10 +262,18 @@ trait ChosenX
         return ManaCost::parse(self::castCost($card, $options))->xCount > 0 || self::itemsLeaveX(self::itemsToCast($card, $options));
     }
 
-    /** The lowest X a card can be cast with: `X can't be 0.` */
-    private static function leastXToCast(CardDefinition $card): int
+    /** The lowest X a card can be cast with: `X can't be 0.`, or only `If you cast this spell this way`, with flashback. */
+    private static function leastXToCast(CardDefinition $card, bool $flashback): int
     {
-        return preg_match('/^[^:\n—]+\. X can\'t be 0\.$/m', $card->text);
+        return preg_match($flashback ? '/^Flashback\b[^\n]*\bX can\'t be 0\.|^[^:\n—]+\. X can\'t be 0\.$/m' : '/^[^:\n—]+\. X can\'t be 0\.$/m', $card->text);
+    }
+
+    /** The highest X a card can be cast with: `X can't be greater than the number of players in the game.` */
+    private function mostXToCast(int $seat, GameObject $object): int
+    {
+        $most = array_map(fn (string $limit) => $this->quantity(substr($limit, 7), $object, $seat), preg_grep('/^most x /', $object->printed()->keywords) ?: []);
+
+        return min([self::MOST_X, ...$most]);
     }
 
     /** The mana cost of what else can be done with a card and may have an X: cycling and suspend. */
@@ -336,7 +346,8 @@ trait ChosenX
         $gaps = self::cheaperByX($this->objects[$id]->printed()) || self::itemsLeaveX(self::itemsToCast($this->objects[$id]->printed(), $options), true);
         $aims = self::aimsByX($this->objects[$id]->printed(), $options);
         $found = $aimed = [];
-        for ($x = self::leastXToCast($this->objects[$id]->printed()); $x <= $limit; $x++) {
+        $limit = min($limit, $this->mostXToCast($seat, $this->objects[$id]));
+        for ($x = self::leastXToCast($this->objects[$id]->printed(), $options['flashback']); $x <= $limit; $x++) {
             if ($this->costPlan($seat, $this->objects[$id], $this->castItems($seat, $this->objects[$id], $options, $x)) !== null && $this->paymentFor($seat, $id, $x, $options) !== null) {
                 if (! $aims || $this->hasTargetsFor($seat, $id, self::effectsCast($this->objects[$id]->printed(), $options, $x), $x, $aimed)) {
                     $found[] = $x;

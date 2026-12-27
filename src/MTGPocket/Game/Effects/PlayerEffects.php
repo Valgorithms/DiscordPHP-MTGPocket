@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game\Effects;
 
+use MTGPocket\Game\GameObject;
+
 /**
  * What happens to a player: life, energy, mana, turns and land drops.
  *
@@ -93,7 +95,9 @@ trait PlayerEffects
             return;
         }
         $one = array_key_exists('with', $fx->effect) ? $fx->effect['with'] : "p:{$fx->controller}";
-        if ($one === null || $fx->target === null) {
+        if (($fx->effect['each'] ?? null) === 'opponent') {
+            $other = 1 - $fx->controller;
+        } elseif ($one === null || $fx->target === null) {
             return;
         }
         $one = (int) substr($one, 2);
@@ -158,6 +162,9 @@ trait PlayerEffects
     private function effectAddMana(EffectContext $fx): void
     {
         $this->addsMana(array_fill(0, max(0, $fx->amount), (string) $fx->effect['color']), $fx);
+        if ($fx->effect['bends'] ?? false) {
+            $this->bends('fire', $fx->controller);
+        }
     }
 
     /**
@@ -166,6 +173,17 @@ trait PlayerEffects
      */
     private function effectMana(EffectContext $fx): void
     {
+        if (isset($fx->effect['costOf'])) {
+            $of = $this->objects[$fx->source->attachedTo ?? -1] ?? null;
+            preg_match_all('/\{([^}]+)\}/', (string) ($of?->printed()->card['manaCost'] ?? ''), $m);
+            foreach (array_diff($m[1], ['X', 'Y', 'Z']) as $symbol) {
+                // Of a hybrid symbol its player chooses a half.
+                $colors = preg_grep('/^[WUBRGC]$/', explode('/', $symbol)) ?: ['C'];
+                $this->nextSteps[] = [['type' => 'mana', 'amount' => ctype_digit($symbol) ? (int) $symbol : 1, 'colors' => array_values($colors), 'how' => 'one'], null];
+            }
+
+            return;
+        }
         $colors = isset($fx->effect['among']) ? $this->colorsAmong($fx->effect['among'], $fx->source, $fx->controller) : $fx->effect['colors'];
         $how = $fx->effect['how'];
         if ($colors === [] || $fx->amount <= 0) {
@@ -236,6 +254,57 @@ trait PlayerEffects
         $this->log("{$this->players[$fx->controller]->name} now has {$pool->total()} unspent mana.");
     }
 
+    /** `drain_pool`: `Each player loses all unspent mana.` */
+    private function effectDrainPool(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $this->players[$seat]->manaPool->empty();
+        }
+    }
+
+    /** `slow`: the speed of a player who is faster than everyone else goes down by one, never below 1. */
+    private function effectShedCounters(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $player = $this->players[$seat];
+            [$player->poison, $player->energy] = [0, 0];
+            $this->log("{$player->name} loses all counters.");
+            // For as long as what says so remains on the battlefield, whoever controls it.
+            if ($fx->source->zone === GameObject::BATTLEFIELD && $fx->source->incarnation === ($fx->sourceIncarnation ?? $fx->source->incarnation)) {
+                $this->putInCommand($seat, $fx->source->definition()->name, 'Emblem', "You can't get counters.", ['lasts' => 'stays', 'since' => $this->turn, 'with' => [$fx->source->id, $fx->source->incarnation]]);
+            }
+        }
+    }
+
+    /** `slow` */
+    private function effectSlow(EffectContext $fx): void
+    {
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $player = $this->players[$seat];
+            if ($player->speed > max(1, $this->players[$this->opponent($seat)]->speed)) {
+                $player->speed--;
+                $this->log("{$player->name}'s speed is {$player->speed}.");
+            }
+        }
+    }
+
+    /** `exchange_zones`: the cards of a hand and those of a graveyard or library trade places, all at once. */
+    private function effectExchangeZones(EffectContext $fx): void
+    {
+        $with = $fx->effect['with'];
+        foreach ($this->whoLoses($fx->effect, $fx->target, $fx->controller) as $seat) {
+            $player = $this->players[$seat];
+            [$hand, $others] = [$player->hand, $player->{$with}];
+            foreach ($hand as $id) {
+                $this->moveTo($this->objects[$id], $with);
+            }
+            foreach ($others as $id) {
+                $this->moveTo($this->objects[$id], GameObject::HAND);
+            }
+            $this->log("{$player->name} exchanges their hand and {$with}.");
+        }
+    }
+
     /** `end_turn` */
     private function effectEndTurn(EffectContext $fx): void
     {
@@ -263,6 +332,6 @@ trait PlayerEffects
     private function effectExtraLand(EffectContext $fx): void
     {
         // One more land drop this turn: as if one fewer land had been played (reset each turn).
-        $this->players[$fx->controller]->landsPlayed -= $fx->effect['amount'] ?? 1;
+        $this->players[$fx->controller]->landsPlayed -= isset($fx->effect['amount']) ? $fx->amount : 1;
     }
 }

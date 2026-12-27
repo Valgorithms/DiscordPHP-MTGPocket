@@ -149,11 +149,29 @@ trait Agreeing
         if ($slot >= $end) {
             return true;
         }
-        // Choosing none is as good as anything.
-        foreach (in_array('-', $options[$slot], true) ? ['-'] : $options[$slot] as $option) {
-            if (($option === '-' || ! in_array($option, array_slice($chosen, $first), true)) && $this->whyNotTogether($effects, [...$chosen, $option]) === null
-                && $this->canFinish($effects, $options, [...$chosen, $option], $first, $end)) {
+        // What doesn't go with those chosen never will, so it isn't tried again; choosing none is as good as anything.
+        $fitting = [];
+        foreach (range($slot, $end - 1) as $at) {
+            $same = array_search($options[$at], array_intersect_key($options, $fitting), true);
+            $fitting[$at] = match (true) {
+                $same !== false => $fitting[$same],
+                in_array('-', $options[$at], true) => ['-'],
+                default => array_values(array_filter($options[$at], fn (string $option) => ! in_array($option, array_slice($chosen, $first), true) && $this->whyNotTogether($effects, [...$chosen, $option]) === null)),
+            };
+        }
+        // Each target is another one, so there have to be as many.
+        $needed = array_filter($fitting, fn (array $some) => $some !== ['-']);
+        if (count(array_unique(array_merge([], ...$needed))) < count($needed)) {
+            return false;
+        }
+        // One that can't be the next can't be a later one either, when it is all the same which is which.
+        $alike = count(array_unique($fitting, SORT_REGULAR)) === 1 && array_intersect(['theirs', 'worn', 'lesser power', 'lesser mv'], array_merge([], ...array_column(self::agreeingClauses($effects), 2))) === [];
+        foreach ($fitting[$slot] as $option) {
+            if ($this->canFinish($effects, $fitting + $options, [...$chosen, $option], $first, $end)) {
                 return true;
+            }
+            if ($alike) {
+                $fitting = array_fill_keys(array_keys($fitting), array_values(array_diff($fitting[$slot], [$option])));
             }
         }
 

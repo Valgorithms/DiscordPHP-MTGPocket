@@ -202,8 +202,6 @@ final class LosesTest extends GameTestCase
     public function testNotRead(): void
     {
         foreach ([
-            // Ward is no keyword of the permanent here.
-            'Permanents your opponents control lose hexproof, protection, and ward until end of turn.',
             'All lands lose all abilities except mana abilities.',
             'Target creature loses banding until end of turn.',
         ] as $text) {

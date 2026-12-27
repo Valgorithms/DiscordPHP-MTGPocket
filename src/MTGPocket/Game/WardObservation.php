@@ -66,7 +66,7 @@ trait WardObservation
         $prepared = ['targets' => $pins, 'instances' => [], 'held' => []];
         foreach (array_unique($pins) as $target) {
             $object = $this->targetObject($target);
-            if ($object === null || $object->zone !== GameObject::BATTLEFIELD || $object->controller === $payer || $this->isAmong('ward sleeps', $object)) {
+            if ($object === null || $object->zone !== GameObject::BATTLEFIELD || $object->controller === $payer || $this->wardSleeps($object)) {
                 continue;
             }
             $definition = $object->definition();

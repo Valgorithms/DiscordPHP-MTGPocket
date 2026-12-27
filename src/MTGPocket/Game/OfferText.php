@@ -51,7 +51,12 @@ trait OfferText
             return null;
         }
         $follows = self::followsOffer(trim($m['after'] ?? ''));
-        $ways = $follows === null ? null : self::waysToDo($m['does'], ($m['doing'] ?? '') !== '');
+        // `Choose target spell. Its controller may exile it.`: what was chosen.
+        $ways = match (true) {
+            $follows === null => null,
+            $m['does'] === 'exile it' && str_ends_with(strtolower($m['who']), 'controller') => [['text' => $m['does'], 'mana' => '', 'items' => [], 'done' => [['type' => 'exile', 'sameTarget' => true]]]],
+            default => self::waysToDo($m['does'], ($m['doing'] ?? '') !== ''),
+        };
         if ($ways === null) {
             return null;
         }
@@ -75,7 +80,7 @@ trait OfferText
             }
         }
         $before = ($m['before'] ?? '') === '' ? [] : self::effects($m['before']);
-        if ($before === null || isset($effect['whose']) && array_column($before, 'target') === []) {
+        if ($before === null || isset($effect['whose']) && array_column($before, 'target') === [] || ! isset($effect['whose']) && str_ends_with($m['does'], ' damage to it')) {
             return null;
         }
 
@@ -110,7 +115,7 @@ trait OfferText
                 return null;
             }
             $part = preg_match("/n't, $|^Otherwise|^If no /", $m['if']) ? 'else' : 'paid';
-            if ($follows[$part] !== [] || ($effects = self::doneByOther($m['does'])) === null) {
+            if ($follows[$part] !== [] || ($effects = self::doneByOther($m['does']) ?? self::doneByOther($m['does'], true)) === null) {
                 return null;
             }
             $follows[$part] = $effects;
@@ -163,6 +168,10 @@ trait OfferText
         }
         if (! preg_match('/^have |^draw |^put /', $does) && ($ways = self::waysToPay(str_replace('their life, rounded up', 'their life rounded up', $does))) !== null) {
             return $ways;
+        }
+        // `Its controller may have CARDNAME deal 1 damage to it.`: see offered(), which asks that player about it.
+        if (preg_match('/^have CARDNAME deal (\w+) damage to it$/', $does, $m) && is_int($n = self::amount($m[1]))) {
+            return [['text' => $does, 'mana' => '', 'items' => [], 'done' => [['type' => 'damage', 'amount' => $n, 'sameTarget' => true]]]];
         }
         $done = match (true) {
             // `have you draw a card`, `have you put that card into your graveyard`

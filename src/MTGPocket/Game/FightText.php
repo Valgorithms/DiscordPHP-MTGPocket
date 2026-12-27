@@ -47,6 +47,14 @@ trait FightText
 
             return $found === null || count($found) !== 1 || $found[0]['type'] !== 'tap' ? null : [['type' => 'leave_combat'] + $found[0]];
         }
+        // `Whenever a creature an opponent controls enters, CARDNAME fights that creature.`: the one the event is about.
+        if (preg_match('/^CARDNAME fights THATONE$/', $sentence)) {
+            return [['type' => 'fight', 'mutual' => true, 'selfFight' => true, 'entering' => true]];
+        }
+        // `If two creatures were put onto the battlefield this way, the creatures put onto the battlefield this way fight each other.`; see WordingText.
+        if (preg_match('/^the creatures put onto the battlefield this way fight each other$/i', $sentence)) {
+            return [['type' => 'fight', 'mutual' => true, 'pair' => '{creature}']];
+        }
         if (($blocks = self::madeToBlock($sentence, $before)) !== null) {
             return $blocks;
         }
@@ -60,9 +68,17 @@ trait FightText
         $aims = array_values(array_filter($before, fn (array $effect) => isset($effect['target'])));
         $chosen = [];
         $who = lcfirst($m['who']);
+        // Alpha Brawl: all of theirs but the one that was targeted, back at that one.
+        if (preg_match("/^each other (?:creature you don't control|Zz\w(?: you don't control)?)$/", $who) && preg_match('/^that (?:creature|Zz\w)$/', $m['whom']) && count($aims) === 1 && str_starts_with(strtolower($m['does']), 'deals')) {
+            return [['type' => 'damage', 'amount' => 1, 'dealers' => '{creature&opp}', 'byPower' => true, 'sameTarget' => true, 'spares' => true]];
+        }
         switch (true) {
             case $who === 'tHATONE':
                 $with = 'that';
+                break;
+                // The one its controller chose just now; see ChosenText.
+            case $who === 'the chosen creature':
+                $with = 'picked';
                 break;
             case in_array($who, ['enchanted creature', 'equipped creature'], true):
                 $with = 'host';
@@ -83,13 +99,17 @@ trait FightText
         }
         $fight = str_starts_with(strtolower($m['does']), 'fight');
         $found = self::struck($m['whom'], $fight, $chosen !== [] || $with === 'chosen', $chosen === [] ? [] : $aims);
-        if ($found === null || $with === 'chosen' && ($fight || count($found) > 1) || $with === 'host' && in_array('any_other', array_column($found, 'target'), true)
+        if ($found === null || $with === 'chosen' && ($fight || count($found) > 1)
             // `deals damage equal to its power to its controller`: of the one target before it.
             || ($found[0]['toController'] ?? false) && $with !== 'previous' && $with !== 'host') {
             return null;
         }
         if (($found[0]['toController'] ?? false) && $with === 'previous') {
             $found[0]['sameTarget'] = true;
+        }
+        // `any other target`: another than the enchanted creature.
+        if ($with === 'host') {
+            $found = array_map(fn (array $one) => ($one['target'] ?? null) === 'any_other' ? ['target' => 'oneof{creature|planeswalker|battle&not:host // player}'] + $one : $one, $found);
         }
         $much = ($m['twice'] ?? '').($m['double'] ?? '') === '' ? 1 : 2;
         $does = ($fight ? ['type' => 'fight', 'mutual' => true] : ['type' => 'damage', 'amount' => $much]) + ['with' => $with] + ($with === 'that' ? ['entering' => true] : []);

@@ -66,6 +66,33 @@ trait Counters
     }
 
     /**
+     * Takes counters off an object, however that comes to be.
+     *
+     * @param GameObject $object
+     * @param string     $kind
+     * @param int        $n
+     *
+     * @return void
+     */
+    private function takeOff(GameObject $object, string $kind, int $n): void
+    {
+        $n = min($n, $object->counter($kind));
+        if ($n <= 0) {
+            return;
+        }
+        $object->addCounters($kind, -$n);
+        if ($object->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        $this->happens("shed:{$kind}", $object->controller, $object);
+        // `Whenever one or more loyalty counters are removed from CARDNAME`, and `Whenever a +1/+1 counter is removed from CARDNAME`.
+        $this->tell('one:shed', $object->controller, $object, ['how' => ['all', $kind], 'amount' => $n]);
+        for ($i = 0; $i < $n; $i++) {
+            $this->tell('one:shed', $object->controller, $object, ['how' => ['each', $kind], 'amount' => 1]);
+        }
+    }
+
+    /**
      * How many counters are put on a permanent instead (rule 614.1a): what
      * adds one is applied before what doubles, which is what a player would
      * choose for counters that help.
@@ -117,6 +144,16 @@ trait Counters
         // Solemnity: `Players can't get counters.`
         if ($n > 0 && ($this->isRuled('counters none', $who) || $kind === 'poison' && $this->isRuled('counters poison', $who))) {
             return 0;
+        }
+        // Melira, the Living Cure: `… instead you get one poison counter and you can't get additional poison counters this turn.`
+        if ($n > 0 && $kind === 'poison') {
+            if (array_filter($this->happened, fn (array $fact) => $fact[0] === 'poisoned once' && $fact[1] === $who) !== []) {
+                return 0;
+            }
+            if ($this->isRuled('counters poison_once', $who)) {
+                $this->happened[] = ['poisoned once', $who, 0, ''];
+                $n = 1;
+            }
         }
         foreach ($n > 0 ? $this->rulers() : [] as $permanent) {
             foreach ($this->keywords($permanent) as $word) {
@@ -171,6 +208,9 @@ trait Counters
         $this->happens("countered:{$kind}", $by, $object);
         $this->happens('got', $object->controller, $object);
         $this->happens("got:{$kind}", $object->controller, $object);
+        if ($object->controller === $by && $this->isCreature($object)) {
+            $this->happened[] = ["given {$kind}", $by, $n, ''];
+        }
         [$before, $this->countersPut] = [$this->countersPut, [$kind, $by]];
         $amount = $this->eventAmount;
         $this->eventAmount = $n;
@@ -243,7 +283,7 @@ trait Counters
         foreach ($kind !== 'any' ? [$kind] : ($object->controller === $seat ? [...$harmful, ...$helpful] : [...$helpful, ...$harmful]) as $one) {
             $take = min($object->counter($one), $n === null ? PHP_INT_MAX : $n - array_sum($taken));
             if ($take > 0) {
-                $object->addCounters($one, -$take);
+                $this->takeOff($object, $one, $take);
                 $taken[$one] = $take;
                 $this->happens('uncountered', $seat, $object);
                 $this->tookOff($one, $take, $seat);

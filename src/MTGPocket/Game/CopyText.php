@@ -65,7 +65,7 @@ trait CopyText
             '/\b(copy CARDNAME) and may choose (?:a new target|new targets) for (?:the|that) copy\b/',
             // `Exile up to one target instant card from your graveyard. If you do, copy it. You may cast the copy.`: with none exiled, there is no copy.
             '/\. If you do, (copy (?:it|that card|them|those cards)\. You may cast )/',
-            '/\b([Yy])ou may copy (a card exiled with CARDNAME)\. If you do, y(ou may cast the copy\b)/',
+            '/\b([Yy])ou may copy ((?:a|the other) card exiled with CARDNAME)\. If you do, y(ou may cast the copy\b)/',
             '/\b([Cc]opy )(?:them|those exiled cards)(?=\. You may cast )/',
             // `Whenever you cast an Adventure instant or sorcery spell, copy it.`
             '/\ban Adventure (instant or sorcery spell)(?=, copy )/',
@@ -98,6 +98,10 @@ trait CopyText
             $did = $one === null || ! preg_match('/ this way$| in exile\b/', $m[1]) ? null : self::quantity("the number of {$m[1]}");
             if (str_starts_with((string) $did, 'did ')) {
                 return ['type' => 'each_done', 'did' => $did, 'effects' => [['sameTarget' => true] + array_diff_key($one, ['self' => true])]];
+            }
+            // `Whenever one or more tokens your opponents control enter, for each of them, …`
+            if (preg_match('/^(\w+) of that crowd$/', $m[1], $crowd) && ($which = self::whatFits($crowd[1])) !== null) {
+                return $one === null ? null : ['of' => "{{$which}&one_is_#crowd}"] + array_diff_key($one, ['self' => true]);
             }
             // `for each other nonland permanent you control`
             $each = $did ?? self::whatIsCopied((string) preg_replace('/^other /', '', $m[1], 1, $other)) ?? self::oneCopied($m[1]);
@@ -173,6 +177,8 @@ trait CopyText
             (bool) preg_match('/^an? (.+ exiled with (?:CARDNAME|it))$/', $words, $m) => ($of = self::exiledCards($m[1])) === null ? null : ['exiled' => substr($of, 6)],
             (bool) preg_match('/^(?:enchanted|equipped) (?:creature|artifact|permanent|enchantment|land)$/', $words) => ['enchanted' => true],
             ($kind = self::TARGETS[strtolower($words)] ?? null) !== null => self::isPermanentTarget($words) || preg_match('/_card_(?:yours|graveyard)/', $kind) ? ['target' => $kind] : null,
+            // `target creature card exiled with it`
+            (bool) preg_match('/^target (.+ card exiled with (?:CARDNAME|it))$/', $words, $m) => ($kind = self::inExile($m[1])) === null ? null : ['target' => $kind],
             // `target creature card in exile with a memory counter on it`
             (bool) preg_match('/^target (.+ card)( you own)? in exile( with .+)?$/', $words, $m) => ($kind = self::inExile("{$m[1]}".($m[2] ?? '').($m[3] ?? '').' from exile')) === null ? null : ['target' => $kind],
             // `a creature you control`, `another creature you control`: chosen, but not targeted.
@@ -282,7 +288,7 @@ trait CopyText
         // `Target creature you control gains hexproof until end of turn. Untap that creature. Until end of turn, it becomes a copy of …`
         for ($aimed = $last; ! isset($effects[$aimed]['target']) && $aimed > 0; $aimed--);
         // `You may have creatures you control become copies of that creature until end of turn.`
-        if (preg_match('/^You may have ((?!CARDNAME)[^,]+? become (?:a copy|copies) of that (?:creature|artifact|permanent|land)\b.*)$/', $sentence, $m)) {
+        if (preg_match('/^You may have ((?!CARDNAME)[^,]+? become (?:a copy|copies) of that (?:creature|artifact|permanent|land|card)\b.*)$/', $sentence, $m)) {
             $copy = self::becomesCopy(ucfirst((string) preg_replace('/ of \Kthat \w+/', 'THATONE', $m[1], 1)));
             if ($copy === null) {
                 return false;
@@ -419,7 +425,7 @@ trait CopyText
      *
      * @param string $text After `except`.
      *
-     * @return array{name?: string, power?: string, toughness?: string, colors?: string[], addColors?: string[], types?: string[], subtypes?: string[], onlySubtypes?: string[], legendary?: bool, this?: bool, counters?: int|string, with?: array[], loyalty?: string, onlyTypes?: string[], text?: string}|null
+     * @return array{name?: string, power?: string, toughness?: string, colors?: string[], addColors?: string[], types?: string[], subtypes?: string[], onlySubtypes?: string[], legendary?: bool, snow?: bool, creatureText?: string, this?: bool, counters?: int|string, with?: array[], loyalty?: string, onlyTypes?: string[], text?: string}|null
      */
     private static function copyExceptions(string $text): ?array
     {
@@ -427,6 +433,8 @@ trait CopyText
         $except = [];
         // A trigger about another object calls that CARDNAME while it is read; see TriggerText::triggerBody().
         $rest = (string) preg_replace("/(^|, | and )CARDNAME(?='s an? |'s \\d|'s legendary| isn't | has | enters )/", '$1it', $text);
+        // `… and, if it's a creature, it enters with two additional +1/+1 counters on it and has changeling`
+        $rest = (string) preg_replace("/(?:,| and),? if it's a creature, (it enters with [^,]+? on it) and has (\\w+)$/", " and \$1 if it's a creature and it has \$2 if it's a creature", $rest);
         $rest = self::oneException($rest);
         while ($rest !== '') {
             if (preg_match("/^it enters with (?<n>\w+)(?: additional)? (?<kind>\S+) counters? on it if (?:it's an? (?<type>creature|planeswalker)|you control that creature)(?=, | and |$)/", $rest, $m) && is_int($n = self::amount($m['n']))) {
@@ -440,6 +448,9 @@ trait CopyText
                 // Said with what it is.
             } elseif (preg_match("/^(?:it|they|the tokens?|he|she) (?:isn't|aren't) legendary|^(?:it's|they're|he's|she's) not legendary/", $rest, $m)) {
                 $except['legendary'] = false;
+            } elseif (preg_match("/^it's (?:legendary and )?snow in addition to its other types/", $rest, $m)) {
+                $except['snow'] = true;
+                $except += str_contains($m[0], 'legendary') ? ['legendary' => true] : [];
             } elseif (preg_match("/^(?:it|he|she)'s legendary(?: in addition to (?:its|his|her) other types)?/", $rest, $m)) {
                 $except['legendary'] = true;
             } elseif (preg_match('/^it enters with (\w+) additional \+1\/\+1 counters? on it/', $rest, $m) && ($n = self::amount($m[1])) !== null) {
@@ -469,15 +480,17 @@ trait CopyText
                 // Everything to the end, or up to the next `and it …`.
                 $has = preg_split("/,? and (?=(?:it|he|she|its)(?:'s| ))|, (?=(?:it|he|she|its)(?:'s| ))/", $m[1], 2)[0];
                 // `it has flying and this ability`: see copyingItself().
-                $given = (string) preg_replace('/(?:^|,? and )this ability$/', '', $has);
-                if ($given !== $has) {
+                // `it has changeling if it's a creature`
+                $given = (string) preg_replace("/ if it's a creature$/", '', (string) preg_replace('/(?:^|,? and )this ability$/', '', $has), 1, $creature);
+                if (str_ends_with($has, 'this ability')) {
                     $except['this'] = true;
                 }
                 if ($given !== '') {
                     if (($keywords = self::keywordList($given)) === null) {
                         return null;
                     }
-                    $except['text'] = trim(($except['text'] ?? '')."\n".self::tokenText($keywords));
+                    $where = $creature > 0 ? 'creatureText' : 'text';
+                    $except[$where] = trim(($except[$where] ?? '')."\n".self::tokenText($keywords));
                 }
                 $m[0] = substr($rest, 0, strlen($m[0]) - strlen($m[1]) + strlen($has));
             } else {

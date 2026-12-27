@@ -32,6 +32,17 @@ trait Steering
     /** @var array{seat: int, by: int, during: string}|null Who is controlled now. */
     private ?array $steered = null;
 
+    /** @var array<string, array{by: int, during: string}> Who chooses which creatures attack (`attack`) or block, and how (`block`), whoever does so. */
+    private array $directs = [];
+
+    /** `direct` */
+    private function effectDirect(EffectContext $fx): void
+    {
+        $what = $fx->effect['what'];
+        $this->directs[$what] = ['by' => $fx->controller, 'during' => $fx->effect['during'] ?? 'turn'];
+        $this->log("{$this->players[$fx->controller]->name} chooses ".($what === 'attack' ? 'which creatures attack' : 'which creatures block and how').' this '.$this->directs[$what]['during'].'.');
+    }
+
     /** `steer` */
     private function effectSteer(EffectContext $fx): void
     {
@@ -45,6 +56,7 @@ trait Steering
     /** A turn or a combat phase of the active player begins: whoever waited to control them does so now, and nobody else any more. */
     private function steersNow(string $during): void
     {
+        $this->directs = $during === 'turn' ? [] : array_filter($this->directs, fn (array $direct) => $direct['during'] === 'turn');
         $steer = $this->steers[$this->active] ?? null;
         $steer = ($steer['during'] ?? null) === $during ? $steer : null;
         if ($steer !== null) {
@@ -70,6 +82,11 @@ trait Steering
     /** The seat of whoever makes the decisions of a seat: their own, but for one who is controlled. */
     public function decidesFor(int $seat): int
     {
+        // `You choose which creatures block this combat and how those creatures block.`
+        if ($this->directs !== [] && ($direct = $this->directs[$this->decision($seat) ?? ''] ?? null) !== null) {
+            return $direct['by'];
+        }
+
         return ($this->steered['seat'] ?? null) !== $seat || $this->steered['during'] === 'combat' && ! $this->step->isCombat() ? $seat : $this->steered['by'];
     }
 
@@ -96,15 +113,16 @@ trait Steering
     /** What a saved game keeps of this. */
     private function savedSteering(): array
     {
-        return [$this->steers, $this->steered];
+        return [$this->steers, $this->steered, $this->directs];
     }
 
     /** Takes back what {@see savedSteering()} kept; older games have nothing of it. */
     private function restoreSteering(?array $saved): void
     {
-        [$steers, $steered] = $saved ?? [[], null];
+        [$steers, $steered, $directs] = ($saved ?? [[], null]) + [2 => []];
         $known = fn (mixed $steer): bool => is_array($steer) && isset($this->players[$steer['by'] ?? -1]) && in_array($steer['during'] ?? null, ['turn', 'combat'], true);
         $this->steers = array_filter((array) $steers, fn (mixed $steer, int|string $seat) => isset($this->players[$seat]) && $known($steer) && is_bool($steer['extra'] ?? null), ARRAY_FILTER_USE_BOTH);
+        $this->directs = array_filter((array) $directs, fn (mixed $direct, int|string $what) => in_array($what, ['attack', 'block'], true) && $known($direct), ARRAY_FILTER_USE_BOTH);
         $this->steered = $known($steered) && isset($this->players[$steered['seat'] ?? -1]) ? $steered : null;
     }
 }

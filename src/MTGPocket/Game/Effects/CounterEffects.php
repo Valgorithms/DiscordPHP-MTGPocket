@@ -34,6 +34,15 @@ trait CounterEffects
         }
     }
 
+    /** `missing_counter`: one at random of the kinds that are not on it yet. */
+    private function effectMissingCounter(EffectContext $fx): void
+    {
+        $kinds = $fx->self === null ? [] : array_values(array_filter($fx->effect['kinds'], fn (string $kind) => $fx->self->counter($kind) === 0));
+        if ($kinds !== []) {
+            $this->putCounters($fx->self, $this->random()->shuffleArray($kinds)[0], 1, $fx->controller);
+        }
+    }
+
     /** `monstrosity` */
     private function effectMonstrosity(EffectContext $fx): void
     {
@@ -50,7 +59,7 @@ trait CounterEffects
     {
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
             if ($fx->affected->counter('fade') > 0) {
-                $fx->affected->addCounters('fade', -1);
+                $this->takeOff($fx->affected, 'fade', 1);
                 $this->log("A fade counter is removed from {$fx->affected->name()}.");
             } elseif ($fx->affected->controller === $fx->controller) {
                 // The trigger's controller cannot sacrifice a permanent now controlled by someone else.
@@ -64,7 +73,7 @@ trait CounterEffects
     private function effectVanishing(EffectContext $fx): void
     {
         if ($fx->affected !== null && $fx->affected->counter('time') > 0) {
-            $fx->affected->addCounters('time', -1);
+            $this->takeOff($fx->affected, 'time', 1);
             if ($fx->affected->counter('time') === 0) {
                 $this->log("The last time counter leaves {$fx->affected->name()}.");
                 $this->sacrifice($fx->affected);
@@ -99,7 +108,7 @@ trait CounterEffects
     {
         $to = $this->objects[(int) ($fx->effect['to'] ?? -1)] ?? null;
         if ($fx->affected !== null && $to !== null && $to->zone === GameObject::BATTLEFIELD && $fx->affected->counter('+1/+1') > 0) {
-            $fx->affected->addCounters('+1/+1', -1);
+            $this->takeOff($fx->affected, '+1/+1', 1);
             $this->putCounters($to, '+1/+1', 1, $fx->controller);
             $this->log("{$fx->affected->name()} moves a +1/+1 counter onto {$to->name()}.");
         }
@@ -116,10 +125,20 @@ trait CounterEffects
 
             return;
         }
+        // Zabaz, the Glimmerwasp.
+        if (($fx->effect['modular'] ?? false) && $fx->affected?->zone === GameObject::BATTLEFIELD && $fx->amount > 0) {
+            $more = array_filter($this->standing('modular more'), fn (array $rule) => $rule[0]->controller === $fx->affected->controller && $this->isCreature($fx->affected));
+            $this->putCounters($fx->affected, '+1/+1', $fx->amount + count($more), $fx->controller);
+
+            return;
+        }
         // `Put a -1/-1 counter on each attacking creature.`
         if (isset($fx->effect['all'])) {
-            foreach ($this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source) as $object) {
-                $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $fx->amount, $fx->controller);
+            $all = $this->selected(Selector::group($fx->effect['all']), $fx->controller, $fx->source);
+            // `… for each creature …, equal to the difference`: counted for each of them before any gets its counters.
+            $own = isset($fx->effect['ofItsOwn']) ? array_map(fn (GameObject $object) => $this->quantity($fx->effect['ofItsOwn'], $object, $fx->controller), $all) : [];
+            foreach ($all as $at => $object) {
+                $this->putCounters($object, $fx->effect['kind'] ?? '+1/+1', $own[$at] ?? $fx->amount, $fx->controller);
                 $this->group[] = $object->id;
             }
 
@@ -260,13 +279,15 @@ trait CounterEffects
             'aimed' => $fx->affected,
             'self' => $fx->self,
             'chosen' => ($fx->effect['with'] ?? null) === null ? null : $this->targetObject($fx->effect['with']),
+            // `Sacrifice CARDNAME: Put CARDNAME's counters on …`: itself, where no trigger says which one.
+            'that' => $fx->source,
             default => $this->objects[(int) $fx->effect['from']] ?? null,
         };
         // Onto itself, or onto nothing: they stay where they are.
         if ($from === null || $onto === null || $from->id === $onto->id) {
             return;
         }
-        $moved = is_int($fx->effect['from']) && $from->zone !== GameObject::BATTLEFIELD ? $this->countersOf($from)
+        $moved = (is_int($fx->effect['from']) || $fx->effect['from'] === 'that') && $from->zone !== GameObject::BATTLEFIELD ? $this->countersOf($from)
             : $this->takeCounters($from, $fx->effect['kind'] ?? '+1/+1', $fx->effect['amount'] === 'all' ? null : $fx->amount, $fx->controller);
         foreach ($moved as $kind => $n) {
             $this->putCounters($onto, (string) $kind, $n, $fx->controller);
@@ -342,7 +363,9 @@ trait CounterEffects
     {
         return array_filter(
             isset($effect['all']) ? $this->selected(Selector::group($effect['all']), $fx->controller, $fx->source) : [$fx->affected],
-            fn (?GameObject $object) => $object !== null && ($object->zone === GameObject::BATTLEFIELD || $this->isSuspended($object))
+            fn (?GameObject $object) => $object !== null && ($object->zone === GameObject::BATTLEFIELD || $this->isSuspended($object)
+                // Darigaaz Reincarnated: `if this card is exiled with an egg counter on it, remove an egg counter from it`
+                || $object->zone === GameObject::EXILE && self::isFaceUp($object))
         );
     }
 
@@ -509,9 +532,13 @@ trait CounterEffects
     private function effectEarthbend(EffectContext $fx): void
     {
         // Earthbend (TLA): awaken, and `When it dies or is exiled, return it to the battlefield tapped.`
-        if (($land = $this->awaken($fx->controller, $fx->amount)) !== null) {
-            $land->earthbent = true;
+        if (($land = $fx->affected) === null || $land->zone !== GameObject::BATTLEFIELD) {
+            return;
         }
+        $land->awakened = $land->earthbent = true;
+        $this->putCounters($land, '+1/+1', $fx->amount, $fx->controller);
+        $this->log("{$this->players[$fx->controller]->name} earthbends {$fx->amount}: {$land->name()} becomes a 0/0 creature with haste that is still a land.");
+        $this->bends('earth', $fx->controller);
     }
 
     /** `bolster` */

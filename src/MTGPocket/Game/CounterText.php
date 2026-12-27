@@ -33,6 +33,14 @@ trait CounterText
      */
     private static function countersOn(string $sentence): ?array
     {
+        // Crystalline Giant: `put a missing counter at random from among flying, first strike, …, and +1/+1 on CARDNAME`, one of those it doesn't have on it.
+        if (preg_match('/^put a missing counter at random from among ((?:[a-z +\/\d]+, )+)and ([a-z +\/\d]+) on CARDNAME$/i', $sentence, $m)) {
+            return [['type' => 'missing_counter', 'kinds' => [...explode(', ', rtrim($m[1], ', ')), $m[2]]]];
+        }
+        // `For each creature you control with power greater than its base power, put a number of +1/+1 counters on that creature equal to the difference`
+        if (preg_match('/^for each (?<what>[^,]+? with power greater than its base power), put a number of \+1\/\+1 counters on that creature equal to the difference$/i', $sentence, $m)) {
+            return ($all = self::whichPermanents($m['what'])) === null ? null : [['type' => 'counters', 'amount' => 1, 'all' => '{'.$all.'}', 'ofItsOwn' => 'self growth']];
+        }
         if (! preg_match('/^(put|remove) (.+? counters?(?: from among [a-z ,]+? (?:and|or) [a-z ]+?)?) (on|from) (.+)$/i', $sentence, $m) || (strtolower($m[1]) === 'put') !== (strtolower($m[3]) === 'on')) {
             return null;
         }
@@ -48,7 +56,10 @@ trait CounterText
 
             return [...($another ? [['distinctTargets' => 2] + $one[0]] : $one), ...$two];
         }
-        $where = self::countersWhere($m[4]);
+        $where = self::countersWhere((string) preg_replace('/(\btarget permanent) or opponent$/', '$1', $m[4], 1, $either));
+        if ($either > 0 && isset($where[0]['target'])) {
+            $where[0]['target'] = "oneof{{$where[0]['target']} // opponent}";
+        }
         $kinds = self::counterList($m[2], strtolower($m[1]) === 'remove');
         if ($where === null || $kinds === null) {
             return null;
@@ -90,6 +101,7 @@ trait CounterText
             $where = match (true) {
                 $m[5] !== '' => ($which = self::whichPermanents($m[5])) === null ? null : ['all' => $which],
                 str_ends_with($m[6], ', or opponent') => ($found = $on((string) preg_replace('/, (\w+), or opponent$/', ', or $1', $m[6]))) === null ? null : ['target' => "oneof{{$found['target']} // opponent}"],
+                str_ends_with($m[6], ' or opponent') => ($found = $on(substr($m[6], 0, -12))) === null ? null : ['target' => "oneof{{$found['target']} // opponent}"],
                 default => $on($m[6]),
             };
             $n = $m[1] !== '' ? 'all' : ($m[2] !== '' ? Game::MOST_COUNTERS : self::amount($m[3]));
@@ -136,7 +148,9 @@ trait CounterText
 
             return $from === null || $to === null ? null : [['type' => 'chosen', 'distinctTargets' => 2] + $from, $moves + $to];
         }
-        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m) && ($where = $on($m[1])) !== null && (isset($where['target']) || isset($where['self']) || isset($where['among']))) {
+        if (preg_match("/^put (?:its|those|CARDNAME's) counters on (.+)$/i", $sentence, $m)
+            // `… create a token, then put its counters on a creature of those just now.`
+            && ($where = $on($m[1]) ?? (str_ends_with($m[1], ' of those just now') ? (self::countersWhere($m[1])[0] ?? null) : null)) !== null && (isset($where['target']) || isset($where['self']) || isset($where['among']))) {
             return [['type' => 'move_counters', 'amount' => 'all', 'kind' => 'any', 'from' => 'that'] + $where];
         }
 
@@ -265,6 +279,11 @@ trait CounterText
     {
         // `your choice of a flying counter or a first strike counter`; see ChoiceText.
         if (! $any && preg_match('/^your choice of (.+)$/i', $text, $m)) {
+            // `your choice of X +1/+1 or charge counters`: as many of either.
+            if (preg_match('/^(\w+) (\S+) or (\S+) counters$/', $m[1], $as) && (is_int($n = self::amount($as[1])) || $n === 'X')) {
+                return ($one = self::oneOfCounters("a {$as[2]} counter or a {$as[3]} counter")) === null ? null : [[$n, $one]];
+            }
+
             return ($one = self::oneOfCounters($m[1])) === null ? null : [[1, $one]];
         }
         // `a +1/+1 counter and a counter from among flying, first strike, lifelink, or vigilance`
@@ -277,7 +296,7 @@ trait CounterText
         foreach (preg_split('/, and |, | and /', $text) as $part) {
             if ($any && preg_match('/^(\w+) counters?$/', $part, $m)) {
                 $m[2] = 'any';
-            } elseif (! preg_match('/^(\w+)(?: additional)? ([+-]\d\/[+-]\d|(?:first |double )?[a-z]+) counters?$/i', $part, $m) || ! in_array($m[2], ['+1/+1', '-1/-1'], true) && ! ctype_lower(str_replace(' ', '', $m[2]))) {
+            } elseif (! preg_match('/^(\w+)(?: additional)? ([+-]\d\/[+-]\d|(?:first |double )?[a-z]+) counters?$/i', $part, $m) || ! preg_match('/^(?:[+-]\d\/[+-]\d|[a-z ]+)$/', $m[2])) {
                 return null;
             }
             // Those are not put on objects, and `additional` ones are more than a line says.
@@ -393,6 +412,20 @@ trait CounterText
         }
         // `… for each Angel you already control`, `… with a number of additional +1/+1 counters on it equal to CARDNAME's power`, `Each creature you control that's a Wolf`
         $line = (string) preg_replace(['/ you already control$/', "/ enters with a number of (additional \\S+ counter)s on it equal to (?:(the number of )|(?=CARDNAME's ))/", "/^Each (\\w+) you control that's an? /"], [' you control', ' enters with an $1 on it for each ', 'Each $1 you control that is a '], $line);
+        // `… and as a Mutant in addition to its other types`
+        $as = [];
+        if (preg_match('/^(?<rest>.+?)(?: and as| and is|(?<alone> enters as)) an? (?<type>[A-Z][a-z]+) in addition to its other types$/', $line, $m) && ($type = self::subtypeOf($m['type'])) !== null) {
+            $which = self::whichPermanents(lcfirst((string) preg_replace(['/^Each /', '/ enters? .*$/'], '', $m['rest'])));
+            if ($which === null) {
+                return null;
+            }
+            $as = ["entering {{$which}} is {$type}"];
+            if ($m['alone'] !== '') {
+                return $as;
+            }
+            // `… equal to CARDNAME's power` is said before the rest of it.
+            $line = $m['rest'];
+        }
         [$does, $if] = self::underCondition($line, self::lastingCondition(...)) ?? [$line, null];
         if (! preg_match('/^(?:each )?(.+) enters? with (.+? counters?) on (?:it|them)(?: for each (.+))?$/i', $does, $m) || str_contains($m[1], 'CARDNAME') || ($kinds = self::counterList($m[2])) === null) {
             return null;
@@ -406,6 +439,6 @@ trait CounterText
             return null;
         }
 
-        return array_map(fn (array $kind) => "entering {{$which}} gets {$kind[0]} {$kind[1]}".($count === null ? '' : " for each {$count}").($if === null ? '' : " if {$if}"), $kinds);
+        return [...$as, ...array_map(fn (array $kind) => "entering {{$which}} gets {$kind[0]} {$kind[1]}".($count === null ? '' : " for each {$count}").($if === null ? '' : " if {$if}"), $kinds)];
     }
 }

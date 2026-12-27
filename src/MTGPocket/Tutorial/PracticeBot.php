@@ -71,7 +71,7 @@ final class PracticeBot
             }
             if (! $moved) {
                 // Passing is always allowed with priority; anything else it cannot do ends the game.
-                if ($game->decision($seat) === 'priority') {
+                if ($game->decision($seat) === 'priority' && $game->hasToCast($seat) === null) {
                     $game->pass($seat);
                 } else {
                     $game->concede($own);
@@ -166,7 +166,28 @@ final class PracticeBot
                 return true;
             case 'trigger':
                 $trigger = $game->triggerAwaitingTargets();
-                $game->chooseTriggerTargets($seat, self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true) ?? []);
+                $legal = array_values($game->awaitedTargets());
+                $targets = $trigger['controller'] !== $seat || ($trigger['theirs'] ?? false) ? null : self::targets($game, $seat, $trigger['kinds'], $trigger['effects'], $trigger['source'], true, isset($trigger['options']) ? $legal : null) ?? [];
+                if ($targets !== null && isset($trigger['options']) && (count($targets) !== count($legal) || array_filter($targets, fn (string $target, int $slot) => ! in_array($target, $legal[$slot], true), ARRAY_FILTER_USE_BOTH) !== [])) {
+                    if (isset($trigger['keep'])) {
+                        $game->keepTargets($seat);
+
+                        return true;
+                    }
+                    $targets = null;
+                }
+                if ($targets === null) {
+                    // `target creature of an opponent's choice`: what is worth least to whoever wants it.
+                    $worth = fn (string $target): float => $target[0] === 'o' && ($object = $game->objects[(int) explode(':', $target)[1]] ?? null) !== null ? 1 + $object->printed()->cost->manaValue() : ($target === "p:{$seat}" ? 99 : 0);
+                    $game->chooseTriggerTargets($seat, array_map(function (array $options) use ($worth): string {
+                        usort($options, fn (string $a, string $b) => $worth($a) <=> $worth($b));
+
+                        return $options[0];
+                    }, $legal));
+
+                    return true;
+                }
+                $game->chooseTriggerTargets($seat, $targets);
 
                 return true;
             case 'sacrifice':
@@ -280,6 +301,12 @@ final class PracticeBot
                 $choice = $game->choiceAwaiting();
                 // The best of them that can be taken together: what costs the most when nothing is paid for it.
                 $order = self::worstFirst($game, $choice['eligible']);
+                if (isset($choice['top']['acts'][0]['halves'])) {
+                    // The piles are there already: the one without the best card is shown.
+                    $game->take($seat, [$order[0]]);
+
+                    return true;
+                }
                 if (isset($choice['top']['acts'][0]['piles'])) {
                     // Two piles that are worth about the same: the first and fourth, fifth and eighth of them, and so on.
                     $game->take($seat, array_values(array_filter($order, fn (int $id, int $at) => in_array($at % 4, [0, 3], true), ARRAY_FILTER_USE_BOTH)));
@@ -289,7 +316,10 @@ final class PracticeBot
                 // What others may then take from its own hand is what it needs the least.
                 $own = ($choice['top']['how'] ?? null) === 'hand' && $choice['top']['of'] === $seat;
                 $order = ($choice['to'] ?? null) === 'battlefield' || $own ? $order : array_reverse($order);
-                $game->take($seat, array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) ? [...$taken, $id] : $taken, []));
+                // What costs life is worth it only while there is plenty.
+                $price = $choice['top']['acts'][0]['life'] ?? 0;
+                $taken = array_reduce($order, fn (array $taken, int $id) => $game->mayTake([...$taken, $id]) && ($price === 0 || $game->players[$seat]->life - $price * (count($taken) + 1) > 10) ? [...$taken, $id] : $taken, []);
+                $game->take($seat, $game->findsTooFew($taken) ? [] : $taken);
 
                 return true;
             case 'word':
@@ -328,8 +358,45 @@ final class PracticeBot
         }
     }
 
+    /**
+     * Casts a card the bot has to cast before it may pass: well aimed when it can, or else at the first there is.
+     *
+     * @param Game $game
+     * @param int  $seat
+     * @param int  $id
+     *
+     * @return bool Whether it could.
+     */
+    private static function castWhatItMust(Game $game, int $seat, int $id): bool
+    {
+        foreach (array_filter($game->plays($seat), fn (array $play) => $play['id'] === $id) as ['how' => $how]) {
+            $card = Game::faceOf($game->objects[$id]->printed(), $how);
+            $kinds = Game::castTargetKinds($card, $how, $game, 0);
+            $first = [];
+            foreach ($kinds as $slot => $kind) {
+                $first[$slot] = $game->nextCastTargets($seat, $id, $how, 0, $first)[0] ?? '-';
+            }
+            foreach ([self::targets($game, $seat, $kinds, Game::forX($card->spellEffects(), 0), $id), $first] as $targets) {
+                try {
+                    if ($targets !== null) {
+                        $game->cast($seat, $id, 0, $targets, $how);
+
+                        return true;
+                    }
+                } catch (GameException) {
+                    // Another way to cast it, then.
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static function priority(Game $game, int $seat): bool
     {
+        if (($must = $game->hasToCast($seat)) !== null) {
+            return self::castWhatItMust($game, $seat, $must);
+        }
         if ($game->active === $seat && $game->step->isMain() && $game->stack === []) {
             // The card as it is, its other face, or one door of a Room.
             $plain = array_values(array_filter($game->plays($seat), fn (array $play) => $play['how'] === '' || in_array($play['how'], Game::FACES, true)));
@@ -505,6 +572,10 @@ final class PracticeBot
     private static function attack(Game $game, int $seat): bool
     {
         $ids = $game->asItIs(fn (): array => self::attackers($game, $seat));
+        if ($ids === [] && ($must = $game->oneMustAttack()) !== []) {
+            usort($must, fn (int $a, int $b) => $game->toughness($game->objects[$b]) <=> $game->toughness($game->objects[$a]));
+            $ids = [$must[0]];
+        }
         $game->declareAttackers($seat, $ids, $game->asItIs(fn (): array => self::attacksAt($game, $seat, $ids)));
 
         return true;
@@ -541,6 +612,9 @@ final class PracticeBot
                 $at[$id] = $target;
                 $left -= $n;
                 unset($power[$id]);
+                if ($game->hasKeyword($object, 'attacked by one')) {
+                    break;
+                }
             }
         }
 
@@ -575,7 +649,7 @@ final class PracticeBot
         }
         // `Creatures can't attack you unless their controller pays {2} for each …`: as many as it can pay for, the strongest first.
         while (! $game->canPayCombat($seat, $chosen, 'attack')) {
-            $taxed = array_filter($chosen, fn (int $id) => $game->combatCost([$id], 'attack') !== '');
+            $taxed = array_filter($chosen, fn (int $id) => $game->combatPrice([$id], 'attack') !== '');
             usort($taxed, fn (int $a, int $b) => $game->power($game->objects[$a]) <=> $game->power($game->objects[$b]));
             $chosen = array_values(array_diff($chosen, [$taxed[0]]));
         }
@@ -725,6 +799,11 @@ final class PracticeBot
             return array_keys(Game::oneOfEach(array_map($inOrder, $group['kinds'])));
         }
         $cards = $inOrder($choice['cards']);
+        if (isset($group['unlike'])) {
+            // One of each name: the first of them.
+            $names = array_map(fn (int $id): string => $game->objects[$id]->definition()->name, $cards);
+            $cards = array_values(array_intersect_key($cards, array_unique($names)));
+        }
         $liked = count(array_filter($cards, $wanted));
 
         return array_slice($cards, 0, max($choice['min'], min($choice['max'], $liked)));

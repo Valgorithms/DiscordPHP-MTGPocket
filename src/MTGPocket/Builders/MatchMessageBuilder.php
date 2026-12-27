@@ -96,6 +96,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'type' => ['status' => 'choose a creature type for', 'select' => 'Choose a creature type…', 'prompt' => 'choose a creature type.'],
         'land type' => ['status' => 'choose a basic land type for', 'select' => 'Choose a basic land type…', 'prompt' => 'choose a basic land type.'],
         'card type' => ['status' => 'choose a card type for', 'select' => 'Choose a card type…', 'prompt' => 'choose a card type.'],
+        'replaced' => ['status' => 'choose which word to replace with', 'select' => 'Replace this word…', 'prompt' => 'choose the word that is replaced.'],
+        'replacement' => ['status' => 'choose the new word for', 'select' => 'With this word…', 'prompt' => 'choose the word that stands there instead.'],
         'word' => ['status' => 'choose for', 'select' => 'Choose one…', 'prompt' => 'choose one of these. What it does depends on it.'],
         'number' => ['status' => 'choose a number for', 'select' => 'Choose a number…', 'prompt' => 'choose a number.'],
         'ability' => ['status' => 'choose what it gets from', 'select' => 'Choose one…', 'prompt' => 'choose which of these it gets.'],
@@ -108,10 +110,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
         'room' => ['status' => 'choose a room for', 'select' => 'Go on to…', 'prompt' => 'choose which room to go into next.'],
         'pile' => ['status' => 'choose one of two piles for', 'select' => 'Choose a pile…', 'prompt' => 'choose one of these piles.'],
         'end' => ['status' => 'choose the top or bottom of their library for', 'select' => 'Top or bottom…', 'prompt' => 'choose whether it goes on the top or the bottom of your library.'],
+        'tokens' => ['status' => 'choose which tokens to create with', 'select' => 'Create…', 'prompt' => 'choose which tokens are created: those that would be, or as many of another kind.'],
         'player' => ['status' => 'choose a player for', 'select' => 'Choose a player…', 'prompt' => 'choose the player it is attached to.'],
         'riot' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter or haste.'],
         'unleash' => ['status' => 'choose what it enters with for', 'select' => 'It enters with…', 'prompt' => 'choose whether it enters with a +1/+1 counter. With one, it can\'t block.'],
         'coin' => ['status' => 'choose which coin counts for', 'select' => 'Heads or tails…', 'prompt' => 'choose which of the coins you flipped counts. You win a flip with heads.'],
+        'guess' => ['status' => 'guess for', 'select' => 'It is so, or not…', 'prompt' => 'guess whether what the card asks is so.'],
         'strike' => ['status' => 'choose what is struck by', 'select' => 'Deal its damage to…', 'prompt' => 'choose whether it deals its combat damage to what it attacks, as though it weren\'t blocked, or to what blocks it.'],
         'door' => ['status' => 'choose a door for', 'select' => 'Choose a door…', 'prompt' => 'choose which door to lock or unlock.'],
     ];
@@ -695,10 +699,20 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $hand[] = '-# 🂠 '.$game->players[$object->controller]->name."'s face-down creature is {$object->printed()->name}.";
             }
         }
+        if (($seen = $game->seenInExile($seat)) !== []) {
+            $hand[] = '-# 🂠 Exiled face down, that you may look at: '.implode(', ', array_map(fn (GameObject $card) => $card->printed()->name, $seen)).'.';
+        }
         // `You may look at the top card of your library any time.`
         $top = end($player->library);
         if ($top !== false && array_filter($game->permanents($seat), fn (GameObject $o) => in_array('look at top any time', $o->definition()->keywords, true)) !== []) {
             $hand[] = '-# 🔝 Top of your library: '.self::cardLabel($game->objects[$top]);
+        }
+        // Xanathar, Guild Kingpin: `you may look at the top card of their library any time`
+        $looks = array_filter([...$game->permanents($seat), ...$game->emblems($seat)], fn (GameObject $o) => in_array('look at their top any time', $o->definition()->keywords, true)) !== [];
+        foreach ($looks ? array_diff_key($game->players, [$seat => true]) : [] as $other) {
+            if ($other->library !== []) {
+                $hand[] = "-# 🔝 Top of {$other->name}'s library: ".self::cardLabel($game->objects[end($other->library)]);
+            }
         }
         foreach ($player->graveyard as $id) {
             if (in_array($id, $playable, true)) {
@@ -776,7 +790,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     ));
                 }
                 $message->addComponent(ActionRow::new()
-                    ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen).(($cost = $game->combatCost($chosen, 'attack')) === '' ? '' : Text::clip(" (pay {$cost})", 40)))->setDisabled($chosen === []))
+                    ->addComponent(Button::new(Button::STYLE_DANGER, $id('atkgo'))->setLabel($chosen === [] ? 'Attack' : 'Attack with '.count($chosen).(($cost = $game->combatPrice($chosen, 'attack')) === '' ? '' : Text::clip(($game->combatCost($chosen, 'attack') === '' ? ' (' : ' (pay ')."{$cost})", 40)))->setDisabled($chosen === []))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noatk'))->setLabel('No attack')));
                 break;
 
@@ -799,7 +813,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                     ));
                 }
                 $message->addComponent(ActionRow::new()
-                    ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('blkgo'))->setLabel('Confirm blocks'.(($cost = $game->combatCost(array_values(array_intersect($game->blockCandidates(), array_map('intval', array_merge(...array_map(fn (mixed $ids) => (array) $ids, array_values($blocks)))))), 'block')) === '' ? '' : Text::clip(" (pay {$cost})", 40))))
+                    ->addComponent(Button::new(Button::STYLE_PRIMARY, $id('blkgo'))->setLabel('Confirm blocks'.(($cost = $game->combatPrice(array_values(array_intersect($game->blockCandidates(), array_map('intval', array_merge(...array_map(fn (mixed $ids) => (array) $ids, array_values($blocks)))))), 'block')) === '' ? '' : Text::clip(" (pay {$cost})", 40))))
                     ->addComponent(Button::new(Button::STYLE_SECONDARY, $id('noblk'))->setLabel('No blocks')));
                 break;
 
@@ -879,7 +893,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
                 $word = $game->choiceAwaiting();
                 $select = StringSelect::new($id('word', (string) $word['id']))->setPlaceholder(self::WORDS[$word['why']]['select']);
                 foreach (array_slice(array_filter($word['options'], fn (string $option) => mb_strlen($option) <= self::OPTION_LENGTH), 0, 25) as $option) {
-                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : (Game::WORDS[$word['why']][$option] ?? $option).($word['why'] === 'pile' ? mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…') : ''), $option));
+                    $select->addOption(Option::new($word['why'] === 'x' ? ($option === 'no' ? 'Do not pay' : "X = {$option}") : ($word['why'] === 'tokens' && $option === 'those' ? 'Those that would be created' : Game::WORDS[$word['why']][$option] ?? $option).($word['why'] === 'pile' ? mb_strimwidth(': '.$game->pileSaid($word['then'], $option), 0, 80, '…') : ''), $option));
                 }
                 if ($select->getOptions() !== []) {
                     $message->addComponent(ActionRow::new()->addComponent($select));
@@ -1195,7 +1209,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         $top = $choice['top'];
         $act = $top['acts'][0] ?? [];
         $whose = $top['by'] === $top['of'] ? 'your library' : $game->players[$top['of']]->name."'s library";
-        $hand = $game->players[$top['of']]->name."'s hand".(isset($top['also']) ? ' and graveyard' : '');
+        $hand = $game->players[$top['of']]->name."'s hand".(isset($top['also']) ? " and {$top['also']}" : '');
         $lines = [match ($top['how']) {
             'grave' => 'From your graveyard, ',
             'hand' => $choice['seat'] === $top['of'] ? 'From your hand, ' : "From {$hand}, ",
@@ -1207,6 +1221,12 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         if ($choice['to'] === 'top' && $choice['take'] === count($choice['cards']) && ($act['all'] ?? null) === 'left') {
             return implode("\n", [...$lines, 'Choose them in the order you want to draw them. Those you leave out stay below, as they are.']);
+        }
+        if (isset($act['halves'])) {
+            $first = intdiv(count($choice['cards']) + 1, 2);
+            $lines = ['The first pile:', ...array_slice($lines, 1, $first), 'The second pile:', ...array_slice($lines, $first + 1)];
+
+            return implode("\n", [...$lines, 'Choose a card of the pile to turn face up. The other pile stays face down, and another player chooses one of the piles.']);
         }
         if (isset($act['piles'])) {
             $lines[0] = 'Separate these into two piles:';
@@ -1231,7 +1251,9 @@ class MatchMessageBuilder extends PocketMessageBuilder
             'shuffle' => ' Then the library is shuffled.',
             default => ' The rest go on the bottom in a random order.',
         };
-        $lines[] = ($choice['may'] ? 'You may choose '.($choice['take'] === 1 ? 'one' : "up to {$choice['take']}") : "Choose {$choice['take']}")." to {$goes}.{$others}";
+        $many = ($act['whole'] ?? false) && $choice['take'] > 1 ? "all {$choice['take']} or none" : ($choice['take'] === 1 ? 'one' : "up to {$choice['take']}");
+        $pays = isset($act['life']) ? " You pay {$act['life']} life for each." : '';
+        $lines[] = ($choice['may'] ? "You may choose {$many}" : "Choose {$choice['take']}")." to {$goes}.{$pays}{$others}";
 
         return implode("\n", $lines);
     }
@@ -1249,6 +1271,7 @@ class MatchMessageBuilder extends PocketMessageBuilder
         }
         $what = $choice['take'] === 1 ? ($choice['may'] ? 'up to one card' : 'a card') : ($choice['may'] ? 'up to ' : '')."{$choice['take']} cards";
         $asks = [
+            ...(isset($search['exactly']) ? ["Choose {$search['exactly']}, or none at all."] : []),
             ...(($search['different'] ?? false) ? ['No two may have the same name.'] : []),
             ...(isset($search['total']) ? ["Their total mana value can be at most {$search['total']}."] : []),
             ...(count($search['slots']) > 1 ? ['One of each kind it names.'] : []),
@@ -1278,7 +1301,11 @@ class MatchMessageBuilder extends PocketMessageBuilder
         foreach ($pending['groups'] as $group) {
             if ($group['selected'] !== null && $group['selected'] !== []) {
                 // Nobody else gets to see a card of a hand before it moves.
-                $lines[] = 'Already chosen by '.$game->players[$group['seat']]->name.': '.(($does['zone'] ?? null) === GameObject::HAND ? count($group['selected']).' from their hand' : $names($group['selected']));
+                $lines[] = 'Already chosen by '.$game->players[$group['seat']]->name.': '.match ($does['zone'] ?? null) {
+                    GameObject::HAND => count($group['selected']).' from their hand',
+                    'own' => count($group['selected']).' from their hand or the battlefield',
+                    default => $names($group['selected']),
+                };
             }
         }
 
@@ -1337,8 +1364,8 @@ class MatchMessageBuilder extends PocketMessageBuilder
             $options['exiled'] === 'suspended' ? 'suspended, free' : '',
             $options['exiled'] === 'cascade' ? 'cascade, free' : '',
             $options['exiled'] === 'warp' ? 'from exile' : '',
-            in_array($options['exiled'], ['permitted', 'any mana', 'free'], true) || str_starts_with($options['exiled'], 'for {')
-                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
+            in_array($options['exiled'], ['permitted', 'any mana', 'any snow mana', 'any colorless mana', 'free'], true) || str_starts_with($options['exiled'], 'for {')
+                ? ([GameObject::GRAVEYARD => 'from a graveyard', GameObject::LIBRARY => 'from the top', GameObject::HAND => 'from a hand'][$object->zone] ?? 'from exile').(['permitted' => '', 'any mana' => ' with any mana', 'any snow mana' => ' with snow mana as any color', 'any colorless mana' => ' with colorless mana as any color', 'free' => ', free'][$options['exiled']] ?? " {$options['exiled']}") : '',
             $options['exiled'] === 'madness' ? "madness {$card->altCosts['madness']}" : '',
             $options['exiled'] === 'foretell' ? "foretold, {$card->altCosts['foretell']}" : '',
             $options['exiled'] === 'airbend' ? 'airbent, {2}' : '',

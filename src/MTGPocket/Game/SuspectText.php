@@ -52,6 +52,10 @@ trait SuspectText
         if ($who === 'the new token') {
             return [['type' => 'suspect', 'those' => true]];
         }
+        // `one of the other creatures`, of those the trigger is about: its controller chooses it as this resolves.
+        if (preg_match('/^an? (.+ of that crowd)$/', $who, $m) && ($kind = self::whatFits($m[1])) !== null) {
+            return [['type' => $type, 'among' => $kind] + ($off ? ['off' => true] : [])];
+        }
         $found = self::sentenceEffects('Tap '.str_replace('cARDNAME', 'CARDNAME', $who));
         if ($found === null || array_filter($found, fn (array $effect) => $effect['type'] !== 'tap' || isset($effect['each']) || isset($effect['several'])) !== []) {
             return null;

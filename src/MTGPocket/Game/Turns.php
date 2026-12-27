@@ -32,6 +32,7 @@ trait Turns
         'main' => [Step::PostcombatMain, Step::PostcombatMain],
         'beginning' => [Step::Untap, Step::Draw],
         'upkeep' => [Step::Upkeep, Step::Upkeep],
+        'end step' => [Step::End, Step::End],
     ];
 
     /**
@@ -71,6 +72,30 @@ trait Turns
         }
     }
 
+    /** `sift`: each player exiles their top card, and whoever has the greatest mana value takes an extra turn; those that tie go on. */
+    private function effectSift(EffectContext $fx): void
+    {
+        for ($seats = $this->turnOrderSeats(); $seats !== [];) {
+            $found = [];
+            foreach ($seats as $seat) {
+                $top = $this->players[$seat]->library[array_key_last($this->players[$seat]->library) ?? -1] ?? null;
+                if ($top === null) {
+                    continue;
+                }
+                $found[$seat] = $this->objects[$top]->printed()->cost->manaValue();
+                $this->moveTo($this->objects[$top], GameObject::EXILE);
+                $this->log("{$this->players[$seat]->name} exiles {$this->objects[$top]->name()} from the top of their library.");
+            }
+            $seats = $found === [] ? [] : array_keys($found, max($found), true);
+            if (count($seats) === 1) {
+                array_unshift($this->extraTurns, $seats[0]);
+                $this->log("{$this->players[$seats[0]]->name} will take an extra turn after this one.");
+
+                return;
+            }
+        }
+    }
+
     /** `skip`: the next turn, step or phase of a kind that a player would begin. */
     private function effectSkip(EffectContext $fx): void
     {
@@ -93,7 +118,11 @@ trait Turns
             return;
         }
         $this->phases[$late ? 'late' : 'next'] = [...array_merge(...array_fill(0, $many, $fx->effect['phases'])), ...$this->phases[$late ? 'late' : 'next']];
-        $this->log('There will be an additional '.implode(' and an additional ', array_map(fn (string $phase) => $phase.($phase === 'upkeep' ? ' step' : ' phase'), $fx->effect['phases'])).'.');
+        $this->log('There will be an additional '.implode(' and an additional ', array_map(fn (string $phase) => match ($phase) {
+            'upkeep' => 'upkeep step',
+            'end step' => $phase,
+            default => "{$phase} phase",
+        }, $fx->effect['phases'])).'.');
     }
 
     /** Whether the active player skips what they would begin now; they do so once for each time it was said. */
@@ -125,6 +154,7 @@ trait Turns
         }
         $over = match (true) {
             $now !== null => $this->step === self::PHASES[$now][1],
+            $this->step === Step::End => ($this->phases['next'][0] ?? null) === 'end step',
             // An additional upkeep step comes after this step; anything else, after this phase.
             $this->step === Step::Upkeep => ($this->phases['next'][0] ?? null) === 'upkeep',
             default => in_array($this->step, [Step::Draw, Step::PrecombatMain, Step::EndCombat, Step::PostcombatMain], true),
@@ -159,9 +189,17 @@ trait Turns
         } while ($this->extraTurn && $this->rulesOut('skips extra turns') || $this->skips('turn', $this->active));
         $this->lastTurn = $last;
         $this->players[$this->active]->turns++;
+        if ($this->extraTurn) {
+            $this->players[$this->active]->ever['extra turn'] = ($this->players[$this->active]->ever['extra turn'] ?? 0) + 1;
+        }
         $this->phases = ['next' => [], 'late' => [], 'now' => null, 'then' => null];
         [$this->combats, $this->mains, $this->upkeeps] = [0, 0, 0];
         $this->steersNow('turn');
+        foreach ($this->players as $seat => $player) {
+            if ($player->hand === []) {
+                $this->happened[] = ['began empty', $seat, 0, ''];
+            }
+        }
     }
 
     /** What a saved game keeps of this. */

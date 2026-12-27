@@ -62,7 +62,7 @@ trait SearchText
         // The top cards of a library, too; see TopText.
         [$before, $top] = preg_split('/(?=\b(?:look(?:s)? at|reveals?|exiles?) (?:the top|cards from the top|that many cards from the top|your graveyard)\b)/i', $text, 2) + [1 => ''];
 
-        return $before.preg_replace(['/\b(reveals?|puts?|exiles?|play|cast) (?:it|them|that card|those cards)\b/i', '/\bif it\'s\b/i', '/\bif (?:it|that card) shares\b/i'], ['$1 the card', 'If the card is', 'If that card shares'], $top);
+        return $before.preg_replace(['/\b(reveals?|puts?|exiles?|play|cast) (?:it|them|that card|those cards)\b/i', '/\bif it\'s\b/i', '/\bif (?:it|that card) shares\b/i', '/\b(one of) them( into your hand\. Then put any number of [\w ]+ cards from among) them\b/'], ['$1 the card', 'If the card is', 'If that card shares', '$1 the cards$2 the cards'], $top);
     }
 
     /**
@@ -115,6 +115,14 @@ trait SearchText
     {
         $last = array_key_last($effects);
         $find = self::asFind($effects[$last]);
+        // `If it has mana value less than …, scry 2.`: asked of the one that was found.
+        if ($find['type'] === 'find' && in_array($find['to'], ['battlefield', 'hand'], true) && array_column($find['slots'], 'count') === [1]
+            && preg_match('/^If (?<if>(?:it|that (?:card|permanent)) [^,]+), (?<does>[^."]+)$/', rtrim($sentence, '.'), $m) && ($what = self::aboutIt($m['if'])) !== null
+            && ($does = self::sentenceEffects(ucfirst($m['does']))) !== null && array_filter($does, fn (array $effect) => array_intersect_key($effect, ['target' => 1, 'ifCondition' => 1, 'sameTarget' => 1]) !== []) === []) {
+            $effects[$last] = ['then' => [...$find['then'] ?? [], ...array_map(fn (array $effect) => $effect + ['ifCondition' => "aimed {$what}"], $does)]] + $find;
+
+            return true;
+        }
         if ($find['type'] !== 'find' || $find['to'] !== 'battlefield') {
             return false;
         }
@@ -205,8 +213,8 @@ trait SearchText
             return null;
         }
         $several = count($what['slots']) > 1 || $what['slots'][0]['count'] !== 1;
-        // The second place of a split is for two cards, and a card finds only one place to be attached.
-        if ($then['to'] === 'split' && ($what['slots'][0]['count'] !== 2 || count($what['slots']) > 1) || $then['to'] === 'either' && $several) {
+        // The second place of a split is for all but one card, and a card finds only one place to be attached.
+        if ($then['to'] === 'split' && ($what['slots'][0]['count'] < 2 || count($what['slots']) > 1) || $then['to'] === 'either' && $several) {
             return null;
         }
         // Only a permanent card can enter the battlefield (rule 110.4).
@@ -324,6 +332,10 @@ trait SearchText
         if ($count === null || $count === 0) {
             return null;
         }
+        if (str_starts_with($m[1], 'exactly ')) {
+            // So many, or none at all.
+            $found['exactly'] = $count;
+        }
         // The rules let a player fail to find anything but `a card` (rule 701.19b).
         if (! str_starts_with($m[1], 'up to') && $count !== 'any' && $card === ['filter' => 'any']) {
             $found['least'] = true;
@@ -354,6 +366,7 @@ trait SearchText
                 'that card', 'that creature', 'that permanent', 'the exiled card' => 'target',
                 'a card in your graveyard' => 'graveyard',
                 'another creature you control' => 'creature',
+                'the revealed card' => 'revealed',
                 default => null,
             };
 
@@ -409,12 +422,16 @@ trait SearchText
         if ($common > 0) {
             $terms[] = 'not:legendary';
         }
+        // `one of the cards you put into your graveyard this way`, of a trigger that was told which.
+        if (preg_match('/^cards? of that crowd$/', $words)) {
+            [$words, $terms[]] = ['card', 'one_is_#crowd'];
+        }
         if (! preg_match('/^cards?$/', $words)) {
             $filter = preg_match('/^([A-Z][a-z]+) cards?$/', $words, $m) && ($type = self::subtypeOf($m[1])) !== null ? self::typeSelector($type) : null;
             if ($filter === null) {
                 // `card with an odd mana value`, `legendary and/or enchantment cards`
                 $any = preg_match('/^cards? with /', $words) === 1;
-                $read = ObjectText::read($any ? "creature {$words}" : $words, preg_match('/ the chosen | spent to cast CARDNAME$/', $words) === 1);
+                $read = ObjectText::read($any ? "creature {$words}" : $words, preg_match('/ the chosen | spent to cast CARDNAME$| than (?:or equal to )?CARDNAME\'s (?:power|toughness)$/', $words) === 1);
                 if ($any && $read !== null) {
                     $read['selector'] = (string) preg_replace('/^creature&/', '', $read['selector']);
                 } elseif ($read === null && preg_match('/^([a-z]+) (?:and\/or|or) ([a-z]+) (cards?)$/', $words, $m)) {
@@ -462,11 +479,12 @@ trait SearchText
                 (bool) preg_match("/^(?:that player )?shuffles? and puts? {$card} on top(?: of (?:your|their) library)?(?: in any order)?/i", $then, $m) => $goes('top'),
                 (bool) preg_match('/^(?:that player |each player (?:who searched their library this way )?)?shuffles?(?=$|[,.])/i', $then, $m), (bool) preg_match('/^If (?:you|they) search (?:your|their) library this way, (?:they )?shuffle/', $then, $m) => true,
                 (bool) preg_match("/^puts? {$card} into (?:your|their) hand or graveyard/i", $then, $m) => $goes('either'),
+                (bool) preg_match("/^puts? {$card} onto the battlefield or into (?:your|their) hand/i", $then, $m) => $goes('either') && ($found['enters'] = true),
                 (bool) preg_match("/^shuffles? {$card} into (?:your|their) library/i", $then, $m) => $goes('shuffled'),
                 // From outside the game: the library stays as it was.
                 (bool) preg_match("/^puts? {$card} on top of (?:your|their) library$/i", $then, $m) => $goes('top'),
                 (bool) preg_match("/^puts? {$card} into (?:your|their|its owner's) (hand|graveyard)/i", $then, $m) => $goes($m[1]),
-                (bool) preg_match('/^puts? one (?:of them )?onto the battlefield tapped and the other into (?:your|their) hand/i', $then, $m) => $goes('split'),
+                (bool) preg_match('/^puts? (one|two) (?:of them )?onto the battlefield tapped and the (?:others?|rest) into (?:your|their) hand/i', $then, $m) => $goes('split') && (strtolower($m[1]) === 'one' || ($found['entering'] = 2)),
                 // For what is said about them next; see topInWords().
                 $then === 'set them aside, then shuffle' && ($m = [$then]) !== [] => $goes('aside'),
                 (bool) preg_match("/^exiles? {$card}( face down)?/i", $then, $m) => $goes('exile') && (($m[1] ?? '') === '' || ($found['down'] = true)),
@@ -496,6 +514,29 @@ trait SearchText
         return true;
     }
 
+    /**
+     * `For each of those permanents, you may search your library for a card
+     * with the same name as that permanent and put it onto the battlefield
+     * tapped`: one after the other, so that no card is found twice.
+     *
+     * @param string $sentence
+     *
+     * @return array[]|null
+     */
+    private static function findingNamesakes(string $sentence): ?array
+    {
+        if (! preg_match("/^For each (?:of those \\w+|(?<what>[^,]+?) target opponent controls), (?:you may )?search (?<whose>your|that player's) library for a card with the same name as that permanent and put (?:it|the card) onto the battlefield(?<how> tapped)?\$/", $sentence, $m)) {
+            return null;
+        }
+        $kind = ($m['what'] ?? '') === '' ? null : ObjectText::read($m['what']);
+        if (($m['what'] ?? '') !== '' && ($kind === null || $kind['rest'] !== '')) {
+            return null;
+        }
+        $find = ['type' => 'find', 'sameTarget' => true] + ($m['whose'] === 'your' ? [] : ['whose' => 'target']) + ['slots' => [['filter' => 'any', 'same' => 'target', 'count' => 1]], 'to' => 'battlefield'] + (isset($m['how']) ? ['tapped' => true] : []);
+
+        return [['type' => 'each_done', 'did' => $kind === null ? 'did chosen {any}' : "all {$kind['selector']}&opp", 'effects' => [$find]] + ($kind === null ? [] : ['target' => 'opponent'])];
+    }
+
     /** How what was found enters: ` tapped`, ` attached to CARDNAME`, ` with a stun counter on it`. */
     private static function searchedEntry(string $how, array &$found): bool
     {
@@ -508,6 +549,10 @@ trait SearchText
                 $m[2] === 'enchanted player', $m[2] === 'that player' => ['attached' => true, 'wearer' => true],
                 default => ['attached' => true, 'target' => self::TARGETS[$m[2]]],
             };
+        }
+        if (preg_match("/^(.*) under target (player|opponent)'s control$/", $how, $m)) {
+            $how = $m[1];
+            $found += ['gives' => true, 'target' => self::TARGETS["target {$m[2]}"]];
         }
         $how = self::howItEnters($how);
         if ($how === null || ($how['under'] ?? 'you') !== 'you') {

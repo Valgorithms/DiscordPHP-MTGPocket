@@ -15,6 +15,7 @@ namespace MTGPocket\Game\Effects;
 
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\Selector;
+use MTGPocket\Game\TextParser;
 
 /**
  * Permanents that stay on the battlefield: size, tapping, control, attaching and transforming.
@@ -77,6 +78,16 @@ trait PermanentEffects
     /** `pump`, `base_pt` */
     private function effectPump(EffectContext $fx): void
     {
+        // `Target spell or permanent becomes white until end of turn.`
+        if (str_starts_with((string) $fx->target, 's:')) {
+            $item = $this->stackItem((int) substr((string) $fx->target, 2));
+            if ($item !== null && ! self::isAbility($item)) {
+                $lines = array_values(preg_grep('/^'.TextParser::LASTS.'/', $fx->effect['keywords'], PREG_GREP_INVERT));
+                $this->endowSpell($this->objects[$item['object']], ['lines' => $lines, 'keywords' => $lines, 'now' => $lines === $fx->effect['keywords']]);
+            }
+
+            return;
+        }
         // Goblin Piledriver: `… for each other attacking Goblin.`
         if (isset($fx->effect['perAttacking'])) {
             $times = count(array_filter(array_keys($this->attackers), fn (int $id) => $id !== $fx->source->id && isset($this->objects[$id])
@@ -101,6 +112,7 @@ trait PermanentEffects
                 'opponents' => array_filter($this->permanents(), fn (GameObject $o) => $o->controller !== $fx->controller),
                 'without_flying' => array_filter($this->permanents(), fn (GameObject $o) => ! $this->hasKeyword($o, 'flying')),
                 'attacking' => array_filter($this->permanents(), fn (GameObject $o) => isset($this->attackers[$o->id])),
+                'attacking_yours' => array_filter($this->permanents($fx->controller), fn (GameObject $o) => isset($this->attackers[$o->id])),
                 default => $this->permanents(),
             });
         $subtype = $fx->effect['subtype'] ?? null;
@@ -119,13 +131,19 @@ trait PermanentEffects
             }
             // `Double its power and toughness`: +X/+X, where X is as much as each has of it (rule 701.10).
             $doubles = fn (string $what): bool => in_array($what, $fx->effect['double'] ?? [], true);
-            $effect = $this->lastingEffect(['power' => $doubles('power') ? $this->power($object) : $fx->effect['power'], 'toughness' => $doubles('toughness') ? $this->toughness($object) : $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
+            // `Triple …`: as much again, twice.
+            $times = ($fx->effect['tripled'] ?? false) ? 2 : 1;
+            $effect = $this->lastingEffect(['power' => $doubles('power') ? $times * $this->power($object) : $fx->effect['power'], 'toughness' => $doubles('toughness') ? $times * $this->toughness($object) : $fx->effect['toughness'], 'keywords' => $fx->effect['keywords']] + (isset($fx->effect['base']) ? ['base' => $fx->effect['base']] : []) + (($fx->effect['animate'] ?? false) ? ['creature' => true] : []), $object, $fx);
             if ($effect !== null) {
                 // `Target creature can't be the target of spells your opponents control this turn.`: opponents of who said so, whoever controls it.
                 $effect['keywords'] = preg_replace('/^(untargetable \w+) opp /', '$1 seat:'.$this->opponent($fx->controller).' ', $effect['keywords']);
                 $object->untilEndOfTurn[] = $effect;
             }
             $this->group[] = $object->id;
+        }
+        // An ability it gains now is there for what the same spell does next: `… gains "Whenever this creature is dealt damage, …"`.
+        if (preg_grep('/^(?:'.TextParser::GIVEN.'|'.TextParser::BECOMES.')/', $fx->effect['keywords']) !== []) {
+            $this->giveAbilities();
         }
     }
 
@@ -225,7 +243,7 @@ trait PermanentEffects
         };
         $on = ! ($fx->effect['off'] ?? false);
         foreach ($suspects as $object) {
-            if ($object?->zone === GameObject::BATTLEFIELD && $object->suspected !== $on && ($this->isCreature($object) || ! $on)) {
+            if ($object?->zone === GameObject::BATTLEFIELD && $object->suspected !== $on && ($this->isCreature($object) && ! $this->hasKeyword($object, "can't become suspected") || ! $on)) {
                 $object->suspected = $on;
                 $this->log("{$object->name()} ".($on ? 'is suspected.' : 'is no longer suspected.'));
             }
@@ -302,6 +320,13 @@ trait PermanentEffects
             return;
         }
         $effects = $this->sayingWhatWasDone(self::forX($fx->effect['effects'], $fx->x), $fx->source, $fx->controller);
+        // `When you do, attach an Equipment of those just now to target creature.`: what was done before this triggered.
+        $those = 'one_is_'.(implode('+', $this->handledLast()) ?: '0');
+        if ($effects !== []) {
+            array_walk_recursive($effects[0], function (mixed &$value) use ($those): void {
+                $value = is_string($value) ? str_replace('one_is_#those', $those, $value) : $value;
+            });
+        }
         if ($fx->affected !== null) {
             // `When you do, it fights …`: what the first part was done to.
             $effects = array_map(fn (array $effect) => ($effect['with'] ?? null) === 'that' ? ['thatObject' => $fx->affected->id, 'thatIncarnation' => $fx->affected->incarnation] + $effect : $effect, $effects);
@@ -331,7 +356,7 @@ trait PermanentEffects
             return;
         }
         $done = match ($who) {
-            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $deed === 'wherever' || $o->zone === GameObject::BATTLEFIELD
+            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $deed === 'wherever' || $deed === 'cards' && $o->zone === GameObject::GRAVEYARD || $o->zone === GameObject::BATTLEFIELD
                 && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
             // `Put all creatures on the bottom of their owners' libraries.`
             'all' => $this->selected(Selector::group($deed), $fx->controller, $fx->source),
@@ -343,8 +368,12 @@ trait PermanentEffects
         if ($fx->effect['byLot'] ?? false) {
             $done = array_slice($this->random()->shuffleArray(array_values($done)), 0, 1);
         }
+        // `Put the last chosen card into your hand.`
+        if ($fx->effect['last'] ?? false) {
+            $done = array_slice(array_values($done), -1);
+        }
         foreach (array_reverse($done) as $object) {
-            $was = $object->zone === GameObject::BATTLEFIELD || $who === 'exile' ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
+            $was = $object->zone === GameObject::BATTLEFIELD || $who === 'exile' || in_array($deed, ['discarded', 'cards'], true) ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
             array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, "o:{$object->id}:{$was}"], $fx->effect['effects']));
         }
     }

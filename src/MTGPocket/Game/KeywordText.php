@@ -38,6 +38,7 @@ trait KeywordText
         'Living metal' => "During your turn, CARDNAME is an artifact creature in addition to its other types.",
         'Melee' => 'Whenever CARDNAME attacks, if you control a creature attacking an opponent, CARDNAME gets +1/+1 until end of turn.',
         'Modular—Sunburst' => "Sunburst\nModular 0",
+        'Partner with {name}' => 'When CARDNAME enters, target player may search their library for a card named {name}, reveal it, put it into their hand, then shuffle.',
         'Poisonous {n}' => 'Whenever CARDNAME deals combat damage to a player, that player gets {n} poison counters.',
         'Provoke' => 'Whenever CARDNAME attacks, untap up to one target creature defending player controls. That creature blocks CARDNAME this turn if able.',
         'Rampage {n}' => 'Whenever CARDNAME becomes blocked, it gets +{n}/+{n} until end of turn for each creature blocking it beyond the first.',
@@ -47,6 +48,8 @@ trait KeywordText
         'Cumulative upkeep \{([WUBRG])\} or \{([WUBRG])\}' => 'Cumulative upkeep {$1/$2}',
         'Equip \{(\d)\} or \{([WUBRG])\}' => 'Equip {$1/$2}',
         'Cumulative upkeep—Add (\{[WUBRGC]\})' => "At the beginning of your upkeep, put an age counter on CARDNAME. You may add \$1 for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
+        'Cumulative upkeep—Flip a coin' => "At the beginning of your upkeep, put an age counter on CARDNAME. You may flip a coin for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
+        'Cumulative upkeep—Put a \+1\/\+1 counter on a creature an opponent controls' => "At the beginning of your upkeep, put an age counter on CARDNAME. If your opponents control no creatures, sacrifice CARDNAME. If an opponent controls a creature, you may put a +1/+1 counter on a creature an opponent controls for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
         'Cumulative upkeep—An opponent gains (\d) life' => "At the beginning of your upkeep, put an age counter on CARDNAME. You may have each opponent gain \$1 life for each age counter on CARDNAME. If you don't, sacrifice CARDNAME.",
     ];
 
@@ -62,8 +65,10 @@ trait KeywordText
      */
     private static function keywordsInFull(string $text): string
     {
+        // `When a Faerie is championed with CARDNAME, …` follows what its champion ability does (702.72c).
+        $text = (string) preg_replace('/^Champion (an?) ([A-Z][a-z]+)\n((?:.+\n)*?)When \1 \2 is championed with CARDNAME, (.+)$/m', "When CARDNAME enters, you may exile another \$2 you control. When you do, \$4 If you don't, sacrifice CARDNAME.\nWhen CARDNAME leaves the battlefield, return the exiled card to the battlefield under its owner's control.\n\$3", $text);
         // Whoever cast the spell or activated the ability pays (702.21a); mana, life and a card are Game::wardCost().
-        $text = (string) preg_replace_callback('/^Ward—(?!Pay \d+ life\b|Discard a card\.?$|Waterbend\b)([^".\n]+)\.?$/m', function (array $m): string {
+        $text = (string) preg_replace_callback('/^Ward—(?!Pay \d+ life\b|Discard a card\.?$)([^".\n]+)\.?$/m', function (array $m): string {
             $pays = (string) preg_replace(['/, Pay (?=\d+ life)/', '/^\{/', '/ or pay (?=\{)/'], [' and ', 'Pay {', ' or pays '], $m[1]);
             $pays = (string) preg_replace_callback('/^[A-Z][a-z]+/', fn (array $verb) => lcfirst($verb[0]).'s', $pays);
             $pays = (string) preg_replace('/^pays life equal to (.+)$/', 'pays X life, where X is $1', $pays);
@@ -131,7 +136,7 @@ trait KeywordText
     /** One of those keywords as part of a pattern, without names for what follows it. */
     private static function keywordPattern(string $keyword): string
     {
-        return (string) preg_replace('/(?<!\\\\)\((?!\?)/', '(?:', strtr($keyword, ['{n}' => '\d+', '{cost}' => '(?:\{[^}]+\})+', '{what}' => '(?:[A-Z][a-z]+(?: or [A-Z][a-z]+)?|creature)']));
+        return (string) preg_replace('/(?<!\\\\)\((?!\?)/', '(?:', strtr($keyword, ['{n}' => '\d+', '{cost}' => '(?:\{[^}]+\})+', '{what}' => '(?:[A-Z][a-z]+(?: or [A-Z][a-z]+)?|creature)', '{name}' => '(?-i:[A-Z][^."\n]+)']));
     }
 
     /** What one keyword says, or null when it isn't one of those. */
@@ -147,8 +152,8 @@ trait KeywordText
             }.'.';
         }
         foreach (self::IN_FULL as $keyword => $full) {
-            if (preg_match('/^'.strtr($keyword, ['{n}' => '(?<n>\d+)', '{cost}' => '(?<cost>(?:\{[^}]+\})+)', '{what}' => '(?<what>[A-Z][a-z]+(?: or [A-Z][a-z]+)?|creature)']).'$/', $said, $m)) {
-                $full = strtr($full, ['{n}' => $m['n'] ?? '', '{cost}' => $m['cost'] ?? '', '{what}' => $m['what'] ?? '', '$1' => $m[1] ?? '', '$2' => $m[2] ?? '']);
+            if (preg_match('/^'.strtr($keyword, ['{n}' => '(?<n>\d+)', '{cost}' => '(?<cost>(?:\{[^}]+\})+)', '{what}' => '(?<what>[A-Z][a-z]+(?: or [A-Z][a-z]+)?|creature)', '{name}' => '(?<name>[A-Z].+)']).'$/', $said, $m)) {
+                $full = strtr($full, ['{n}' => $m['n'] ?? '', '{cost}' => $m['cost'] ?? '', '{what}' => $m['what'] ?? '', '{name}' => $m['name'] ?? '', '$1' => $m[1] ?? '', '$2' => $m[2] ?? '']);
 
                 return str_replace(' 1 poison counters', ' a poison counter', $full);
             }

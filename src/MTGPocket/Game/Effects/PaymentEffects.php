@@ -62,8 +62,18 @@ trait PaymentEffects
         $this->putCounters($fx->affected, 'age', 1, $fx->controller);
         $age = $fx->affected->counter('age');
         // `Cumulative upkeep—Sacrifice a creature.`: as many as it has counters.
-        $items = array_map(fn (array $item) => ['n' => $item['n'] * $age] + $item, $fx->affected->definition()->costItems['cumulative'] ?? []);
-        $this->askToPay("CARDNAME is sacrificed unless you pay its cumulative upkeep of :cost ({$age} times)", str_repeat($fx->affected->definition()->altCosts['cumulative'], $age), $items, [], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+        $items = $fx->affected->definition()->costItems['cumulative'] ?? [];
+        // `Put two cards from a single graveyard …`: each time from one, not always the same.
+        $items = array_filter($items, fn (array $item) => isset($item['alike'])) !== [] ? array_merge(...array_fill(0, $age, $items)) : array_map(fn (array $item) => ['n' => $item['n'] * $age] + $item, $items);
+        $this->askToPay("CARDNAME is sacrificed unless you pay its cumulative upkeep of :cost ({$age} times)", str_repeat($fx->affected->definition()->altCosts['cumulative'], $age), $items, [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:upkept']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+    }
+
+    /** `upkeep_paid`: `When CARDNAME's echo cost is paid, …`, `Whenever you pay CARDNAME's cumulative upkeep, …` */
+    private function effectUpkeepPaid(EffectContext $fx): void
+    {
+        if ($fx->affected?->zone === GameObject::BATTLEFIELD) {
+            $this->ownTrigger($fx->affected, $fx->effect['event'], $fx->controller, null, ['spent' => $this->spentOnThis]);
+        }
     }
 
     /** `echo`: paid once, or it is sacrificed (rule 702.30a). */
@@ -73,8 +83,10 @@ trait PaymentEffects
             return;
         }
         $fx->affected->echoPaid = true;
+        $cost = $fx->affected->definition()->altCosts['echo'];
+        $cost = $cost === '#life' ? '{'.max(0, $this->players[$fx->controller]->life).'}' : $cost;
         if (! $this->isRuled('way free echo', $fx->controller)) {
-            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $fx->affected->definition()->altCosts['echo'], $fx->affected->printed()->costItems['echo'] ?? [], [], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
+            $this->askToPay('CARDNAME is sacrificed unless you pay its echo of :cost', $cost, $fx->affected->printed()->costItems['echo'] ?? [], [['type' => 'upkeep_paid', 'self' => true, 'event' => 'one:echoed']], [['type' => 'sacrifice', 'self' => true]], null, $fx->controller);
         }
     }
 

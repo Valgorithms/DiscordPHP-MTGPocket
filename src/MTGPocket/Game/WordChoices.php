@@ -36,6 +36,8 @@ trait WordChoices
         'type' => [],
         'land type' => ['Plains' => 'Plains', 'Island' => 'Island', 'Swamp' => 'Swamp', 'Mountain' => 'Mountain', 'Forest' => 'Forest'],
         'card type' => ['Artifact' => 'Artifact', 'Battle' => 'Battle', 'Creature' => 'Creature', 'Enchantment' => 'Enchantment', 'Instant' => 'Instant', 'Land' => 'Land', 'Planeswalker' => 'Planeswalker', 'Sorcery' => 'Sorcery'],
+        // Which word of a text is replaced by which other; see RewordText.
+        'replaced' => [], 'replacement' => [],
         // One of the words, numbers or abilities the card names.
         'word' => [], 'number' => [], 'ability' => [],
         // How much of what is divided one target gets; see Dividing.
@@ -55,6 +57,8 @@ trait WordChoices
         'pile' => ['one' => 'The first pile', 'two' => 'The second pile'],
         // Where in their library a player puts something.
         'end' => ['top' => 'On top', 'second' => 'Second from the top', 'third' => 'Third from the top', 'bottom' => 'On the bottom'],
+        // Those that would be created, or which others instead; see Replacing::asksOtherTokens().
+        'tokens' => [],
         // Which player an Aura is attached to; see Transforming.
         'player' => ['opponent' => 'Your opponent', 'you' => 'You'],
         // What something enters with because of riot or unleash; see Entering.
@@ -62,6 +66,8 @@ trait WordChoices
         'unleash' => ['counter' => 'A +1/+1 counter', 'no' => 'No counter'],
         // Which of the coins that were flipped counts; see Chance.
         'coin' => ['heads' => 'Heads', 'tails' => 'Tails'],
+        // Whether something is so; see Chance::effectGuess().
+        'guess' => ['yes' => 'It is so', 'no' => 'It is not so'],
         // Whom a blocked creature deals its combat damage to; see Combat::dealsCombatDamage().
         'strike' => ['attacked' => 'As though it weren\'t blocked', 'blockers' => 'What blocks it'],
         'door' => ['unlock left' => 'Unlock the left door', 'unlock right' => 'Unlock the right door', 'lock left' => 'Lock the left door', 'lock right' => 'Lock the right door'],
@@ -119,12 +125,31 @@ trait WordChoices
 
             return;
         }
+        if (str_starts_with($what, 'random ')) {
+            $this->askToChoose($seat, $source, substr($what, 7), $then, $fear);
+            if ($then !== null) {
+                // As something resolves: `chosen` is all that what follows asks for.
+                $source->chosen = $this->random()->shuffleArray($this->pendingChoice['options'])[0];
+                $this->pendingChoice = null;
+                $this->log("Chance chooses {$source->chosen} for {$source->name()}.");
+
+                return;
+            }
+            $this->chooseWord($seat, $this->pendingChoice['id'], $this->random()->shuffleArray($this->pendingChoice['options'])[0]);
+
+            return;
+        }
         if (str_starts_with($what, 'name ')) {
             $this->askForName($seat, $source, substr($what, 5), $then);
 
             return;
         }
-        preg_match('/^(colors?|type|land type|card type|word|number)(?: (.+))?$/', $what, $m);
+        preg_match('/^(colors?|type|land type|card type|word|number|replaced|replacement)(?: (.+))?$/', $what, $m);
+        if ($m[1] === 'replacement') {
+            // `one color word with another`: another one of the same sort.
+            $sort = isset(self::WORDS['land type'][$m[2]]) ? self::WORDS['land type'] : array_diff(self::WORDS['color'], ['Colorless']);
+            $m[2] = implode('|', array_diff($sort, [$m[2]]));
+        }
         $options = isset($m[2]) ? explode('|', $m[2]) : array_map('strval', array_keys(self::WORDS[$m[1]]));
         $known = match ($m[1]) {
             'colors' => [...$this->colorsOfCards($seat), ...array_diff(array_keys(self::WORDS['color']), $this->colorsOfCards($seat))],
@@ -196,6 +221,9 @@ trait WordChoices
         if ($why === 'ability') {
             return $left === $oneOf ? $word : $left;
         }
+        if (in_array($why, ['replaced', 'replacement'], true)) {
+            return str_replace("#{$why}", $word, $left);
+        }
         if ($why === 'number') {
             return str_replace('chosen_number', $word, $left);
         }
@@ -210,6 +238,10 @@ trait WordChoices
         if ($why === 'colors') {
             return str_replace('"colors":["#chosen"]', '"colors":["'.implode('","', str_split($word)).'"]', $left);
         }
+        if ($why === 'type') {
+            // `of a type chosen this way`: whoever chose it.
+            $left = preg_replace('/(card:)?kind_is_ever/', "\$1kind_is_{$word}|\$0", $left);
+        }
         [$term, $change] = $why === 'color' ? ['hued', 'colors'] : [$why === 'word' ? 'parity' : 'kind', 'subtypes'];
 
         return str_replace(["{$term}_is_chosen", "\"{$change}\":[\"#chosen\"]"], ["{$term}_is_{$word}", "\"{$change}\":[\"{$word}\"]"], $left);
@@ -220,10 +252,17 @@ trait WordChoices
     {
         if (! isset($fx->effect['said'])) {
             $this->askToChoose($fx->controller, $fx->source, $fx->effect['what'] ?? 'type', $fx->effect, $fx->effect['fear'] ?? false);
-        } elseif ($fx->source->definition()->chooses === null && str_contains((string) ($fx->source->definition()->card['text'] ?? ''), ' chosen ')) {
-            // Its other abilities may ask for it.
+        } elseif ($fx->source->definition()->chooses === null && (preg_match('/^(?:random )?(?:word|number) /', $fx->effect['what'] ?? '') || str_contains((string) ($fx->source->definition()->card['text'] ?? ''), ' chosen '))) {
+            // Its other abilities may ask for it, or what follows, however the card says it.
             $fx->source->chosen = $fx->effect['said'];
         }
+    }
+
+    /** `note_life`: `note your life total`, kept where a chosen number would be. */
+    private function effectNoteLife(EffectContext $fx): void
+    {
+        $fx->source->chosen = (string) $this->players[$fx->controller]->life;
+        $this->log("{$this->players[$fx->controller]->name}'s life total of {$fx->source->chosen} is noted.");
     }
 
     /** @return string[] The colors, those most common in the mana costs of a player's cards first. */
@@ -472,8 +511,12 @@ trait WordChoices
             $this->advanceEntries();
         } else {
             $then = $choice['then'];
-            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'pile', 'player', 'riot', 'unleash'], true)) {
+            if (! in_array($choice['why'], ['name', 'mana', 'x', 'moved', 'tally', 'counter', 'end', 'door', 'dungeon', 'room', 'coin', 'guess', 'pile', 'player', 'riot', 'unleash', 'tokens'], true)) {
                 [$then, $resume['steps']] = self::withWord([$then, $resume['steps']], $choice['why'], $word, $choice['oneOf'] ?? '');
+            }
+            if ($choice['why'] === 'mana') {
+                // `Add one mana of any color. CARDNAME becomes that color until end of turn.`
+                $resume['steps'] = self::withWord($resume['steps'], 'color', $word);
             }
             array_unshift($resume['steps'], [($choice['why'] === 'ability' ? [] : ['said' => $word]) + $then, $choice['aim'] ?? null]);
         }

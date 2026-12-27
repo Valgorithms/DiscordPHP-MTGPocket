@@ -66,6 +66,12 @@ trait Searches
         return count($search['slots']) < 2 || $this->fillsSlots(array_values($ids), $search['slots']);
     }
 
+    /** Whether a search for `exactly two cards`, or an act about all of some cards or none, would end with some, but not as many. */
+    public function findsTooFew(array $ids): bool
+    {
+        return $ids !== [] && count($ids) < ($this->pendingChoice['search']['exactly'] ?? (($this->pendingChoice['top']['acts'][0]['whole'] ?? false) ? $this->pendingChoice['take'] : 0));
+    }
+
     /** How many of `a creature card and a land card` there are at once among some cards. */
     private function slotsFilled(array $ids, array $slots): int
     {
@@ -111,7 +117,10 @@ trait Searches
     private function fitsSearch(GameObject $card, array $slot): bool
     {
         return (! isset($slot['names']) || in_array($card->printed()->name, $slot['names'], true))
-            && ($this->matchesFilter($card->printed(), $slot['filter']) || isset($slot['or']) && $this->matchesFilter($card->printed(), $slot['or']));
+            // `a nonland card from it or a card from their graveyard`: what fits depends on where it is.
+            && (! isset($slot['in']) || isset($slot['in'][$card->zone]) && $this->matchesFilter($card->printed(), $slot['in'][$card->zone]))
+            // `a card you put into your graveyard this way`: one of those; see SearchText::searchedKind().
+            && (preg_match('/^one_is_([\d+]+)/', $slot['filter'], $m) === 1 ? in_array((string) $card->id, explode('+', $m[1]), true) : $this->matchesFilter($card->printed(), $slot['filter']) || isset($slot['or']) && $this->matchesFilter($card->printed(), $slot['or']));
     }
 
     /**
@@ -238,6 +247,8 @@ trait Searches
     {
         $ids = match ($what) {
             'graveyard' => $this->players[$fx->controller]->graveyard,
+            // `Reveal a card from your hand. Search your library for a card with the same name as that card.`
+            'revealed' => array_map(fn (GameObject $o) => $o->id, $this->done('revealed', '{any}', $fx->controller)),
             'creature' => array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($fx->controller), fn (GameObject $o) => $this->isCreature($o) && $o->id !== $fx->source->id)),
             default => str_starts_with((string) $fx->target, 'o:') ? [(int) explode(':', (string) $fx->target)[1]] : [],
         };
@@ -281,6 +292,9 @@ trait Searches
         if (! $this->mayTake($ids)) {
             throw new GameException('Those cards can\'t be found together.');
         }
+        if ($this->findsTooFew($ids)) {
+            throw new GameException("Choose {$choice['search']['exactly']} of the cards, or none.");
+        }
         $resume = $choice['resume'];
         $this->followed = $resume['followed'];
         $this->pendingChoice = null;
@@ -295,9 +309,10 @@ trait Searches
     {
         $effect = $fx->effect;
         [$ids, $seat, $owner] = [$effect['ids'], $effect['by'], $effect['of']];
-        // Which of the two enters, or whether the one goes to hand.
-        if (! isset($effect['picked']) && ($effect['to'] === 'split' && count($ids) > 1 || $effect['to'] === 'either' && $ids !== [])) {
-            $this->askToFind($seat, $ids, 1, $effect['to'] === 'either', $effect['to'] === 'either' ? 'hand' : 'tapped', ['type' => 'find', 'first' => $ids] + array_diff_key($effect, ['ids' => true]), $fx->target);
+        // Which of the two enters, or whether the one goes to hand; `put two onto the battlefield tapped and the other into your hand`.
+        $entering = $effect['entering'] ?? 1;
+        if (! isset($effect['picked']) && ($effect['to'] === 'split' && count($ids) > $entering || $effect['to'] === 'either' && $ids !== [])) {
+            $this->askToFind($seat, $ids, $entering, $effect['to'] === 'either', $effect['to'] === 'either' ? (($effect['enters'] ?? false) ? 'battlefield' : 'hand') : 'tapped', ['type' => 'find', 'first' => $ids] + array_diff_key($effect, ['ids' => true]), $fx->target);
 
             return;
         }
@@ -308,12 +323,13 @@ trait Searches
             $picked = in_array($id, $effect['picked'] ?? [], true);
             [$to, $tapped] = match (true) {
                 isset($effect['when']) && $this->matchesFilter($card->printed(), $effect['when']['filter']) => [$effect['when']['to'], $effect['when']['tapped'] ?? false],
-                $effect['to'] === 'split' => $picked || count($ids) === 1 ? ['battlefield', true] : ['hand', false],
+                $effect['to'] === 'split' => $picked || count($ids) <= $entering ? ['battlefield', true] : ['hand', false],
+                $effect['to'] === 'either' && ($effect['enters'] ?? false) => [$picked ? 'battlefield' : 'hand', false],
                 $effect['to'] === 'either' => [$picked ? 'hand' : 'graveyard', false],
                 default => [$effect['to'], $effect['tapped'] ?? false],
             };
             if ($to === 'battlefield') {
-                $this->putOntoBattlefield($card, $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed]) + $this->arrival(['attached' => false] + $effect, $fx));
+                $this->putOntoBattlefield($card, $effect['gives'] ?? false ? $this->targetOwner($fx->target) ?? $seat : $seat, tapped: $tapped, entryState: ($host === null ? [] : ['attachedTo' => $host->id]) + ($cursed === null ? [] : ['enchantedPlayer' => $cursed]) + $this->arrival(['attached' => false] + $effect, $fx));
             } elseif ($to === 'aside') {
                 // `… and reveal them. An opponent chooses two of those cards.`: it stays where it is until then.
                 $this->happens('found', $card->owner, $card);
@@ -351,7 +367,8 @@ trait Searches
             // The first one chosen is the first to be drawn.
             $this->players[$owner]->library = [...array_values(array_diff($this->players[$owner]->library, $ids)), ...array_reverse($ids)];
         }
-        $follows = $this->stepsFor($effect[$ids === [] ? 'else' : 'then'] ?? [], $ids === [] ? null : "o:{$ids[0]}:{$this->objects[$ids[0]]->incarnation}");
+        $found = $ids === [] ? null : "o:{$ids[0]}:{$this->objects[$ids[0]]->incarnation}";
+        $follows = $this->stepsFor($found === null ? $effect['else'] ?? [] : $this->telling($effect['then'] ?? [], 'aimed', $found), $found);
         if (isset($effect['attach']) && $ids !== []) {
             array_unshift($follows, [['type' => 'attach', 'with' => $ids[0], 'among' => $effect['attach']], null]);
         }

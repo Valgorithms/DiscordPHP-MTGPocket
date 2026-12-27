@@ -395,7 +395,7 @@ final class PanelActions
             return $choice;
         });
         $trigger = $match->game?->triggerAwaitingTargets();
-        if ($trigger === null || $match->game->seatPlayedBy($playerId) !== $trigger['controller']) {
+        if ($trigger === null || $match->game->seatPlayedBy($playerId) !== $match->game->choosesTargets($trigger)) {
             $this->matches->choose($matchId, $playerId, fn (array $choice) => array_diff_key($choice, ['trigger' => true]));
 
             throw new GameException('No ability of yours is waiting for targets.');

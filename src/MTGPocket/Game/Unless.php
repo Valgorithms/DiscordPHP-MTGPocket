@@ -37,11 +37,19 @@ trait Unless
     private function unlessSteps(array $item, array $effect, ?string $target, GameObject $source): array
     {
         $controller = $item['controller'];
+        if (isset($effect['rounds'])) {
+            // `for each blight counter on it, …`: asked that often.
+            $rounds = min(self::MOST_X, max(0, $this->quantity($effect['rounds'], $source, $controller, $item['incarnation'] ?? null, $target)));
+
+            return array_merge([], ...array_fill(0, $rounds, $this->unlessSteps($item, array_diff_key($effect, ['rounds' => true]), $target, $source)));
+        }
         $effect = $this->settled($effect, $source, $controller, $target, $item['incarnation'] ?? null);
         // Players in turn order, the active player first (rule 101.4).
         $order = array_values(array_filter(
             array_map(fn (int $after) => ($this->active + $after) % count($this->players), array_keys($this->players)),
             fn (int $seat) => ! $this->players[$seat]->lost && (($effect['each'] ?? $effect['any'] ?? 'player') !== 'opponent' || $seat !== $controller)
+                // `Each player who controlled a land destroyed this way may …`
+                && (! isset($effect['who']) || $this->conditionMet($effect['who'], $source, $seat))
         ));
         if (isset($effect['over'])) {
             $about = [];
@@ -111,6 +119,7 @@ trait Unless
                 $then = [[
                     'type' => 'optional_cost', 'payer' => $seat, 'sameTarget' => true, 'text' => "You may {$way['text']}. {$effect['text']}",
                     'mana' => str_replace('{X}', "{{$x}}", $way['mana']), 'items' => array_map(fn (array $item) => $item['n'] === 'X' ? ['n' => $x, 'text' => str_replace('X', (string) $x, $item['text'])] + $item : $item, $way['items']),
+                    ...array_intersect_key($way, ['waterbend' => true]),
                     'then' => [...array_map(fn (array $done) => isset($done['yourself']) ? $done : ['player' => $seat] + $done, $way['then'] ?? []), ...$about([...$way['done'] ?? [], ...$effect['paid'] ?? []], $seat)], 'else' => $then,
                 ]];
             }

@@ -32,6 +32,12 @@ trait BecomeText
     /** What a keyword that changes what its permanent is starts with; the change follows, as JSON. */
     public const string BECOMES = 'becomes: ';
 
+    /** Before {@see self::BECOMES}, for what a card is only while it is not on the battlefield. */
+    public const string ELSEWHERE = 'elsewhere ';
+
+    /** What a card says that is an Aura only once it has entered, such as Lightform. */
+    public const string BECOMES_AN_AURA = 'it becomes an Aura with enchant creature';
+
     /** What a keyword that takes others starts with, with a `|` between them: those it had by then, and those it can't have. */
     public const string LOSES = 'loses: ';
 
@@ -175,7 +181,7 @@ trait BecomeText
         preg_match_all('/ (?='.self::CHANGE_VERBS.' )/', $clause, $verbs, PREG_OFFSET_CAPTURE);
         foreach ($verbs[0] as [, $at]) {
             $who = substr($clause, 0, $at);
-            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|or|put|choose)\b/iu', (string) preg_replace('/ without \w[\w ]*, \w[\w ]*, or /', ' without ', $who))) {
+            if (preg_match('/[,:—•|]|^(?:you|players?|each player|each opponent|that player|.*\blife total)$|^(?:if|only|as long as|while|unless|when|whenever|activate|otherwise|except|then|and|or|put|choose)\b/iu', (string) preg_replace(['/ without \w[\w ]*, \w[\w ]*, or /', '/\btarget \w+, (?:\w+, )*or (?=\w)/i'], [' without ', 'target '], $who))) {
                 return null;
             }
             if (($found = self::changesIn(substr($clause, $at + 1), $still, $where)) !== null) {
@@ -238,6 +244,7 @@ trait BecomeText
             $lasts === null => 'always',
             $lasts === 'until your next turn' => 'next turn',
             $lasts === 'until end of combat' => 'combat',
+            $lasts === "until the end of its controller's next combat" => 'their combat',
             $lasts === 'until CARDNAME is cast from exile' => 'cast from exile',
             $lasts === 'for as long as CARDNAME remains on the battlefield' => 'stays',
             $lasts === 'for as long as CARDNAME remains tapped' => 'tapped',
@@ -280,7 +287,7 @@ trait BecomeText
                 $found['change']['creatureTypes'] = false;
             } elseif (preg_match('/^(loses?|can\'t have or gain) ((?:[a-z ]+(?:,? and |, )?)+)$/', $clause, $m)) {
                 $lost = preg_split('/,? and |, /', $m[2]);
-                if (array_diff($lost, CardDefinition::KEYWORDS) !== []) {
+                if (array_diff($lost, CardDefinition::KEYWORDS, ['protection', 'ward']) !== []) {
                     return null;
                 }
                 $found['keywords'][] = ($m[1][0] === 'l' ? self::LOSES : self::NEVER_HAS).implode('|', $lost);
@@ -289,6 +296,9 @@ trait BecomeText
                 if (! self::hadToo($m[1], $found, $where)) {
                     return null;
                 }
+            } elseif (preg_match('/^isn\'t an (artifact|enchantment)$/', $clause, $m) && $found['happens'] && ! isset($found['change']['sheds'])) {
+                // `becomes blue and isn't an artifact`
+                $found['change']['sheds'] = ucfirst($m[1]);
             } elseif (preg_match('/^(?:is|are)(n\'t| not)? (snow|legendary)$/', $clause, $m) && ($m[1] !== '' || $m[2] === 'snow')) {
                 $found['is'] = true;
                 $found['change'][$m[2]] = $m[1] === '';
@@ -372,6 +382,10 @@ trait BecomeText
         if (in_array($text, ['its mana value', 'their mana values'], true)) {
             return '#own mv';
         }
+        // `Each planeswalker … is a creature with power and toughness each equal to the number of loyalty counters on it.`
+        if (preg_match('/^the number of (\S+) counters on it$/', $text, $m)) {
+            return "#own counters {$m[1]}";
+        }
         $count = self::quantity($text === 'X' ? (string) $where : $text);
 
         // What only an event, a target or a choice says is not known where the change is made.
@@ -401,12 +415,18 @@ trait BecomeText
         if (preg_match('/^(.*?) (?:that\'s|that is|that are) still (?:an? )?(?:lands?|artifacts?|planeswalkers?|enchantments?)(.*)$/', $text, $m)) {
             [$still, $text] = [true, $m[1].$m[2]];
         }
+        // `it becomes an Aura with enchant creature`: what it enchants is read from its own text; see TextParser::parse().
+        if ($text === 'an Aura with enchant creature') {
+            $change += ['adds' => true, 'subtypes' => ['Aura']];
+
+            return true;
+        }
         // `a 4/4 Spirit artifact creature that's no longer an Equipment`
-        if (preg_match('/^(.+?) that\'s no longer an (Equipment)(.*)$/', $text, $m)) {
+        if (preg_match('/^(.+?) that\'s no longer an? (Equipment|Planeswalker)(.*)$/', $text, $m)) {
             [$text, $change['sheds']] = [$m[1].$m[3], $m[2]];
         }
-        if (preg_match('/^(.+?) named ([A-Z][\w\' -]+)$/', $text, $m)) {
-            [$text, $change['name']] = [$m[1], $m[2]];
+        if (preg_match('/^(.+?) named ([A-Z](?:(?! with )[\w\' -])+)( with .+)?$/', $text, $m)) {
+            [$text, $change['name']] = [$m[1].($m[3] ?? ''), str_replace('_', ', ', $m[2])];
         }
         if (preg_match('/^(.*?)(?:^| )with (.+)$/', $text, $m)) {
             if (! self::hadToo((string) preg_replace('/^(?=power and toughness each equal to )/', 'base ', $m[2]), $found, $where)) {
@@ -474,6 +494,23 @@ trait BecomeText
         preg_match_all('/'.self::RULED.'/', $effects, $rules);
 
         return array_filter($rules[0], fn (string $rule) => str_contains(implode(self::$rules[$rule]['keywords'] ?? []), '"#x"')) !== [];
+    }
+
+    /**
+     * `As long as CARDNAME isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.`
+     *
+     * @param string $line
+     *
+     * @return string|null A made-up keyword; see {@see CardDefinition::elsewhere()}.
+     */
+    private static function isElsewhere(string $line): ?string
+    {
+        if (! preg_match("/^As long as CARDNAME isn't on the battlefield, it's (.+ in addition to its other types)\\.$/", $line, $m)) {
+            return null;
+        }
+        $is = preg_match('/^CARDNAME has ('.self::RULED.')\.$/', self::withoutChanges("CARDNAME is {$m[1]}."), $m) ? self::$rules[$m[1]]['keywords'] ?? [] : [];
+
+        return count($is) === 1 && str_starts_with($is[0], self::BECOMES) ? self::ELSEWHERE.$is[0] : null;
     }
 
     /**

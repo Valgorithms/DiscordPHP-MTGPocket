@@ -40,8 +40,8 @@ final class CardDefinition
         'flying', 'reach', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
         'vigilance', 'haste', 'defender', 'menace', 'indestructible', 'hexproof', 'shroud', 'flash', 'prowess',
         'fear', 'intimidate', 'shadow', 'horsemanship', 'skulk', 'infect', 'wither', 'devoid', 'changeling',
-        'look at face-down any time', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'phasing', 'can\'t phase out', 'permanents can\'t phase in', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
-        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'opponents top revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
+        'look at face-down any time', 'look at exiled with', 'surveils two more', 'dies for its host', 'counters for its life', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'phasing', 'can\'t phase out', 'permanents can\'t phase in', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',
+        'evolve', 'improvise', 'no maximum hand size', 'players have no maximum hand size', 'additional land', 'leyline', 'unleash', 'split second', 'split second if kicked', 'umbra armor', 'totem armor', 'delve', 'any number', 'you have hexproof', 'opponents cast nothing on your turn', 'spells have flash', 'creature spells have flash', 'lands tap for any color', 'sunburst', 'compleated', 'look at top any time', 'top revealed', 'hand revealed', 'opponents hands revealed', 'look at their top any time', 'opponents top revealed', 'all hands revealed', 'lands from top', 'play from top', 'creatures from top', 'ascend', 'storied', 'jump-start', 'retrace', 'bargain', 'flanking', 'storm', 'battle cry', 'daybound', 'nightbound', 'exile instead of graveyard', 'shuffle instead of graveyard', 'exiled if it dies', 'replicate', 'increment', 'enters prepared', 'fuse', "can't attack or block alone", "can't attack alone", "can't block alone", 'soulbond', 'decayed',
     ];
 
     /**
@@ -261,6 +261,9 @@ final class CardDefinition
     /** Asked for once; see {@see letsCastAtOnce()}. */
     private ?bool $atOnce = null;
 
+    /** What it is anywhere but on the battlefield, `false` when that is the same; see {@see elsewhere()}. */
+    private self|false|null $elsewhere = null;
+
     /** Whether it is a Room card, with two doors. */
     public function isRoom(): bool
     {
@@ -405,7 +408,9 @@ final class CardDefinition
                 $is['supertypes'] = array_values(array_unique([...array_diff($is['supertypes'], ['Snow']), ...$change['snow'] ? ['Snow'] : []]));
             }
             if (isset($change['sheds'])) {
-                $is['subtypes'] = array_values(array_diff($is['subtypes'], [$change['sheds']]));
+                // `Equipped permanent isn't a planeswalker and is a creature in addition to its other types.`
+                $is['types'] = array_values(array_diff($is['types'], [$change['sheds']]));
+                $is['subtypes'] = array_values(array_filter($is['subtypes'], fn (string $subtype) => $subtype !== $change['sheds'] && self::typeOf($subtype) !== $change['sheds']));
             }
             if (isset($change['landTypes'])) {
                 $is['subtypes'] = array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Land'));
@@ -414,6 +419,9 @@ final class CardDefinition
                 // All of them is what changeling says (rule 702.73a).
                 $is['subtypes'] = $change['creatureTypes'] ? $is['subtypes'] : array_values(array_filter($is['subtypes'], fn (string $subtype) => self::typeOf($subtype) !== 'Creature'));
                 $is['text'] = trim(($change['creatureTypes'] ? "Changeling\n" : '').preg_replace('/^Changeling(?: \([^)]*\))?\n?/m', '', $is['text']));
+            }
+            if (isset($change['words'])) {
+                [$is['text'], $is['subtypes']] = $this->withWords($change['words'], $is['text'], $is['subtypes']);
             }
             if ($change['loses'] ?? false) {
                 // Blood Sun: `… except mana abilities`, which are activated and add mana.
@@ -429,6 +437,37 @@ final class CardDefinition
         $is['type'] = trim(implode(' ', [...$is['supertypes'], ...$is['types']]).($is['subtypes'] === [] ? '' : ' — '.implode(' ', $is['subtypes'])));
 
         return self::of($is + $size + $this->card);
+    }
+
+    /**
+     * The text and subtypes with one word replaced wherever it stands (rule
+     * 612.2): not in a name or a mana symbol, but in `islandwalk` and `nonred`.
+     *
+     * @param array{0: string, 1: string} $words
+     * @param string                      $text
+     * @param string[]                    $subtypes
+     *
+     * @return array{0: string, 1: string[]}
+     */
+    private function withWords(array $words, string $text, array $subtypes): array
+    {
+        [$from, $to] = $words;
+        // `Plains` is one and many.
+        $many = fn (string $word) => $word === 'Plains' ? $word : "{$word}s";
+        $said = [$from => $to, $many($from) => $many($to), lcfirst($from) => lcfirst($to)];
+        $words = implode('|', array_map(preg_quote(...), array_keys($said)));
+        $parts = preg_split('/('.preg_quote($this->name, '/').'|\{[^}]+\})/', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+        foreach ($parts as $index => $part) {
+            $parts[$index] = $index % 2 === 1 ? $part : preg_replace_callback("/(?<![A-Za-z])((?:non-?|Non-?)?)({$words})(?=walk\b|\b)/", fn (array $m) => $m[1].$said[$m[2]], $part);
+        }
+        $text = implode('', $parts);
+        if (in_array($from, $subtypes, true)) {
+            // Its mana ability is that of the type it has now (rule 305.6).
+            $subtypes = array_values(array_unique(array_map(fn (string $subtype) => $subtype === $from ? $to : $subtype, $subtypes)));
+            $text = trim((string) preg_replace('/^\(?\{T\}: Add \{[WUBRG]\}(?: or \{[WUBRG]\})?\.\)?\n?/m', '', $text));
+        }
+
+        return [$text, $subtypes];
     }
 
     /** Whether something on the battlefield may have an ability, or be something else, because of it. */
@@ -697,6 +736,26 @@ final class CardDefinition
         return $this->is('Artifact') && in_array('Equipment', $this->subtypes, true);
     }
 
+    /** The card as it is anywhere but on the battlefield: `As long as CARDNAME isn't on the battlefield, it's a 1/1 Insect creature …`. */
+    public function elsewhere(): self
+    {
+        if ($this->elsewhere === null) {
+            $changes = TextParser::changesAmong(array_map(
+                fn (string $keyword) => str_starts_with($keyword, TextParser::ELSEWHERE) ? substr($keyword, strlen(TextParser::ELSEWHERE)) : '',
+                $this->keywords
+            ));
+            $this->elsewhere = $changes === [] ? false : $this->changed($changes);
+        }
+
+        return $this->elsewhere ?: $this;
+    }
+
+    /** Whether it is attached to lands, as an Equipment is to creatures (rule 301.6). */
+    public function isFortification(): bool
+    {
+        return $this->is('Artifact') && in_array('Fortification', $this->subtypes, true);
+    }
+
     /** Whether it may let someone cast something as though it had flash; asked for every card a player could cast. */
     public function letsCastAtOnce(): bool
     {
@@ -853,11 +912,14 @@ final class CardDefinition
         // `You may choose the same mode more than once.`: every multiset of that size, modes in order.
         if ($choose['repeat'] ?? false) {
             $choices = [[]];
+            // `Choose up to four.`: those of fewer too.
+            $fewer = $choose['min'] === 0 ? [[]] : [];
             for ($size = 0; $size < $choose['max']; $size++) {
                 $choices = array_merge(...array_map(fn (array $choice) => array_map(fn (int $mode) => [...$choice, $mode], range($choice === [] ? 0 : end($choice), $count - 1)), $choices));
+                array_push($fewer, ...$size + 1 < $choose['max'] && $size + 1 >= $choose['min'] ? $choices : []);
             }
 
-            return $choices;
+            return [...$fewer, ...$choices];
         }
         $choices = [[]];
         for ($mode = 0; $mode < $count; $mode++) {
@@ -970,7 +1032,7 @@ final class CardDefinition
             'manaCost' => null,
             'power' => '2',
             'toughness' => '2',
-            'text' => implode("\n", [...array_map(fn (string $cost) => "{$cost}: Turn this permanent face up.", array_unique($costs)), ...$ward ? ['Ward {2}'] : []]),
+            'text' => implode("\n", [...array_map(fn (string $cost) => "{$cost}: Turn this permanent face up.".(isset($this->morph['less']) && $cost === $this->morph['cost'] ? " This ability costs {1} less to activate for each {$this->morph['less']}." : ''), array_unique($costs)), ...$ward ? ['Ward {2}'] : []]),
         ];
     }
 }

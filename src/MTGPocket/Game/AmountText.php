@@ -59,6 +59,8 @@ trait AmountText
         'the amount of life you lost this way' => 'way lost_life you',
         "the amount of life you've gained this turn" => 'gained',
         'the amount of mana spent to cast CARDNAME' => 'self spent',
+        // Scarlet Spider, Ben Reilly: the one its web-slinging took.
+        'the mana value of the returned creature' => 'slung self',
         'the amount of mana spent to cast that spell' => 'its:spell spent',
         'the amount of mana spent to cast THAT' => 'that spent',
         // What a trigger is about; see aboutEvent().
@@ -80,7 +82,7 @@ trait AmountText
     ];
 
     /** `the discarded card's mana value`: what a spell or ability did itself, as Game::happens() writes it down. */
-    private const array DEEDS_DONE = ['taken' => 'taken', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered'];
+    private const array DEEDS_DONE = ['taken' => 'taken', 'discovered' => 'discovered', 'drawn' => 'drew', 'discarded' => 'discarded', 'milled' => 'milled', 'revealed' => 'revealed', 'sacrificed' => 'sacrificed', 'destroyed' => 'left', 'returned' => 'back', 'removed' => 'uncountered', 'dealt damage' => 'hurt', 'tapped' => 'tapped', 'tucked' => 'tucked', 'put into a graveyard' => 'buried', 'put into graveyards' => 'buried', 'binned' => 'binned', 'phased out' => 'faded', 'shuffled into your library' => 'shuffled_in', 'put into your library' => 'tucked', 'put onto the battlefield' => 'entered', 'manifested' => 'entered'];
 
     /** What `the number of …` and `for each …` count, with no parts. The words are in either number. */
     private const array COUNTS = [
@@ -98,10 +100,15 @@ trait AmountText
         'dilemmas? you\'ve faced this turn' => 'happened you dilemma - {any}',
         'cards? you\'ve cycled or discarded this turn' => 'happened you discarded - {any}',
         'opponents?(?: you have)?' => 'opponents',
+        'players in the game' => 'opponents + 1',
         'times? (?:CARDNAME|it) was kicked' => 'kicked',
         'times? that spell was kicked' => 'that kicked',
+        'times? a mode was chosen for that spell' => 'that modes',
         'times? CARDNAME has mutated' => 'mutated',
         'times? this ability has resolved this turn' => 'times resolved @',
+        'colors that (?:creature|permanent) was' => 'its: colors',
+        'colors of that (?:creature|permanent)' => 'its: colors',
+        'colors the \w+ sacrificed this way was' => 'most colors did sacrificed {any}',
         'of its colors' => 'its: colors',
         '1 life your opponents have lost this turn' => 'lost opp',
         '1 life you\'ve lost this turn' => 'lost you',
@@ -127,7 +134,7 @@ trait AmountText
     public static function quantity(string $text): ?string
     {
         // `the number of Curses attached to them`: to the player it enchants.
-        if ($text === 'the number of Curses attached to them') {
+        if (in_array($text, ['the number of Curses attached to them', 'the number of Curses attached to enchanted player'], true)) {
             return 'curses';
         }
         // It is counted when it resolves, or as near to it as makes no difference.
@@ -141,8 +148,12 @@ trait AmountText
         if (isset(self::QUANTITIES[$text])) {
             return self::QUANTITIES[$text];
         }
-        if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
+        if (preg_match('/ spent (?:to|this way)\b/', $text) && ($spent = self::spentAmount($text)) !== null) {
             return $spent;
+        }
+        // Gaea's Liege: two counts, by whether it is attacking.
+        if (preg_match('/^(.+) while CARDNAME is attacking and (.+) while it isn\'t$/', $text, $m)) {
+            return ($one = self::quantity($m[1])) === null || ($other = self::quantity($m[2])) === null ? null : "{$one} when self {attacking} else {$other}";
         }
         if (preg_match('/^(.+) minus (\w+)$/', $text, $m) && is_int($n = self::amount($m[2]))) {
             return ($of = self::quantity($m[1])) === null || str_contains($of, ' + ') ? null : "{$of} - {$n}";
@@ -158,7 +169,7 @@ trait AmountText
             return ($of = self::quantity($m[2])) === null || str_contains($of, ' + ') ? null : ($m[1] === 'twice' ? 2 : 3)." * {$of}";
         }
         if (preg_match('/^(\w+) (plus|minus) (.+)$/', $text, $m) && is_int($n = self::amount($m[1]))) {
-            return ($of = $m[3] === 'X' ? 'x' : self::quantity($m[3])) === null || str_contains($of, ' + ') ? null : $n.($m[2] === 'plus' ? ' + ' : ' - ').$of;
+            return ($of = $m[3] === 'X' ? 'x' : self::quantity($m[3])) === null || $m[2] === 'minus' && str_contains($of, ' + ') ? null : $n.($m[2] === 'plus' ? ' + ' : ' - ').$of;
         }
         if (str_contains($text, ' plus ')) {
             [$one, $other] = explode(' plus ', $text, 2);
@@ -169,6 +180,10 @@ trait AmountText
         // `the number of black mana symbols in the mana costs of cards in your graveyard`
         if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in the mana costs of cards in your graveyard$/', $text, $m)) {
             return 'pips grave '.self::colorLetter($m[1]);
+        }
+        // `the number of green mana symbols in the mana costs of cards revealed this way`
+        if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in the mana costs of cards revealed this way$/', $text, $m)) {
+            return 'total pips_'.self::colorLetter($m[1]).' did revealed {any}';
         }
         // `the number of blue mana symbols in that spell's mana cost`
         if (preg_match('/^the number of (white|blue|black|red|green) mana symbols in (CARDNAME|THAT|that spell|the sacrificed \w+)\'s mana cost$/', $text, $m)) {
@@ -224,6 +239,9 @@ trait AmountText
         if (preg_match('/^the (?:least|lowest) (power|toughness|mana value) among (.+)$/', $text, $m)) {
             return ($among = self::countOf($m[2])) === null || ! str_starts_with($among, 'board ') ? null : 'slightest '.self::STATS[$m[1]].' '.substr($among, 6);
         }
+        if ($text === 'the difference between the powers of the creatures chosen this way') {
+            return 'most power did chosen {any} less slightest power did chosen {any}';
+        }
         // `its power`, of the one that was chosen; see ChosenText.
         if (preg_match('/^the total (power|toughness|mana value|toxic value) of the chosen creature$/', $text, $m)) {
             return 'total '.(self::STATS[$m[1]] ?? 'toxic').' did chosen {any}';
@@ -255,7 +273,7 @@ trait AmountText
     /** What follows `the number of` or `for each`. */
     private static function numberOf(string $text): ?string
     {
-        if (str_contains($text, ' spent to ') && ($spent = self::spentAmount($text)) !== null) {
+        if (preg_match('/ spent (?:to|this way)\b/', $text) && ($spent = self::spentAmount($text)) !== null) {
             return $spent;
         }
         foreach (self::COUNTS as $words => $count) {
@@ -286,13 +304,27 @@ trait AmountText
         if (preg_match('/^(white|blue|black|red|green) mana symbols? in the mana costs? of permanents you control$/', $text, $m)) {
             return 'devotion '.self::colorLetter($m[1]);
         }
+        // `for each +1/+1 counter you've put on creatures under your control this turn`
+        if (preg_match('/^([+-]\d\/[+-]\d|[a-z]+) counters? you\'ve put on creatures under your control this turn$/', $text, $m)) {
+            return "given {$m[1]}";
+        }
         if (preg_match('/^(?:different )?kinds? of counters? (?:among|on) (.+)$/', $text, $m)) {
             $on = $m[1] === 'CARDNAME' ? 'not:other' : self::whichPermanents($m[1]);
 
             return $on === null ? null : "tallies {{$on}}";
         }
+        // `the number of abilities from among flying, first strike, … and vigilance found among creatures you control`: each of them once.
+        if (preg_match('/^abilities from among ([a-z][a-z, ]+),? and ([a-z ]+) found among (.+)$/', $text, $m)) {
+            $on = self::whichPermanents($m[3]);
+
+            return $on === null ? null : "abilities {{$on}} ".str_replace([', ', ' '], [',', '_'], rtrim($m[1], ',').", {$m[2]}");
+        }
         if (preg_match('/^card types? among cards in (your graveyard|all graveyards|your opponents\' graveyards)$/', $text, $m)) {
             return 'cardtypes '.(['your graveyard' => 'you', 'all graveyards' => 'all'][$m[1]] ?? 'opp');
+        }
+        // Happily Ever After: on the battlefield and in the graveyard together.
+        if ($text === 'card types among permanents you control and/or cards in your graveyard') {
+            return 'cardtypes both {any}';
         }
         if (preg_match('/^card types? among (.*\bpermanents? you control)$/', $text, $m)) {
             return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "cardtypes {$among}";
@@ -312,8 +344,15 @@ trait AmountText
             return ($among = self::exiledCards($m[1])) === null ? null : "cardtypes {$among}";
         }
         if (preg_match('/^(?:different (power|toughness|mana value|mana cost)s?|(colors?)) among (.+)$/', $text, $m) || preg_match('/^(?:differently named)()() (.+)$/', $text, $m)) {
-            return ($among = self::countOf($m[3])) === null || ! preg_match('/^(?:board|grave|exile) /', $among) ? null
+            // `different mana values among cards in your hand`
+            $among = $m[3] === 'cards in your hand' ? 'held you {any}' : self::countOf($m[3]);
+
+            return $among === null || ! preg_match('/^(?:board|grave|exile|held) /', $among) ? null
                 : 'various '.(self::STATS[$m[1]] ?? ($m[2] !== '' ? 'colors' : 'name'))." {$among}";
+        }
+        // Niv-Mizzet, Guildpact: what is of any other number of colors has no pair.
+        if (preg_match('/^(?:different )?color pairs? among (.+?) that are exactly two colors$/', $text, $m)) {
+            return ($among = self::countOf($m[1])) === null || ! str_starts_with($among, 'board ') ? null : "various pair {$among}";
         }
         if (preg_match("/^cards? in (your|their|that player's|your opponents'|that \w+'s controller's) (hand|library)s?$/", $text, $m)) {
             return "{$m[2]} ".match (true) {
@@ -337,6 +376,10 @@ trait AmountText
         // `for each graveyard with seven or more cards in it`
         if (preg_match('/^graveyards? with (\w+) or more cards in (?:it|them)$/', $text, $m) && is_int($n = self::amount($m[1]))) {
             return "full_graves {$n}";
+        }
+        // `You gain 1 life for each player.`: there are two.
+        if ($text === 'player' || $text === 'players') {
+            return '2';
         }
         // `for each opponent who lost life this turn`: there is one, of whom it is so or not.
         if (preg_match('/^opponents? who (.+)$/', $text, $m) && ($if = self::condition('an opponent '.(string) preg_replace(['/^(control|have)\b/', '/^haves\b/'], ['$1s', 'has'], $m[1]))) !== null && ! str_contains($if, '{') === ! str_contains($if, '}')) {
@@ -402,6 +445,10 @@ trait AmountText
         if (preg_match('/^CHOSENX( plus one)?$/', $text, $m)) {
             return isset($m[1]) ? '1 + x' : 'x';
         }
+        // `for each modified creature you controlled as you cast CARDNAME`
+        if (preg_match('/^(.+) you controlled as you cast CARDNAME$/', $text, $m)) {
+            return ($what = self::whatFits($m[1])) === null ? null : "as_cast {{$what}}";
+        }
         // `for each creature it devoured`; see EnteringText.
         if (preg_match('/^(.+) (?:it|CARDNAME) devoured$/', $text, $m)) {
             return ($what = self::whatFits($m[1], false)) === null ? null : "devoured {{$what}}";
@@ -434,7 +481,8 @@ trait AmountText
         if (preg_match('/^(.+?) you own that (your opponents control)$/', $text, $m)) {
             return ($all = self::countOf("{$m[1]} {$m[2]}")) === null ? null : substr($all, 0, -1).'&owned}';
         }
-        if (str_contains($text, 'exile')) {
+        // `for each land on the battlefield with the same name as the exiled card` is not about what is in exile.
+        if (str_contains($text, 'exile') && ! str_contains($text, ' with the same name as the exiled card')) {
             // `instant and sorcery cards you own in exile and in your graveyard`
             if (preg_match('/^(.+?) you own in exile and in your graveyard$/', $text, $m)) {
                 return ($exiled = self::exiledCards("{$m[1]} you own in exile")) === null || ($buried = self::countOf("{$m[1]} in your graveyard")) === null ? null : "{$exiled} + {$buried}";
@@ -452,10 +500,15 @@ trait AmountText
         if (preg_match('/^cards? named CARDNAME in (your graveyard|all graveyards|each graveyard)$/', $text, $m)) {
             return 'named '.($m[1] === 'your graveyard' ? 'you' : 'all').' grave';
         }
-        if (preg_match("/^(?:(.+) )?cards? in (your|its controller's|their|that player's|your opponents'|all|each) graveyards?$/", $text, $m)) {
-            $what = $m[1] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[1]), false);
+        // `land cards in your hand`
+        if (preg_match('/^(.+) cards? in your hand$/', $text, $m)) {
+            return ($what = self::whatFits(str_replace('and/or', 'or', $m[1]), false)) === null ? null : "held you {{$what}}";
+        }
+        if (preg_match("/^(other )?(?:(.+?) )?cards? in (your|its controller's|their|that player's|your opponents'|all|each) graveyards?$/", $text, $m)) {
+            $what = $m[2] === '' ? 'any' : self::whatFits(str_replace('and/or', 'or', $m[2]), false);
+            $what = $what === null || $m[1] === '' ? $what : ($what === 'any' ? 'other' : "{$what}&other");
 
-            return $what === null ? null : 'grave '.(['your' => 'you', 'all' => 'all', 'each' => 'all', "your opponents'" => 'opp', "its controller's" => 'its:'][$m[2]] ?? 'its:player')." {{$what}}";
+            return $what === null ? null : 'grave '.(['your' => 'you', 'all' => 'all', 'each' => 'all', "your opponents'" => 'opp', "its controller's" => 'its:'][$m[3]] ?? 'its:player')." {{$what}}";
         }
         // `for each creature that crewed it this turn`
         if (preg_match('/^creatures? that (?:crewed|saddled) (?:it|CARDNAME) this turn$/', $text)) {
@@ -468,7 +521,7 @@ trait AmountText
         // `attacking creatures you control`, `creatures you control with flying`: the controller stands before or after what else is said.
         $other = str_starts_with($text, 'other ');
         $text = $other ? substr($text, 6) : $text;
-        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? | the same name as CARDNAME/', $text) === 1);
+        $read = preg_match('/^permanents? (.+)$/', $text, $m) && ! preg_match('/^(?:with|of the chosen) /', $m[1]) ? ['selector' => 'permanent', 'noun' => '', 'rest' => " {$m[1]}"] : ObjectText::read($text, preg_match('/ of the chosen | shares? | the same name as (?:CARDNAME|the exiled card)\b/', $text) === 1);
         if ($read === null || $read['noun'] !== '') {
             return null;
         }
@@ -508,6 +561,7 @@ trait AmountText
             // Whose card it is, whoever controlled it.
             (bool) preg_match('/^(?<what>.+?) (?:that (?:was|were) )?put into your graveyard from the battlefield$/', $text, $m) => ['any', 'buried', 'owned'],
             (bool) preg_match('/^(?:(?<what>.+) )?cards? (?:that (?:was|were) )?put into your graveyard from anywhere$/', $text, $m) => ['you', 'binned'],
+            (bool) preg_match('/^(?:(?<what>.+) )?cards? (?:that (?:was|were) )?put into your graveyard from your library$/', $text, $m) => ['you', 'sunk'],
             (bool) preg_match("/^(?<what>.+) you(?:'ve)? sacrificed$/", $text, $m) => ['you', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) sacrificed$/', $text, $m) => ['any', 'sacrificed'],
             (bool) preg_match('/^(?<what>.+) you attacked with$/', $text, $m) => ['you', 'attacked'],
@@ -517,7 +571,7 @@ trait AmountText
             (bool) preg_match('/^(?:(?<what>.+) )?spells? cast$/', $text, $m) => ['any', 'cast'],
             default => [null, null],
         } + [2 => null];
-        if ($who === null || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], ! in_array($did, ['binned', 'discarded', 'cast'], true))) === null || preg_match(self::LIVE, $what)) {
+        if ($who === null || ($what = ($m['what'] ?? '') === '' ? 'any' : self::whatFits($m['what'], ! in_array($did, ['binned', 'sunk', 'discarded', 'cast'], true))) === null || preg_match(self::LIVE, $what)) {
             return null;
         }
 
@@ -621,6 +675,16 @@ trait AmountText
         };
         // `Counter target spell unless its controller pays {1} for each card in your hand.`
         $sentence = (string) preg_replace('/pays? \K\{1\} for each (.+)$/', '{X}, where X is the number of $1', $sentence);
+        // `Create an X/Y black Zombie creature token, where X is that card's power and Y is that card's toughness.`
+        if (preg_match('/^(.+ )X\/Y (.+ tokens?\b[^,]*, where X is )(.+) and Y is (.+)$/', $sentence, $m)) {
+            [$one, $two] = array_map(fn (string $count) => self::countedEffects("{$m[1]}X/X {$m[2]}{$count}"), [$m[3], $m[4]]);
+            if (($one[0]['token']['toughness'] ?? null) !== '$X' || ! is_string($two[0]['xIs'] ?? null)) {
+                return null;
+            }
+            $one[0]['token']['toughness'] = '$Y';
+
+            return [['yIs' => $two[0]['xIs']] + $one[0], ...array_slice($one, 1)];
+        }
         if (preg_match('/^(.+?),? where X is (.+)$/', $sentence, $m)) {
             return ($found = self::amountUpTo($m[2], self::quantity(...))) === null ? null : self::withStandIn($m[1].$found[1], $subject($found[0]));
         }
@@ -740,7 +804,7 @@ trait AmountText
         $finds = false;
         foreach ($effects as &$effect) {
             $own = $effect['target'] ?? null;
-            foreach (['xIs', 'times'] as $key) {
+            foreach (['xIs', 'yIs', 'times'] as $key) {
                 if (! isset($effect[$key]) || ! preg_match('/\b(?:its|(earlier)):(\w*)/', $effect[$key], $m)) {
                     continue;
                 }
@@ -753,6 +817,8 @@ trait AmountText
                     default => ! self::isAboutPlayer($target) && ! str_contains($target, 'spell'),
                 };
                 $which = match (true) {
+                    // `Target player creates two Zombies, then target creature gets -1/-1 … for each Zombie that player controls.`
+                    $m[2] === 'player' && $own !== null && ! self::isAboutPlayer($own) && in_array($before, ['player', 'opponent'], true) => 'prior',
                     // Both could be meant.
                     $fits($own) && $fits($before) => null,
                     $fits($own) => 'target',
@@ -837,6 +903,13 @@ trait AmountText
         }
         // `you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained.`
         $text = in_array($event, self::ABOUT_AMOUNT, true) ? (string) preg_replace('/(?<= X can\'t be greater than )the amount of life you gained(?=\.|$)/', 'THAT MANY', $text) : $text;
+        // `draw that many cards. You lose that much life.`: as much both times.
+        if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match('/^(draw) that many cards\. You lose that much life\.?$/', $text, $m)) {
+            return "{$m[1]} X cards, where X is THAT MANY. You lose X life, where X is THAT MANY.";
+        }
+        if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match('/^([^."]*)\bthat (?:many|much)\b((?:(?!\bthat (?:many|much)\b)[^."])*?)(?: and |\. )([^."]*)\bthat (?:many|much)\b((?:(?!\bthat (?:many|much)\b)[^."])*)\.?$/', $text, $m) && ! preg_match('/\bX\b/', $text)) {
+            return "{$m[1]}X{$m[2]}, where X is THAT MANY. ".ucfirst($m[3])."X{$m[4]}, where X is THAT MANY.".$after;
+        }
         if (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && substr_count(rtrim($text, '.'), '.') === 0 && ! str_contains($text, 'where X')) {
             $text = preg_replace('/\bthat (?:many|much)\b/', 'X', rtrim($text, '.')).', where X is THAT MANY'.($after === '' ? '' : '.');
         } elseif (in_array($event, self::ABOUT_AMOUNT, true) && preg_match_all('/\bthat (?:many|much)\b/', $text) === 1 && ! preg_match('/"[^"]*\bthat (?:many|much)\b|\bX\b|\bthat many cards from the top\b/', $text)) {
@@ -854,7 +927,7 @@ trait AmountText
     private const string ABOUT_SPELL = '/^(?:one:cast|cast_(?!self|targets)\w+|first_spell|second_spell|you_cast_kind|opponent_cast_kind|any_cast|any_cast_kind|opponent_cast|heroic_any|cast_targets_opponent_creature)$/';
 
     /** Events that are about a number; see Game::$eventAmount. */
-    private const array ABOUT_AMOUNT = ['you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:discovered', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
+    private const array ABOUT_AMOUNT = ['one:shed', 'you_attack', 'you_attack_kind', 'did:gained', 'did:energized', 'did:discovered', 'did:countered', 'did:lost', 'did:paid', 'did:discarded', 'one:counted', 'did:hurt', 'one:hurt', 'one:hit', 'gain_life', 'first_gain_life', 'opponent_gains_life', 'you_lose_life', 'you_lose_life_your_turn', 'opponent_loses_life', 'opponent_loses_life_your_turn', 'you_discard_batch', 'you_create_tokens', 'counters_put', 'opponent_source_damages_you',
         'dealt_damage', 'deals_damage', 'opponent_dealt_damage', 'opponent_dealt_noncombat_damage', 'your_source_noncombat_damages_opponent', 'you_dealt_damage', 'combat_damage', 'attached_combat_damage', 'creature_combat_damage', 'creature_combat_damage_other'];
 
     /**

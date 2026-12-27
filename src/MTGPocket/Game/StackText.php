@@ -78,6 +78,8 @@ trait StackText
                 [$words, $all[]] = [$m[1], 'copied'];
             } elseif (preg_match("/^(.*?spells?) (?:that (?<not>wasn't|was) )?cast from (?:(?<zone>exile)|an? (?<any>graveyard)|its owner's (?<own>hand|graveyard))$/", $words, $m)) {
                 [$words, $all[]] = [$m[1], ($m['not'] === "wasn't" ? 'not:' : '').'cast:'.($m['own'] ?? $m['any'] ?? $m['zone'])];
+            } elseif (preg_match("/^(.*?spell) that's the (second|third|fourth) spell cast this turn$/", $words, $m)) {
+                [$words, $all[]] = [$m[1], 'nth:'.self::amount(['second' => 'two', 'third' => 'three', 'fourth' => 'four'][$m[2]])];
             } elseif (preg_match("/^(.*?) that (?:isn't a mana ability|aren't mana abilities)$/", $words, $m)) {
                 // Mana abilities do not use the stack.
                 $words = $m[1];
@@ -145,6 +147,10 @@ trait StackText
      */
     private static function spellOrPermanent(string $words): ?string
     {
+        // `target spell, nonland permanent, or card in a graveyard`
+        if (preg_match('/^(target spell), ([^,]+), or card in a graveyard$/i', $words, $m)) {
+            return ($kind = self::spellOrPermanent("{$m[1]} or {$m[2]}")) === null ? null : "oneof{{$kind} // graveyard}";
+        }
         if (! preg_match('/^(up to one )?(other )?target (.*\bspell\b.*)$/i', $words, $m)) {
             return null;
         }
@@ -252,6 +258,8 @@ trait StackText
     private static function whatItAims(string $words): ?string
     {
         $aims = [];
+        // `a creature you control with power 7 or greater`
+        $words = (string) preg_replace("/^(.+?)( you control| an opponent controls| you don't control)( with .+)$/", '$1$3$2', $words);
         foreach (preg_split('/ or (?=an? |you\b|player$)/', $words) as $one) {
             $one = (string) preg_replace('/^an? (?!opponent$)/', '', $one);
             $aim = ['CARDNAME' => 'self', 'it' => 'self', 'you' => 'player.you', 'player' => 'player.any', 'opponent' => 'player.opp', 'an opponent' => 'player.opp'][$one] ?? null;

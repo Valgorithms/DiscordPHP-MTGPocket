@@ -231,7 +231,7 @@ trait ManaText
             $what === 'of any color' && $made === ['count' => 1], $what === 'of any one color' => $made + ['colors' => self::ANY_COLOR] + $one,
             $what === 'of different colors' && $made === ['count' => 2] => $made + ['colors' => self::ANY_COLOR, 'different' => true],
             $what === 'of the chosen color' && str_starts_with($result['chooses'] ?? '', 'color') => $made + ['colors' => self::ANY_COLOR, 'chosen' => true] + $one,
-            $made === ['count' => 1] && preg_match('/^of (?:any (color|type)|one of|any of) (.+)$/', $what, $m) && ($among = self::colorsOf($m[2])) !== null => $made + ['colors' => self::ANY_COLOR, 'among' => ($m[1] === 'type' ? 'types ' : '').$among],
+            preg_match($made === ['count' => 1] ? '/^of (?:any (color|type)|one of|any of) (.+)$/' : '/^of any one (color|type) (.+)$/', $what, $m) && ($among = self::colorsOf($m[2])) !== null => $made + ['colors' => self::ANY_COLOR, 'among' => ($m[1] === 'type' ? 'types ' : '').$among] + $one,
             default => null,
         };
     }
@@ -313,9 +313,16 @@ trait ManaText
         };
     }
 
+    /** The mana cost of the card itself, as what is paid; filled in as it is asked for. */
+    public const OWN_COST = '#COST';
+
     /** An effect that adds mana: `add one mana of any color`. */
     private static function manaEffect(string $text): ?array
     {
+        // Elemental Resonance
+        if ($text === "add mana equal to enchanted permanent's mana cost") {
+            return ['type' => 'mana', 'amount' => 1, 'colors' => [], 'how' => 'each', 'costOf' => 'host'];
+        }
         if (! preg_match('/^add (.+)$/i', $text, $m) || ($made = self::manaMade($m[1], [], true)) === null) {
             return null;
         }
@@ -334,7 +341,8 @@ trait ManaText
     /**
      * With what mana alone a spell can be cast: `Spend only mana produced by
      * creatures to cast CARDNAME.` as `paid by {creature}`, `You can't spend
-     * mana to cast CARDNAME.` as `paid by {none}`, and `Spend only black mana
+     * mana to cast CARDNAME.` as `paid by {none}`, `… to cast CARDNAME this way.`,
+     * for its other cost, as `instead paid by {sub:Treasure}`, and `Spend only black mana
      * on X.` as `x paid {B}`.
      *
      * @param string $line
@@ -343,10 +351,10 @@ trait ManaText
      */
     private static function ownMana(string $line): ?string
     {
-        if (preg_match('/^Spend only mana produced by ([^."]+) to cast CARDNAME\.$/', $line, $m)) {
+        if (preg_match('/^Spend only mana produced by ([^."]+) to cast CARDNAME( this way)?\.$/', $line, $m)) {
             $read = ObjectText::read($m[1], true);
 
-            return $read === null || $read['rest'] !== '' ? null : "paid by {{$read['selector']}}";
+            return $read === null || $read['rest'] !== '' ? null : (isset($m[2]) ? 'instead ' : '')."paid by {{$read['selector']}}";
         }
         if ($line === "You can't spend mana to cast CARDNAME.") {
             return 'paid by {none}';
@@ -410,6 +418,8 @@ trait ManaText
             $made['only'] = $limit;
         } elseif (preg_match('/^This mana can\'t be spent to cast (?:a )?non(\w+) spells?$/', $sentence, $m) && ! isset($made['only']) && ($kind = self::manaKind($m[1])) !== null) {
             $made['only'] = ["cast {$kind}", 'activate', 'other'];
+        } elseif ($sentence === "This mana can't be spent to pay generic mana costs" && ! isset($made['only'])) {
+            $made['only'] = ['symbols'];
         } elseif ($sentence === "This mana can't be spent to cast spells from your hand" && ! isset($made['only'])) {
             $made['only'] = ['cast elsewhere', 'activate', 'other'];
         } elseif (preg_match('/^(?:If|When) (?:that mana|any of that mana|this mana) is spent (?:on|to cast) (.+?), (.+)$/', $sentence, $m)) {
@@ -477,7 +487,7 @@ trait ManaText
     /**
      * What mana can be spent on: any of `cast` with who is cast and how, `activate`
      * with whose ability, `x` and `c` for a cost with such a symbol in it,
-     * `face up`, and `other` for what is neither. See {@see ManaSources::maySpend()}.
+     * `face up`, `other` for what is neither, and `symbols` for anything but generic mana. See {@see ManaSources::maySpend()}.
      *
      * @param string $text  What follows `Spend this mana only`.
      * @param array  $made
@@ -496,7 +506,7 @@ trait ManaText
             return null;
         }
         $limits = [];
-        foreach ((array) preg_split('/(?:,? (?:and\/or|and|or) |, )(?:to )?(?=(?:cast|activate|unlock|turn|pay|foretell) )/', substr($text, 3)) as $part) {
+        foreach ((array) preg_split('/(?:,? (?:and\/or|and|or) |, )(?:to )?(?=(?:cast|activate|unlock|turn|pay|foretell|gain) )/', substr($text, 3)) as $part) {
             $read = self::manaPurpose((string) $part);
             if ($read === null) {
                 return null;
@@ -521,8 +531,11 @@ trait ManaText
         if (preg_match('/^(?:turn (?:an? |permanents|creatures|permanent|manifested|creature| )+face up|pay a mana cost to turn a manifested creature face up|pay a morph cost)$/', $text)) {
             return ['face up'];
         }
-        if (preg_match('/^(?:unlock (?:a door|doors)|foretell (?:a card|cards) from your hand)$/', $text)) {
+        if (preg_match('/^(?:unlock (?:a door|doors)|foretell (?:a card|cards)(?: from your hand)?)$/', $text)) {
             return ['other '.strtok($text, ' ')];
+        }
+        if ($text === 'gain a Class level') {
+            return ['level'];
         }
         if ($text === 'activate an equip ability' || $text === 'activate equip abilities') {
             return ['activate equip'];
@@ -576,6 +589,9 @@ trait ManaText
     {
         if (preg_match('/^spells? with (devoid|convoke|delve)$/', $text, $m)) {
             return "{kw:{$m[1]}}";
+        }
+        if (preg_match('/^spells? that ha(?:s|ve) foretell$/', $text)) {
+            return '{says:foretell}';
         }
         if (preg_match('/^spells? that ha(?:s|ve) freerunning$/', $text)) {
             return '{says:freerunning}';

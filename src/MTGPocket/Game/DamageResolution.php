@@ -190,7 +190,7 @@ trait DamageResolution
                         $this->gainLife($this->preventGain[$key], $op['prevented']);
                     }
                 } elseif ($op['kind'] === 'shield') {
-                    $this->objects[(int) substr($op['resource'], strlen('shield:'))]->addCounters('shield', -1);
+                    $this->takeOff($this->objects[(int) substr($op['resource'], strlen('shield:'))], 'shield', 1);
                 }
                 if ($op['prevented'] > 0) {
                     $this->log("{$op['prevented']} damage from {$source->name()} is prevented.");
@@ -441,7 +441,7 @@ trait DamageResolution
             }
             $card = $object->printed();
             $effects = $options['faceDown'] || $options['bestowed'] || $options['alt'] === 'mutate' || $card->aura !== null ? []
-                : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $after['x']);
+                : self::forX([...$card->spellEffects($options['modes'], $options['kicked']), ...$this->splicedEffects($options['splice'])], $after['x'], self::forEachKick($options));
             $this->validateFrozenChosenTargets(self::castTargetKinds($card, $options, $this, $after['x']), $after['targets'], $effects);
         } else {
             $ability = is_int($after['index'] ?? null) ? ($object->definition()->activated[$after['index']] ?? null) : null;

@@ -34,7 +34,7 @@ final class ObjectText
         'colorless' => 'colorless', 'colored' => 'not:colorless', 'multicolored' => 'multicolored', 'monocolored' => 'monocolored', 'two-color' => 'hues:2', 'three-color' => 'hues:3', 'historic' => 'historic',
         'basic' => 'basic', 'snow' => 'snow', 'legendary' => 'legendary', 'modified' => 'modified', 'renowned' => 'renowned',
         'tapped' => 'tapped', 'untapped' => 'not:tapped', 'attacking' => 'attacking', 'blocking' => 'blocking', 'unblocked' => 'unblocked', 'blocked' => 'blocked', 'attached' => 'stuck:creature', 'enchanted' => 'enchanted', 'unenchanted' => 'not:enchanted', 'equipped' => 'equipped', 'goaded' => 'goaded', 'transformed' => 'transformed', 'suspected' => 'suspected',
-        'face-down' => 'facedown', 'face-up' => 'not:facedown', 'double-faced' => 'twofaced',
+        'face-down' => 'facedown', 'face-up' => 'not:facedown', 'double-faced' => 'twofaced', 'modal' => 'modal',
     ];
 
     /** Rule 700.12: a word for several creature types. */
@@ -52,14 +52,16 @@ final class ObjectText
     /** Capitalized words that are not subtypes. */
     private const array NOT_SUBTYPES = ['Aura and Equipment', 'You', 'Your', 'CARDNAME', 'If', 'It', 'Its', 'That', 'Then', 'They', 'This', 'Target', 'Each', 'All', 'Other', 'Another', 'Put', 'Return', 'Destroy', 'Exile', 'Draw', 'Add', 'Create', 'Choose', 'Until', 'When', 'Whenever', 'Activate', 'Untap', 'Tap', 'Sacrifice', 'Search', 'Counter', 'Gain', 'Commander', 'Adventure', 'Face', 'At', 'For', 'In', 'On', 'As', 'During', 'After', 'Before', 'With', 'Where', 'Players', 'Spells', 'Cast', 'Look', 'Reveal', 'Shuffle', 'Discard', 'Mill', 'Enchant', 'Pay', 'Remove', 'Prevent', 'Regenerate', 'Goad', 'Up', 'Any', 'No', 'One', 'Two', 'Three', 'Only', 'Opponents', 'Cards', 'Attach', 'Copy', 'Double', 'Fight', 'Move', 'Play', 'Roll', 'Flip', 'Turn', 'Take', 'Switch', 'Transform', 'Amass', 'Proliferate', 'Investigate', 'Populate', 'Scry', 'Surveil', 'Spend', 'Enters', 'Distribute', 'Divide', 'Those', 'These', 'Hosted'];
 
-    private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|first strike|double strike|defender|indestructible|hexproof|shroud|infect|shadow|horsemanship|fear|intimidate|wither|toxic|decayed|shroud|(?:island|swamp|forest|mountain|plains)walk';
+    private const string KEYWORDS = 'flying|flash|trample|deathtouch|lifelink|menace|reach|haste|vigilance|skulk|first strike|double strike|defender|indestructible|hexproof|shroud|infect|shadow|horsemanship|fear|intimidate|wither|toxic|decayed|shroud|(?:island|swamp|forest|mountain|plains)walk';
 
     /** Keyword abilities that are looked for in the text of a card. */
-    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|modular|awaken|level up';
+    private const string SAID = 'mutate|cycling|flashback|disguise|disturb|warp|cascade|foretell|morph|madness|kicker|escape|suspend|freerunning|unearth|modular|awaken|level up|embalm|eternalize';
 
     /** What happened to an object this turn, or what it did; see {@see Game::didThisTurn()}. Lines say `buried` and `binned` of cards. */
     private const array THIS_TURN = [
         '(?:that (?:was|were) )?dealt damage' => 'did:hurt',
+        '(?:that (?:was|were) )?dealt noncombat damage' => 'did:scorched',
+        'that (?:was|were) activated' => 'did:activated',
         'that dealt damage' => 'did:hitter',
         'that dealt damage to you' => 'did:hitter:you',
         'that dealt combat damage to you' => 'did:hitter:you_combat',
@@ -73,6 +75,8 @@ final class ObjectText
         'that entered(?: the battlefield)? under your control' => 'did:entered:you',
         'buried' => 'did:buried',
         'binned' => 'did:binned',
+        // `that wasn't put there this combat`: Storrev, Devkarin Lich.
+        'unbinned' => 'not:did:binned:combat',
         'that you discarded' => 'did:discarded',
         'that you\'ve put one or more \+1\/\+1 counters on' => 'did:countered_+1/+1:you',
         'dealt damage by CARDNAME' => 'victim:self',
@@ -97,6 +101,10 @@ final class ObjectText
         if (preg_match('/^(white|blue|black|red|green|colorless|multicolored) (?=instant or sorcery (?:spell|card))/', $text, $m) && ($read = self::read(substr($text, strlen($m[0])), $counts)) !== null) {
             return ['selector' => self::ADJECTIVES[$m[1]].'&'.$read['selector'], 'length' => strlen($m[0]) + $read['length'], 'plain' => false] + $read;
         }
+        // `Assassin card or card with freerunning`: either of them.
+        if (preg_match('/^([A-Z][a-z]+ card) or card with ('.self::SAID.')\b/', $text, $m) && ($read = self::read($m[1], $counts)) !== null && ! str_contains($read['selector'], '&')) {
+            return ['selector' => "{$read['selector']}|says:{$m[2]}", 'length' => strlen($m[0]), 'plain' => false, 'rest' => substr($text, strlen($m[0]))] + $read;
+        }
         $items = [[]];
         $joins = [];
         $noun = '';
@@ -106,7 +114,7 @@ final class ObjectText
         [$named, $plural] = [false, false];
         $rest = $text;
         // `a card with mana value X or less`, `target spell with mana value 2`: any at all.
-        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | (?:buried|binned|that you discarded) this turn\b| with (?:mana value|\{H\}|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
+        if ($counts && preg_match('/^(card|spell)(s?)(?=(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen | of a type chosen this way\b| (?:buried|(?:un)?binned|that you discarded) this turn\b| with (?:mana value|\{[HX]\}|equal|lesser|the same name|the chosen name|that name|a name|(?:an? )?(?:'.self::SAID.')\b(?! or))| that\'s both | (?:not )?named [A-Z]| that (?:has|have|doesn\'t have|don\'t have) the same name| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) | that ha(?:s|ve) an Adventure\b| that are instant cards, sorcery cards, and\/or have an Adventure\b| that shares? a card type with )/', $text, $m) && ([$terms, $taken] = self::limit(substr($text, strlen($m[0])), true) ?? [null, 0]) && $terms !== null) {
             $length = strlen($m[0]) + $taken;
 
             return ['selector' => implode('&', $terms), 'length' => $length, 'noun' => $m[1], 'plain' => false, 'rest' => substr($text, $length), 'creatures' => false, 'plural' => $m[2] !== ''];
@@ -152,7 +160,7 @@ final class ObjectText
             return null;
         }
         $limits = [];
-        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?chosen this way\b.*| of (?:that crowd|those just now)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|an opponent)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to) .+| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
+        while (preg_match('/^(?<controller> you control| an opponent controls| you don\'t control| your opponents control| defending player controls)?(?<limit> (?:not )?(?:chosen this way|tapped this way|chosen for CARDNAME yet|picked with CARDNAME)\b.*| of (?:that crowd|that pair just now|those just now|a type chosen this way)\b.*| you own\b.*| you (?:control but|neither own)\b.*|(?: that(?:\'s| is|\'re| are))? attacking (?:you|enchanted player|an opponent|a battle)\b.*| with .+| without .+| that was cast for its .+| whose power and toughness .+| other than (?:enchanted|equipped|that|THATONE)\b.*| that do(?:esn\'t|n\'t) have a name\b.*| that (?:is snow or )?could produce .+| (?:whose controller|controlled by a player who) was dealt combat damage by .+|(?: that(?: is| are|\'s|\'re| isn\'t| aren\'t))? of the chosen .+| (?:not )?named .+| that (?:has|have|doesn\'t have|don\'t have) the same name .+| that(?:\'s| is|\'re| are| isn\'t| aren\'t) (?!both |one or more )[\w-]+.*| that(?:\'s| is|\'re| are) (?:both|one or more colors).*| that entered or was cast from .+| that entered since your last turn ended| that(?:\'s| is|\'re| are| isn\'t| aren\'t) exactly .+|(?: that(?:\'s| is|\'re| are))? (?:blocking|blocked by|attached to|paired with) .+| wearing (?:enchanted|that) Equipment\b.*| that (?:(?:was |were )?blocked|convoked) .+| (?:CARDNAME|it|that creature) (?:was )?blocked .+| that (?:has|have) .+| that (?:doesn\'t |don\'t )?shares? (?:an?|no|at least one) .+? with .+| with the same controller as .+|(?: that| (?=dealt |crewed by )| (?=(?:buried|(?:un)?binned) this)).* this turn\b.*)/', $rest, $m) && ($limit = self::limit($m['limit'], $counts)) !== null) {
             // `artifact or creature with flying`: only the last has it, as only creatures do.
             [$terms, $taken, $onCreature] = $limit;
             if ($onCreature && ! $creatures) {
@@ -429,6 +437,9 @@ final class ObjectText
         if (preg_match('/^ that (?:entered or was cast from (?:(?<whose>a|your) )?(?<zone>graveyard|exile|library))(?![\w\'-])/', $text, $m)) {
             return [["did:entered_{$m['zone']}".($m['whose'] === 'your' ? ':you' : '')], strlen($m[0]), false];
         }
+        if (preg_match('/^ that entered since your last turn ended(?![\w\'-])/', $text, $m)) {
+            return [['did:entered_lately'], strlen($m[0]), false];
+        }
         // `a creature dealt damage this turn by a source you controlled`
         if (preg_match('/^ dealt damage this turn by a source you controlled(?![\w\'-])/', $text, $m)) {
             return [['victim:you'], strlen($m[0]), true];
@@ -454,8 +465,11 @@ final class ObjectText
             return [['attacking', 'lone'], strlen($m[0]), true];
         }
         // `creatures attacking you`, and no planeswalker of yours.
-        if (preg_match('/^(?: that(?:\'s| is|\'re| are))? attacking (you|(?:an|one of your) opponents?)(?<too> or a planeswalker you control)?(?! or\b)(?![\w\'-])/', $text, $m)) {
-            return [isset($m['too']) ? ['attacking', 'opp'] : [$m[1] === 'you' ? 'attacks:you' : 'attacks:opp'], strlen($m[0]), true];
+        if (preg_match('/^(?: that(?:\'s| is|\'re| are))? attacking (you|enchanted player|(?:an|one of your) opponents?)(?<too> or a planeswalker you control)?(?! or\b)(?![\w\'-])/', $text, $m)) {
+            return [isset($m['too']) ? ['attacking', 'opp'] : [['you' => 'attacks:you', 'enchanted player' => 'attacks:worn'][$m[1]] ?? 'attacks:opp'], strlen($m[0]), true];
+        }
+        if (preg_match('/^(?: that(?:\'s| is|\'re| are))? attacking a battle(?![\w\'-])/', $text, $m)) {
+            return [['attacks:battle'], strlen($m[0]), true];
         }
         if (($facing = TextParser::facing($text)) !== null) {
             return $facing;
@@ -494,6 +508,10 @@ final class ObjectText
         if (preg_match('/^ with power equal to its toughness(?![\w\'-])/', $text, $m)) {
             return [['square'], strlen($m[0]), false];
         }
+        // Soulbond (702.95): `paired with a creature with soulbond`
+        if (preg_match('/^(?: that\'s| that is)? paired with a creature( with soulbond)?(?![\w\'-])/', $text, $m)) {
+            return [[isset($m[1]) ? 'paired:soulbond' : 'paired'], strlen($m[0]), false];
+        }
         // `Aura attached to a creature you control`, `permanents attached to creatures`
         if (preg_match('/^ attached to (?:a )?(creature|permanent)s?( you control)?(?![\w\'-])/', $text, $m)) {
             return [["stuck:{$m[1]}".(isset($m[2]) ? '+you' : '')], strlen($m[0]), false];
@@ -510,8 +528,8 @@ final class ObjectText
             return [[$m[1] === 'are' ? 'square' : 'not:square'], strlen($m[0]), true];
         }
         // `target creature you control other than enchanted creature`
-        if (preg_match('/^ other than (?:enchanted|equipped) (?:creature|permanent)(?![\w\'-])/', $text, $m)) {
-            return [['not:host'], strlen($m[0]), false];
+        if (preg_match('/^ other than (?:enchanted|equipped) (?:creature|permanent)( or CARDNAME)?(?![\w\'-])/', $text, $m)) {
+            return [['not:host', ...isset($m[1]) ? ['other'] : []], strlen($m[0]), false];
         }
         // `target creature you control other than that creature`, said of what an event is about.
         if ($counts && preg_match('/^ other than (?:that (?:creature|permanent|planeswalker|artifact|land)|THATONE)( or CARDNAME)?(?![\w\'-])/', $text, $m)) {
@@ -532,6 +550,10 @@ final class ObjectText
         // `target land that is snow or could produce {C}`, `each land your opponents control that could produce {C}`
         if (preg_match('/^ that (is snow or )?could produce \{([WUBRGC])\}(?![\w\'-])/', $text, $m)) {
             return [[($m[1] === '' ? '' : 'snow|')."yields:{$m[2]}"], strlen($m[0]), false];
+        }
+        // Wild Pair.
+        if (preg_match('/^ with the same total power and toughness(?![\w\'-])/', $text, $m)) {
+            return [[Selector::counted('size_ge', 'event power + event toughness'), Selector::counted('size_le', 'event power + event toughness')], strlen($m[0]), false];
         }
         // `each nonland permanent whose controller was dealt combat damage by CARDNAME this turn`
         if (preg_match('/^ whose controller was dealt combat damage by CARDNAME this turn(?![\w\'-])/', $text, $m)) {
@@ -572,9 +594,9 @@ final class ObjectText
             return [["{$stat}_ge_{$m[2]}", "{$stat}_le_{$m[4]}"], strlen($m[0]), $stat !== 'mv'];
         }
         // `creature card with mutate`, `cards with cycling`: said on the card.
-        if (preg_match('/^ with (?:an? )?('.self::SAID.')(?: abilit(?:y|ies))?(?![\w\'-])/', $text, $m)) {
+        if (preg_match('/^ with (?:an? )?('.self::SAID.')(?: or ('.self::SAID.'))?(?: abilit(?:y|ies))?(?![\w\'-])/', $text, $m)) {
             // Only creature cards have disturb.
-            return [["says:{$m[1]}"], strlen($m[0]), $m[1] === 'disturb'];
+            return [["says:{$m[1]}".(isset($m[2]) ? "|says:{$m[2]}" : '')], strlen($m[0]), $m[1] === 'disturb'];
         }
         if (preg_match('/^ that are instant cards, sorcery cards, and\/or have an Adventure(?![\w\'-])/', $text, $m)) {
             return [['instant|sorcery|adventure'], strlen($m[0]), false];
@@ -585,6 +607,10 @@ final class ObjectText
         }
         if (preg_match('/^ that ha(?:s|ve)(?= )/', $text, $m) && ($with = self::limit(' with'.substr($text, strlen($m[0])), $counts)) !== null) {
             return [$with[0], $with[1] + strlen($m[0]) - strlen(' with'), $with[2]];
+        }
+        // `a creature card that's exactly that many colors plus one`, of what was sacrificed.
+        if (preg_match('/^ with exactly one more color than the sacrificed creature(?![\w\'-])/', $text, $m)) {
+            return [[Selector::counted('hues_is', '1 + sacrificed colors')], strlen($m[0]), false];
         }
         // `a spell that's exactly two colors`, `spells with exactly three colors`
         if (preg_match('/^ (?:(?:that(?:\'s| is| are|\'re)|with)|(that isn\'t|that aren\'t)) exactly (one|two|three|four|five) colors?(?![\w\'-])/', $text, $m)) {
@@ -601,9 +627,21 @@ final class ObjectText
         if (preg_match('/^ of those just now(?![\w-])/', $text, $m)) {
             return [['one_is_#those'], strlen($m[0]), false];
         }
+        // Hand of Vecna: what it is attached to, or any with that name.
+        if (preg_match('/^ with it attached or named ([A-Z]\w+)(?![\w-])/', $text, $m)) {
+            return [["host|named:{$m[1]}"], strlen($m[0]), false];
+        }
+        // `Put a stun counter on either of them. Then put a stun counter on either of them.`: both can be chosen each time.
+        if (preg_match('/^ of that pair just now(?![\w-])/', $text, $m)) {
+            return [['one_is_#either'], strlen($m[0]), false];
+        }
+        // The one that was chosen as CARDNAME entered; see EnteringText::pickedInWords().
+        if (preg_match('/^ (not )?picked with CARDNAME(?![\w-])/', $text, $m)) {
+            return [[(($m[1] ?? '') === '' ? '' : 'not:').Selector::counted('one_is', 'self picked')], strlen($m[0]), false];
+        }
         // `creatures not chosen this way`; see ChosenText.
-        if (preg_match('/^ (not )?chosen this way(?![\w-])/', $text, $m)) {
-            return [[(($m[1] ?? '') === '' ? '' : 'not:').'now:chosen'], strlen($m[0]), false];
+        if (preg_match('/^ (not )?(chosen|tapped) this way(?![\w-])/', $text, $m)) {
+            return [[(($m[1] ?? '') === '' ? '' : 'not:')."now:{$m[2]}"], strlen($m[0]), false];
         }
         // `artifact card with mana cost {0} or {1}`: exactly that, not its mana value.
         if (preg_match('/^ with mana cost \{(\w)\}(?: or \{(\w)\})?(?![\w{])/', $text, $m)) {

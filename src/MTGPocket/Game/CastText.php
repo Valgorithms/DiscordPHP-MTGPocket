@@ -99,6 +99,9 @@ trait CastText
         if (preg_match('/^You may cast CARDNAME as though it had flash if you pay \{(\d+)\} more to cast it$/', $line, $m)) {
             return "flash own pays {$m[1]}";
         }
+        if (preg_match('/^You may cast CARDNAME as though it had flash if you ([^.]+) as an additional cost to cast it$/', $line, $m)) {
+            return ($cost = self::costOf($m[1])) === null || $cost['mana'] !== '' ? null : 'flash own costs '.json_encode($cost['items']);
+        }
         if (preg_match('/^(?:You may cast CARDNAME as though it had|CARDNAME has) flash (?:if|as long as) (.+)$/', $line, $m) || preg_match('/^(?:If|As long as) (.+), you may cast CARDNAME as though it had flash$/', $line, $m)) {
             return ($if = self::condition($m[1])) === null ? null : "flash own if {$if}";
         }
@@ -128,13 +131,15 @@ trait CastText
         if (preg_match("/^If (.+), CARDNAME can't be countered$/", $line, $m)) {
             return ($if = self::condition($m[1])) === null ? null : self::UNCOUNTERED."own if {$if}";
         }
-        if (! preg_match("/^(?:(?<kinds>.+) )?spells(?<yours> you (?:control|cast))?(?<limit> with .+)? can't be countered$/i", $line, $m)) {
+        if (! preg_match("/^(?:(?<kinds>.+) )?spells(?<yours> you (?:control|cast))?(?<limit> with .+?)? can't be countered(?: by (?<by>.+) spells)?$/i", $line, $m)) {
             return null;
         }
-        $m += ['kinds' => '', 'yours' => '', 'limit' => ''];
+        $m += ['kinds' => '', 'yours' => '', 'limit' => '', 'by' => ''];
+        // `Spells you control can't be countered by blue or black spells.`
+        $by = $m['by'] === '' ? '' : self::spellsNamed($m['by']);
         $kinds = array_map(fn (string $words) => self::spellsNamed(preg_match('/^(?:Instant|Sorcery|Creature|Artifact|Enchantment|Noncreature|White|Blue|Black|Red|Green|Colorless|Multicolored)\b/', $words) ? lcfirst($words) : $words, $m['limit']), preg_split('/,? and |, /', $m['kinds']));
 
-        return in_array(null, $kinds, true) ? null : self::UNCOUNTERED.($m['yours'] !== '' ? '' : 'all ').'{'.implode('|', $kinds).'}';
+        return $by === null || in_array(null, $kinds, true) ? null : self::UNCOUNTERED.($m['yours'] !== '' ? '' : 'all ').'{'.implode('|', $kinds).'}'.($by === '' ? '' : " by {{$by}}");
     }
 
     /**
@@ -205,6 +210,9 @@ trait CastText
         // `Permanents your opponents control can't be turned face up during your turn`
         if (preg_match("/^Permanents (?<who>your opponents|you) control can't be turned face up(?<when> during your turn)?$/", $text, $m)) {
             return ['rules' => [['who' => self::FORBIDDEN[$m['who']], 'deed' => 'unmask', 'what' => '{any}'] + (isset($m['when']) ? ['when' => 'your turn'] : [])], 'who' => 'all', 'whom' => '', 'lasts' => null];
+        }
+        if ($text === "Enchanted creature can't be turned face up") {
+            return ['rules' => [['who' => 'all', 'deed' => 'unmask', 'what' => '{host}']], 'who' => 'all', 'whom' => '', 'lasts' => null];
         }
         // `You can cast only one more spell this turn`
         if ($text === 'You can cast only one more spell this turn') {

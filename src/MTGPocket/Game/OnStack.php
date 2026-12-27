@@ -104,7 +104,7 @@ trait OnStack
         }
         $card = $this->objects[$item['object']]->definition();
 
-        return $card->isPermanentCard() ? [] : self::forX([...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []], (int) ($item['x'] ?? 0));
+        return $card->isPermanentCard() ? [] : self::forX([...$card->spellEffects($item['modes'] ?? [], $item['kicked'] ?? false), ...$item['spliced'] ?? []], (int) ($item['x'] ?? 0), self::forEachKick($item));
     }
 
     /** Whether something says of a spell or ability that it can't be countered: `Creature spells you control can't be countered.` */
@@ -119,6 +119,11 @@ trait OnStack
         foreach ($this->rulers() as $ruler) {
             foreach (preg_grep('/^'.TextParser::UNCOUNTERED.'(?!own )/', $this->keywords($ruler)) as $word) {
                 $which = substr($word, strlen(TextParser::UNCOUNTERED));
+                // `… by blue or black spells`: asked of what would counter it.
+                [$which, $by] = explode(' by ', $which, 2) + [1 => null];
+                if ($by !== null && ($this->resolving === null || self::isAbility($this->resolving) || ! $this->fitsOnStack($this->resolving, "spell{$by}", $ruler->controller, $ruler))) {
+                    continue;
+                }
                 $all = str_starts_with($which, 'all ');
                 if ($which === 'abilities' || ($all || $ruler->controller === $item['controller']) && $this->fitsOnStack($item, 'spell'.($all ? substr($which, 4) : $which), $ruler->controller, $ruler)) {
                     return true;
@@ -162,6 +167,7 @@ trait OnStack
                 $name === 'from' => Selector::cardTerm($card, $value),
                 $name === 'copied' => (bool) ($item['copy'] ?? false),
                 $name === 'cast' => ! ($item['copy'] ?? false) && in_array($value, explode(' ', $this->objects[$item['object']]->castAs), true),
+                $name === 'nth' => ! $ability && ! ($item['copy'] ?? false) && (array_column(array_values(array_filter($this->happened, fn (array $fact) => $fact[0] === 'cast')), 2)[(int) $value - 1] ?? null) === $item['object'],
                 $name === 'single' => count($this->targetsOf($item)) === 1,
                 $name === 'aims' => array_filter($this->targetsOf($item), fn (string $target) => $this->isAim($target, $value, $controller, $source)) !== [],
                 $name === 'only' => count($all = array_unique($this->targetsOf($item))) === 1 && $this->isAim(reset($all), $value, $controller, $source),
@@ -207,8 +213,10 @@ trait OnStack
     /** `counter_all`: everything of some kinds on the stack but what does it, the last first; or it is exiled, which also takes what can't be countered. */
     private function effectCounterAll(EffectContext $fx): void
     {
+        // `spells with the same name as a card exiled with CARDNAME`: also once that is gone.
+        $of = array_map(fn (string $kind) => $this->countedOut($kind, $fx->source, $fx->controller, null, $fx->sourceIncarnation), $fx->effect['of']);
         foreach (array_reverse($this->stack) as $item) {
-            if ($item['object'] === $fx->source->id && ! self::isAbility($item) || array_filter($fx->effect['of'], fn (string $kind) => $this->fitsOnStack($item, $kind, $fx->controller, $fx->source)) === []) {
+            if ($item['object'] === $fx->source->id && ! self::isAbility($item) || array_filter($of, fn (string $kind) => $this->fitsOnStack($item, $kind, $fx->controller, $fx->source)) === []) {
                 continue;
             }
             if ($fx->effect['exiled'] ?? false) {
@@ -379,6 +387,26 @@ trait OnStack
         return true;
     }
 
+    /**
+     * Has an opponent choose the targets that are theirs to choose, such as
+     * `target creature of an opponent's choice they control`.
+     *
+     * @param array $item As it was put on the stack, with the first there is in their place.
+     *
+     * @return string[] The targets that stand already.
+     */
+    private function theirsToChoose(array $item): array
+    {
+        $slots = array_keys(array_filter(array_values($this->kindsOnStack($item)), fn (string $kind) => str_contains($kind, Selector::THEIRS_TO_CHOOSE)));
+        $ask = ['item' => $item['id'], 'seat' => $this->opponent($item['controller']), 'must' => false, 'copy' => false, 'theirs' => $slots];
+        if ($slots === [] || max(array_map(count(...), array_intersect_key($this->newTargets($ask), array_flip($slots)))) < 2) {
+            return $item['targets'];
+        }
+        $this->retargets[] = $ask;
+
+        return array_values(array_diff_key($item['targets'], array_flip($slots)));
+    }
+
     /** A target without which object it was, as players choose them. */
     private static function unpinned(string $target): string
     {
@@ -388,7 +416,7 @@ trait OnStack
     /**
      * What each target of a spell or ability may be changed to, itself included unless it must change.
      *
-     * @param array{item: int, seat: int, must: bool, copy: bool} $ask
+     * @param array{item: int, seat: int, must: bool, copy: bool, theirs?: int[]} $ask
      *
      * @return array<int, string[]>
      */
@@ -398,7 +426,13 @@ trait OnStack
         $options = [];
         foreach ($item === null ? [] : $this->kindsOnStack($item) as $slot => $kind) {
             $now = self::unpinned($item['targets'][$slot] ?? '-');
-            $legal = array_values(array_diff($this->targetOptions($item['controller'], ltrim($kind, '?'), $item['id'], $item['object']), [$now]));
+            if (isset($ask['theirs']) && ! in_array(count($options), $ask['theirs'], true)) {
+                $options[] = [$now];
+
+                continue;
+            }
+            $kind = str_replace('&'.Selector::THEIRS_TO_CHOOSE, '', ltrim($kind, '?'));
+            $legal = array_values(array_diff($this->targetOptions($item['controller'], $kind, $item['id'], $item['object']), [$now]));
             // How many targets there are does not change (rule 115.7d).
             $options[] = $now === '-' ? ['-'] : ($ask['must'] && $legal !== [] ? $legal : [$now, ...$legal]);
         }
@@ -415,7 +449,7 @@ trait OnStack
                 return [
                     'source' => $item['object'], 'incarnation' => $item['incarnation'], 'controller' => $ask['seat'], 'effects' => $this->effectsOnStack($item), 'kinds' => $this->kindsOnStack($item),
                     'label' => ($ask['copy'] && ! self::isAbility($item) ? 'the copy of ' : '').$this->describeStackItem($item['id']), 'text' => '',
-                    'options' => $this->newTargets($ask), 'keep' => $ask['must'] ? null : array_map(self::unpinned(...), $item['targets']),
+                    'options' => $this->newTargets($ask), 'theirs' => isset($ask['theirs']), 'keep' => $ask['must'] || isset($ask['theirs']) ? null : array_map(self::unpinned(...), $item['targets']),
                 ];
             }
             array_shift($this->retargets);
@@ -477,7 +511,7 @@ trait OnStack
         }
         $ask = array_shift($this->retargets);
 
-        return $this->aimAnew($ask['item'], $targets, $ask['copy']);
+        return $this->aimAnew($ask['item'], $targets, $ask['copy'], $ask['theirs'] ?? []);
     }
 
     /**
@@ -486,10 +520,11 @@ trait OnStack
      * @param int      $id
      * @param string[] $targets
      * @param bool     $copy    Whether it has had no targets yet, for what triggers on that.
+     * @param int[]    $first   Which of them are chosen only now.
      *
      * @return array|null
      */
-    private function aimAnew(int $id, array $targets, bool $copy = false): ?array
+    private function aimAnew(int $id, array $targets, bool $copy = false, array $first = []): ?array
     {
         foreach ($this->stack as $index => $item) {
             if ($item['id'] !== $id) {
@@ -500,10 +535,10 @@ trait OnStack
                 $this->stack[$index]['targets'][$slot] = $target === self::unpinned($before[$slot]) ? $before[$slot] : $this->pinTarget($target);
             }
             $now = $this->stack[$index];
-            if ($now['targets'] !== $before) {
+            if ($now['targets'] !== $before || $first !== []) {
                 $this->log("{$this->describeStackItem($id)} now targets ".implode(', ', array_map(fn (string $target) => $this->describeTarget($target), $now['targets'])).'.', $now['controller']);
             }
-            $this->aimed($now, $copy ? [] : $before);
+            $this->aimed($now, $copy ? [] : array_diff_key($before, array_flip($first)));
 
             return $now;
         }
@@ -541,6 +576,8 @@ trait OnStack
             $effect['stack'] = 0;
         }
         $item = isset($effect['stack']) ? $this->stackItem($effect['stack']) ?? $effect['was'] ?? null : $this->stackItem((int) substr((string) $fx->target, 2));
+        // `… the spell countered this way`: not one that couldn't be countered.
+        $item = isset($effect['countered']) ? ($this->stackItem($effect['countered']['id']) === null ? $effect['countered'] : null) : $item;
         if ($item === null) {
             return;
         }
@@ -577,6 +614,26 @@ trait OnStack
         for ($i = 0, $n = isset($effect['amount']) ? $fx->amount : 1; $i < $n; $i++) {
             $this->copyOnStack($item, $by, $why, $how, $fx->source);
         }
+    }
+
+    /**
+     * `Counter target spell. You may copy it.`: what is copied as it was, since it won't be there any more.
+     *
+     * @param array    $effect
+     * @param string   $target
+     * @param string[] $types  Of all effects of the one that resolves.
+     */
+    private function knowingTheSpell(array $effect, string $target, array $types): array
+    {
+        $spell = in_array('counter', $types, true) && str_starts_with($target, 's:') ? $this->stackItem((int) substr($target, 2)) : null;
+        if ($spell === null) {
+            return $effect;
+        }
+        if ($effect['type'] === 'copy_spell') {
+            return $effect + ['countered' => $spell];
+        }
+
+        return isset($effect['then']) ? ['then' => array_map(fn (array $one) => $this->knowingTheSpell($one, $target, $types), $effect['then'])] + $effect : $effect;
     }
 
     /** `uncounterable`: `Target spell can't be countered.` */

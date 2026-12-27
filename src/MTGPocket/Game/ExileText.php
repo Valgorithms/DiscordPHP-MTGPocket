@@ -41,7 +41,7 @@ trait ExileText
     /** How a card in exile came there, or whose it is. */
     private const array EXILED_HOW = [
         'exiled this way' => 'now',
-        '(?:you own )?exiled with (?:CARDNAME|it|him|her)(?:\'s delve ability)?' => 'with',
+        'exiled with (?:CARDNAME|it|him|her)(?:\'s delve ability)?' => 'with',
         'you own in exile' => 'you',
         '(?:your opponents own|an opponent owns) in exile' => 'opp',
         'that player owns in exile' => 'its:player',
@@ -116,6 +116,9 @@ trait ExileText
      */
     private static function exiledCards(string $text): ?string
     {
+        if (preg_match('/^(.+?) you own (exiled (?:with .+|this way))$/', $text, $m)) {
+            return ($read = self::exiledCards("{$m[1]} {$m[2]}")) === null ? null : substr($read, 0, -1).'&owned}';
+        }
         foreach (self::EXILED_HOW as $how => $who) {
             // What else is said of them stands before or after that.
             if (! preg_match("/^(?<what>.+?) {$how}(?<with> (?:with|that has|that have) .+)?$/", $text, $m)) {
@@ -139,7 +142,7 @@ trait ExileText
                 return "exile {$who} {".($is[1] === 'color' ? 'hued' : 'kind').'_is_chosen}';
             }
             // `a card with flying`: any that has it.
-            $read = ObjectText::read((string) preg_replace('/^cards? with (?=[a-z ]+$)/', 'permanent card with ', $what));
+            $read = ObjectText::read((string) preg_replace('/^cards? with (?=[a-z ]+$)/', 'permanent card with ', $what), (bool) preg_match('/ (?:named CARDNAME|mana value X(?: or less)?)$/', $what));
             if ($read === null || $read['rest'] !== '' || preg_match(self::MOVING, $read['selector']) || preg_match('/&(?:you|opp)$/', $read['selector']) || $read['noun'] === '' && preg_match(self::LIVE, $read['selector'])) {
                 return null;
             }
@@ -159,6 +162,10 @@ trait ExileText
         // `… if it devoured a creature`: what it did as it entered, too.
         if (preg_match('/^(?:it|CARDNAME) devoured an? (.+)$/', $text, $m) && ($what = self::whatFits($m[1], false)) !== null) {
             return "counts 1 devoured {{$what}}";
+        }
+        // All Good Things: for one of the types, none is of another.
+        if ($text === 'all cards exiled with CARDNAME share a card type') {
+            return implode(' OR ', array_map(fn (string $type) => "NOT counts 1 exile with {not:{$type}}", ['artifact', 'battle', 'creature', 'enchantment', 'instant', 'kindred', 'land', 'planeswalker', 'sorcery']));
         }
         $text = (string) preg_replace('/^there are (?=cards exiled )/', 'there are one or more ', $text);
         // Each way to say it is one of these: `there are MANY WHAT`.
@@ -191,6 +198,10 @@ trait ExileText
      */
     private static function fromExile(string $sentence): ?array
     {
+        // `Turn the exiled card face up.`: whatever was put there face down.
+        if (preg_match('/^turn (?:the exiled card|all cards exiled with CARDNAME) face up$/i', $sentence)) {
+            return ['type' => 'from_exile', 'of' => 'with {any}', 'to' => 'up'];
+        }
         $sentence = (string) preg_replace('/^choose (an? .*?cards?) at random (exiled with CARDNAME) and put it /i', 'put $1 at random $2 ', $sentence, 1, $random);
         // `a card that has an Adventure that player owns from exile`, `a face-up exiled card they own`: the opponent's.
         $sentence = (string) preg_replace_callback('/\b(an? (?:face-up )?)(?:exiled )?(card.*?) (you|they|that player) owns?( with .+?)?( from exile)?(?= into )/i', fn (array $m) => $m[1].$m[2].($m[3] === 'you' ? ' you own' : ' your opponents own').' in exile'.($m[4] ?? ''), $sentence);
@@ -252,9 +263,9 @@ trait ExileText
         $found = [];
         foreach ($sentences as $sentence) {
             $last = array_key_last($found);
-            if ($last !== null && ($found[$last] === 'Choose a card exiled with CARDNAME' || stripos($found[$last], 'Choose an exiled card ') === 0) && preg_match('/^You may (?:play|cast) (?:that card|it) /', $sentence)) {
+            if ($last !== null && ($found[$last] === 'Choose a card exiled with CARDNAME' || stripos($found[$last], 'Choose an exiled card ') === 0 || preg_match('/^Choose an? .+ card (?:exiled this way|from among them|in that hand) and copy it(?: \w+ times)?$/i', $found[$last])) && preg_match('/^You may (?:play|cast) (?:that card|it|the cop(?:y|ies)) /', $sentence)) {
                 $found[$last] .= '. '.$sentence;
-            } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|them|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME)$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
+            } elseif ($last !== null && preg_match('/^(?:then )?copy (?:it|them|(?:that|those|the exiled) cards?|(?:each|a|the other) card exiled with CARDNAME|each instant or sorcery card exiled with CARDNAME)(?: twice| \w+ times| X times, where X is .+| for each .+)?$/i', $found[$last]) && preg_match('/^(?:then )?you may cast /i', $sentence)) {
                 $found[$last] .= '. '.$sentence;
             } elseif ($last !== null && preg_match('/^If you (?:do|don\'t), /', $sentence) && preg_match('/\bcopy .*\byou may cast the cop(?:y|ies)\b[^.]*$/i', $found[$last]) && self::castCopies("{$found[$last]}. {$sentence}") !== null) {
                 $found[$last] .= '. '.$sentence;
@@ -282,13 +293,21 @@ trait ExileText
             return ($rule[1] ?? null) !== strlen($m['may']) ? null
                 : ['type' => 'may_play', 'of' => ($m['whose'] === 'you own' ? 'you' : 'opp').' {'.($m['counter'] === '' ? 'any' : "counter:{$m['counter']}").'}', 'choose' => true] + $rule[0];
         }
+        // `Choose an instant or sorcery card exiled this way and copy it three times. You may cast the copies …`
+        if (preg_match('/^Choose an? (?<kind>.+ card) (?<from>exiled this way|from among them|in that hand) and copy it(?: (?<times>\w+) times)?\. (?<may>.+)$/i', $sentence, $m)) {
+            $rule = self::castCopies('Copy it. '.$m['may']);
+            $kind = self::searchedKind($m['kind']);
+            $times = $m['times'] === '' ? 1 : self::amount($m['times']);
+
+            return $rule === null || $kind === null || ! is_int($times) || isset($rule['filter']) ? null : ['choose' => true, 'filter' => $kind] + ($times > 1 ? ['copies' => $times] : []) + ($m['from'] === 'in that hand' ? ['shown' => true] + array_diff_key($rule, ['exiled' => true]) : $rule);
+        }
         // `Choose a card exiled with CARDNAME. You may play that card this turn.`
         if (preg_match('/^Choose a card exiled with CARDNAME\. (.+)$/i', $sentence, $m)) {
             $rule = self::mayPlay($m[1]);
 
             return ($rule[1] ?? null) !== strlen($m[1]) ? null : ['type' => 'may_play', 'linked' => true, 'choose' => true] + $rule[0];
         }
-        if (! preg_match('/^(?:then )?copy (?<which>it|them|(?:that|those|the exiled) cards?|(?:each|a) card exiled with CARDNAME)(?:\.|,)? (?:then )?(?<may>you may cast .*?\bthe cop(?:y|ies)\b.*)$/is', $sentence, $m)) {
+        if (! preg_match('/^(?:then )?copy (?<which>it|them|(?:that|those|the exiled) cards?|(?:each|a|the other) card exiled with CARDNAME|each instant or sorcery card exiled with CARDNAME)(?<times> twice| (?:\w+|X) times(?:, where X is (?<count>.+?))?| for each (?<each>.+?))?(?:\.|,)? (?:then )?(?<may>you may cast .*?\bthe cop(?:y|ies)\b.*)$/is', $sentence, $m)) {
             return null;
         }
         $may = (string) preg_replace(['/\b(any number|up to \w+|one) of the copies\b/i', '/\bthe copies\b/i', '/\bthe copy\b/i'], ['$1 of COPIES', 'those cards', 'that card'], $m['may']);
@@ -298,9 +317,24 @@ trait ExileText
             return null;
         }
 
-        return ['type' => 'may_play'] + match (strtolower($m['which'])) {
+        // `Copy that card X times, where X is …`
+        $times = match (true) {
+            ($m['count'] ?? '') !== '' => self::quantity($m['count']),
+            ($m['each'] ?? '') !== '' => self::numberOf($m['each']),
+            ($m['times'] ?? '') === '' => 1,
+            trim($m['times']) === 'twice' => 2,
+            default => self::amount(explode(' ', trim($m['times']))[0]),
+        };
+        if ($times === null || $times === 'X') {
+            return null;
+        }
+
+        return ['type' => 'may_play'] + ($times === 1 ? [] : ['copies' => $times]) + match (strtolower($m['which'])) {
             'each card exiled with cardname' => ['linked' => true],
+            'each instant or sorcery card exiled with cardname' => ['linked' => true, 'filter' => 'instant|sorcery'],
             'a card exiled with cardname' => ['linked' => true, 'choose' => true],
+            // Spellweaver Helix: than the one with the name of the spell this is about.
+            'the other card exiled with cardname' => ['linked' => true, 'choose' => true, 'besides' => '{called_is_#that,named}'],
             'the exiled card' => ['of' => 'one {any}'],
             'the exiled cards' => ['of' => 'them {any}'],
             default => ['exiled' => true],
@@ -317,6 +351,10 @@ trait ExileText
      */
     private static function sameForEach(string $line): array
     {
+        // `If that creature has haste and CARDNAME doesn't, put a haste counter on CARDNAME. Do the same for flying, first strike, …`
+        if (preg_match('/^(?<before>.+ )(?<does>If that creature has (?<kw>[a-z]+(?: strike)?) and CARDNAME doesn\'t)(?<then>, put a \k<kw> counter on CARDNAME\. )Do the same for (?<more>[a-z][a-z, ]+)\.$/', $line, $m)) {
+            return [$m['before'].implode(' ', array_map(fn (string $keyword) => rtrim(str_replace([$m['kw'], ' a indestructible '], [$keyword, ' an indestructible '], "{$m['does']} have {$m['kw']}{$m['then']}")), [$m['kw'], ...preg_split('/,? and |, /', $m['more'])]))];
+        }
         if (! preg_match('/^(?<all>.+)\. The same is true for (?<more>[a-z]+[a-z, ]*)\.$/', $line, $m) || ! preg_match('/^(?<on>(?:At|When|Whenever) [^,]+, )?(?<does>.*\b(?:has|have|gains?) (?<kw>[a-z]+(?: strike)?)\b.*)$/', $m['all'], $said)
             || substr_count($said['does'], $said['kw']) !== 2 || preg_match('/\bspells?\b/', $m['more'])) {
             return [$line];

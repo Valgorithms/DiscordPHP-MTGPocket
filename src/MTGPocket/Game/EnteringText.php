@@ -44,9 +44,29 @@ trait EnteringText
         if (! preg_match('/^(?:[^."—]+ — )?As CARDNAME enters(?: the battlefield)?, (?<does>.+)$/', $line, $m)) {
             return false;
         }
+        if ($m['does'] === 'choose a creature you control it could be attached to. If you do, it enters attached to that creature.') {
+            $result['keywords'][] = 'enters attached';
+
+            return true;
+        }
         // A type or a color that is chosen is read by ChoiceText, with a line for what follows.
-        if (str_starts_with($m['does'], 'choose ')) {
-            return false;
+        if (preg_match('/^(?:you may )?choose /', $m['does'])) {
+            // `choose another creature you control`: which one it is, is kept for its other abilities.
+            $choice = self::choosingSome(ucfirst(str_replace('another ', 'a ', rtrim($m['does'], '.'))));
+            if ($choice === null || ($choice[0][0]['by'] ?? 'all') !== 'all' || ! ($choice[0][0]['you'] ?? false)) {
+                return false;
+            }
+            array_push($result['asEnters'], ...$choice[0], ...[['type' => 'keep_chosen']]);
+
+            return true;
+        }
+        // Molten Sentry: what it is, is said by ChoiceText::rechosen().
+        if (self::$requoted !== null && preg_match('/^(flip a coin[^.]*\. )If the coin comes up heads, CARDNAME enters as an? ([^.]+)\. If it comes up tails, CARDNAME enters as an? ([^.]+)\.$/', $m['does'], $n) && ($flip = self::effects(ucfirst(trim($n[1])))) !== null) {
+            array_push($result['asEnters'], ...$flip, ...[
+                ['type' => 'as_enters', 'word' => $n[2], 'ifCondition' => 'counts 1 way heads any'], ['type' => 'as_enters', 'word' => $n[3], 'ifCondition' => 'counts 1 way tails any'],
+            ]);
+
+            return true;
         }
         // `twice that many`: of what is sacrificed.
         $does = (string) preg_replace_callback(
@@ -99,6 +119,41 @@ trait EnteringText
         array_push($result['asEnters'], ...$effects);
 
         return true;
+    }
+
+    /**
+     * `the chosen creature`, of a card that chose one as it entered (or once
+     * it had), as one `picked with CARDNAME`: a description like any other,
+     * which {@see ObjectText} reads, so everything can be about it.
+     *
+     * @param string $text
+     *
+     * @return string
+     */
+    private static function pickedInWords(string $text): string
+    {
+        // Zenos yae Galvus: what its trigger chooses, another ability waits for.
+        if (preg_match('/^When the chosen (?:creature|permanent) /m', $text)) {
+            $text = (string) preg_replace(
+                '/^((?:[^".\n]+ — )?When CARDNAME enters, choose an? [^.\n]+\. )(Until end of turn, )creatures other than CARDNAME and the chosen creature (get [^.\n]+)\.$/mu',
+                '$1CARDNAME remembers it. Other creatures not picked with CARDNAME $3 until end of turn.',
+                $text
+            );
+        } elseif (! preg_match('/^As CARDNAME enters, (?:you may )?choose an?(?:other)? (?:\w+ )?(?:creature|permanent)\b/m', $text)) {
+            return $text;
+        }
+
+        return (string) preg_replace(
+            [
+                '/^When the chosen (creature|permanent) /m',
+                '/(?<=^|: )The chosen (creature|permanent) (?=gets |has |gains )/m',
+                '/\bsacrifice the chosen (creature|permanent)\b/',
+                '/^Activated abilities of the chosen (creature|permanent) /m',
+                '/\ball activated abilities of the chosen (creature|permanent)\b/',
+            ],
+            ['When a $1 picked with CARDNAME ', 'Each $1 picked with CARDNAME ', 'sacrifice all $1s you control picked with CARDNAME', 'Activated abilities of $1s picked with CARDNAME ', 'all activated abilities of all $1s picked with CARDNAME'],
+            $text
+        );
     }
 
     /**

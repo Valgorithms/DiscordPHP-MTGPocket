@@ -144,6 +144,12 @@ trait PreventText
 
             return true;
         }
+        // `If CARDNAME was kicked, instead it deals 10 damage … The damage can't be prevented if it was kicked.`
+        if ($effect['type'] === 'damage' && ($effect['kicked'] ?? false) && $sentence === 'The damage can\'t be prevented if it was kicked') {
+            $effects[$last]['certain'] = true;
+
+            return true;
+        }
         // `If you have no cards in hand, the damage can't be prevented.`
         if ($effect['type'] === 'damage' && preg_match('/^(If .+?), the damage can\'t be prevented$/', $sentence, $m)) {
             $more = $effects;
@@ -489,12 +495,13 @@ trait PreventText
         }
         foreach ($roles as $role => $words) {
             // `a source of your choice`, `a red source of your choice`, `a source of your choice of the chosen color`
-            if ($role === 'by' && preg_match('/^an? (?:(.+) )?source of your choice( of the chosen color)?$/', $words, $m)) {
+            if ($role === 'by' && preg_match('/^an? (?:(.+) )?source of your choice( of the chosen color| that shares an? \w+(?: type)? with the exiled card)?$/', $words, $m)) {
                 $kind = ($m[1] ?? '') === '' ? 'any' : self::sourceKind($m[1]);
                 if ($kind === null) {
                     return null;
                 }
-                $found['choose'] = $kind.(isset($m[2]) ? '&hued_is_chosen' : '');
+                $alike = isset($m[2]) && str_starts_with($m[2], ' that ') ? AlikeText::limit($m[2]) : null;
+                $found['choose'] = $kind.(isset($m[2]) ? '&'.implode('&', $alike[0] ?? ['hued_is_chosen']) : '');
                 $found['rule']['by'] = ['chosen'];
 
                 continue;
@@ -573,6 +580,12 @@ trait PreventText
      */
     private static function aimedAt(string $words): ?array
     {
+        // Cautery Sliver: `target player, planeswalker, or Sliver creature`
+        if (preg_match('/^target (player|opponent),? (?:or )?(?=\w+(?: \w+)*$|(?:\w+ ?)+, or )(.+)$/', $words, $m) && ! isset(TextParser::TARGETS[$words])) {
+            $kind = self::whatFits((string) preg_replace('/^(\w+), or /', '$1 or ', $m[2]));
+
+            return $kind === null ? null : [['target' => "oneof{{$kind} // {$m[1]}}"]];
+        }
         $read = self::effects("Destroy {$words}") ?? self::effects("CARDNAME deals 1 damage to {$words}");
         if ($read === null || array_filter($read, fn (array $effect) => ! in_array($effect['type'], ['destroy', 'damage'], true)) !== []) {
             // `target nonland permanent you control and up to two target nonland permanents you don't control`: each on its own.
@@ -699,6 +712,12 @@ trait PreventText
      */
     private static function afterPrevented(string $text, array $found): ?array
     {
+        // `If damage from a red source is prevented this way, …`
+        if (preg_match('/\bIf damage from an? (\w+) source (?=is prevented this way, )/', $text, $m) && ($of = self::sourceKind($m[1])) !== null) {
+            $then = self::afterPrevented(str_replace($m[0], 'If damage ', $text), $found);
+
+            return $then === null ? null : $then + ['of' => "{{$of}}"];
+        }
         $to = $found['rule']['to'] ?? [];
         $creature = $to !== [] && array_intersect($to, ['you', 'opp', 'player', 'self']) === [];
         $much = ' (?:equal to the damage prevented this way|for each 1 damage prevented this way)';
@@ -715,7 +734,8 @@ trait PreventText
         ], ['', 'that $1', "put {$n} $1 counters on ", '$1ut '.$n.' $2 counters on $3', '$1reate '.$n.' $2 tokens$3', '$1xile '.$n.' cards from your graveyard', '$1xile the top '.$n.' cards of your library', "{$n} cards", "{$n} life", $n], $text);
         // The first letter of a sentence that began differently.
         $does = (string) preg_replace_callback('/(?<=^|\. )(?:(?:When|If) damage is prevented this way, )?(\w)/', fn (array $m) => strtoupper($m[1]), $does, -1);
-        $reflexive = (bool) preg_match('/\bWhen (?:damage is|one or more|you) /', $text);
+        // `Remove that many counters from CARDNAME. When you do, …`: only the last part waits.
+        $reflexive = (bool) preg_match('/\bWhen (?:damage is|one or more|you) /', $text) && ! preg_match('/^remove [^.]+\. When you do, /i', $text);
         $about = (string) preg_replace(["/\bT(?:he|hat) source's controller\b/", "/\bt(?:he|hat) source's controller\b/"], ['Target player', 'target player'], $does);
         if ($about !== $does) {
             $effects = preg_match('/\btarget (?!player\b)/', $about) ? null : self::effects($about);
@@ -740,14 +760,17 @@ trait PreventText
         // `If damage is prevented this way, CARDNAME deals that much damage to any target.`: chosen with whatever the spell or ability targets.
         $hits = null;
         if (! $reflexive && array_column($effects, 'target') !== []) {
-            if (count($effects) !== 1 || $effects[0]['type'] !== 'damage' || $effects[0]['target'][0] === '?') {
+            // `you may have CARDNAME deal that much damage to target creature`
+            $may = $effects[0]['type'] === 'optional_cost' && $effects[0]['items'] === [] && count($effects[0]['then']) === 1 && $effects[0]['then'][0]['type'] === 'damage';
+            $effects[0] = $may ? ['then' => [['sameTarget' => true] + array_diff_key($effects[0]['then'][0], ['target' => true])]] + $effects[0] : $effects[0];
+            if (count($effects) !== 1 || ! $may && $effects[0]['type'] !== 'damage' || $effects[0]['target'][0] === '?') {
                 return null;
             }
             $hits = $effects[0]['target'];
             $effects[0] = ['hits' => true] + array_diff_key($effects[0], ['target' => 1]);
         }
         array_walk_recursive($effects, function (&$value): void {
-            $value = $value === self::PREVENTED ? 'X' : $value;
+            $value = $value === self::PREVENTED ? 'X' : (is_string($value) ? str_replace(self::PREVENTED.' damage', 'that much damage', $value) : $value);
         });
 
         return ['text' => ucfirst($text).'.', 'event' => $creature ? 'one:hurt' : 'did:hurt', 'effects' => $effects] + ($hits === null ? [] : ['hits' => $hits]) + ($times === null ? [] : ['times' => $times]) + ($reflexive ? ['waits' => true] : []);

@@ -408,7 +408,6 @@ final class ReplaceTextTest extends CopyTestCase
             'a token that is none' => ['If one or more tokens would be created under your control, those tokens plus a moonbeam are created instead.'],
             'how it enters' => ['If a creature would enter, it enters upside down instead.'],
             'a target' => ['If you would draw a card, destroy target creature instead.'],
-            'a choice of tokens' => ['If you would create one or more tokens, you may instead create that many 2/2 green Cat creature tokens with haste or that many 3/1 green Dog creature tokens with vigilance.'],
             'losing' => ['If you would lose the game, instead destroy target creature.'],
         ];
     }

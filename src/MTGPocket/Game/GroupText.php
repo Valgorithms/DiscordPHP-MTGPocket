@@ -54,6 +54,17 @@ trait GroupText
         if (preg_match('/^return all ([^."]+?) target (player|opponent) owns to their hand$/i', $sentence, $m) && ($which = self::whichPermanents($m[1])) !== null) {
             return [['type' => 'chosen', 'target' => $m[2]], ['type' => 'bounce', 'sameTarget' => true, 'theirs' => 'group', 'all' => "{$which}&owner_is_AIMED"]];
         }
+        // `Draw cards equal to the number of cards target opponent discarded this turn.`
+        if (preg_match('/^(?<before>[^."]+\bcards?) (?:(?<threw>target (?:player|opponent) discarded)|that were put into (?<whose>target (?:player|opponent))\'s graveyard from their library) this turn$/', $sentence, $m)) {
+            $target = explode(' ', ($m['whose'] ?? '') ?: $m['threw'])[1];
+            $read = self::sentenceEffects("{$m['before']} ".(($m['whose'] ?? '') === '' ? "you've discarded" : 'that were put into your graveyard from your library').' this turn');
+            $whose = 0;
+            foreach ($read ?? [] as $i => $effect) {
+                $read[$i] = self::ofAimed($effect, 'you', $whose);
+            }
+
+            return $whose === 0 || in_array(null, $read, true) ? null : [['type' => 'chosen', 'target' => $target], ...$read];
+        }
         if (! preg_match(self::WHOSE, $sentence, $m) || preg_match('/\b(?:you control|target)\b/', $m['before'].$m['after'])) {
             return null;
         }
@@ -131,11 +142,11 @@ trait GroupText
             $effect = ['times' => "board all {{$m[1]}&".self::AIMED.'}'] + array_diff_key($effect, ['per' => true]);
             $whose++;
         }
-        foreach (array_intersect_key($effect, ['all' => true, 'of' => true, 'times' => true, 'xIs' => true]) as $key => $value) {
+        foreach (array_intersect_key($effect, ['all' => true, 'of' => true, 'among' => true, 'times' => true, 'xIs' => true]) as $key => $value) {
             if (is_string($value)) {
                 $effect[$key] = (string) preg_replace(
-                    ["/\\bboard {$who} \\{([^}]+)\\}/", "/(?<=[&{]){$who}(?=[&}]|$)|^{$who}(?=&)/"],
-                    ['board all {$1&'.self::AIMED.'}', self::AIMED],
+                    ["/\\bboard {$who} \\{([^}]+)\\}/", "/\\bhappened {$who} (discarded|sunk) - \\{([^}]+)\\}/", "/(?<=[&{]){$who}(?=[&}]|$)|^{$who}(?=&)/"],
+                    ['board all {$1&'.self::AIMED.'}', 'happened '.self::AIMED.' $1 - {$2}', self::AIMED],
                     $value,
                     -1,
                     $n

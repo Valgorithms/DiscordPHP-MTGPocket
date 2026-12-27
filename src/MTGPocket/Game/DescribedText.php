@@ -32,10 +32,10 @@ trait DescribedText
     private const int MOST = 6;
 
     /** Terms about an object as it is now, which a card elsewhere (or one that has left) does not have. */
-    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|bulky|square|counter:|victim:|crewer:|crewed_by:|did:(?!buried|binned)|kw:|pow_|tou_|grown|bpow_|btou_)/';
+    private const string LIVE = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|paired|bulky|square|counter:|victim:|crewer:|crewed_by:|did:(?!buried|binned)|kw:|pow_|tou_|grown|bpow_|btou_)/';
 
     /** Those that a card never has, whatever is printed on it. */
-    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|counter:|victim:|crewer:|crewed_by:|did:(?!buried|binned))/';
+    private const string MOVING = '/(?:^|[&|:])(?:tapped|attacking|blocking|unblocked|blocked|goaded|suspected|facedown|enchanted|equipped|modified|paired|counter:|victim:|crewer:|crewed_by:|did:(?!buried|binned))/';
 
     /** Terms that ask for a power or a keyword, which a bonus giving those must not wait for. */
     private const string FED_BACK = '/(?:^|[&|:])(?:kw:|pow_|tou_|bulky|square|grown)/';
@@ -106,6 +106,9 @@ trait DescribedText
     private static function isUnread(string $line, array $unsupported): bool
     {
         $chosen = (string) preg_replace(['/\bthe '.self::CHOSEN.'(?: or colors)? of your choice\b/', '/\bthe chosen (?:creature|basic land|card) type\b/', '/\bthat color\b/'], ['the chosen $1', 'the chosen type', 'the chosen color'], $line);
+
+        // `Flip a coin for show`, as ChanceText says it.
+        $unsupported = str_replace(' for show', '', $unsupported);
 
         return array_filter($unsupported, fn (string $unread) => str_contains($line, trim($unread, '•. ')) || str_contains($unread, $line) || $chosen !== $line && str_contains($chosen, trim($unread, '•. '))) !== [];
     }
@@ -362,7 +365,7 @@ trait DescribedText
                     }
                     $count = str_replace('lesser ', $about !== null ? 'event ' : ($gives ? 'sacrificed ' : 'self '), $count);
                     $clear = $clear && ($about !== null || ! str_contains($count, 'event ')) && ($x || ! preg_match('/\bx\b/', $count)) && ($many || ! str_contains($count, 'that_many'))
-                        && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! str_contains($count, 'sacrificed '));
+                        && ($itself || ! preg_match('/\b(?:self|host)\b/', $count)) && ($gives || ! preg_match('/(?<!did )\bsacrificed /', $count));
 
                     return str_replace('event ', 'that ', $count);
                 });
@@ -488,7 +491,7 @@ trait DescribedText
         if ($key === 'all' && preg_match("/^((?:other )?\\{)(sub:{$name}\\|changeling(?:&(?:you|opp))?)(\\})$/", $value, $m)) {
             return $m[1].self::inSelector($m[2], $name, $selector, $live).$m[3];
         }
-        if ($key === 'all' || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
+        if (in_array($key, ['all', 'among'], true) || $key === 'kind' && ($in['type'] ?? '') === 'edict' || $part === 'additionalCost') {
             return self::inSelector($value, $name, $selector, $live);
         }
         if (in_array($key, ['subtype', 'objectKind', 'spellTargets'], true)) {
@@ -608,7 +611,7 @@ trait DescribedText
         if (! preg_match('/^(?:(each|all) )?(other )?(.+)$/i', $text, $m)
             || ($found = ObjectText::read($m[3], true)) === null || $found['noun'] !== '' || $found['plural'] === (strtolower($m[1]) === 'each')
             // What only an event or a choice says is not known here.
-            || preg_match('/lesser |#.*\b(?:that|event|that_many|its|sacrificed)\b/', $found['selector'])
+            || preg_match('/lesser |#.*\b(?:that|event|that_many|its|(?<!did,)sacrificed)\b/', $found['selector'])
             || ! preg_match('/^(?: (you control|(?:your opponents|an opponent|defending player|enchanted player|target player|target opponent) controls?))?(?: that(?:\'s| is| are) (enchanted|equipped|modified|tapped|attacking|blocking))? ((?:gets?|ha(?:s|ve)|gains?) .+)$/', $found['rest'], $after)) {
             return null;
         }

@@ -62,6 +62,7 @@ trait TriggerText
 
     /** Wordings that mean one that is read already, changed in this order. */
     private const array REWORDINGS = [
+        '/^(When(?:ever)?) (an?|one or more) (\S+ )?(counters?) (?:is|are) removed from (?![^,]* while )([^,]+), /' => '$1 $5 loses $2 $3$4, ',
         '/^Whenever you or (a|another) (permanent|creature) you control becomes the target of ([^,]+), /' => 'Whenever you become the target of $3 or $1 $2 you control becomes the target of $3, ',
         '/^(When(?:ever)?) an? ((?:\w+ )?(?:permanent|source|creature)(?: you control)?) other than CARDNAME /' => '$1 another $2 ',
         '/^(Whenever a permanent) owned by another player is put into a graveyard from the battlefield, /' => "$1 is put into an opponent's graveyard from the battlefield, ",
@@ -276,7 +277,8 @@ trait TriggerText
         // More than at the last check; see Game::checkStateBasedActions().
         ['/^Whenever a creature (?:an opponent controls )?deals combat damage to you, (.+)$/', 'creature_combat_damages_you', ['not' => 'it|its|that creature|that player|its controller']],
         ['/^Whenever a source an opponent controls deals damage to you, (.+)$/', 'opponent_source_damages_you', ['not' => 'it|its|that source|that much|that player|its controller']],
-        ['/^When ((?:you control|you have|there are|CARDNAME has) .+?), (.+)$/', 'readState'],
+        ['/^When ((?:you control|you have|you don\'t own|there are|CARDNAME has) .+?), (.+)$/', 'readState'],
+        ["/^When CARDNAME is exiled from the battlefield while you're activating a craft ability, (.+)$/", 'crafted'],
         ['/^Whenever day becomes night or night becomes day, (.+)$/', 'day_night'],
         // Cards moving to and from a graveyard; see Game::moveTo() and Game::removeFromZone().
         ['/^Whenever (?:(one) or more|an?) (?:(creature|artifact|enchantment|land|permanent|instant or sorcery|[A-Z][a-z]+) )?cards? leaves? your graveyard, (.+)$/', 'left_graveyard_yours', ['not' => self::THEM.'|that card|those cards', 'extra' => ['objectKind' => '$2', 'batch' => '?$1']]],
@@ -314,8 +316,8 @@ trait TriggerText
         // Only created tokens enter in batches, so nontoken creatures entering together each trigger it.
         ['/^Whenever one or more other nontoken creatures you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['not' => self::THEM, 'extra' => ['objectKind' => 'nontoken creature', 'other' => true]]],
         ['/^Whenever one or more nontoken creatures you control enter(?: the battlefield)?, (.+)$/', 'permanent_enters_yours', ['on' => 'noncreature', 'not' => self::THEM, 'extra' => ['objectKind' => 'nontoken creature', 'other' => true]]],
-        ['/^Whenever one or more other creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['not' => self::THEM]],
-        ['/^Whenever one or more creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['on' => 'noncreature', 'not' => self::THEM]],
+        ['/^Whenever one or more other creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['not' => self::THEM.'|of that crowd']],
+        ['/^Whenever one or more creatures (?:you control enter|enter(?: the battlefield)? under your control)(?: the battlefield)?, (.+)$/', 'creatures_enter_other', ['on' => 'noncreature', 'not' => self::THEM.'|of that crowd']],
         ['/^Whenever another creature you control enters(?: the battlefield)?, (.+)$/', 'creature_enters_other'],
         // On a noncreature it is any other creature; on a creature, itself too.
         ['/^Whenever a creature you control enters(?: the battlefield)?, (.+)$/', 'creature_enters_other', ['on' => 'noncreature']],
@@ -403,14 +405,16 @@ trait TriggerText
      */
     private static function dealtByAnother(string $line, array &$result): bool
     {
-        if (! preg_match('/^(When(?:ever)? (?:an?|another|equipped|enchanted) (?:(?!CARDNAME)[^.,"])+, (?:you may have )?)(?:it|that [a-z]+|that [A-Z]\w+) (deals? [^"]+)$/', $line, $m)) {
+        if (! preg_match('/^(When(?:ever)? (?:(?:an?|another|equipped|enchanted) (?:(?!CARDNAME)[^.,"])+|you cast an? (?:(?!CARDNAME)[^.,"])*?spell(?: (?:(?!CARDNAME)[^.,"])+)?), (?:you may have )?)(?:it|that [a-z]+|that [A-Z]\w+) (deals? [^"]+)$/', $line, $m)) {
             return false;
         }
         [$found, $before, $hit] = [$result, count($result['triggered'] ?? []), 0];
+        // `it deals that much damage to each other creature`: other than the one that deals it.
+        $m[2] = (string) preg_replace('/\beach other creature\b(?! you control)/', 'each creature', $m[2], count: $other);
         if (! self::triggered($m[1].'CARDNAME '.preg_replace("/\bits (power|controller)\b/", "that creature's $1", $m[2]), $found)) {
             return false;
         }
-        $mark = function (array $effects) use (&$mark, &$hit): array {
+        $mark = function (array $effects) use (&$mark, &$hit, $other): array {
             foreach ($effects as $i => $effect) {
                 foreach (array_intersect_key($effect, ['then' => true, 'else' => true, 'does' => true]) as $key => $more) {
                     $effect[$key] = is_array($more) ? $mark($more) : $more;
@@ -418,6 +422,7 @@ trait TriggerText
                 if (($effect['type'] ?? null) === 'damage' && ! isset($effect['with'])) {
                     $hit++;
                     $effect['dealtBy'] = 'event';
+                    $effect = $other > 0 && ($effect['each'] ?? null) === 'creature' ? ['each' => 'creature_other'] + $effect : $effect;
                 } elseif (($effect['type'] ?? null) === 'optional_cost') {
                     $effect['text'] = str_replace('You may have CARDNAME deal ', 'You may have it deal ', $effect['text']);
                 }
@@ -429,8 +434,48 @@ trait TriggerText
         for ($i = $before; $i < count($found['triggered']); $i++) {
             $found['triggered'][$i] = ['text' => $line, 'effects' => $mark($found['triggered'][$i]['effects'])] + $found['triggered'][$i];
         }
-        if ($hit !== count($found['triggered']) - $before) {
+        // `… to each creature and each player` is damage twice, all of it by the same one.
+        $many = count($found['triggered']) - $before;
+        if ($hit !== $many && ($hit !== 2 * $many || preg_match('/\bCARDNAME\b|\. /', $m[2]) === 1)) {
             return false;
+        }
+        $result = $found;
+
+        return true;
+    }
+
+    /**
+     * `Whenever a creature enters, that creature's controller may have it deal
+     * damage equal to its power to any target of their choice.`, `When
+     * enchanted creature dies, its controller chooses target creature one of
+     * their opponents controls.`: one ability for what is yours, and one for
+     * what is an opponent's, whose targets that opponent chooses.
+     */
+    private static function byWhoeverHasIt(string $line, array &$result): bool
+    {
+        $found = $result;
+        $before = count($result['triggered'] ?? []);
+        if (preg_match('/^(Whenever a creature) enters, that creature\'s controller may (have it deal .+ to any target) of their choice\.$/', $line, $m)) {
+            if (! self::triggered("{$m[1]} you control enters, you may {$m[2]}.", $found) || ! self::triggered("{$m[1]} an opponent controls enters, you may {$m[2]}.", $found) || count($found['triggered']) !== $before + 2) {
+                return false;
+            }
+            $asked = $found['triggered'][$before + 1]['effects'][0];
+            $found['triggered'][$before + 1]['effects'] = [['type' => 'unless', 'any' => 'opponent', 'chooser' => 'opponent', 'ways' => [['mana' => '', 'items' => [], 'text' => $m[2], 'done' => $asked['then']]], 'else' => [], 'text' => '']
+                + array_diff_key($asked, ['type' => 1, 'mana' => 1, 'items' => 1, 'then' => 1, 'text' => 1])];
+        } elseif (preg_match('/^(When enchanted creature dies), its controller chooses target creature one of their opponents controls\. Return CARDNAME from its owner\'s graveyard to the battlefield attached to that creature\.$/', $line, $m)) {
+            foreach (['you' => 'an opponent controls', 'opp' => 'you control'] as $whose => $target) {
+                if (! self::triggered("{$m[1]}, if it was under your control, return CARDNAME to the battlefield attached to target creature {$target}.", $found)) {
+                    return false;
+                }
+                $last = array_key_last($found['triggered']);
+                $found['triggered'][$last]['itIs'] = "{{$whose}}";
+                $found['triggered'][$last]['effects'][0] += $whose === 'opp' ? ['chooser' => 'opponent'] : [];
+            }
+        } else {
+            return false;
+        }
+        for ($i = $before; $i < count($found['triggered']); $i++) {
+            $found['triggered'][$i]['text'] = $line;
         }
         $result = $found;
 
@@ -465,6 +510,26 @@ trait TriggerText
             return true;
         }
         if (self::dealtByAnother($line, $result)) {
+            return true;
+        }
+        // `… return target creature card of an opponent's choice from your graveyard …`: only who chooses it differs; see Game::choosesTargets().
+        if (substr_count($line, " of an opponent's choice") === 1 && preg_match("/\\btarget[^.,\"]* of an opponent's choice\\b/", $line)) {
+            $found = $result;
+            $before = count($result['triggered'] ?? []);
+            if (! self::triggered(str_replace(" of an opponent's choice", '', $line), $found) || count($found['triggered'] ?? []) !== $before + 1) {
+                return false;
+            }
+            $aimed = array_keys(array_filter($found['triggered'][$before]['effects'], fn (array $effect) => isset($effect['target'])));
+            if (count($aimed) !== 1 || isset($found['triggered'][$before]['modes'])) {
+                return false;
+            }
+            $found['triggered'][$before]['effects'][$aimed[0]]['chooser'] = 'opponent';
+            $found['triggered'][$before]['text'] = $line;
+            $result = $found;
+
+            return true;
+        }
+        if (self::byWhoeverHasIt($line, $result)) {
             return true;
         }
         // `… deals 1 damage to the player or planeswalker it's attacking.`: whichever of them that is; see Battles::attackedInAll().
@@ -519,6 +584,14 @@ trait TriggerText
                 // `you may discard a card. If you do, draw a card`: asked like any other payment, so that it can be counted.
                 $effects = array_map(fn (array $effect) => $effect !== ['type' => 'discard', 'amount' => 1, 'may' => true, 'draw' => 1] ? $effect : ['type' => 'optional_cost', 'text' => 'You may discard a card. If you do, draw a card', 'mana' => '',
                     'items' => [['do' => 'discard', 'n' => 1, 'text' => 'discard a card']], 'then' => [['type' => 'draw', 'amount' => 1]]], $found['triggered'][$i]['effects']);
+                // `…, look at the top card of your library. You may cast that card without paying its mana cost.`: they look every time.
+                if (count($effects) === 1 && $effects[0]['type'] === 'top' && $effects[0]['how'] === 'look' && ($effects[0]['acts'][0]['play']['lasts'] ?? null) === 'now' && count($effects[0]['acts']) === 1) {
+                    $act = $effects[0]['acts'][0];
+                    $effects[0]['acts'] = [['if' => 'NOT counts 1 times once @', 'play' => ['done' => [['type' => 'counted', 'deed' => 'once @']]] + $act['play']] + $act];
+                    $found['triggered'][$i] = ['text' => $line, 'effects' => $effects] + $found['triggered'][$i];
+
+                    continue;
+                }
                 $asks = array_keys(array_filter($effects, fn (array $effect) => (in_array($effect['type'], ['optional_cost', 'pay'], true) || $effect['type'] === 'may_play' && $effect['lasts'] === 'now') && ! isset($effect['ifCondition'])));
                 if (count($asks) !== 1) {
                     return false;
@@ -1123,10 +1196,15 @@ trait TriggerText
             return null;
         }
         $effects = [];
+        // `If CARDNAME has five or more quest counters on it, instead …`: read with what it is done instead of.
+        $sentences = [];
         foreach (self::sentences($text) as $sentence) {
+            preg_match('/^If [^,]+, (?:.* )?instead\b/', $sentence) && $sentences !== [] ? $sentences[] = array_pop($sentences).". {$sentence}" : $sentences[] = $sentence;
+        }
+        foreach ($sentences as $sentence) {
             // Which one `it` is would be a guess.
             $that = str_contains($sentence, 'that creature');
-            if ($that && str_contains($sentence, 'CARDNAME') || preg_match('/\b(?:it|its|they|them)\b|^If you do/i', (string) preg_replace('/^(If|if) [^,]+, | if [^,]+$/', '', $sentence))
+            if ($that && str_contains((string) preg_replace('/(?<=^|\. )If CARDNAME [^,]+, /', '', $sentence), 'CARDNAME') || preg_match('/\b(?:it|its|they|them)\b|^If you do/i', (string) preg_replace('/(?<=^|\. )(If|if) [^,]+, | if [^,]+$/', '', $sentence))
                 || ($found = self::effects(str_replace('that creature', 'CARDNAME', $sentence).'.')) === null) {
                 return null;
             }
@@ -1339,6 +1417,7 @@ trait TriggerText
         // `Whenever another creature you control enters, that creature fights …`; see FightText.
         if ($entering) {
             $text = (string) preg_replace('/\b(remove )(?:that creature|it)(?= from combat\b)/', '$1THATONE', $text);
+            $text = (string) preg_replace('/\b(CARDNAME fights? )(?:that creature|it)(?=[.,]|$)/', '$1THATONE', $text);
             $text = (string) preg_replace(['/(\btarget creature[^.,]*? blocks? )(?:it|that creature)(?= this (?:turn|combat) if able)/', '/(^| and )that creature fights /', '/(^| and )that creature (deals (?:twice )?damage equal to )(?:its|THAT\'s) power to /'], ['$1THATONE', '$1THATONE fights ', '$1THATONE $2its power to '], $text);
         }
         // `Whenever a creature an opponent controls is dealt excess damage, …, where X is that excess damage.`
@@ -1362,9 +1441,9 @@ trait TriggerText
             $effects = $effects === null ? null : self::aboutThatOne($effects);
         } elseif ($entering && ($effects = self::eachAboutOne($text)) !== null) {
             // `… put a +1/+1 counter on that creature. Otherwise, put a +1/+1 counter on CARDNAME.`
-        } elseif ($entering && ! str_contains($text, 'target') && ! str_contains($does = explode(', where X is ', $text)[0], 'CARDNAME')) {
+        } elseif ($entering && ! str_contains($text, 'target') && ! str_contains(preg_replace('/\b(?:each|all) other (?:\w+ )?cards? exiled with CARDNAME\b/', '', $does = explode(', where X is ', $text)[0]), 'CARDNAME')) {
             // What X is may well name CARDNAME: `… it endures X, where X is the number of counters on CARDNAME.`
-            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/(?<!other than )\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).substr($text, strlen($does)));
+            $effects = self::effects(preg_replace(['/^(?:its|that creature\'s) controller creates /', '/(?<!other than )\b(?:it|that creature)\b/'], ["CARDNAME's controller creates ", 'CARDNAME'], $does).preg_replace('/(\. If you do, put (?:X|that many) \S+ counters on )(?:it|that creature)(?=\.?$)/', '$1CARDNAME', substr($text, strlen($does))));
             $effects = $effects === null ? null : self::aboutThatOne($effects);
             // `… draw a card for each counter on it.`: on that one, too.
             if ($effects !== null && ! str_contains($text, 'CARDNAME')) {
@@ -1392,6 +1471,11 @@ trait TriggerText
             $then = self::effects($m[2]);
             $effects = $first === null || $then === null ? null : [...$entering ? self::aboutThatOne($first) : $first, ...$then];
         }
+        // Gift of Immortality: first the creature comes back, later the Aura.
+        if ($effects === null && $entering && preg_match('/^(return it [^."]+\. )(Return CARDNAME to the battlefield attached to that creature at the beginning of [^."]+\.)$/', $text, $m)
+            && ($first = self::effects(rtrim(preg_replace('/\bit\b/', 'CARDNAME', $m[1])))) !== null && ($then = self::effects($m[2])) !== null) {
+            $effects = [...self::aboutThatOne($first), ...$then];
+        }
         // `… return it to your hand unless target opponent pays 3 life.`: about what the event is about, too.
         $effects ??= self::unlessInEvent(explode(', ', $line)[0], $text, function (string $does) use ($line, $event, $extra, $result): ?array {
             $alone = ['triggered' => []] + $result;
@@ -1412,8 +1496,10 @@ trait TriggerText
             // The paid-for effects' one target is chosen with the trigger; two different ones are not read yet.
             $aimed = array_unique(array_column($effects[0]['then'], 'target'));
             $divided = count(array_keys(array_column($effects[0]['then'], 'type'), 'divided', true)) > 1;
-            if ((count($aimed) > 1 || $divided) && str_contains($line, ' When you do, ') && ($after = self::effects("afterwards: {$text}")) !== null) {
-                [$effects[0]['then'], $aimed, $divided] = [$after, [], false];
+            // `When you do, …`: its targets are chosen once it is paid (rule 603.12).
+            if ($aimed !== [] && str_contains($line, ' When you do, ')) {
+                [$effects[0]['then'], $aimed, $divided] = [self::onceItIsPaid($effects[0]['then'], $text), [], false];
+                $effects[0] = isset($effects[0]['text']) ? ['text' => str_replace('. If you do, ', '. When you do, ', $effects[0]['text'])] + $effects[0] : $effects[0];
             }
             if (count($aimed) > 1 || $divided) {
                 return false;

@@ -36,6 +36,7 @@ final class EffectTable
         'barrier' => 'effectBarrier',
         'forbid' => 'effectForbid',
         'choose_name' => 'effectChooseName',
+        'guess' => 'effectGuess',
         'fight' => 'effectFight',
         'regenerate' => 'effectRegenerate',
 
@@ -52,11 +53,11 @@ final class EffectTable
         'tap_or_untap' => 'effectTapOrUntap', 'turn_door' => 'effectTurnDoor',
         'turn_face' => 'effectTurnFace', 'look_under' => 'effectLookUnder',
         'energy' => 'effectEnergy',
-        'counter_all' => 'effectCounterAll', 'extra_turn' => 'effectExtraTurn', 'phases' => 'effectPhases', 'skip' => 'effectSkip', 'steer' => 'effectSteer',
+        'counter_all' => 'effectCounterAll', 'extra_turn' => 'effectExtraTurn', 'sift' => 'effectSift', 'phases' => 'effectPhases', 'skip' => 'effectSkip', 'steer' => 'effectSteer', 'direct' => 'effectDirect',
         'flip' => 'effectFlip', 'roll' => 'effectRoll',
         'extra_land' => 'effectExtraLand',
         'end_turn' => 'effectEndTurn',
-        'double_mana' => 'effectDoubleMana',
+        'double_mana' => 'effectDoubleMana', 'drain_pool' => 'effectDrainPool', 'slow' => 'effectSlow', 'shed_counters' => 'effectShedCounters', 'exchange_zones' => 'effectExchangeZones',
         'ring' => 'effectRing',
 
         // {@see LibraryEffects}
@@ -134,6 +135,7 @@ final class EffectTable
         'endure' => 'effectEndure',
         'proliferate' => 'effectProliferate',
         'more_of_each' => 'effectMoreOfEach',
+        'missing_counter' => 'effectMissingCounter',
         'scavenge' => 'effectScavenge',
         'backup' => 'effectBackup',
         'bolster' => 'effectBolster',
@@ -151,6 +153,7 @@ final class EffectTable
         'pump' => 'effectPump',
         'base_pt' => 'effectPump',
         'choose_word' => 'effectChooseWord',
+        'note_life' => 'effectNoteLife',
         'choose_type' => 'effectChooseWord',
         'tap' => 'effectTap',
         'untap' => 'effectTap',
@@ -160,9 +163,11 @@ final class EffectTable
         'goad' => 'effectGoad',
         'attach' => 'effectAttach', 'attach_to' => 'effectAttachTo', 'attach_player' => 'effectAttachPlayer',
         'control' => 'effectControl',
+        'scramble' => 'effectScramble',
         'exchange' => 'effectExchange',
         'transform' => 'effectTransform',
         'enter' => 'effectEnter', 'as_enters' => 'effectAsEnters', 'riot' => 'effectRiot', 'unleash' => 'effectUnleash',
+        'keep_chosen' => 'effectKeepChosen',
         'day_night' => 'effectDayNight',
         'meld' => 'effectMeld',
         'prepare' => 'effectPrepare',
@@ -217,6 +222,7 @@ final class EffectTable
 
         // {@see PaymentEffects}
         'cumulative_upkeep' => 'effectCumulativeUpkeep',
+        'upkeep_paid' => 'effectUpkeepPaid',
         'echo' => 'effectEcho',
         'optional_recover' => 'effectOptionalRecover',
         'recover_return' => 'effectRecoverReturn',

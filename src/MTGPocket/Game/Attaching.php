@@ -33,9 +33,23 @@ trait Attaching
             is_int($with) => $this->objects[$with],
             default => $this->targetObject((string) $with),
         };
-        if ($gear !== null && $fx->affected !== null) {
-            $this->attachTo($gear, $fx->affected);
+        if ($gear === null || $fx->affected === null) {
+            return;
         }
+        // `attach all Auras enchanting target permanent to another permanent`: what is on it, and not itself.
+        foreach (isset($fx->effect['gear']) ? $this->gearOn($gear, $fx->effect['gear']) : [$gear] as $one) {
+            $this->attachTo($one, $fx->affected);
+        }
+    }
+
+    /**
+     * What of some kind is attached to a permanent.
+     *
+     * @return GameObject[]
+     */
+    private function gearOn(GameObject $host, string $what): array
+    {
+        return array_values(array_filter($this->permanents(), fn (GameObject $object) => $object->attachedTo === $host->id && $this->objectFits($object, "{{$what}}")));
     }
 
     /** `attach_to`: what the effect is about goes to the card itself or to `onto`. */
@@ -56,6 +70,12 @@ trait Attaching
             $fx->affected === null => [],
             default => array_filter($this->permanents(), fn (GameObject $object) => $object->attachedTo === $fx->affected->id && $object->definition()->isEquipment()),
         };
+        // Which one of several, its player chooses.
+        if (($fx->effect['single'] ?? false) && count($gear) > 1) {
+            array_unshift($this->nextSteps, [['type' => 'unattach', 'among' => 'one_is_'.implode('+', array_map(fn (GameObject $one) => $one->id, array_values($gear)))], $fx->target]);
+
+            return;
+        }
         array_map($this->unattach(...), $gear);
     }
 
@@ -98,7 +118,8 @@ trait Attaching
 
         return $gear->zone === GameObject::BATTLEFIELD && $host->zone === GameObject::BATTLEFIELD && $gear->id !== $host->id && match (true) {
             $card->isAura() => $gear->enchantedPlayer === null && $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $gear->controller, $gear),
-            $card->isEquipment() => $this->isCreature($host) && (! $this->isCreature($gear) || $this->reconfigures($gear)),
+            $card->isEquipment() => ($this->isCreature($host) || $host->definition()->isPlaneswalker() && str_contains($card->text, "quipped permanent isn't a planeswalker and is a creature")) && (! $this->isCreature($gear) || $this->reconfigures($gear)),
+            $card->isFortification() => $host->definition()->isLand() && ! $this->isCreature($gear),
             default => false,
         } && ! $this->shedBy($host, $gear);
     }

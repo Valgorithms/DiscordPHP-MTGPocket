@@ -28,6 +28,9 @@ use MTGPocket\Game\Effects\EffectContext;
  */
 trait Changes
 {
+    /** What a permanent that has lost its ward is known by. */
+    private const string NO_WARD = 'no ward';
+
     /**
      * Writes on every permanent what it is now because of others or of an
      * effect, and the abilities it is given (`Creatures you control have "…"`).
@@ -86,7 +89,11 @@ trait Changes
     private function changesOf(GameObject $object, array $keywords): array
     {
         return array_map(
-            fn (array $change) => array_map(fn (mixed $value) => $value === '#own mv' ? $object->battlefieldManaValue() : $value, $change),
+            fn (array $change) => array_map(fn (mixed $value) => match (true) {
+                $value === '#own mv' => $object->battlefieldManaValue(),
+                is_string($value) && str_starts_with($value, '#own counters ') => $object->counter(substr($value, 14)),
+                default => $value,
+            }, $change),
             TextParser::changesAmong($keywords)
         );
     }
@@ -125,7 +132,7 @@ trait Changes
             }
             $change = TextParser::changesAmong([$keyword])[0];
             foreach (['power', 'toughness'] as $stat) {
-                if (is_string($change[$stat] ?? null) && $change[$stat] !== '#own mv') {
+                if (is_string($change[$stat] ?? null) && ! str_starts_with($change[$stat], '#own ')) {
                     $change[$stat] = max(0, $change[$stat] === '#x' ? $x : $this->quantity(substr($change[$stat], 1), $source, $controller, $incarnation));
                 }
             }
@@ -175,6 +182,7 @@ trait Changes
     private function lastingEffect(array $effect, GameObject $object, EffectContext $context): ?array
     {
         $effect['keywords'] = $this->settledChanges($effect['keywords'], $context->source, $context->controller, $context->x, $context->sourceIncarnation);
+        $effect['keywords'] = str_replace('attacks THISONE ', "attacks o{$context->source->id} ", $effect['keywords']);
         foreach ($effect['keywords'] as $index => $keyword) {
             if (str_starts_with($keyword, TextParser::LASTS)) {
                 unset($effect['keywords'][$index]);
@@ -201,7 +209,7 @@ trait Changes
     private function stillLasts(GameObject $object, array $effect): bool
     {
         $lasts = $effect['lasts'] ?? null;
-        if ($lasts === null || in_array($lasts['until'], ['always', 'next turn', 'combat'], true)) {
+        if ($lasts === null || in_array($lasts['until'], ['always', 'next turn', 'combat', 'their combat'], true)) {
             return true;
         }
         if ($lasts['until'] === 'cast from exile') {
@@ -240,7 +248,7 @@ trait Changes
             }
             $lasts = fn (array $effect): bool => match ($ends) {
                 'turn' => isset($effect['lasts']) && $effect['lasts']['until'] !== 'combat',
-                'combat' => ($effect['lasts']['until'] ?? '') !== 'combat',
+                'combat' => ($effect['lasts']['until'] ?? '') !== 'combat' && (($effect['lasts']['until'] ?? '') !== 'their combat' || $object->controller !== $this->active),
                 'next turn' => ($effect['lasts']['until'] ?? '') !== 'next turn' || $effect['lasts']['seat'] !== $this->active,
                 default => $this->stillLasts($object, $effect),
             };
@@ -324,10 +332,12 @@ trait Changes
     private static function withoutLost(array $keywords): array
     {
         $left = $never = [];
-        $without = fn (array $all, string $lost): array => preg_grep('/^(?:'.$lost.')(?: from .+)?$/', $all, PREG_GREP_INVERT) ?: [];
+        $without = fn (array $all, string $lost): array => preg_grep('/^(?:'.$lost.')(?: from .+| \{\d+\})?$/', $all, PREG_GREP_INVERT) ?: [];
         foreach ($keywords as $keyword) {
             if (str_starts_with($keyword, TextParser::LOSES)) {
-                $left = $without($left, substr($keyword, strlen(TextParser::LOSES)));
+                $left = $without($left, $lost = substr($keyword, strlen(TextParser::LOSES)));
+                // The ward of its own card is no keyword; see wardSleeps().
+                array_push($left, ...(preg_match('/\bward\b/', $lost) ? [self::NO_WARD] : []));
             } elseif (str_starts_with($keyword, TextParser::NEVER_HAS)) {
                 $never[] = substr($keyword, strlen(TextParser::NEVER_HAS));
             } else {

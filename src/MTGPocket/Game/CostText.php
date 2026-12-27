@@ -53,6 +53,10 @@ trait CostText
         if (preg_match('/^(?:[Pp]ay )?((?:\{[0-9WUBRGCSPX\/]+\})+)$/', $text, $m)) {
             return ['mana' => $m[1], 'items' => []];
         }
+        // Mana that artifacts and creatures can be tapped for (701.67).
+        if (preg_match('/^waterbend (\{\d+\})$/', $text, $m)) {
+            return ['mana' => $m[1], 'items' => [], 'waterbend' => true];
+        }
         if (($item = self::costItem($text)) !== null) {
             return ['mana' => '', 'items' => [$item]];
         }
@@ -126,7 +130,7 @@ trait CostText
     {
         if (preg_match('/\bX\b/', $cost) || str_contains($cost, '{X}')
             || ! preg_match('/^(.*\b(?:[Rr]emove|[Ee]xile|[Ss]acrifice|[Dd]iscard|[Tt]ap|[Rr]eveal) (?:CARDNAME and )?)(any number of|one or more|all)( .+)$/', $cost, $m)
-            || $m[2] === 'all' && ! preg_match('/^ (\S+ )?counters from CARDNAME(?:,|$)/', $m[3])) {
+            || $m[2] === 'all' && ! preg_match('/^ (\S+ )?counters from (?:CARDNAME|'.self::GIVER.')(?:,|$)/', $m[3])) {
             return null;
         }
         // The card itself is one more: `Sacrifice CARDNAME and any number of other creatures`.
@@ -157,7 +161,7 @@ trait CostText
             lcfirst($text)
         );
         // `Remove all charge counters from CARDNAME`: an X that can only be as many as there are.
-        $text = (string) preg_replace('/^remove every X (?=(?:\S+ )?counters from CARDNAME$)/', 'remove X ', $text, 1, $every);
+        $text = (string) preg_replace('/^remove every X (?=(?:\S+ )?counters from (?:CARDNAME|'.self::GIVER.')$)/', 'remove X ', $text, 1, $every);
         // `two creatures you control that share a creature type`, `creatures with total power 10 or greater`: which of them go together; see Costs::together().
         $together = [];
         $text = (string) preg_replace('/^(reveal .+?)( from your hand)( that share an? [a-z ]+)$/', '$1$3$2', $text);
@@ -167,6 +171,9 @@ trait CostText
         } elseif (preg_match('/^(tap|sacrifice|exile) X (.+?) with total (power|mana value) (\d+) or greater$/', $text, $m)) {
             $together = ['n' => 0, 'total' => [self::STATS[$m[3]], (int) $m[4]], 'text' => str_replace(' X ', ' any number of ', $text)];
             $text = "{$m[1]} X {$m[2]}";
+        } elseif (preg_match('/^(exile) any number of other (cards from your graveyard) with (\w+) or more card types among them$/', $text, $m) && is_int($kinds = self::amount($m[3]))) {
+            $together = ['n' => 0, 'types' => $kinds, 'text' => $text];
+            $text = "{$m[1]} X other {$m[2]}";
         }
         $number = 'an?|another|'.implode('|', array_filter(array_keys(self::NUMBERS), fn (string $word) => ! in_array($word, ['a', 'an'], true))).'|\d+|X';
         $count = fn (string $word): int|string|null => in_array($word, ['a', 'an', 'another'], true) ? 1 : (is_int($n = self::amount($word)) || $word === 'X' ? $n : null);
@@ -177,21 +184,26 @@ trait CostText
                 'untap' => $m[4] === 'tapped ',
                 'return' => true,
                 default => $m[4] === '',
-            } && ($what = self::costKind($m[1] === 'sacrifice' ? (string) preg_replace('/ you control$/', '', $m[5]) : $m[5], self::COST_VERBS[$m[1]])) !== null) {
-            $item = ['do' => $m[1], 'n' => $count($m[2]), 'what' => $what] + ($m[1] === 'return' && $m[4] !== '' ? ['tapped' => $m[4] === 'tapped '] : []);
-        } elseif (preg_match("/^(discard|exile|put) ({$number}) (other )?(.+?)(?: (from your hand|from your hand on top of your library|from your graveyard|from your graveyard on the bottom of your library))?( at random)?$/", $text, $m)
+            } && ($what = self::costKind($m[1] === 'sacrifice' ? (string) preg_replace('/ you control$/', '', $m[5]) : $m[5], $anyones = $m[1] === 'return' && ! str_contains($m[5], ' you control') ? '' : self::COST_VERBS[$m[1]])) !== null) {
+            // `return an enchantment to its owner's hand`: also another player's.
+            $item = ['do' => $m[1], 'n' => $count($m[2]), 'what' => $what] + ($m[1] === 'return' && $anyones === '' ? ['whose' => 'any'] : []) + ($m[1] === 'return' && $m[4] !== '' ? ['tapped' => $m[4] === 'tapped '] : []);
+        } elseif (preg_match("/^(discard|exile|put) ({$number}) (other )?(.+?)(?: (from your hand|from your hand on top of your library|from your graveyard|from your graveyard on the bottom of your library|from a graveyard|from a single graveyard on the bottom of their owner's library))?( at random)?$/", $text, $m)
             && ($do = [
                 'discard' => 'discard', 'exile from your hand' => 'exile_hand', 'put from your hand on top of your library' => 'put_back',
-                'exile from your graveyard' => 'exile_graveyard', 'put from your graveyard on the bottom of your library' => 'bury',
-            ][trim($m[1].' '.($m[5] ?? ''))] ?? null) !== null && (! isset($m[6]) || $do === 'discard') && ($what = self::costKind($m[4], cards: true)) !== null) {
-            $item = ['do' => $do, 'n' => $count($m[2])] + ($what === '' ? [] : ['what' => $what]) + (isset($m[6]) ? ['random' => true] : []);
+                'exile from your graveyard' => 'exile_graveyard', 'exile from a graveyard' => 'exile_graveyard', 'put from your graveyard on the bottom of your library' => 'bury',
+                "put from a single graveyard on the bottom of their owner's library" => 'bury',
+            ][trim($m[1].' '.($m[5] ?? ''))] ?? null) !== null && (($m[5] ?? '') !== 'from a graveyard' || $count($m[2]) === 1) && (! isset($m[6]) || $do === 'discard') && ($what = self::costKind($m[4], cards: true)) !== null) {
+            $item = ['do' => $do, 'n' => $count($m[2])] + (preg_match('/^from a (single )?graveyard/', $m[5] ?? '', $single) ? ['whose' => 'any'] + (isset($single[1]) ? ['alike' => 'graveyard'] : []) : []) + ($what === '' ? [] : ['what' => $what]) + (isset($m[6]) ? ['random' => true] : []);
         } elseif (preg_match("/^exile the top (?:(\w+) )?cards? of your library$/", $text, $m)) {
             $item = ['do' => 'exile_library', 'n' => isset($m[1]) ? $count($m[1]) : 1];
         } elseif (preg_match("/^mill ({$number}) cards?$/", $text, $m)) {
             $item = ['do' => 'mill', 'n' => $count($m[1])];
-        } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from (CARDNAME|(?:an?|among|another) (.+))$/", $text, $m) && (($m[2] ?? '') !== 'loyalty' || $m[3] !== 'CARDNAME')
+        } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from (CARDNAME|(?:an?|among other|among|another) (.+))$/", $text, $m) && (($m[2] ?? '') !== 'loyalty' || $m[3] !== 'CARDNAME')
             && ($m[3] === 'CARDNAME' || ($what = self::costKind($m[4], ' you control')) !== null)) {
-            $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ($m[3] === 'CARDNAME' ? [] : ['what' => $what] + (str_starts_with($m[3], 'another') ? ['other' => true] : []));
+            $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ($m[3] === 'CARDNAME' ? [] : ['what' => $what] + (preg_match('/^(?:another|among other) /', $m[3]) ? ['other' => true] : []));
+        } elseif (preg_match("/^remove ({$number}) (?:([+-]\d\/[+-]\d|[a-z]+) )?counters? from ".self::GIVER.'$/', $text, $m)) {
+            // `{T}, Remove all aim counters from Hankyu: …`, of a creature equipped with it.
+            $item = ['do' => 'remove', 'n' => $count($m[1])] + ($m[2] !== '' ? ['kind' => $m[2]] : []) + ['by' => (int) $m[3]];
         } elseif (preg_match("/^remove an? ([+-]\d\/[+-]\d|[a-z]+) counter from each of (two|three|four) (.+) you control$/", $text, $m) && ($what = self::costKind($m[3])) !== null) {
             $item = ['do' => 'remove', 'n' => $count($m[2]), 'kind' => $m[1], 'what' => $what, 'each' => true];
         } elseif (preg_match('/^put an? ([+-]\d\/[+-]\d|[a-z]+) counter on (CARDNAME|a creature you control)$/', $text, $m)) {
@@ -202,6 +214,8 @@ trait CostText
         } elseif (preg_match('/^behold (an?|two|three|four) (.+?)( and exile it)?$/', $text, $m) && ($what = self::costKind($m[2])) !== null) {
             // Behold (Tarkir: Dragonstorm): one you control, or a card in your hand that is revealed.
             $item = ['do' => 'behold', 'n' => $count($m[1]), 'what' => $what] + (isset($m[3]) ? ['exile' => true] : []);
+        } elseif (preg_match('/^exile an? (.+ )?spell you control$/', $text, $m) && ($what = self::spellsNamed(trim($m[1] ?? ''))) !== null) {
+            $item = ['do' => 'exile_spell', 'n' => 1] + ($what === 'any' ? [] : ['what' => "{{$what}}"]);
         } elseif ($text === 'forage') {
             // Forage (Bloomburrow): exile three cards from your graveyard or sacrifice a Food.
             $item = ['do' => 'either', 'n' => 0, 'ways' => [
@@ -214,6 +228,8 @@ trait CostText
             $item = ['do' => 'life', 'n' => 0, 'half' => true];
         } elseif (preg_match('/^pay (\w+) life$/', $text, $m)) {
             $item = ['do' => 'life', 'n' => $count($m[1])];
+        } elseif (preg_match('/^(?:an|each) opponent gains (\w+) life$/', $text, $m)) {
+            $item = ['do' => 'give_life', 'n' => $count($m[1])];
         } elseif (preg_match('/^pay (?:((?:\{E\})+)|(\w+) \{E\})$/', $text, $m)) {
             $item = ['do' => 'energy', 'n' => isset($m[2]) ? $count($m[2]) : substr_count($m[1], '{E}')];
         } elseif (preg_match('/^collect evidence (\d+|X)$/', $text, $m)) {
@@ -238,6 +254,9 @@ trait CostText
             $item = ['do' => 'exert', 'n' => 1];
         } elseif (preg_match('/^put (a|two) cards? (?:an opponent owns|your opponents own) from exile into (?:that player\'s graveyard|their owners\' graveyards)$/', $text, $m)) {
             $item = ['do' => 'process', 'n' => $count($m[1])];
+        }
+        if ($item === null && preg_match("/^gain control of (an?|two|three) (.+) you don't control$/", $text, $m) && ($what = self::costKind($m[2])) !== null) {
+            $item = ['do' => 'take', 'n' => $count($m[1]), 'what' => $what, 'whose' => 'any'];
         }
         if ($item === null || $item['n'] === null) {
             return null;
@@ -267,7 +286,11 @@ trait CostText
         if ($cards && preg_match('/^cards?$/', $words)) {
             return '';
         }
-        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b/', $words) === 1);
+        // `an artifact other than Dire Flail`
+        if (preg_match('/^(.+) other than '.self::GIVER.'$/', $words, $m)) {
+            return ($one = self::costKind($m[1], $end, $cards)) === null || $one === '' ? null : substr($one, 0, -1).'&not:one_is_'.(int) $m[2].'}';
+        }
+        $read = ObjectText::read($words, preg_match('/ named | mana value (?:X|\d+)\b'.($cards ? '| with the same name as an? ' : '| that shares an? ').'/', $words) === 1);
         if ($read !== null && $read['rest'] === $end && $read['noun'] === ($cards ? 'card' : '') && ! preg_match('/\bopp\b/', $read['selector'])) {
             return "{{$read['selector']}}";
         }
@@ -369,11 +392,12 @@ trait CostText
 
             return $effects === null ? null : self::pointed($effects);
         }
-        // `you may pay {X} as {1}{G}. When you do, …`: an X, each for that much mana; see WordingText::reworded().
-        if (preg_match('/^[Yy]ou may pay \{X\} as ((?:\{\w+\})+)\. (.+)$/s', $text, $m)) {
-            $effects = self::effects("You may pay {X}. {$m[2]}");
+        // `you may pay {X} as {1}{G}. When you do, …`: an X, each for that much mana, `up to three times` or as often as they like; see WordingText::reworded().
+        if (preg_match('/^[Yy]ou may pay \{X\} as ((?:\{\w+\})+)(?: up to (\w+) times)?\. (.+)$/s', $text, $m)) {
+            $effects = self::effects("You may pay {X}. {$m[3]}");
 
-            return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' ? null : [['text' => rtrim("You may pay {$m[1]} any number of times. {$m[2]}", '.'), 'xPays' => $m[1]] + $effects[0]];
+            return count($effects ?? []) !== 1 || $effects[0]['type'] !== 'optional_cost' ? null : [['text' => rtrim("You may pay {$m[1]} ".($m[2] === '' ? 'any number of' : "up to {$m[2]}")." times. {$m[3]}", '.'), 'xPays' => $m[1]]
+                + ($m[2] === '' ? [] : ['mostX' => (string) self::amount($m[2])]) + $effects[0]];
         }
         // `you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained this turn.`
         if (preg_match('/^([Yy]ou may pay [^."]*\bX\b[^."]*\. If you do, .+?)\. X can\'t be greater than ([^."]+)\.?$/', $text, $m)) {
@@ -394,6 +418,12 @@ trait CostText
             && ($before = self::effects($m[1])) !== null && array_column($before, 'target') === [] && ($paid = self::costedEffects($m[2])) !== null) {
             return [...$before, ...$paid];
         }
+        // `you may pay {1}{G} if CARDNAME is attached to a creature you control. If you do, … If you don't, …`: asked only then.
+        if (preg_match('/^([Yy]ou may pay (?:\{\w+\})+) if ([^.,]+)(\. If you do, .+)$/s', $text, $m) && ($if = self::condition($m[2])) !== null) {
+            $paid = self::costedEffects($m[1].$m[3]);
+
+            return count($paid ?? []) !== 1 ? null : [$paid[0] + ['onlyIf' => $if]];
+        }
         // `you may discard a card or pay {2}. If you do, …`: whether to discard is asked when it is not paid.
         if (preg_match('/^[Yy]ou may ([^.,]+) or (pay (?:\{\w+\})+)\. If you do, ([^"]+)$/s', $text, $m) && ! str_contains($m[3], "you don't")) {
             $then = self::effects($m[3]) ?? self::effects(ucfirst($m[3]));
@@ -404,10 +434,11 @@ trait CostText
 
             return [['type' => 'optional_cost', 'text' => str_replace('If you do, afterwards: ', 'When you do, ', 'You may '.rtrim("{$m[2]}. If you do, {$m[3]}", '.')).". If you don't, you may {$m[1]} instead", 'mana' => substr($m[2], 4), 'items' => [], 'then' => $then, 'else' => $other]];
         }
-        if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|When) you do, (.+)$/s', $text, $m)) {
+        if (preg_match('/^(?:(.+?\.) (?:Then )?)?[Yy]ou may ([^.]+)\. (?:If|(?<when>When)) you do, (.+)$/s', $text, $m)) {
+            $m = [$m[0], $m[1], $m[2], end($m), 'when' => $m['when'] !== ''];
             // Discarding a card asks which one; see TriggerText::triggerPayment().
             // `you may pay {X}`: how much is asked as it resolves; see ChosenX. What `When you do` leads to has its targets chosen then.
-            if ($m[2] === 'discard a card' || ($cost = self::costOf($m[2], true)) === null || ! ($x = Game::leavesX($cost)) && $cost['items'] === [] && $m[1] === '' && ! str_contains($m[3], ". If you don't, ")
+            if ($m[2] === 'discard a card' && ! preg_match('/\byou may (?:play|cast) /i', $m[3]) || ($cost = self::costOf($m[2], true)) === null || ! ($x = Game::leavesX($cost)) && $cost['items'] === [] && $m[1] === '' && ! str_contains($m[3], ". If you don't, ")
                 || $x && str_contains($text, '. When you do, ')) {
                 return null;
             }
@@ -454,22 +485,39 @@ trait CostText
                 || array_filter($then, fn (array $effect) => $effect['sameTarget'] ?? false) !== [] && array_filter($then, fn (array $effect) => isset($effect['target'])) === []) {
                 return null;
             }
-            if ($x && ! self::saysX($then) && ! str_contains((string) json_encode($then), 'way energy you')) {
+            if ($x && ! self::saysX($then) && ! str_contains((string) json_encode($then), 'way energy you') && ! self::choosesModes($then)) {
                 return null;
             }
             // Its one target is chosen as the ability goes on the stack; two different ones are not read yet.
             $aimed = array_column($then, 'target');
             $cost['items'] = self::itemsFor($cost['items'], $then);
+            // `When you do, …`: they are chosen once it is paid (rule 603.12).
+            if ($m['when'] && $aimed !== []) {
+                return [...$before, ['type' => 'optional_cost', 'text' => rtrim("You may {$m[2]}. When you do, {$m[3]}", '.')] + $cost + ['then' => self::onceItIsPaid($then, $m[3])] + ($else === null ? [] : ['else' => $else])];
+            }
 
             return count($aimed) > 1 ? null : [...$before, ['type' => 'optional_cost', 'text' => str_replace('If you do, afterwards: ', 'When you do, ', rtrim("You may {$m[2]}. If you do, {$m[3]}", '.'))] + $cost + ['then' => $then] + ($else === null ? [] : ['else' => $else]) + ($aimed === [] ? [] : ['target' => reset($aimed)])];
         }
         // `You may sacrifice an artifact. If you don't, …`
-        if (preg_match("/^[Yy]ou may ([^.]+)\\. If you don't, (.+)$/s", $text, $m)) {
-            if (($cost = self::costOf($m[1])) === null || ($else = self::effects(ucfirst($m[2]))) === null || array_filter($else, fn (array $effect) => isset($effect['target'])) !== []) {
+        if (preg_match("/^[Yy]ou (may|must) ([^.]+)\\. If you don't, (.+)$/s", $text, $m)) {
+            if (($cost = self::costOf($m[2])) === null || $m[1] === 'must' && $cost['mana'] !== '' || ($else = self::effects(ucfirst($m[3]))) === null || array_filter($else, fn (array $effect) => isset($effect['target'])) !== []) {
                 return null;
             }
 
-            return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + $cost + ['then' => [], 'else' => $else]];
+            return [['type' => 'optional_cost', 'text' => ucfirst(rtrim($text, '.'))] + ($m[1] === 'must' ? ['must' => true] : []) + $cost + ['then' => [], 'else' => $else]];
+        }
+        // `Draw a card. Then if you control eight or more lands, you may discard a card. If you do, …`: asked only then.
+        if (preg_match('/^(.+?\.) (?:Then )?if ([^.,]+), (you may [^.]+\. If you do, (.+))$/is', $text, $m) && ! preg_match('/\b(?:it|its|them|their|that|those)\b/', (string) preg_replace("/\bto its owner's hand\b/", '', $m[4]))
+            && ($if = self::condition($m[2])) !== null && ($before = self::effects($m[1])) !== null && array_column($before, 'target') === []) {
+            // What to discard is asked as with any other payment.
+            $paid = self::costedEffects((string) preg_replace('/^(You may discard) a card\b/', '$1 one card', ucfirst($m[3])));
+
+            return count($paid ?? []) !== 1 ? null : [...$before, $paid[0] + ['ifCondition' => $if]];
+        }
+        // `Draw a card. You may sacrifice an artifact. If you don't, …`: after something that this is not about.
+        if (preg_match("/^(.+?\\.) (?:Then )?(you may [^.]+\\. If you don't, (.+))$/is", $text, $m) && ! preg_match('/\b(?:it|its|them|their|that|those)\b/', str_replace('to cast that spell', '', $m[3]))
+            && ($before = self::effects($m[1])) !== null && array_column($before, 'target') === [] && ($paid = self::costedEffects($m[2])) !== null) {
+            return [...$before, ...$paid];
         }
         // `Put a counter on CARDNAME, then sacrifice it unless you pay …`: only the sacrifice is spared; see joinedEffects().
         if (preg_match('/^(.+) unless you ([^.]+)\.?$/', $text, $m) && ! preg_match('/\. |, then /', $m[1])) {
@@ -608,6 +656,15 @@ trait CostText
             }
             $result['costItems']['flashback'][0]['what'] = "{creature&not:kw:can't be beamed up}";
             $result['keywords'][] = 'beam me up';
+
+            return true;
+        }
+        // Aurelia's Vindicator, Fugitive Codebreaker: what turning it face up costs is that of an ability; see CardDefinition::faceDownCard().
+        if (preg_match('/^(Morph|Megamorph|Disguise) ((?:\{[^}]+\})+)(?:\. This cost is reduced by \{1\} for each ([^.]+)\.)?$/', $line, $m) && (isset($m[3]) || str_contains($m[2], '{X}'))) {
+            if (! self::keywords("{$m[1]} {0}", $result, $spell)) {
+                return false;
+            }
+            $result['morph'] = ['cost' => $m[2]] + (isset($m[3]) ? ['less' => $m[3]] : []) + $result['morph'];
 
             return true;
         }
@@ -821,6 +878,16 @@ trait CostText
             "/^((?:During your turn, )?)Abilities (you|your opponents) activate that aren't mana abilities cost ([^.]+)\\./i",
             '/^((?:During your turn, )?)Abilities (you|your opponents) activate (that target .+? )?cost/i',
         ], ['$1 abilities you activate cost $2 to activate.', "\$1Activated abilities of permanents \$2 control cost \$3 unless they're mana abilities.", '$1Activated abilities of permanents $2 control $3cost'], $line);
+        // `The first activated ability of an artifact you activate each turn costs {2} less to activate.`
+        if (preg_match('/^The first activated ability of an? ([^.]+?) you activate each turn costs (\S+) less to activate\.$/', $line, $m)) {
+            $read = ObjectText::read($m[1]);
+            if ($read === null || $read['rest'] !== '' || $read['noun'] !== '' || ($change = self::changeBy($m[2], 'less', '')) === null) {
+                return false;
+            }
+            $result['abilityCosts'][] = $change + ['of' => "{{$read['selector']}}", 'first' => true];
+
+            return true;
+        }
         $sorts = '(?<sort>equip|boast|exhaust|power-up|loyalty)';
         if (! preg_match("/^(During your turn, )?(?:(?:activated|{$sorts}) abilities(?: of (?<of>.+?))?|(?<own>CARDNAME)'s equip abilit(?:y|ies)|(?<yours>equip|unlock|boast|exhaust|power-up|loyalty) abilities you activate(?<others> of other Equipment)?)(?: that targets? (?<at>CARDNAME|an? .+?))? costs? (?<mana>(?:\{[0-9WUBRGCX]+\})+) (?<way>less|more) to activate(?: (?<when>(?:for each|if it targets) .+?)|(?<where>, where X is .+?))?(?<real> unless they're mana abilities)?\.(?<floor> This effect can't reduce the mana in that cost to less than one mana\.)?$/i", $line, $m)
             || ($change = self::changeBy($m['mana'], strtolower($m['way']), ($m['when'] ?? '') !== '' ? $m['when'] : ($m['where'] ?? ''))) === null) {
@@ -837,6 +904,10 @@ trait CostText
             // `Power-up abilities of other creatures you control`
             if (str_starts_with($m['of'], 'other ') && ! str_starts_with($m['of'], 'other permanents')) {
                 [$m['of'], $change['other']] = [substr($m['of'], 6), true];
+            }
+            // `Activated abilities of creature cards in your graveyard`
+            if (preg_match('/^(\w+) cards in your graveyard$/', $m['of'], $there)) {
+                [$m['of'], $change['there']] = [$there[1].' you control', GameObject::GRAVEYARD];
             }
             $read = $m['of'] === '' ? ['selector' => 'permanent', 'noun' => '', 'rest' => ''] : (preg_match('/^(other )?permanents( .+)$/', $m['of'], $all) && ! str_contains($m['of'], ' with ') ? ['selector' => $all[1] === '' ? 'permanent' : 'other', 'noun' => '', 'rest' => $all[2]]
                 : ObjectText::read((string) preg_replace('/^sources (?=with the chosen name)/', 'permanents ', $m['of']), str_contains($m['of'], ' chosen name')));
@@ -905,7 +976,7 @@ trait CostText
             return $change;
         }
         // What it targets: how many, or what there is of the one it targets; see Costs::aimedCount().
-        if (preg_match('/^for each (?:(?<beyond>target beyond the first)|(?<kind>[\w ]+) it targets|(?<colors>color) of the \w+ it targets|(?<counter>\S+) counter on the \w+ it targets)$/', $when, $m)) {
+        if (preg_match('/^for each (?:(?<beyond>target beyond the first)|(?<colors>color) of the \w+ it targets|(?<kind>[\w ]+) it targets|(?<counter>\S+) counter on the \w+ it targets)$/', $when, $m)) {
             $of = match (true) {
                 $m['beyond'] !== '' => 'beyond',
                 ($m['colors'] ?? '') !== '' => 'colors',
@@ -917,6 +988,11 @@ trait CostText
         }
         if (preg_match('/^for each (.+)$/', $when, $m)) {
             return $m[1] === 'target' ? $change + ['each' => 'targets'] : (($each = self::numberOf($m[1])) === null ? null : $change + ['each' => $each]);
+        }
+        if (preg_match('/^if it targets (an? \w+) whose controller (has .+)$/', $when, $m)) {
+            $whose = self::condition('you '.str_replace([' their ', 'has '], [' your ', 'have '], $m[2]));
+
+            return $whose === null || ($aimed = self::costTarget($m[1])) === null ? null : $change + ['spellTargets' => $aimed, 'whose' => $whose];
         }
         if (preg_match('/^if it targets (.+)$/', $when, $m)) {
             return ($aimed = self::costTarget($m[1])) === null ? null : $change + ['spellTargets' => $aimed];
@@ -940,6 +1016,10 @@ trait CostText
         // `you or a permanent you control`
         if (str_starts_with($words, 'you or ')) {
             return ($or = self::costTarget(substr($words, 7))) === null ? null : "you|{$or}";
+        }
+        // `a spell or ability that targets a creature you control with power 7 or greater`
+        if (preg_match('/^an? (.+ that targets .+)$/', $words, $m)) {
+            return self::onStack($m[1]);
         }
         if (! preg_match('/^an? (.+)$/', $words, $m) || ($read = ObjectText::read($m[1])) === null) {
             return null;

@@ -58,6 +58,10 @@ trait ThisWayText
         if (! str_ends_with($text, ' this way')) {
             return null;
         }
+        // While scrying or surveilling: what was left on top.
+        if (preg_match('/^cards? you put on top of your library this way$/', $text)) {
+            return 'way topped you';
+        }
         if ($text === '{E} paid this way') {
             return 'way energy you';
         }
@@ -80,11 +84,21 @@ trait ThisWayText
             return preg_replace('/^did \w+/', '$0:'.($m[2] === 'you' ? 'you' : 'opp'), $did);
         }
         $deeds = implode('|', array_keys(self::DEEDS_DONE));
+        // `cards with the chosen name revealed this way`
+        if (preg_match("/^cards? with the chosen name ({$deeds}) this way$/", $text, $m)) {
+            return 'did '.self::DEEDS_DONE[$m[1]].' {'.Selector::counted('called_is', 'names chosen').'}';
+        }
         // `cards of the chosen color milled this way`
         if (preg_match("/^cards? of the chosen (color|type|card type) ({$deeds}) this way$/", $text, $m)) {
             return 'did '.self::DEEDS_DONE[$m[2]].($m[1] === 'color' ? ' {hued_is_chosen}' : ' {kind_is_chosen}');
         }
-        if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|land)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
+        // `cards with mana value 4 or greater discarded this way`
+        if (preg_match("/^(.*\\bcards? with .+) ({$deeds}) this way$/", $text, $m)) {
+            $read = ObjectText::read($m[1], true);
+
+            return $read === null || $read['rest'] !== '' || preg_match(self::LIVE, $read['selector']) ? null : 'did '.self::DEEDS_DONE[$m[2]]." {{$read['selector']}}";
+        }
+        if (! preg_match("/^(?:(.+?) )?(?:cards?|(creature|artifact|enchantment|land|planeswalker)s?|permanents?) ({$deeds}) this way$/", $text, $m)) {
             // `Spirits sacrificed this way`
             return preg_match("/^([A-Z]\\w+) ({$deeds}) this way$/", $text, $m) && ($what = self::whatFits($m[1], false)) !== null ? 'did '.self::DEEDS_DONE[$m[2]]." {{$what}}" : null;
         }
@@ -106,6 +120,7 @@ trait ThisWayText
         return match (true) {
             (bool) preg_match('/^(?:excess damage (?:is|was) dealt(?: to [^,]+)?|(?:it|CARDNAME) deals excess damage) this way$/', $text) => 'counts 1 way excess any',
             (bool) preg_match('/^a player (?:is|was) dealt damage this way$/', $text) => 'counts 1 way hurt_player any',
+            (bool) preg_match('/^(you were|an opponent was) dealt damage this way$/', $text, $m) => 'counts 1 way hurt_player '.($m[1] === 'you were' ? 'you' : 'opp'),
             $text === 'you lost life this way' => 'counts 1 way lost_life you',
             (bool) preg_match('/^(?:you paid (\w+) or more \{E\}|(\w+) or more \{E\} was paid) this way$/', $text, $m) && is_int($n = self::amount($m[2] ?? $m[1])) => "counts {$n} way energy you",
             // `Each player may put a land card from their hand onto the battlefield. If a player put a card onto the battlefield this way, …`
@@ -183,6 +198,8 @@ trait ThisWayText
         }
         $sure = (bool) preg_match('/^(?:it|CARDNAME) connives$|^you search your library$/', $m['what']);
         $if = $sure ? null : self::exileCondition((string) preg_replace('/^you exile (.+)$/', '$1 was exiled', $m['what']).' this way') ?? self::doneCondition("{$m['what']} this way");
+        // Inferno of the Star Mounts: `When its power becomes 20 this way, …`
+        $if ??= preg_match('/^its power becomes (\d+)$/', $m['what'], $power) ? "self {pow_ge_{$power[1]}&pow_le_{$power[1]}}" : null;
         if ($if === null && ! $sure) {
             return null;
         }
@@ -271,8 +288,8 @@ trait ThisWayText
             return true;
         }
         // `Creatures dealt damage this way can't block this turn.`
-        if (preg_match('/^(?:Each creature|Creatures) dealt damage this way (.+)$/', $sentence, $m)) {
-            $found = self::doneToOne("That creature {$m[1]}");
+        if (preg_match('/^(?:(?:Each creature|Creatures) dealt damage this way (?<does>.+)|(?<verb>Tap|Destroy|Exile) each creature dealt damage this way)$/', $sentence, $m)) {
+            $found = self::doneToOne(isset($m['verb']) ? "{$m['verb']} that creature" : "That creature {$m['does']}");
             if ($found === null) {
                 return false;
             }
@@ -281,13 +298,23 @@ trait ThisWayText
             return true;
         }
         // `Put a +1/+1 counter on each creature tapped this way.`
-        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed|exiled) this way)$/', $sentence, $m)) {
+        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed|exiled|card discarded) this way)$/', $sentence, $m)) {
             $did = self::quantity("the number of {$m['what']}");
             $found = $did === null || ! preg_match('/^(?:did|exile now) /', $did) ? null : (self::doneToOne("{$m['does']} that creature") ?? self::doneToOne("{$m['does']} it", 'Exile target card from a graveyard'));
             if ($found === null) {
                 return false;
             }
             $effects[] = ['type' => 'each_done', 'did' => $did, 'effects' => $found];
+
+            return true;
+        }
+        // `For each card exiled this way, search that player's library for all cards with the same name as that card and exile them.`
+        if (preg_match("/^For each card exiled this way, search that player's (?<rest>(?:graveyard, hand, and )?library for (?:all|any number of) cards with the same name as that card and exile them)$/", $sentence, $m)) {
+            $found = self::doneToOne("Search its owner's {$m['rest']}", 'Exile target card from a graveyard');
+            if ($found === null) {
+                return false;
+            }
+            $effects[] = ['type' => 'each_done', 'did' => 'exile now {any}', 'effects' => $found];
 
             return true;
         }
@@ -370,6 +397,12 @@ trait ThisWayText
      */
     private static function sacrificesOwn(string $sentence): ?array
     {
+        // `Sacrifice X lands.`
+        if (preg_match('/^(?:you )?sacrifice X (?<what>(?!target)[^,."]+)$/i', $sentence, $m)) {
+            $found = ObjectText::read($m['what']);
+
+            return $found === null || $found['rest'] !== '' || $found['noun'] !== '' || ! $found['plural'] ? null : [['type' => 'edict', 'amount' => 'X', 'kind' => $found['selector'], 'you' => true]];
+        }
         if (! preg_match('/^(?:you )?sacrifice (?<many>an?|another|two|three|four) (?<what>(?!target)[^,."]+?)(?<other> other than CARDNAME)?(?: of your choice)?(?: you control)?$/i', $sentence, $m)) {
             return null;
         }

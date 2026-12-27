@@ -39,7 +39,7 @@ trait ChoiceText
     private const string CARD_TYPES = 'Artifact|Battle|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery';
 
     /** Lines about a choice that are said in another way before they are read; see rechosen(). */
-    private const string CHOOSING = '/^• [A-Z][a-z]+ — |^As [^.\n]+ enters(?: the battlefield)?, (?:it becomes your choice of|choose an opponent|choose a player\.)|\benters(?: the battlefield)? with your choice of|^As [^.\n]+ enters(?: the battlefield)?, choose [^.]+\. /m';
+    private const string CHOOSING = '/^• [A-Z][a-z]+ — |^As [^.\n]+ enters(?: the battlefield)?, (?:it becomes your choice of|flip a coin|choose an opponent|choose a player\.)|\benters(?: the battlefield)? with your choice of|^As [^.\n]+ enters(?: the battlefield)?, choose [^.]+\. /m';
 
     /**
      * `choose a creature type`, `choose Khans or Dragons`, `choose a number
@@ -70,6 +70,10 @@ trait ChoiceText
         if ($text === 'a permanent type') {
             return 'card type Artifact|Battle|Creature|Enchantment|Land|Planeswalker';
         }
+        // `2, 3, or 4 at random`
+        if (preg_match('/^((?:\d+, )+or \d+)( at random)?$/', $text, $m)) {
+            return (isset($m[2]) ? 'random ' : '').'number '.implode('|', self::listed($m[1]));
+        }
         $words = self::listed($text);
         if (count($words) < 2 || preg_grep('/^[A-Z]?[a-z]+$/', $words, PREG_GREP_INVERT) !== []) {
             return null;
@@ -95,8 +99,12 @@ trait ChoiceText
      */
     public static function chosenLimit(string $text): ?array
     {
-        if (preg_match('/^ with (?:an? )?mana values? of the chosen quality(?![\w\'-])/', $text, $m)) {
-            return [['parity_is_chosen'], strlen($m[0]), false];
+        if (preg_match('/^ with(out)? (?:an? )?mana values? of the chosen quality(?![\w\'-])/', $text, $m)) {
+            return [[(isset($m[1]) ? 'not:' : '').'parity_is_chosen'], strlen($m[0]), false];
+        }
+        // `Each player chooses a creature type. …`: of any of these.
+        if (preg_match('/^ of a type chosen this way(?![\w\'-])/', $text, $m)) {
+            return [['kind_is_ever'], strlen($m[0]), false];
         }
 
         return preg_match('/^ (?:that(?:\'s| is| are|\'re|( isn\'t| aren\'t| is not| are not)) )?of the chosen (color|type|creature type|card type|land type|kind)(?![\w\'-])/', $text, $m)
@@ -172,12 +180,22 @@ trait ChoiceText
      */
     private static function choosingSentence(string $sentence): ?array
     {
+        if (preg_match('/^note your life total$/i', $sentence)) {
+            return [['type' => 'note_life']];
+        }
         if ($sentence === 'Choose several colors') {
             return [['type' => 'choose_word', 'what' => 'colors']];
         }
         // `Choose creature or land`, `Choose a permanent type`.
+        if (preg_match('/^choose (from among [^;]+; .+)$/i', $sentence, $m)) {
+            return [['type' => 'choose_word', 'what' => (string) self::chosenAsItEnters(lcfirst($m[1]))]];
+        }
         if (preg_match('/^choose ((?:a permanent|[a-z]+(?:, [a-z]+)*,? or) [a-z]+)$/i', $sentence, $m) && preg_match('/^card type |^word (?:Odd|Land)/', $what = (string) self::chosenAsItEnters($m[1]))) {
             return [['type' => 'choose_word', 'what' => $what]];
+        }
+        // Tibalt's Trickery: `Choose 1, 2, or 3 at random.`
+        if (preg_match('/^choose ((?:\d+, )+or \d+ at random)$/i', $sentence, $m)) {
+            return [['type' => 'choose_word', 'what' => (string) self::chosenAsItEnters($m[1])]];
         }
         if (preg_match('/^choose (?:(a number between \d+ and \d+)|an? '.self::CHOSEN.'( for protection)?)$/i', $sentence, $m) !== 1) {
             return null;
@@ -255,6 +273,13 @@ trait ChoiceText
             return 'spell not:colorless';
         }
         $known = ['everything' => 'any', 'each of your opponents' => 'opp', 'you' => 'you', 'snow' => 'snow', 'Arcane' => 'sub:Arcane', 'each color' => 'not:colorless', 'colorless' => 'colorless', 'monocolored' => 'monocolored', 'multicolored' => 'multicolored', 'sorceries' => 'sorcery'];
+        // Emrakul, the World Anew.
+        if ($text === 'spells') {
+            return 'spell any';
+        }
+        if ($text === 'permanents that were cast this turn') {
+            return 'permanent&did:cast';
+        }
         $terms = [];
         foreach (preg_split('/, and |, | and (?:from )?/', $text) as $one) {
             $term = $known[$one] ?? match (true) {
@@ -263,8 +288,11 @@ trait ChoiceText
                 in_array($one, ['the chosen color', 'that color'], true) => 'hued_is_chosen',
                 in_array($one, ['the chosen type', 'the chosen card type'], true) => 'kind_is_chosen',
                 in_array($one, ['the chosen name', 'the chosen card name'], true) => Selector::counted('called_is', 'names chosen'),
+                // Mirror Golem: `each of the exiled card's card types`
+                $one === "each of the exiled card's card types" => implode('&', AlikeText::limit(' that shares a card type with the exiled card')[0]),
                 $one === 'creatures of the chosen type' => 'creature&kind_is_chosen',
                 $one === 'each mana value of the chosen quality' => 'parity_is_chosen',
+                $one === 'each mana value other than the chosen number' => 'not:'.Selector::counted('mv_is', 'chosen_number'),
                 (bool) preg_match('/^mana value (\d+) or (greater|less)$/', $one, $m) => 'mv_'.($m[2] === 'greater' ? 'ge' : 'le')."_{$m[1]}",
                 // `Demons`, `Zombies`: also what is no creature.
                 (bool) preg_match('/^[A-Z][a-z]+s$/', $one) && ($type = self::subtypeOf($one)) !== null => self::typeSelector($type),
@@ -360,6 +388,10 @@ trait ChoiceText
             $forms = array_map(fn (string $form) => (string) preg_replace('/^an? /', '', $form), preg_split('/, (?:or )?(?=an? )| or (?=an? )/', $m[2]));
 
             return "As {$m[1]} enters, choose from among ".implode('; ', $forms).".\n".implode("\n", array_map(fn (string $form) => $if($form, "{$m[1]} is a {$form} in addition to its other types."), $forms));
+        }, $text);
+        // Molten Sentry: which of them, a coin says; see EnteringText::asItEnters().
+        $text = (string) preg_replace_callback('/^(As [^.\n]+? enters, flip a coin[^.\n]*\. If the coin comes up heads, [^.\n]+? enters as an? )([^.\n]+)(\. If it comes up tails, )([^.\n]+?) enters as an? ([^.\n]+)\.$/m', function (array $m) use ($if): string {
+            return "{$m[0]}\n".implode("\n", array_map(fn (string $form) => $if($form, "{$m[4]} is a {$form} in addition to its other types."), [$m[2], $m[5]]));
         }, $text);
         $text = (string) preg_replace_callback('/^([^.\n]+?) enters(?: the battlefield)? with your choice of ([^.\n]+)\.$/m', function (array $m): string {
             $several = preg_match('/^two different counters on it from among (.+?), (.+?), and (.+)$/', $m[2], $n) === 1;

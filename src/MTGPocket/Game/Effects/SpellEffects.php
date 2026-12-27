@@ -68,6 +68,8 @@ trait SpellEffects
                     if (($fx->effect['said'] ?? null) === 'bottom') {
                         $this->toTheBottom($item['object']);
                     }
+                    // `If that spell is countered this way, …`
+                    $this->happened[] = ['countered_all', $item['controller'], 1, ''];
                     // `Its controller loses 2 life.` after it: that player.
                     $this->followed[(string) $fx->target] = "p:{$item['controller']}";
                 }
@@ -135,7 +137,7 @@ trait SpellEffects
                 $missed[] = $id;
             }
         }
-        shuffle($missed);
+        $missed = $this->random()->shuffleArray($missed);
         foreach ($missed as $id) {
             array_unshift($player->library, $id);
         }
@@ -149,6 +151,7 @@ trait SpellEffects
         $this->exile[] = $hit->id;
         $hit->exiledBy = 'cascade';
         $hit->exiledOn = $this->turn;
+        $this->happens('discovered', $fx->controller, $hit);
         $this->log("{$player->name} discovers {$hit->name()}.");
         $this->pendingTriggers[] = [
             'source' => $fx->source->id, 'incarnation' => $fx->source->incarnation, 'controller' => $fx->controller,

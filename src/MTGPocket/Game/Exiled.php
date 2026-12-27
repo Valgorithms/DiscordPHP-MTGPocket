@@ -110,6 +110,12 @@ trait Exiled
         return $card->zone !== GameObject::EXILE || $card->exiledWith === null ? [] : ["linked:{$card->exiledWith['id']}:{$card->exiledWith['incarnation']}"];
     }
 
+    /** Which cards those are, with the X that was paid filled in: `a creature card with mana value X exiled with CARDNAME`. */
+    private static function paidX(string $of, int $x): string
+    {
+        return (string) preg_replace('/(?<=_#)x(?=[&|}])/', (string) $x, $of);
+    }
+
     /**
      * @param string     $of          `WHO {selector}`; see {@see ExileText}.
      * @param GameObject $source
@@ -132,11 +138,13 @@ trait Exiled
             'all' => $this->exile,
             default => array_filter($this->exile, fn (int $id) => ctype_digit($who) ? $this->objects[$id]->owner === (int) $who : ($this->objects[$id]->owner === $controller) === ($who === 'you')),
         };
-        $selector = Selector::described($kind) ?? 'none';
+        $selector = Selector::described(str_contains($kind, '_#') ? $this->countedOut($kind, $source, $controller) : $kind) ?? 'none';
 
         return array_values(array_filter(array_map(fn (int $id) => $this->objects[$id], $ids), fn (GameObject $o) => Selector::fits($selector, fn (string $term) => match (true) {
             str_starts_with($term, 'counter:') => Selector::hasCounters($o->counters, substr($term, 8)),
+            str_starts_with($term, 'one_is_') => $o->id === (int) substr($term, 7),
             $term === 'faceup' => self::isFaceUp($o),
+            $term === 'owned' => $o->owner === $controller,
             $term === 'foretold' => $o->exiledBy === 'foretell',
             default => Selector::cardTerm($o->definition(), $term),
         })));
@@ -149,7 +157,7 @@ trait Exiled
     private function effectFromExile(EffectContext $fx): void
     {
         $aimed = $fx->effect['of'] === 'aimed';
-        $cards = array_values(array_filter($aimed ? array_filter([$fx->affected]) : $this->exiledCards($fx->effect['of'], $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => ($card->zone === GameObject::EXILE || $aimed && $card->zone === GameObject::GRAVEYARD)
+        $cards = array_values(array_filter($aimed ? array_filter([$fx->affected]) : $this->exiledCards(self::paidX($fx->effect['of'], $fx->x), $fx->source, $fx->controller, $fx->sourceIncarnation), fn (GameObject $card) => ($card->zone === GameObject::EXILE || $aimed && $card->zone === GameObject::GRAVEYARD)
             // Only a permanent card can enter the battlefield (rule 110.4).
             && ($fx->effect['to'] !== 'battlefield' || $card->printed()->isPermanentCard())));
         $pick = $fx->effect['pick'] ?? null;
@@ -181,6 +189,10 @@ trait Exiled
                 case 'graveyard':
                     $this->moveTo($card, GameObject::GRAVEYARD);
                     $this->log("{$card->name()} goes from exile to {$owner}'s graveyard.");
+                    break;
+                case 'up':
+                    $card->exiledBy = $card->exiledBy === 'face down' ? null : $card->exiledBy;
+                    $this->log("{$card->name()} is turned face up in exile.");
                     break;
                 case 'shuffled':
                     $this->shuffleIn([$card]);
@@ -229,7 +241,7 @@ trait Exiled
     private function copiedCards(array $ids, int $owner): array
     {
         $copies = [];
-        foreach (array_filter($ids, fn (int $id) => $this->objects[$id]->zone === GameObject::EXILE) as $id) {
+        foreach (array_filter($ids, fn (int $id) => in_array($this->objects[$id]->zone, [GameObject::EXILE, GameObject::HAND], true)) as $id) {
             $copy = new GameObject($this->nextId++, $owner, ['token' => true] + $this->copiableCard($this->objects[$id], true), GameObject::EXILE);
             $this->objects[$copy->id] = $copy;
             $copies[] = $this->exile[] = $copy->id;

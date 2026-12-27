@@ -89,11 +89,15 @@ final class SelectorTest extends GameTestCase
         // Players and spells are not objects a selector describes; Game::trigger() rewrites the last kind to leave out its source.
         $elsewhere = array_filter(TextParser::TARGETS, fn (string $kind) => $kind === 'creature_card_yours_other' || $kind === 'player' || $kind === 'opponent' || str_starts_with($kind, 'spell_') || str_ends_with($kind, 'spell') || str_ends_with($kind, 'spell_yours'));
         foreach ([...array_keys(Selector::KINDS), ...array_diff(TextParser::TARGETS, $elsewhere)] as $kind) {
-            $collect(Selector::kind($kind));
+            // `oneof{creature&did:hurt // player{…}}`: either of two kinds, of which one may be a player.
+            foreach (preg_match('/^oneof\{(.+) \/\/ (.+)\}$/', $kind, $m) ? preg_grep('/^(?:player|opponent)(?:\{|$)/', array_slice($m, 1), PREG_GREP_INVERT) : [$kind] as $one) {
+                $collect(Selector::kind($one));
+            }
         }
         $words = 'any creature artifact enchantment land planeswalker battle instant sorcery permanent basic basic_land snow legendary token colorless you opp owned tapped attacking blocking enchanted modified flier graveyard changeling other';
         $unknown = array_filter(array_unique($terms), fn (string $term) => ! in_array(preg_replace('/^card:/', '', $term), explode(' ', $words), true)
-            && ! preg_match('/^(card:)?(sub|color|kw|id):\w+$/', $term) && Selector::number(preg_replace('/^card:/', '', $term)) === null);
+            // An object the event is about is filled in as the ability triggers.
+            && $term !== 'id_is_#that,id' && ! preg_match('/^(card:)?(sub|color|kw|id|did):\w+$/', $term) && Selector::number(preg_replace('/^card:/', '', $term)) === null);
         $this->assertSame([], array_values($unknown));
     }
 }

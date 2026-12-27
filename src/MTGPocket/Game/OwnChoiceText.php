@@ -112,8 +112,8 @@ trait OwnChoiceText
         $put = (preg_match('/(?:^|[.:—•] )$/u', $m['lead']) ? 'Put' : 'put').' a '.self::FORFEIT.' counter on '.(string) preg_replace('/^(?!CARDNAME)./', strtolower(($m['one'] !== '' ? $m['one'] : $m['of'])[0]), $m['one'] !== '' ? $m['one'] : $m['of']);
         self::$held[$put] = substr($line, strlen($m['lead']), strlen($line) - strlen($m['lead']) - strlen($m['then']));
 
-        // Who `that player` is, and who goes on.
-        return $m['lead'].$put.preg_replace(['/^,? (?:then|and) (?:that player )?(?=[a-z]+s\b)/', '/\bThat player (?=[a-z])/'], [', then its controller ', 'Its controller '], $m['then']);
+        // Who `that player` is, and who goes on; there can be another before it.
+        return self::inOtherWords($m['lead']).$put.preg_replace(['/^,? (?:then|and) (?:that player )?(?=[a-z]+s\b)/', '/\bThat player (?=[a-z])/'], [', then its controller ', 'Its controller '], $m['then']);
     }
 
     /** The amount of life that stands for a phrase. */
@@ -170,13 +170,13 @@ trait OwnChoiceText
                 : ['type' => 'edict', 'do' => $n[3] !== '' ? 'discard' : (($n[4] ?? '') !== '' ? 'exile' : 'library'), 'zone' => $n[2], 'rest' => 'any', 'you' => true] + $kept,
             // `Choose a permanent you control and return it to its owner's hand.`: the verbs as they are said of someone else.
             $verb === 'choose' => self::ownChoice('choose', (string) preg_replace('/ and (exile|sacrifice|return) (?=it\b|them\b)/', ' and $1s ', $what)),
-            default => self::ownChoice($verb, (string) preg_replace('/ face down$/', '', $what)),
+            default => self::ownChoice($verb, (string) preg_replace('/ face down(?: SEEN)?$/', '', $what)),
         };
         if ($does === null) {
             return null;
         }
-        if (str_ends_with($what, ' face down')) {
-            $does = $verb === 'exile' && isset($does['zone']) ? ['down' => true] + $does : null;
+        if (preg_match('/ face down( SEEN)?$/', $what, $n)) {
+            $does = $verb === 'exile' && isset($does['zone']) ? ['down' => isset($n[1]) ? 'seen' : true] + $does : null;
         }
 
         return $does === null ? null : [...$shows, ['you' => true] + $does, ...$more];
@@ -192,6 +192,12 @@ trait OwnChoiceText
      */
     private static function ownChoice(string $verb, string $words): ?array
     {
+        // `Return half the creatures they control to their owner's hand.`, said to whoever casts it.
+        if (str_contains($words, ' of YOUR choice')) {
+            $picked = self::ownChoice($verb, str_replace(' of YOUR choice', '', $words));
+
+            return $picked === null ? null : $picked + ['chooser' => 'you'];
+        }
         $theirs = preg_match('/ (?:they|that player) controls?\b| of their choice\b/', $words) === 1;
         $text = (string) preg_replace('/ (?:they|that player) controls?\b| of their choice\b/', '', $words);
         if (str_ends_with($text, ' at random')) {
@@ -212,10 +218,16 @@ trait OwnChoiceText
             // Blight N (Lorwyn Eclipsed): N -1/-1 counters on a creature they control.
             return ctype_digit($words) ? ['type' => 'edict', 'do' => 'blight', 'counters' => (int) $words, 'kind' => 'creature', 'amount' => 1] : null;
         }
+        // `a card from their hand or a permanent they control`, `three permanents they control and/or cards from their hand`
+        if ($verb === 'exile' && $theirs && preg_match('/^(?:(?<one>a) card from their hand or a permanent|(?<n>\w+) permanents and\/or cards from their hand)$/', $text, $m)) {
+            return is_int($n = self::amount($m['one'] !== '' ? $m['one'] : $m['n'])) ? ['type' => 'edict', 'do' => 'exile', 'zone' => 'own', 'kind' => 'any', 'amount' => $n] : null;
+        }
+        // `all creature cards from their graveyard that weren't put there this way`
+        $text = $verb === 'return' ? (string) preg_replace("/ from their graveyard that weren't put there this way(?= to )/", ' from their graveyard', $text, 1, $before) : $text;
         [$do, $zone, $how] = match (true) {
             $verb === 'sacrifice' => ['sacrifice', null, []],
             $verb === 'exile' && preg_match('/^(.+) from their (hand|graveyard)$/', $text, $m) === 1 => ['exile', $m[2], []],
-            $verb === 'reveal' && preg_match('/^(any number of) (?:other )?(.+) from their hand$/', $text, $m) === 1 => ['reveal', 'hand', []],
+            $verb === 'reveal' && preg_match('/^(any number of|a(?= card )) (?:other )?(.+) from their hand$/', $text, $m) === 1 => ['reveal', 'hand', []],
             $verb === 'return' && preg_match('/^(.+) from their graveyard to (?:(their hand)|the battlefield( tapped)?)$/', $text, $m) === 1 => [($m[2] ?? '') !== '' ? 'hand' : 'battlefield', 'graveyard', isset($m[3]) ? ['tapped' => true] : []],
             $verb === 'return' && preg_match('/^(.+) to (?:its|their) owners?\'s? hands?$/', $text, $m) === 1 => ['hand', null, []],
             $verb === 'put' && preg_match('/^(.+) from their (graveyard|hand) onto the battlefield( tapped)?$/', $text, $m) === 1 => ['battlefield', $m[2], isset($m[3]) ? ['tapped' => true] : []],
@@ -228,6 +240,9 @@ trait OwnChoiceText
             return null;
         }
         $what = self::howManyOfTheirs($do === 'reveal' ? "{$m[1]} {$m[2]}" : $m[1] ?? $text, $zone !== null);
+        if (($before ?? 0) > 0 && isset($what['kind'])) {
+            $what['kind'] .= '&not:now:buried';
+        }
 
         return $what === null ? null : ['type' => 'edict', 'do' => $do] + ($zone === null ? [] : ['zone' => $zone]) + $how + $what;
     }
@@ -278,6 +293,13 @@ trait OwnChoiceText
 
             return ! is_int($n) || ($kind = self::kindOfTheirs($m[2], $cards)) === null ? null : ['kind' => $kind, 'amount' => $n, 'upTo' => true];
         }
+        // `a number of lands they control equal to the number of lands controlled by the player who controls the fewest`
+        if (preg_match('/^equally few (.+)$/', $text, $m)) {
+            return ($kind = self::kindOfTheirs($m[1], $cards)) === null ? null : ['kind' => $kind, 'amount' => 1, 'evenly' => true];
+        }
+        if (preg_match('/^the chosen number of (.+)$/', $text, $m)) {
+            return ($kind = self::kindOfTheirs($m[1], $cards)) === null ? null : ['kind' => $kind, 'amount' => '#X', 'xIs' => 'chosen_number'];
+        }
         if ($text === 'a permanent of each permanent type') {
             return ['kinds' => ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'], 'amount' => 6];
         }
@@ -298,11 +320,13 @@ trait OwnChoiceText
     /** What is chosen among, as a selector; for cards, as a search says it. */
     private static function kindOfTheirs(string $text, bool $cards): ?string
     {
-        if ($cards && preg_match('/^cards?$/', $text)) {
-            return 'any';
+        if ($cards && preg_match('/^cards?( not chosen this way)?$/', $text, $m)) {
+            return isset($m[1]) ? 'not:now:chosen' : 'any';
         }
-        $read = ObjectText::read($text);
-        if ($read === null || ($read['noun'] === 'card') !== $cards || $read['noun'] === 'spell') {
+        // `a permanent of their choice that shares a card type with the sacrificed permanent`
+        $read = ObjectText::read($text, str_contains($text, ' that shares ') || str_contains($text, ' with {X} '));
+        // Who `it` is, nothing here can say.
+        if ($read === null || ($read['noun'] === 'card') !== $cards || $read['noun'] === 'spell' || str_contains($read['selector'], '#event')) {
             return null;
         }
 

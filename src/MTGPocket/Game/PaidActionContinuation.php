@@ -31,7 +31,10 @@ trait PaidActionContinuation
                 return;
             case 'cycle':
                 $this->payWay($seat, $object, 'cycling');
+                $this->cycling = true;
                 $this->moveTo($object, GameObject::GRAVEYARD);
+                $this->cycling = false;
+                $this->didEver('cycled', $seat, $object);
                 $object->castX = $after['x'] ?? 0;
                 // `When you cycle CARDNAME, …` and `Whenever you cycle a card, …`, above the cycling draw.
                 $this->trigger($object, 'cycled', $seat);
@@ -163,14 +166,16 @@ trait PaidActionContinuation
                 $way = $after['way'];
                 $this->payWay($seat, $object, $way);
                 $this->moveTo($object, GameObject::EXILE);
-                $this->pushAbility([
+                $committed = $this->pushAbility([
                     'source' => $object->id,
                     'incarnation' => $object->incarnation,
                     'controller' => $seat,
                     'effects' => [$way === 'scavenge' ? ['type' => 'scavenge', 'amount' => max(0, (int) ($card->card['power'] ?? 0))] : ['type' => 'embalm', 'way' => $way]],
                     'kinds' => [],
                     'label' => "{$card->name}'s {$way}",
+                    'how' => ['activated', $way],
                 ], [], 'is activated', "{$way} {$card->name}");
+                $this->whileCaused($committed, fn () => $this->tell('one:activated', $seat, $object, ['how' => [$way]]));
                 $this->settle();
 
                 return;

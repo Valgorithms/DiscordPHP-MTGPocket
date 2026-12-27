@@ -42,6 +42,13 @@ trait ChosenText
      */
     private static function chosenOnes(string $sentence, array $after): ?array
     {
+        // Officious Interrogation: `Choose any number of target players. Investigate X times, where X is the total number of creatures those players control.`
+        // There are two players: as many times for the one, and then for the other.
+        if ($sentence === 'Choose any number of target players' && count($after) === 1 && preg_match('/^(.+ X .+, where X is the )total (number of .+) those players control$/', $after[0], $m)) {
+            $one = self::effects("{$m[1]}{$m[2]} up to one target player controls.");
+
+            return $one === null || ($one[0]['target'] ?? null) !== '?player' ? null : [['distinctTargets' => 2] + $one[0], ...array_slice($one, 1), ...$one];
+        }
         // `Choose up to two creatures, then destroy the rest.`, `choose four permanents … and put an aim counter on each of them`
         if (preg_match('/^(.*?\bchooses? .+?)(?:, then| and) ((?:destroy|put|exile|return|tap) .*\b(?:the rest|those \w+|each of them))$/i', $sentence, $m)) {
             [$sentence, $after] = [$m[1], [ucfirst($m[2]), ...$after]];
@@ -63,6 +70,9 @@ trait ChosenText
         if (preg_match('/^You may choose /i', $sentence)) {
             $after[0] = (string) preg_replace('/^If you do, /', '', $after[0]);
         }
+        // `Then put the last chosen card into your hand.`
+        $last = str_contains(implode(' ', $after), 'the last chosen card');
+        $after = str_replace('the last chosen card', 'the chosen card', $after);
         // `You may exile all other creatures. If you do, …`, `You may cast it this turn. If that spell would …`: said together.
         $together = [];
         foreach ($after as $next) {
@@ -74,10 +84,19 @@ trait ChosenText
         }
         foreach ($together as $next) {
             $next = (string) preg_replace(['/^Then /i', '/^(?:Then|You(?= (?:return|put|exile) that card\b)) /i', '/^The creature (?=is |gains |gets )/'], ['', '', 'That creature '], $next);
+            // Shrouded Lore: `You may pay {B}. If you do, repeat this process.` All of it is one process, so that no card is chosen twice.
+            if (preg_match('/^You may (pay \{\w\})\. If you do, repeat this process$/', $next, $m) && ($cost = self::costOf($m[1])) !== null) {
+                $effects[] = ['type' => 'optional_cost', 'text' => $next] + $cost + ['then' => [['type' => 'repeat', 'whole' => true]]];
+
+                continue;
+            }
             if (($does = self::doneToTheChosen(ucfirst($next), $what)) === null) {
                 return null;
             }
             $effects = [...$effects, ...$does];
+        }
+        if ($last) {
+            $effects[array_key_last($effects)]['last'] = true;
         }
 
         return $effects;
@@ -114,15 +133,23 @@ trait ChosenText
 
             return $some;
         }
+        // `Choose any number of artifact tokens and/or creature tokens you control with different names.`
+        if (preg_match('/^(choose any number of [^.]+) with different names$/i', $sentence, $m)) {
+            $some = self::choosingSome($m[1]);
+
+            return $some === null ? null : [[['unlike' => true] + $some[0][0]], $some[1]];
+        }
         $may = false;
         if (preg_match('/^You may (choose .+)$/i', $sentence, $m)) {
             [$sentence, $may] = [ucfirst($m[1]), true];
+        } elseif (preg_match('/^((?:Starting with you, )?each player) may (choose .+)$/i', $sentence, $m)) {
+            [$sentence, $may] = ["{$m[1]} {$m[2]}", true];
         }
-        if (! preg_match('/^(?<for>For each player, (?:you )?)?(?<who>|(?:Starting with you, )?each player |each opponent |target opponent |defending player )chooses? (?:from among the (?<from>permanents) that player controls )?(?:exactly )?(?<what>(?!card\b).+?)(?<where> you control| you don\'t control| an opponent controls| they control| (?:that|target) player controls| on the battlefield| from among permanents your opponents control| in (?:your|their|that player\'s|each|a) graveyard|)(?<with>(?<=graveyard|control|controls|battlefield) with [^,]+)?$/i', $sentence, $m)
+        if (! preg_match('/^(?<for>For each player, (?:you )?)?(?<who>|(?:Starting with (?:you|the next opponent in turn order), )?each player |each opponent |target opponent |defending player )chooses? (?:from among the (?<from>permanents) that player controls )?(?:exactly )?(?<what>(?!card\b).+?)(?<where> you control| you don\'t control| an opponent controls| they control| (?:that|target) player controls| on the battlefield| from among permanents your opponents control| in (?:your|their|that player\'s|each|a) graveyard|)(?<with>(?<=graveyard|control|controls|battlefield) with [^,]+)?$/i', $sentence, $m)
             || preg_match('/\btarget\b/', $m['what'].($m['with'] ?? ''))) {
             return null;
         }
-        [$who, $where, $with] = [strtolower(trim((string) preg_replace('/^Starting with you, /i', '', $m['who']))), trim($m['where']), $m['with'] ?? ''];
+        [$who, $where, $with] = [strtolower(trim((string) preg_replace('/^Starting with [^,]+, /i', '', $m['who']))), trim($m['where']), $m['with'] ?? ''];
         $cards = str_ends_with($where, 'graveyard');
         $what = $m['what'].$with;
         $many = self::howManyOfTheirs($what, $cards);
@@ -146,7 +173,8 @@ trait ChosenText
             },
             default => match ($where) {
                 'they control', 'in their graveyard' => ['each' => 'player'],
-                'from among permanents your opponents control' => ['each' => 'player', 'by' => 'all'],
+                // `you` is whose card it is, whoever chooses.
+                'you don\'t control', 'an opponent controls', 'from among permanents your opponents control' => ['each' => 'player', 'by' => 'all'],
                 default => null,
             },
         };
@@ -178,6 +206,10 @@ trait ChosenText
      */
     private static function doneToTheChosen(string $sentence, string $what): ?array
     {
+        // `Each player who controlled a land destroyed this way may search their library for a basic land card, put it …`: `it` is that card.
+        if (preg_match('/^Each (?:player|opponent) who .+ search(?:es)? their library /', $sentence)) {
+            return self::eachWho($sentence);
+        }
         $plural = fn (string $words): string => (string) preg_replace('/\b(creature|permanent|land|artifact|enchantment|planeswalker)(?!s\b|\w)/', '$1s', $words, 1);
         // `Other creatures you control can't block this turn.`: than those that are chosen, not than the card itself.
         if (preg_match('/^(?:Each )?other creatures? you control (?<does>.+)$/i', $sentence, $m)) {
@@ -197,6 +229,9 @@ trait ChosenText
 
             return $read === null || $read['rest'] !== '' || ($m['does'] === 'Return') !== isset($m['to']) ? null
                 : [['type' => $m['does'] === 'Return' ? 'bounce' : strtolower($m['does']), 'all' => $read['selector']]];
+        }
+        if (preg_match('/^(?:CARDNAME remembers it$|Other creatures not picked with CARDNAME )/', $said)) {
+            return $said === 'CARDNAME remembers it' ? [['type' => 'keep_chosen']] : self::effects("{$said}.");
         }
         if (preg_match('/\bother\b/i', $said)) {
             return null;
@@ -221,6 +256,13 @@ trait ChosenText
         }
         if ($said === 'Their owners shuffle those cards into their libraries') {
             return [['type' => 'each_done', 'did' => 'did chosen {any}', 'effects' => [['type' => 'shuffle_in', 'sameTarget' => true]]]];
+        }
+        // Crush Underfoot: `It deals damage equal to its power to target creature.`, with a target of its own.
+        if (preg_match('/^(?:It|That creature) (?=(?:deals damage equal to its power to|fights) .*\btarget\b)/', $said, $m)) {
+            return self::fights('the chosen creature '.substr($said, strlen($m[0])));
+        }
+        if (($found = self::findingNamesakes($said)) !== null) {
+            return $found;
         }
         $one = self::saidOfOne((string) preg_replace('/\bthe chosen (?=cards|creatures|permanents|lands)/i', 'those ', $said), true)
             ?? (string) preg_replace(['/^(?:'.self::THE_CHOSEN.') (?=gets?|gains?|deals|phases?|is )/i', '/\b(?:'.self::THE_CHOSEN.')\b/i'], ['That creature ', 'it'], $said);

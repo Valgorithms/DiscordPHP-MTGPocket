@@ -31,7 +31,7 @@ namespace MTGPocket\Game;
  */
 trait ElsewhereText
 {
-    private const string WOULD_GO = 'would (?:die|be put into (?:a|your|an opponent\'s) graveyard(?: from (?:anywhere|the battlefield))?)';
+    private const string WOULD_GO = 'would (?:die|be put into (?:a|your|an opponent\'s|enchanted player\'s) graveyard(?: from (?:anywhere|the battlefield))?)';
 
     /** What may follow at once: nothing that anyone decides. */
     private const array DONE_THEN = ['counters', 'gain_life', 'lose_life', 'draw', 'mill', 'token', 'extra_turn', 'damage'];
@@ -51,7 +51,7 @@ trait ElsewhereText
 
             return true;
         }
-        if (! preg_match('/^If (?<what>[^.]+ '.self::WOULD_GO.'(?: or [^.]+? '.self::WOULD_GO.')?), (?<does>[^.]+)\.(?<more> When you do, .+)?$/', $line, $m)) {
+        if (! preg_match('/^If (?<what>[^.]+ '.self::WOULD_GO.'(?: or [^.]+? '.self::WOULD_GO.')?(?: and it wasn\'t cycled)?), (?<does>[^.]+)\.(?<more> When you do, .+)?$/', $line, $m)) {
             return false;
         }
         $does = (string) preg_replace(['/^instead /', '/ instead$/'], '', $m['does'], 1, $instead);
@@ -84,6 +84,9 @@ trait ElsewhereText
      */
     private static function exiledAsItLeaves(string $text): string
     {
+        // What it is given comes before what is done with it later.
+        $text = (string) preg_replace('/( Exile )that card( at the beginning of your next end step\.)( If it would leave the battlefield, exile it instead of putting it anywhere else\.)/', '$3$1it$2', $text);
+
         return (string) preg_replace(
             '/^([^"\n]*\.) If (?:it|(?:that|the) (?:creature|permanent|card)) would leave the battlefield, exile it instead of putting it anywhere else\./m',
             '$1 It gains "If this permanent would leave the battlefield, exile it instead of putting it anywhere else."',
@@ -126,6 +129,10 @@ trait ElsewhereText
             [$one, $two] = [self::wouldGo($m[1]), self::wouldGo($m[2])];
 
             return $one === null || $two === null ? null : [...$one, ...$two];
+        }
+        // Abandoned Sarcophagus.
+        if (preg_match('/^(.+) and it wasn\'t cycled$/', $what, $m)) {
+            return ($would = self::wouldGo($m[1])) === null ? null : array_map(fn (array $one) => $one + ['cycled' => false], $would);
         }
         $limits = '';
         $tokens = ! preg_match('/\bcards?\b/', $what);

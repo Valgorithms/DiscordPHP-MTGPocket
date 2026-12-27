@@ -39,8 +39,11 @@ trait EndowText
     /** Stands for the mana value of the card that is given a line. */
     public const string ITS_VALUE = '{MV}';
 
+    /** Stands for a card that has none of its abilities. */
+    public const string SILENT = '#SILENT';
+
     /** Unread lines worth a look. */
-    private const string ENDOWING = '/^Of [^:]+ cards you own that aren\'t on the battlefield: they |^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast(?:, where X is that spell\'s mana value)?\.$|^You may collect evidence \d+ rather than pay the mana cost for spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in your (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash) ?/im';
+    private const string ENDOWING = '/^Cards in graveyards lose all abilities\\.$|^Of [^:]+ cards(?: you own)? that aren\'t on the battlefield: they |^You may pay (?:\{\w+\})+ rather than pay the mana cost for .*spells you cast(?:, where X is that spell\'s mana value)?\.$|^You may collect evidence \d+ rather than pay the mana cost for spells you cast\.$|\b(?:spells? you (?:cast|control)|cards? (?:in (?:your|each player\'s) (?:hand|graveyard)|you own))\b.* (?:ha(?:s|ve)|can be cast as though it had flash|can be cast without paying its mana cost) ?/im';
 
     /**
      * A line that says for good what cards are given, as a made-up keyword the card has.
@@ -59,19 +62,25 @@ trait EndowText
             return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }
         // `Of creature cards you own that aren't on the battlefield: they are the chosen type.`: what they become, as a permanent would.
-        if (preg_match('/^Of (.+?) cards you own that aren\'t on the battlefield: they (are .+)\.$/', $line, $m)) {
-            $what = self::endowedKinds($m[1], fn (string $words) => self::whatFits($words, false));
-            $becomes = self::alone("Creatures you control {$m[2]}.", 'enchantment');
+        if (preg_match('/^Of (.+?) cards(?:( you own)? that aren\'t on the battlefield| in your (?<grave>graveyard)): they (?<are>are .+)\.$/i', $line, $m)) {
+            $what = $m[1] === 'all' ? 'any' : self::endowedKinds($m[1], fn (string $words) => self::whatFits($words, false));
+            $becomes = self::alone("Creatures you control {$m['are']}.", 'enchantment');
             $changes = $becomes->unsupported === [] && count($becomes->anthem) === 1 ? $becomes->anthem[0]['keywords'] : [];
             if ($what === null || count($changes) !== 1 || ! str_starts_with($changes[0], self::BECOMES)) {
                 return $line;
             }
-            $rule = ['what' => "{{$what}}", 'in' => ['hand', 'graveyard', 'exile', 'library', 'command'], 'lines' => $changes];
+            $rule = ['what' => "{{$what}}", 'in' => $m['grave'] !== '' ? ['graveyard'] : ['hand', 'graveyard', 'exile', 'library', 'command'], 'lines' => $changes] + ($m[2] === '' && $m['grave'] === '' ? ['all' => true] : []);
 
             return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }
         if (! preg_match(self::ENDOWING, $line)) {
             return $line;
+        }
+        // Yixlid Jailer.
+        if ($line === 'Cards in graveyards lose all abilities.') {
+            $rule = ['what' => '{any}', 'in' => ['graveyard'], 'lines' => [self::SILENT], 'all' => true];
+
+            return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }
         $line = self::sayingItsCost($line);
         $line = (string) preg_replace('/^((?:[A-Z][^.:]*? — )?)During your turn, /u', "\$1As long as it's your turn, ", $line);
@@ -103,7 +112,7 @@ trait EndowText
      */
     private static function endows(string $said): ?array
     {
-        if (preg_match('/^(?:(?<which>The (?:first|next)|Each) )?(?<what>.*?) ?spells? you (?:cast|control)(?: from (?<from>your hand|exile|your graveyard))?(?<each> each turn)?(?<limit> (?:with|that) .+?)? (?<gets>(?:has|have) .+|costs? \{\w+\} less to cast(?: and .+)?|can\'t be countered|can be cast as though it had flash)$/i', $said, $m)) {
+        if (preg_match('/^(?:(?<which>The (?:first|next)|Each) )?(?<what>.*?) ?spells? you (?:cast|control)(?: from (?<from>your hand|exile|your graveyard))?(?<each> each turn)?(?<limit> (?:with|that) .+?)? (?<gets>(?:has|have) .+|costs? \{\w+\} less to cast(?: and .+)?|can\'t be countered|can be cast as though it had flash|can be cast without paying its mana cost)$/i', $said, $m)) {
             $which = strtolower($m['which'] ?? '');
             $rule = match (true) {
                 $which === 'the first' => ['first' => true],
@@ -115,8 +124,8 @@ trait EndowText
             }
             $what = self::endowedKinds($m['what'], fn (string $words) => self::spellsNamed($words, $m['limit']));
             $rule += $m['from'] === '' ? [] : ['in' => [['your hand' => 'hand', 'exile' => 'exile', 'your graveyard' => 'graveyard'][strtolower($m['from'])]]];
-        } elseif (preg_match('/^(?:Each )?(?<what>.+?) cards? (?:in your (?<in>hand|graveyard)|you own (?:that isn\'t|that aren\'t) on the battlefield)(?<limit> that(?:\'s| is| are) .+?)?(?: without (?<lacks>\w+))? (?<gets>(?:has|have) .+)$/i', $said, $m)) {
-            $rule = ($m['lacks'] === '' ? [] : ['lacks' => $m['lacks']]) + ['in' => $m['in'] === '' ? ['hand', 'graveyard', 'exile', 'library', 'command'] : [$m['in']]];
+        } elseif (preg_match('/^(?:Each )?(?<what>.+?) cards? (?:in (?:your|(?<every>each player\'s)) (?<in>hand|graveyard)|you own (?:that isn\'t|that aren\'t) on the battlefield)(?<limit> that(?:\'s| is| are) .+?)?(?: without (?<lacks>\w+))? (?<gets>(?:has|have) .+)$/i', $said, $m)) {
+            $rule = ($m['every'] === '' ? [] : ['all' => true]) + ($m['lacks'] === '' ? [] : ['lacks' => $m['lacks']]) + ['in' => $m['in'] === '' ? ['hand', 'graveyard', 'exile', 'library', 'command'] : [$m['in']]];
             // `Artifact cards and red creature cards in your hand`
             $what = self::endowedKinds(preg_replace('/ cards?(?= and )/', '', $m['what']), fn (string $words) => self::whatFits($words, false));
         } else {
@@ -170,6 +179,9 @@ trait EndowText
         }
         if ($gets === "can't be countered") {
             return ["This spell can't be countered."];
+        }
+        if ($gets === 'can be cast without paying its mana cost') {
+            return ["You may pay {0} rather than pay this spell's mana cost."];
         }
         if ($gets === 'can be cast as though it had flash') {
             return ['Flash'];

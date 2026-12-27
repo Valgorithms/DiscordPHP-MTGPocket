@@ -140,17 +140,21 @@ trait OtherwiseText
                 $if = self::whoThat($m['does']);
 
                 // What was done `this way`, and who is poisoned, is asked in its own way.
-                return $if === null || preg_match('/[,.]| OR |\bdid |\bpoison /', $if) ? $m[0]
+                return $if === null || preg_match('/[,.]| OR |^(?!NOT ).*\bdid |\bpoison /', $if) ? $m[0]
                     // Nobody has more than themselves: `than you` is about another player.
                     : 'prior seat is '.str_replace(' AND ', ' AND prior seat ', (str_ends_with($m['does'], ' than you') ? 'apart ' : '').$if);
             }, $text);
         }
 
-        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|an opponent controls) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($who): string {
+        return (string) preg_replace_callback('/(?<=\b[Ii]f )(?<untrue>untrue: )?(?<if>(?:it|its|that|the|THAT\'s) [^.]+?|it\'s [^.]+?|(?:you(?: don\'t)? control|you controlled|an opponent control(?:s|led)) (?:it|that (?!spell)\w+))(?=, | or if |[.]|$)/', function (array $m) use ($text, $who): string {
             $what = self::aboutIt($m['if']);
+            // `If that creature has haste and CARDNAME doesn't have haste, …`: the rest is asked on its own.
+            if ($what === null && preg_match('/^(?<it>.+?)(?<also> and (?:CARDNAME|you|the gift|an opponent) .+)$/', $m['if'], $two) && ($what = self::aboutIt($two['it'])) !== null) {
+                return "{$m['untrue']}{$who} one is {$what}{$two['also']}";
+            }
 
             // `… if it's an instant card`: the card it is now, not the face-down creature it was.
-            if ($what !== null && $who === 'that' && preg_match("/^it's an? [^,]+ card$/", $m['if'])) {
+            if ($what !== null && ($who === 'that' || str_contains($text, 'you may turn that permanent face up')) && preg_match("/^it's an? [^,]+ card$/", $m['if'])) {
                 $what = '{'.Selector::ofCard(substr($what, 1, -1)).'}';
             }
 
@@ -169,9 +173,10 @@ trait OtherwiseText
      */
     private static function withThatCard(string $sentence, array $effects): ?array
     {
-        $aimed = array_values(array_filter($effects, fn (array $effect) => isset($effect['target'])));
+        // Of several targets, the one that was chosen last.
+        $aimed = array_slice(array_values(array_filter($effects, fn (array $effect) => isset($effect['target']))), -1);
         $sentence = (string) preg_replace('/^(return (?:it|that card|the chosen card)) from your graveyard (?=to )/i', '$1 ', $sentence);
-        if (count($aimed) !== 1 || $aimed[0]['type'] !== 'chosen' || ! str_contains($aimed[0]['target'], 'card') || ! preg_match('/^(?:return|put) (?:it|that card|the chosen card) (?<where>(?:to|onto|into|on top of) .+)$/i', $sentence, $m)) {
+        if (count($aimed) !== 1 || $aimed[0]['type'] !== 'chosen' || ! preg_match('/card|^\\??graveyard\\b/', $aimed[0]['target']) || ! preg_match('/^(?:return|put) (?:it|that card|the chosen card) (?<where>(?:to|onto|into|on top of) .+)$/i', $sentence, $m)) {
             return null;
         }
         $top = str_starts_with($m['where'], 'on top');
@@ -196,7 +201,7 @@ trait OtherwiseText
         if ($last === null || self::isFreeChoice($last) || ($last['may'] ?? false) || in_array($last['type'], ['exile', 'bounce'], true) && isset($last['target']) && $last['target'][0] !== '?' || ! preg_match("/^If (?:you|(?<they>they)) (?<not>do|don't), (?<does>.+)$/s", $sentence, $m) || $m['they'] !== '' && $last['type'] !== 'control') {
             return null;
         }
-        $deed = ['control' => 'taken', 'exchange' => 'taken', 'sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'exile_transformed' => 'exiled', 'bounce' => 'returned', 'remove_counters' => 'removed', 'move_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
+        $deed = ['control' => 'taken', 'exchange' => 'taken', 'sacrifice' => 'sacrificed', 'discard' => 'discarded', 'exile' => 'exiled', 'exile_transformed' => 'exiled', 'bounce' => 'returned', 'bottom_self' => 'tucked', 'remove_counters' => 'removed', 'move_counters' => 'removed', 'tap' => isset($last['several']) ? 'tapped' : null, 'return_card' => ($last['fromMilled'] ?? false) ? 'returned' : null][$last['type']] ?? null;
         // `Discard a card. If you do, CARDNAME deals damage equal to that card's mana value to …`
         $m['does'] = $deed === 'discarded' ? (string) preg_replace("/\bthat card's (?=mana value\b|power\b)/", "the discarded card's ", $m['does']) : $m['does'];
         if ($m['not'] === 'do') {
@@ -226,7 +231,7 @@ trait OtherwiseText
         $done = self::whetherDone($sentence, $effects);
         // `If you control a Forest, those creatures …`: nothing it asks is about what came before.
         $asks = $done === null && ($effects === [] || preg_match('/^(?:Then )?if (?!it\'s (?:not )?(?:your turn|day|night)\b)(?:it|its|that|the|those|they|them)\b/i', $sentence)) && (array_column($effects, 'target') === [] || ! self::isAboutTarget($sentence, implode('. ', $before)));
-        if ($asks || in_array('top', array_column($effects, 'type'), true) && ! str_starts_with($sentence, 'If untrue: ') || preg_match('/\binstead\b/', $sentence)) {
+        if ($asks || in_array('top', array_column($effects, 'type'), true) && ! preg_match('/^(?:If untrue: |Then if that player has )/', $sentence) || preg_match('/\binstead\b/', $sentence)) {
             return null;
         }
         [$does, $if] = self::underCondition(self::askingAbout(ucfirst((string) preg_replace(['/^Then (?=if )/', '/^Also (?=.* if )/'], '', $done ?? $sentence)), 'prior'), self::condition(...), 'if') ?? ['', ''];

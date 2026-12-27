@@ -33,7 +33,7 @@ namespace MTGPocket\Game;
 trait UnlessText
 {
     /** What happens, who can do something about it, and what. */
-    private const string UNLESS_PAYS = "/^(?<does>[^.\"]+) unless (?<who>they|that player|that opponent|target opponent|target player|any opponent|an opponent|any player|a player|defending player|(?:its|that (?:\\w+|spell or ability)'s) controller) (?<pays>(?:pays?|discards?|sacrifices?|returns?|exiles?|mills?|has|have|collects?|blights?|loses?) [^.\"]+)$/";
+    private const string UNLESS_PAYS = "/^(?<does>[^.\"]+) unless (?<who>they|that player|that opponent|target opponent|target player|any opponent|an opponent|any player|a player|defending player|(?:its|that (?:\\w+|spell or ability)'s) controller) (?<pays>(?:pays?|discards?|sacrifices?|returns?|exiles?|mills?|has|have|collects?|blights?|waterbends?|loses?) [^.\"]+)$/";
 
     /** Who is asked, by the words for them, when what happens does not say it first. */
     private const array UNLESS_WHO = [
@@ -77,6 +77,13 @@ trait UnlessText
     {
         if (($read = self::unlessOfEach($sentence)) !== null) {
             return $read;
+        }
+        // `for each blight counter on CARDNAME, each opponent loses 4 life unless …`
+        if (preg_match('/^(?:Then )?for each ([^,]+), ([^,]+ unless .+)$/i', $sentence, $m)) {
+            $rounds = self::numberOf($m[1]);
+            $each = $rounds === null ? null : self::unlessPaid(ucfirst($m[2]), $asked);
+
+            return count($each ?? []) !== 1 || ! isset($each[0]['each']) ? null : [['rounds' => $rounds] + $each[0]];
         }
         if (! preg_match(self::UNLESS_PAYS, $sentence, $m) || ($ways = self::waysToPay($m['pays'])) === null) {
             return null;
@@ -200,7 +207,7 @@ trait UnlessText
     private static function waysToPay(string $pays): ?array
     {
         $ways = [];
-        foreach (preg_split('/ or (?=(?:pay|discard|sacrifice|return|exile|mill|tap|collect|blight)s? )/', $pays) as $way) {
+        foreach (preg_split('/ or (?=(?:pay|discard|sacrifice|return|exile|mill|tap|collect|blight|waterbend)s? )/', $pays) as $way) {
             // `has CARDNAME deal 3 damage to them`: something done to them, not a cost.
             if (preg_match('/^ha(?:s|ve) CARDNAME deal (\d+) damage to them$/', $way, $m)) {
                 $ways[] = ['text' => "have CARDNAME deal {$m[1]} damage to you", 'mana' => '', 'items' => [], 'then' => [['type' => 'damage', 'amount' => (int) $m[1]]]];
@@ -219,7 +226,7 @@ trait UnlessText
 
                 continue;
             }
-            $way = (string) preg_replace(['/^(pay|discard|sacrifice|return|exile|mill|tap|collect|blight)s /', '/ of their choice\b/', '/ (?:that )?they control\b/', '/\btheir\b/'], ['$1 ', '', ' you control', 'your'], $way);
+            $way = (string) preg_replace(['/^(pay|discard|sacrifice|return|exile|mill|tap|collect|blight|waterbend)s /', '/ of their choice\b/', '/ (?:that )?they control\b/', '/\btheir\b/'], ['$1 ', '', ' you control', 'your'], $way);
             // `pays X life`: the X of the spell; see Unless.
             $cost = $way === 'pay X life' ? ['mana' => '', 'items' => [['do' => 'life', 'n' => 'X', 'text' => 'pay X life']]] : self::costOf($way, str_contains($way, '{X}'));
             if ($cost === null) {

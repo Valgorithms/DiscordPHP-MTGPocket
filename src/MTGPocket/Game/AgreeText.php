@@ -46,6 +46,15 @@ trait AgreeText
         if (preg_match('/\btarget (?:player|opponent) (?:who|dealt)\b/i', $sentence) === 1) {
             return self::targetPlayerWho($sentence);
         }
+        // `You may exile two target sorcery cards from a single graveyard.`: both or neither, as it resolves.
+        if (preg_match('/^You may (?<does>exile )(?<which>two target .+ cards from a single graveyard)$/i', $sentence, $m)) {
+            $aims = self::effects(ucfirst($m['does'].$m['which']).'.');
+
+            return $aims === null || count($aims) !== 2 ? null : [
+                ...array_map(fn (array $aim) => ['type' => 'chosen'] + $aim, $aims),
+                ['type' => 'optional_cost', 'text' => 'You may exile those cards', 'mana' => '', 'items' => [], 'then' => [['type' => 'each_done', 'did' => 'those cards', 'effects' => [['type' => 'exile', 'sameTarget' => true]]]]],
+            ];
+        }
         if (preg_match('/\b(?:mana values?|power)\b|\bshares? |\bcontrolled by |\bsame controller\b|\bdifferent names\b/', $sentence) !== 1 || ! str_contains($sentence, 'target ')) {
             return null;
         }
@@ -134,17 +143,17 @@ trait AgreeText
         $words = explode(' ', $m['rest']);
         for ($n = count($words) - 1; $n > 1; $n--) {
             $so = rtrim((string) preg_replace(
-                ['/^(?:was )?dealt (combat )?damage by CARDNAME( this turn)$/', '/^(?:has|had)(?= )/', '/^controls(?= )/', '/ than you do(?: as you activate this ability)?$/', '/^(?=\w+ )(?!CARDNAME )/'],
-                ['CARDNAME dealt $1damage to you$2', 'have', 'control', ' than an opponent', 'you '],
+                ['/^(is|was)n\'t (?=enchanted player$)/', '/^(?:was )?dealt (combat )?damage by CARDNAME( this turn)$/', '/^(?:has|had)(?= )/', '/^controls(?= )/', '/ than you do(?: as you activate this ability)?$/', '/^(?=\w+ )(?!CARDNAME |you )/'],
+                ['you aren\'t ', 'CARDNAME dealt $1damage to you$2', 'have', 'control', ' than an opponent', 'you '],
                 implode(' ', array_slice($words, 0, $n))
             ), ',');
             if (($if = self::condition($so)) === null) {
                 continue;
             }
             $found = self::sentenceEffects("{$m['before']} ".implode(' ', array_slice($words, $n)));
-            $at = array_key_first(array_filter($found ?? [], fn (array $effect) => ($effect['target'] ?? null) === strtolower($m['who'])));
+            $at = array_key_first(array_filter($found ?? [], fn (array $effect) => ltrim($effect['target'] ?? '', '?') === strtolower($m['who'])));
 
-            return $at === null ? null : array_replace($found, [$at => ['target' => strtolower($m['who'])."{{$if}}"] + $found[$at]]);
+            return $at === null ? null : array_replace($found, [$at => ['target' => $found[$at]['target']."{{$if}}"] + $found[$at]]);
         }
 
         return null;

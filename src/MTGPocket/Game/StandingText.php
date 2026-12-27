@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid ';
+    private const string STANDS = 'devoted$|lands buried safely |powers up again |connives after a draw |flanks more |exhausts again |stations by toughness \\{|modular more |loyal more |costs least |attack (?:all|once) |loyal on \{|contraptions two |scries first there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
 
     /**
      * A line that is such a rule.
@@ -54,6 +54,9 @@ trait StandingText
 
             return $which === null ? null : "enter {$m['how']} {{$which}}";
         }
+        if (preg_match('/^Lethal damage dealt to (?<which>.+?) is determined by their power rather than their toughness$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'])) === null ? null : "lethal by power {{$which}}";
+        }
         // `Nontoken creatures you control have riot.`: asked as each of them enters; see Entering.
         if (preg_match('/^(?<which>.+?) have riot$/', $line, $m)) {
             $which = self::whichPermanents(lcfirst($m['which'])) ?? self::whichPermanents($m['which']);
@@ -70,6 +73,34 @@ trait StandingText
 
             return $which === null ? null : "no legend rule {{$which}}";
         }
+        if ($line === 'If a creature an opponent controls attacks, all creatures that opponent controls attack if able') {
+            return 'attack all opp';
+        }
+        // A battle its attacker protects doesn't count, but only a creature told to attack one does.
+        if ($line === 'Each opponent must attack you or a planeswalker you control with at least one creature each combat if able') {
+            return 'attack once opp';
+        }
+        if (preg_match('/^(?<which>.+?) aren\'t put into their owners\' graveyards for having 0 loyalty$/', $line, $m)) {
+            return ($which = self::whichPermanents(lcfirst($m['which']))) === null ? null : "loyal on {{$which}}";
+        }
+        if ($line === 'If a creature you control would explore, instead you scry 1, then that creature explores') {
+            return 'scries first you';
+        }
+        // No card a deck can hold assembles a Contraption, so nothing asks this.
+        if ($line === 'If a creature you control would connive, instead you draw a card, then that creature connives') {
+            return 'connives after a draw you';
+        }
+        if ($line === 'If a Rigger you control would assemble a Contraption, it assembles two Contraptions instead') {
+            return 'contraptions two you';
+        }
+        // Carth the Lion; see Costs::loyaltyCost().
+        if (preg_match('/^Planeswalkers\' loyalty abilities you activate cost an additional \[\+(\d+)\] to activate$/', $line, $m)) {
+            return "loyal more you {$m[1]}";
+        }
+        // `Each spell that would cost less than three mana to cast costs three mana to cast.`
+        if (preg_match('/^Each spell that would cost less than (\w+) mana to cast costs \1 mana to cast$/', $line, $m) && is_int($n = self::amount($m[1]))) {
+            return "costs least any {$n}";
+        }
         // Altar of the Pantheon; see Game::devotion().
         if ($line === 'Your devotion to each color and each combination of colors is increased by one') {
             return 'devoted';
@@ -77,6 +108,28 @@ trait StandingText
         // Of a line that says both, WordingText makes two.
         if (preg_match('/^Spells and abilities your opponents control can\'t cause you to (sacrifice permanents|discard cards)$/', $line, $m)) {
             return 'spared '.strtok($m[1], ' ').' you';
+        }
+        if ($line === "Land cards in graveyards can't be the targets of spells or abilities your opponents control") {
+            return 'lands buried safely you';
+        }
+        if ($line === 'Each power-up ability of permanents you control can be activated an additional time') {
+            return 'powers up again you';
+        }
+        // Cavalry Master.
+        if (preg_match('/^(?<which>.+) with flanking have flanking$/', $line, $m)) {
+            return ($which = self::whichPermanents(lcfirst($m['which']))) === null ? null : "flanks more {{$which}}";
+        }
+        // Elvish Refueler.
+        if ($line === "During your turn, as long as you haven't activated an exhaust ability this turn, you may activate exhaust abilities as though they haven't been activated") {
+            return 'exhausts again you';
+        }
+        // Tapestry Warden.
+        if (preg_match('/^Each (?<which>.+?) stations permanents using its toughness rather than its power$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'])) === null ? null : "stations by toughness {{$which}}";
+        }
+        // Zabaz, the Glimmerwasp.
+        if ($line === 'If a modular triggered ability would put one or more +1/+1 counters on a creature you control, that many plus one +1/+1 counters are put on it instead') {
+            return 'modular more you';
         }
         if ($line === 'Creatures you control can boast twice during each of your turns rather than once') {
             return 'boasts twice you';
@@ -86,6 +139,10 @@ trait StandingText
 
             return $which === null ? null : "damage stays {{$which}}";
         }
+        // `You can't sacrifice Treasure tokens.`: for nothing.
+        if (preg_match('/^You can\'t sacrifice (?<which>[^,.]+)$/', $line, $m)) {
+            return ($which = self::whichPermanents($m['which'].' you control')) === null ? null : "unsacrificed {{$which}}";
+        }
         // What casting or activating can't cost.
         if (preg_match('/^Players can\'t (?:(?<life>pay life)|sacrifice (?<which>[^,.]+?)) to cast spells or (?:to )?activate abilities(?<but> that aren\'t mana abilities)?$/', $line, $m)) {
             $which = $m['life'] !== '' ? 'any' : self::whichPermanents($m['which']);
@@ -93,8 +150,8 @@ trait StandingText
             return $which === null ? null : 'unpaid '.($m['life'] !== '' ? 'life' : 'sacrifice').(isset($m['but']) ? ' nomana' : ' ever')." {{$which}}";
         }
         $whose = ['you' => 'you', 'players' => 'any', 'each player' => 'any', 'each opponent' => 'opp', 'your opponents' => 'opp'];
-        if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?<what>upkeep|draw|untap) steps?$/i', $line, $m)) {
-            return 'skips '.$whose[strtolower($m['who'] ?: 'you')]." {$m['what']} step";
+        if (preg_match('/^(?:(?<who>players|each player|each opponent|your opponents) )?skips? (?:your|their) (?:(?<what>upkeep|draw|untap) steps?|(?<phase>main|combat) phases)$/i', $line, $m)) {
+            return 'skips '.$whose[strtolower($m['who'] ?: 'you')].(isset($m['phase']) ? " {$m['phase']} phase" : " {$m['what']} step");
         }
         if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) (?:(?<lives>don\'t lose the game for having 0 or less life)|can\'t draw more than one card each turn)$/i', $line, $m)) {
             return (($m['lives'] ?? '') !== '' ? 'lives on ' : 'draws one ').$whose[strtolower($m['who'])];
@@ -104,6 +161,18 @@ trait StandingText
         }
         if (preg_match('/^(?<who>you|players|each player|each opponent|your opponents) can\'t get (?<poison>poison )?counters$/i', $line, $m)) {
             return (isset($m['poison']) ? 'counters poison ' : 'counters none ').$whose[strtolower($m['who'])];
+        }
+        // `If you would get one or more poison counters, instead you get one poison counter and you can't get additional poison counters this turn.`
+        if (preg_match('/^If you would get one or more poison counters, instead you get one poison counter and you can\'t get additional poison counters this turn$/', $line)) {
+            return 'counters poison_once you';
+        }
+        // Thran Portal, of itself; see ManaSources::readyWays().
+        if (preg_match('/^Mana abilities of CARDNAME cost an additional (\d+) life to activate$/', $line, $m)) {
+            return "mana abilities take {$m[1]} life";
+        }
+        // Of the permanent itself; see Game::declareAttackers().
+        if ($line === 'No more than one creature can attack CARDNAME each combat') {
+            return 'attacked by one';
         }
         // `No more than two creatures can attack you each combat.`
         if (preg_match('/^No more than (?<n>\w+) creatures? can (?<what>attack|block)(?<you> you)? each combat$/', $line, $m) && is_int($n = self::amount($m['n'])) && ($m['what'] === 'attack' || ! isset($m['you']))) {
@@ -153,6 +222,9 @@ trait StandingText
         // Keranos, God of Storms: told as `one:shown` as it is drawn.
         if (preg_match('/^Reveal the first card you draw (?:each turn|(?<own>on each of your turns))$/', $line, $m)) {
             return isset($m['own']) ? 'shows own you' : 'shows first you';
+        }
+        if ($line === 'Your opponents reveal each card they draw') {
+            return 'shows each opp';
         }
         if ($line === 'You may foretell cards from your hand on any player\'s turn') {
             return 'foretells always you';

@@ -22,8 +22,8 @@ namespace MTGPocket\Game;
  */
 trait PilesText
 {
-    /** What cards are separated into. Of two piles that are not alike, the first is the one everybody sees. */
-    private const string TWO_PILES = '(two piles|a face-down pile and a face-up pile)';
+    /** What cards are separated into. Of two piles that are not alike, the first is the one everybody sees; two halves are piles already, one of which is turned face up. */
+    private const string TWO_PILES = '(two piles|two halves|a face-down pile and a face-up pile)';
 
     /**
      * Says what is separated, then who does it, then where each pile goes:
@@ -44,8 +44,8 @@ trait PilesText
 
         // `Exile target nontoken creature you own and the top two cards of your library in a face-down pile, shuffle that pile, then cloak those cards.`
         $text = (string) preg_replace_callback(
-            '/\b(exile) ([^.]+?)( and the top (?:card|\w+ cards) of your library)? in a face-down pile, shuffle that pile, then (cloak|manifest) (?:those cards|them)\./i',
-            fn (array $m) => "{$m[1]} {$m[2]}. ".($m[3] === '' ? '' : 'Exile'.substr($m[3], 4).' face down. ')."Shuffle and {$m[4]} the exiled pile.",
+            '/\b(exile) ([^.]+?)( and the top (?:card|\w+ cards) of your library)? in a face-down pile, shuffle that pile, then (cloak|manifest) (?:those cards|them)\.(?<tapped> They enter tapped\.)?/i',
+            fn (array $m) => "{$m[1]} {$m[2]}. ".($m[3] === '' ? '' : 'Exile'.substr($m[3], 4).' face down. ')."Shuffle and {$m[4]} the exiled pile".(isset($m['tapped']) ? ' tapped.' : '.'),
             $text
         );
 
@@ -85,7 +85,7 @@ trait PilesText
      */
     private static function pileFaceDown(string $sentence): ?array
     {
-        return preg_match('/^shuffle and (cloak|manifest) the exiled pile$/i', $sentence, $m) ? [['type' => 'pile_down', 'down' => $m[1] === 'cloak' ? 'cloak' : 'manifest']] : null;
+        return preg_match('/^shuffle and (cloak|manifest) the exiled pile( tapped)?$/i', $sentence, $m) ? [['type' => 'pile_down', 'down' => $m[1] === 'cloak' ? 'cloak' : 'manifest'] + (isset($m[2]) ? ['tapped' => true] : [])] : null;
     }
 
     /**
@@ -102,8 +102,12 @@ trait PilesText
         if (preg_match('/^((?:you|an opponent) separates? those cards into two piles\..+)$/i', $text, $m)) {
             return [['type' => 'top', 'how' => 'exiled', 'count' => 0], ". {$m[1]}"];
         }
-        // Those a search has found; see topInWords().
-        if (preg_match('/^take the (found|exiled) cards(\..+)$/i', $text, $m)) {
+        // Oblivion Sower: whichever those are, only what lies there face up can be chosen by its type.
+        if (preg_match('/^take the cards they own from exile(\..+)$/i', $text, $m)) {
+            return [['type' => 'top', 'how' => 'exiled', 'of' => 'opp {faceup}', 'count' => 0], $m[1]];
+        }
+        // Those a search has found, see topInWords(), or that were targeted.
+        if (preg_match('/^take the (found|exiled|aimed) cards(\..+)$/i', $text, $m)) {
             return [['type' => 'top', 'how' => strtolower($m[1]), 'count' => 0], $m[2]];
         }
         if (! preg_match('/^separate all (.+?) (target player controls|in your graveyard) into two piles(\..+)$/i', $text, $m)) {
@@ -136,7 +140,7 @@ trait PilesText
             }
             $by = ['' => 'you', 'you' => 'you', 'an' => 'opponent', 'target' => 'target'][strtolower(explode(' ', $m[1])[0])];
 
-            return [[['to' => 'stay', 'piles' => $by] + ($m[2] === 'two piles' ? [] : ['down' => true]) + (isset($m[3]) ? ['for' => 'owner'] : []) + ($by === 'target' ? ['target' => 'opponent'] : [])], $m[0]];
+            return [[['to' => 'stay', 'piles' => $by] + ($m[2] === 'two piles' ? [] : ['down' => true]) + ($m[2] === 'two halves' ? ['halves' => true] : []) + (isset($m[3]) ? ['for' => 'owner'] : []) + ($by === 'target' ? ['target' => 'opponent'] : [])], $m[0]];
         }
         $place = self::TOP_PLACE;
         if (preg_match("/^puts? a card from one pile ({$place})(?=\$|[.,] )/i", $text, $m) && ($to = self::topPlace($m[1])) !== null) {

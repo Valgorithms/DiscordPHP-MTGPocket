@@ -46,7 +46,7 @@ trait Endowing
                 $object = $this->objects[$id];
                 $lines = array_column($object->endowedNow, 'line');
                 foreach ($rules as [$rule, $source]) {
-                    if ($source->controller !== $seat || isset($rule['in']) && ! in_array($object->zone, $rule['in'], true)) {
+                    if ($source->controller !== $seat && ! ($rule['all'] ?? false) || isset($rule['in']) && ! in_array($object->zone, $rule['in'], true)) {
                         continue;
                     }
                     // `Each nonland card in your hand without foretell`: the card itself, not with what it is given here.
@@ -162,10 +162,13 @@ trait Endowing
                 $this->stack[$index]['sunburst'] = ($item['sunburst'] ?? 0) + GameObject::manaSpent($spell->spent, 'spent_colors');
             }
             if ($spell->printed()->isPermanentCard()) {
-                $this->stack[$index]['riders'] = [...($item['riders'] ?? []), ...array_map(fn (string $keyword) => "has {$keyword}", $effect['keywords'] ?? [])];
+                $this->stack[$index]['riders'] = [...($item['riders'] ?? []), ...array_map(fn (string $keyword) => (($effect['now'] ?? false) ? 'now ' : 'has ').$keyword, $effect['keywords'] ?? [])];
             }
         }
-        $this->log("{$spell->name()} gains ".lcfirst(str_replace(' #COST', '', implode(', ', $effect['lines']))).'.');
+        $said = preg_grep('/^'.TextParser::BECOMES.'/', $effect['lines'], PREG_GREP_INVERT);
+        if ($said !== []) {
+            $this->log("{$spell->name()} gains ".lcfirst(rtrim(str_replace(' #COST', '', implode(', ', $said)), '.')).'.');
+        }
     }
 
     /** What cards were given until end of turn ends. */

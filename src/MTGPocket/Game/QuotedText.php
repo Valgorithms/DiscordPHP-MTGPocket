@@ -94,6 +94,10 @@ trait QuotedText
             $quote = rtrim($quote, ', ');
             $quote .= preg_match('/[.!]$/', $quote) ? '' : '.';
             $quote = self::namingGiver($quote, substr($text, 0, (int) strpos($text, $m[0])), $names);
+            // Firion, Wild Rose Warrior: what the copy says of itself.
+            if (preg_match("/ token that's a copy of (?:it|that Equipment), except it has \$/", substr($text, 0, (int) strpos($text, $m[0])))) {
+                $quote = (string) preg_replace('/\b([Tt]his) Equipment\b/', '$1 artifact', $quote);
+            }
             // The card that was exiled by what gives the ability is not one that has it knows of.
             if (preg_match('/\b[Tt]his (?:Aura|Equipment)\b/', $quote) || str_contains($quote, 'the exiled card') && ! preg_match('/\b[Ee]xiles?\b/', $quote)) {
                 return $m[0];
@@ -126,7 +130,9 @@ trait QuotedText
                 if (str_contains($quote, $name)) {
                     // Its own name in an ability it gives itself is itself; in one it gives another, it is still the giver.
                     $before = substr($text, 0, (int) strpos($text, $m[0]));
-                    if (! preg_match('/(?:'.preg_quote($name, '/').'|\b[Tt]his \w+|\bIf '.preg_quote($name, '/').' (?:is|has) [^,."]+, (?:it|he|she|they)) (?:gets?|gains?|has|have|becomes?)\b[^".]*$/', $before)) {
+                    if (! preg_match('/(?:'.preg_quote($name, '/').'|\b[Tt]his \w+|\bIf '.preg_quote($name, '/').' (?:is|has) [^,."]+, (?:it|he|she|they)) (?:gets?|gains?|has|have|becomes?)\b[^".]*$/', $before)
+                        // Sakashima the Impostor: what it has as a copy.
+                        && ! preg_match('/\bYou may have '.preg_quote($name, '/').' enter as a copy of [^".]*$/', $before)) {
                         return $m[0];
                     }
                     $quote = (string) preg_replace('/(^|[.:] )'.preg_quote($name, '/').'/', "\$1This {$type}", $quote);
@@ -168,6 +174,8 @@ trait QuotedText
      */
     private static function namingGiver(string $quote, string $before, array $names): string
     {
+        // An ability before it in quotes: `… has "{T}: Put an aim counter on Hankyu" and "{T}, …"`.
+        $before = (string) preg_replace('/"[^"]*"/', 'QUOTED', $before);
         if (! preg_match('/\b(Equipped|Enchanted) \w+ (?:[^".\n]*\. It )?[^".\n]*\b(?:has|have) (?:[^".\n]* and )?$/', $before, $m)) {
             return $quote;
         }
@@ -202,6 +210,10 @@ trait QuotedText
     {
         if (! preg_match('/'.self::GIVER.'/', $sentence, $m) || str_contains($sentence, 'CARDNAME')) {
             return null;
+        }
+        // Hold for Ransom: whoever controls the creature.
+        if (preg_match('/^'.self::GIVER.'\'s controller sacrifices it and draws a card$/', $sentence)) {
+            return [['type' => 'sacrifice', 'thatObject' => (int) $m[1], 'draws' => 1]];
         }
         // `Then if it has no task counters on it, destroy Heliod's Punishment.`
         $sentence = (string) preg_replace('/^(?:Then )?(i)f it has (?=[^,]+ on it, )/i', '$1f CARDNAME has ', (string) preg_replace('/'.self::GIVER.'/', 'CARDNAME', $sentence));

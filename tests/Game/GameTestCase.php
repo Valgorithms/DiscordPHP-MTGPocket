@@ -212,6 +212,28 @@ Equip {1}", 'colors' => []],
         return $this->game->players[$seat]->life;
     }
 
+    /** Has the next coins, or the next die with so many sides, come up as is said. */
+    protected function comesUp(array $wanted, int $sides = 0): void
+    {
+        $found = (function () use ($wanted, $sides): bool {
+            for ($from = $this->shuffles; $from < 200000; $from++) {
+                $this->shuffles = $from;
+                foreach ($wanted as $one) {
+                    $came = $sides > 0 ? $this->random()->getInt(1, $sides) : ($this->random()->getInt(0, 1) === 1 ? 'heads' : 'tails');
+                    if ($came !== $one) {
+                        continue 2;
+                    }
+                }
+                $this->shuffles = $from;
+
+                return true;
+            }
+
+            return false;
+        })->call($this->game);
+        $this->assertTrue($found);
+    }
+
     /**
      * A card made for a test, whose whole text must be read. It is free, and a 2/2 when it is a creature.
      *

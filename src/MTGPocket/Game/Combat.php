@@ -51,11 +51,47 @@ trait Combat
     }
 
     /**
+     * What attacking or blocking with these creatures takes besides mana
+     * (`can't attack unless you sacrifice two Islands`), as the items of a cost.
+     *
+     * @param int[]  $ids
+     * @param string $what `attack` or `block`.
+     *
+     * @return array[]
+     */
+    private function combatItems(array $ids, string $what): array
+    {
+        $items = [];
+        foreach ($ids as $id) {
+            foreach ($this->keywords($this->objects[$id]) as $keyword) {
+                if (str_starts_with($keyword, "{$what} takes ")) {
+                    $items = [...$items, ...(array) json_decode(substr($keyword, strlen("{$what} takes ")), true)];
+                }
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * All that it costs to attack or block with these creatures, in words, or nothing.
+     *
+     * @param int[]  $ids
+     * @param string $what `attack` or `block`.
+     *
+     * @return string
+     */
+    public function combatPrice(array $ids, string $what): string
+    {
+        return implode(' and ', array_filter([$this->combatCost($ids, $what), self::sayItems($this->combatItems($ids, $what))]));
+    }
+
+    /**
      * The creatures that block another, or that it blocks: now, or at any time this combat or this turn.
-     * And what is attached to it, and what convoked it.
+     * And what is attached to it, what convoked it, and what it is paired with.
      *
      * @param int    $id
-     * @param string $how  `blocking` it, `attacking` and blocked by it, `either`, `attached`, or `convoked`.
+     * @param string $how  `blocking` it, `attacking` and blocked by it, `either`, `attached`, `convoked`, or `paired`.
      * @param string $when `now`, `combat` or `turn`.
      *
      * @return int[]
@@ -77,6 +113,13 @@ trait Combat
             }
 
             return $worn;
+        }
+        // The other way around: what it is attached to.
+        if ($how === 'wearing') {
+            return array_filter([$this->objects[$id]->attachedTo ?? null]);
+        }
+        if ($how === 'paired') {
+            return isset($this->objects[$id]) && ($partner = $this->partner($this->objects[$id])) !== null ? [$partner->id] : [];
         }
         if ($how === 'convoked') {
             return array_values(array_unique(array_column(array_filter($this->happened, fn (array $fact) => $fact[0] === "convoked {$id}"), 2)));
@@ -117,6 +160,9 @@ trait Combat
     public function canPayCombat(int $seat, array $ids, string $what): bool
     {
         $cost = $this->combatCost($ids, $what);
+        if (($items = $this->combatItems($ids, $what)) !== [] && $this->costPlan($seat, $this->objects[$ids[0]], $items) === null) {
+            return false;
+        }
 
         return $cost === '' || $this->combatPayment($seat, $ids, $what, $cost) !== null;
     }
@@ -132,12 +178,16 @@ trait Combat
     /** Pays for attacking or blocking with these creatures. */
     private function payCombat(int $seat, array $ids, string $what): void
     {
-        if (($cost = $this->combatCost($ids, $what)) === '') {
-            return;
+        if (! $this->canPayCombat($seat, $ids = array_values($ids), $what)) {
+            throw new GameException('You cannot '.(($cost = $this->combatCost($ids, $what)) === '' ? '' : "pay {$cost}").($cost !== '' && $this->combatItems($ids, $what) !== [] ? ' and ' : '').self::sayItems($this->combatItems($ids, $what))." to {$what} with those creatures.");
         }
-        $payment = $this->combatPayment($seat, $ids, $what, $cost) ?? throw new GameException("You cannot pay {$cost} to {$what} with those creatures.");
-        $this->pay($seat, $payment);
-        $this->log("{$this->players[$seat]->name} pays {$cost} to {$what}.", $seat);
+        if (($cost = $this->combatCost($ids, $what)) !== '') {
+            $this->pay($seat, (array) $this->combatPayment($seat, $ids, $what, $cost));
+            $this->log("{$this->players[$seat]->name} pays {$cost} to {$what}.", $seat);
+        }
+        if (($items = $this->combatItems($ids, $what)) !== []) {
+            $this->payItems($seat, $this->objects[$ids[0]], $items, $what === 'attack' ? 'attacking' : 'blocking');
+        }
     }
 
     /**
@@ -248,6 +298,7 @@ trait Combat
     {
         return match (true) {
             $this->hasKeyword($creature, 'assigns nothing') => 0,
+            $this->hasKeyword($creature, 'assigns below') => abs($this->power($creature)),
             $this->hasKeyword($creature, 'assigns toughness') => $this->toughness($creature),
             default => $this->power($creature),
         };
