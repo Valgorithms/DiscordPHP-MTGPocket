@@ -285,7 +285,7 @@ trait PlayText
     {
         $while = self::playWhile();
         if (! preg_match("/^(?:(?<first>{$while}), |during any turn (?<during>you [^,.]+), )?(?<who>you|its owner(?:'s opponent)?|each card's owner) may (?<verb>play|cast) (?<what>(?:(?!\\bwithout paying\\b|\\bif\\b)[^.,]|, (?=(?:\\w+, )*(?:and\\/)?or \\w+ spells? ))+?)(?: from exile| from your graveyard(?= this turn\\b| as an Adventure\\b| {$while}))?(?<as> as an Adventure)?(?: (?<second>{$while}))?"
-            ."(?<free> without paying (?:its|their) mana costs?)?(?: by (?:(?<more>[^.]+?) in addition to paying its other costs|(?<else>[^.]+?) rather than paying its mana cost))?(?: (?<third>{$while}))?(?: if (?:(?:(?:that|the) spell's|its) (?<mv>mana value is [^.,]+?)|it's (?<kind>an? [^.,]+? spell|a spell with [^.,]+?)|(?<must>you must)|(?<cond>you control [^.,]+?)))?"
+            ."(?<free> without paying (?:its|their) mana costs?)?(?: by (?:(?<more>[^.]+?) in addition to paying its other costs|(?<else>[^.]+?) rather than paying its mana cost))?(?: (?<third>{$while}))?(?: if (?:(?:(?:that|the) spell's|its) (?<mv>mana value is [^.,]+?)|it's (?<kind>an? [^.,]+? spell|a spell with [^.,]+?)|(?<must>you must)|(?<cond>you control [^.,]+?|CARDNAME is still on the battlefield)))?"
             .'(?<any>,? and (?:mana of any type can be spent|you may spend (?:mana|mana from snow sources|colorless mana) as though it were mana of any (?:color|type)) to cast (?:it|them|that spell|those spells|that card))?(?=$|\.(?: |$)|, )/i', $text, $m)) {
             return null;
         }
@@ -325,7 +325,7 @@ trait PlayText
             $rule['filter'] = $limit;
         }
         if ($m['cond'] !== '') {
-            if (($rule['if'] = self::condition($m['cond'])) === null) {
+            if (($rule['if'] = $m['cond'] === 'CARDNAME is still on the battlefield' ? 'still there' : self::condition($m['cond'])) === null) {
                 return null;
             }
         }

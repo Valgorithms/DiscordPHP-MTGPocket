@@ -1015,6 +1015,63 @@ trait WordingText
         '/(?<=, )until end of turn, (target [^.,\n"]+? gets \+\d+\/\+\d+ for each [^.,\n"]+? and gains [^.,\n"]+)\.$/m' => '$1 until end of turn.',
         // The Aura of an unprepared creature.
         '/\b(tap enchanted creature)\. It becomes unprepared\b/' => '$1. Enchanted creature becomes unprepared',
+        // Fatespinner.
+        '/\bthat player chooses draw step, main phase, or combat phase\. The player skips each instance of the chosen step or phase this turn\./' => 'that player chooses from among Draw step; Main phase; Combat phase. If the chosen word is Draw step, that player skips each draw step this turn. If the chosen word is Main phase, that player skips each main phase this turn. If the chosen word is Combat phase, that player skips each combat phase this turn.',
+        // Uba Mask: a card that would be drawn is the top one, and it is played only while the Mask is there.
+        '/^If a player would draw a card, that player exiles that card face up instead\.\nEach player may play lands and cast spells from among cards they exiled with (?:CARDNAME|this artifact) this turn\.$/m' => 'If a player would draw a card, instead that player exiles the top card of their library. They may play it this turn if CARDNAME is still on the battlefield.',
+        // Urabrask, Heretic Praetor.
+        '/\bthe next time they would draw a card this turn, instead they exile the top card of their library\. They may play it this turn\./' => 'the next time that player would draw a card this turn, instead they exile the top card of their library, then they may play it this turn.',
+        // Reverse the Sands: of two life totals, there is only one other way to give them out.
+        "/^Redistribute any number of players' life totals\.$/m" => 'You may exchange life totals with each opponent.',
+        // Yidaro, Wandering Monster: one or the other, which is known as it happens.
+        '/^(When you cycle (?:CARDNAME|this card), )shuffle it into your library from your graveyard\. If ((you\'ve cycled [^.]+) (\w+) or more times this game), put it onto the battlefield from your graveyard instead\.$/m' => '$1if $2, put CARDNAME from your graveyard onto the battlefield.'."\n".'$1if $3 fewer than $4 times this game, shuffle CARDNAME into your library from your graveyard.',
+        // Moonlight Bargain: every card is asked about, and all of them at once is the same.
+        '/^Look at the top five cards of your library\. For each card, put that card into your graveyard unless you pay 2 life\. Then put the rest into your hand\.$/m' => 'Look at the top five cards of your library. You may put any number of them into your hand paying 2 life for each. Put the rest into your graveyard.',
+        // Sword-Point Diplomacy.
+        '/^Reveal the top three cards of your library\. For each of those cards, put that card into your hand unless any opponent pays 3 life\. Then exile the rest\.$/m' => 'Reveal the top three cards of your library. An opponent may exile any number of them paying 3 life for each. Put the rest into your hand.',
+        // Covenant of Minds.
+        '/^(Reveal the top three cards of your library\. Target opponent may )choose to put those cards into your hand\. If they don\'t, put those cards into your graveyard and draw five cards\.$/m' => '$1put any number of them into your hand as one. If you don\'t, put the rest into your graveyard. If you don\'t, draw five cards.',
+        // Petals of Insight.
+        '/\bYou may put those cards on the bottom of your library in any order\. If you do, (return CARDNAME to its owner\'s hand)\. Otherwise, (draw three cards)\./' => 'You may put any number of them on the bottom of your library as one. If you don\'t, $2. If you do, $1.',
+        // Restore Balance, Balance.
+        '/^Each player chooses a number of (\w+) they control equal to the number of \w+ controlled by the player who controls the fewest, then sacrifices the rest\. (?:Players|Each player) (?:(sacrifice) creatures and discard cards|discard cards( and sacrifice creatures)?|discards cards) the same way\.$/m' => 'Each player chooses equally few $1 they control, then sacrifices the rest.$2$3 Each player chooses equally few cards in their hand, then discards the rest.',
+        '/(?<=then sacrifices the rest\.)(?:sacrifice| and sacrifice creatures)(?= Each player chooses equally few cards)/' => ' Each player chooses equally few creatures they control, then sacrifices the rest.',
+        // Choice of Damnations.
+        '/^Target opponent chooses a number\. You may have that player lose that much life\. If you don\'t, that player sacrifices all but that many permanents of their choice\.$/m' => 'Target opponent chooses a number between 0 and 20. You may have each opponent lose X life, where X is the chosen number. If you don\'t, each opponent chooses the chosen number of permanents they control, then sacrifices the rest.',
+        // Vaevictis Asmadi, the Dire.
+        '/\bfor each player, choose target permanent that player controls\. Those players sacrifice those permanents\./' => 'target permanent you control\'s controller sacrifices it. Target permanent an opponent controls\'s controller sacrifices it.',
+        // Riku of Many Paths.
+        '/\b(the number of times )you chose a mode for that spell\b/' => '$1a mode was chosen for that spell',
+        // Evolving Door.
+        '/\bCount the colors of the sacrificed creature, then search your library for a creature card that\'s exactly that many colors plus one\. Exile that card, then shuffle\./' => 'Search your library for a creature card with exactly one more color than the sacrificed creature, exile it, then shuffle.',
+        // Strength of the Tajuru, Comet Storm: one more target for each time, besides the X that was paid.
+        '/^Choose target creature, then choose another target creature for each time (?:this spell|CARDNAME) was kicked\. (Put X \+1\/\+1 counters on each of )them\.$/m' => '$1X target creatures, one of them for each time CARDNAME was kicked.',
+        '/^Choose any target, then choose another target for each time (?:this spell|CARDNAME) was kicked\. (CARDNAME deals X damage to each of )them\.$/m' => '$1X targets, one of them for each time CARDNAME was kicked.',
+        // Timesifter, Scrambleverse.
+        '/\beach player exiles the top card of their library\. The player who exiled the card with the greatest mana value takes an extra turn after this one\. If two or more players\' cards are tied for greatest, the tied players repeat this process until the tie is broken\./' => 'you sift through time.',
+        '/^For each nonland permanent, choose a player at random\. Then each player gains control of each permanent for which they were chosen\. Untap those permanents\.$/m' => 'You scramble the battlefield.',
+        // Shared Fate.
+        '/^If a player would draw a card, that player exiles the top card of one of their opponents\' libraries face down instead\.\nEach player may look at cards they exiled with (?:CARDNAME|this enchantment), and they may play lands and cast spells from among those cards\.$/m' => 'If a player would draw a card, instead that player does as follows: Exile the top card of an opponent\'s library face down. You may play it for as long as CARDNAME remains on the battlefield.',
+        // Zur's Weirding.
+        '/^If a player would draw a card, they reveal it instead\. Then any other player may pay 2 life\. If a player does, put that card into its owner\'s graveyard\. Otherwise, that player draws a card\.$/m' => 'If a player would draw a card, instead that player does as follows: Reveal the top card of your library. Any opponent may pay 2 life. If a player does, mill a card. Otherwise, draw a card.',
+        // Genku, Future Shaper.
+        '/^(Whenever .+?, choose one that hasn\'t been chosen this turn)\. Create a creature token with those characteristics\.$/m' => '$1 —',
+        '/^• (\d+\/\d+ \w+ [A-Z]\w+)( with \w+)\.$/m' => '• Create a $1 creature token$2.',
+        // Emrakul, the World Anew.
+        '/^Madness—Pay six \{C\}\.$/m' => 'Madness {C}{C}{C}{C}{C}{C}',
+        // H.M.S. Bounty, Unlikely Timeship.
+        '/\b(If you control a Whale and )(haven\'t begun an extra turn this game)\b/' => '$1you $2',
+        // Gaea's Liege: a land creature that attacks a player is what that player defends against.
+        '/^As long as CARDNAME isn\'t attacking, its power and toughness are each equal to the number of Forests you control\. As long as CARDNAME is attacking, its power and toughness are each equal to the number of Forests defending player controls\.$/m' => 'CARDNAME\'s power and toughness are each equal to the number of Forests your opponents control while CARDNAME is attacking and the number of Forests you control while it isn\'t.',
+        // Sarpadian Empires, Vol. VII.
+        // Cataclysm, in the order of Cataclysmic Gearhulk.
+        '/\beach player chooses (from among the (?:nonland )?permanents they control) (an [^\n.]+? and an? \w+), then sacrifices the rest\./i' => 'Each player chooses $2 $1, then sacrifices the rest.',
+        '/^As (?:CARDNAME|this artifact) enters, choose white Citizen, blue Camarid, black Thrull, red Goblin, or green Saproling\.$/m' => 'As CARDNAME enters, choose from among White Citizen; Blue Camarid; Black Thrull; Red Goblin; Green Saproling.',
+        '/(?<=: )Create a 1\/1 creature token of the chosen color and type\.$/m' => 'If the chosen word is White Citizen, create a 1/1 white Citizen creature token. If the chosen word is Blue Camarid, create a 1/1 blue Camarid creature token. If the chosen word is Black Thrull, create a 1/1 black Thrull creature token. If the chosen word is Red Goblin, create a 1/1 red Goblin creature token. If the chosen word is Green Saproling, create a 1/1 green Saproling creature token.',
+        // Ashes of the Fallen.
+        '/^Each creature card in your graveyard has the chosen creature type in addition to its other types\.$/m' => 'Of creature cards in your graveyard: they are the chosen type in addition to their other types.',
+        // Gonti, Night Minister: with two players, only your creatures deal combat damage to your opponent.
+        '/^Whenever a creature deals combat damage to one of your opponents, its controller looks at the top card of that opponent\'s library and exiles it face down\. They may play that card for as long as it remains exiled\. Mana of any type can be spent to cast a spell this way\.$/m' => 'Whenever a creature you control deals combat damage to an opponent, look at the top card of that player\'s library, then exile it face down. You may play that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.',
         // Whoever controls it is that player.
         '/\bchoose target creature that player controls\. The player sacrifices that creature(?=\.)/' => "target creature an opponent controls's controller sacrifices it",
         '/\bThat creature also (?=gains |gets )/' => 'That creature ',

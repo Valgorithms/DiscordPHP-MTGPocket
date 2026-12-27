@@ -50,6 +50,15 @@ trait CommandText
         } elseif (preg_match('/^until end of turn, if (?<who>target player) would draw a card, instead that player skips that draw and you draw a card$/i', $sentence, $m)) {
             // Plagiarize: with two players you are that player's opponent, or that player, for whom nothing changes.
             [$m['text'], $for] = ['If you would draw a card, instead you skip that draw and each opponent draws a card.', ['lasts' => 'turn', 'others' => true]];
+        } elseif (preg_match('/^the next time (?<who>(?:target|that) player|you) would draw a card this turn, instead (?<does>.+)$/i', $sentence, $m)) {
+            // `The next time you would draw a card this turn, …`: what it says is so until it happens.
+            $does = strtolower($m['who']) === 'you' ? $m['does'] : self::saidToYou((string) preg_replace('/^(?:they|that player) /', '', $m['does']).'.');
+            if ($does === null) {
+                return null;
+            }
+            [$m['text'], $for] = ['If you would draw a card, instead '.lcfirst(rtrim($does, '.')).'.', ['lasts' => 'turn', 'once' => true]];
+        } elseif (preg_match('/^(?:(?<who>(?:target|that) player) skips|(?<you>skip)) each (?<what>draw step|main phase|combat phase) this turn$/i', $sentence, $m)) {
+            [$m['text'], $m['who'], $for] = ["Skip your {$m['what']}s.", isset($m['you']) && $m['you'] !== '' ? 'you' : $m['who'], ['lasts' => 'turn']];
         } elseif (! preg_match('/^(?<who>.+) gets? an emblem with (?<first>'.self::QUOTED.')(?: and (?<second>'.self::QUOTED.'))?$/i', $sentence, $m)) {
             return null;
         }

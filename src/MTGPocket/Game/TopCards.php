@@ -207,6 +207,11 @@ trait TopCards
                 $picked = array_values(array_filter(isset($act['of']) ? array_intersect($left, $state[$act['of']] ?? []) : $left, fn (int $id) => $this->mayGo($id, $act['to'], $act) && array_filter($act['slots'], fn (array $slot) => $this->fitsSearch($this->objects[$id], $slot)) !== []));
                 $most = min(count($picked), array_sum(array_map(fn (array $slot) => $slot['count'] === 'any' ? 999 : max(0, (int) $slot['count']), $act['slots'])));
                 $most = count($act['slots']) > 1 ? min($most, $this->slotsFilled($picked, $act['slots'])) : $most;
+                if (isset($act['life'])) {
+                    // Whoever chooses pays for each of them.
+                    $payer = $this->choosesTop($state, $fx->target);
+                    $most = $this->lifeIsFixed($payer) || $this->isUnpaid('life') ? 0 : min($most, intdiv(max(0, $this->players[$payer]->life), $act['life']));
+                }
                 if ($act['random'] ?? false) {
                     $picked = array_slice($this->random()->shuffleArray($picked), 0, $most);
                 } elseif (! ($act['every'] ?? false) && $most > 0 && ($may || $most < count($picked) || $act['to'] === 'top' && $most > 1)) {
@@ -317,16 +322,21 @@ trait TopCards
         return $to !== 'battlefield' || isset($act['down']) || $this->objects[$id]->printed()->isPermanentCard();
     }
 
-    /** Asks a player which of the cards an act is about; {@see takeTop()} takes the answer. */
-    private function askAboutTop(array $state, array $eligible, int $take, bool $may, string $to, ?string $aim): void
+    /** Who chooses the cards an act is about. */
+    private function choosesTop(array $state, ?string $aim): int
     {
-        $chooser = match ($state['acts'][0]['by'] ?? null) {
+        return match ($state['acts'][0]['by'] ?? null) {
             'opponent' => array_values(array_diff($this->turnOrderSeats(), [$state['by']]))[0] ?? $state['by'],
             'target' => $this->targetOwner($aim) ?? $state['by'],
             'owner' => $state['of'],
             default => $state['by'],
         };
-        $this->pendingChoice = ['type' => 'look', 'seat' => $chooser, 'cards' => $state['cards'], 'eligible' => $eligible, 'take' => $take, 'may' => $may, 'rest' => 'library', 'to' => $to,
+    }
+
+    /** Asks a player which of the cards an act is about; {@see takeTop()} takes the answer. */
+    private function askAboutTop(array $state, array $eligible, int $take, bool $may, string $to, ?string $aim): void
+    {
+        $this->pendingChoice = ['type' => 'look', 'seat' => $this->choosesTop($state, $aim), 'cards' => $state['cards'], 'eligible' => $eligible, 'take' => $take, 'may' => $may, 'rest' => 'library', 'to' => $to,
             'top' => ['shown' => true] + $state, 'aim' => $aim];
     }
 
@@ -341,12 +351,21 @@ trait TopCards
         if (! $this->mayTake($ids)) {
             throw new GameException('Those cards can\'t be taken together.');
         }
+        if ($this->findsTooFew($ids)) {
+            throw new GameException('Choose all of the cards, or none.');
+        }
         $resume = $choice['resume'];
         $this->followed = $resume['followed'];
         $this->pendingChoice = null;
         $state = $choice['top'];
         if ($choice['take'] > 0) {
             $state['acts'][0]['picked'] = $ids;
+        }
+        if (isset($state['acts'][0]['life']) && $ids !== []) {
+            $much = $state['acts'][0]['life'] * count($ids);
+            $this->players[$choice['seat']]->life -= $much;
+            $this->lostLife($choice['seat'], $much);
+            $this->log("{$this->players[$choice['seat']]->name} pays {$much} life.");
         }
         array_unshift($resume['steps'], [$state, $choice['aim']]);
         $this->runSteps($resume['item'], $resume['steps'], $resume['self']);

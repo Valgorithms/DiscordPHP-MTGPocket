@@ -409,6 +409,10 @@ trait ConditionText
             $text === 'CARDNAME was cast using web-slinging' => 'cast_as webslinging',
             (bool) preg_match('/^the chosen (?:word|type) is (.+)$/', $text, $m) => "chosen {$m[1]}",
             $text === 'CARDNAME was kicked twice' => 'cast_as kicked2',
+            in_array($text, ["you haven't begun an extra turn this game", "haven't begun an extra turn this game"], true) => 'NOT ever 1 extra turn',
+            // Of the whole game: with itself, which is one of them by now; see GamePlayer::$ever.
+            $text === "you've cast another spell named CARDNAME this game" => 'ever 2 cast self',
+            (bool) preg_match('/^you\'ve cycled a card named CARDNAME (fewer than )?(\w+)(?: or more)? times this game$/', $text, $m) && is_int($n = self::amount($m[2])) => ($m[1] === '' ? '' : 'NOT ')."ever {$n} cycled self",
             in_array($text, ['CARDNAME was cast from your graveyard', 'you cast CARDNAME from your graveyard'], true) => 'cast_as graveyard',
             // `enchanted creature is untapped`, `equipped creature's power is 4 or greater`
             (bool) preg_match("/^(?:enchanted|equipped) (creature|permanent|artifact|land)(?= is |'s | has )(.+)$/", $text, $m) && ($worn = self::aboutIt("that {$m[1]}{$m[2]}")) !== null => "worn {$worn}",

@@ -72,6 +72,30 @@ trait Turns
         }
     }
 
+    /** `sift`: each player exiles their top card, and whoever has the greatest mana value takes an extra turn; those that tie go on. */
+    private function effectSift(EffectContext $fx): void
+    {
+        for ($seats = $this->turnOrderSeats(); $seats !== [];) {
+            $found = [];
+            foreach ($seats as $seat) {
+                $top = $this->players[$seat]->library[array_key_last($this->players[$seat]->library) ?? -1] ?? null;
+                if ($top === null) {
+                    continue;
+                }
+                $found[$seat] = $this->objects[$top]->printed()->cost->manaValue();
+                $this->moveTo($this->objects[$top], GameObject::EXILE);
+                $this->log("{$this->players[$seat]->name} exiles {$this->objects[$top]->name()} from the top of their library.");
+            }
+            $seats = $found === [] ? [] : array_keys($found, max($found), true);
+            if (count($seats) === 1) {
+                array_unshift($this->extraTurns, $seats[0]);
+                $this->log("{$this->players[$seats[0]]->name} will take an extra turn after this one.");
+
+                return;
+            }
+        }
+    }
+
     /** `skip`: the next turn, step or phase of a kind that a player would begin. */
     private function effectSkip(EffectContext $fx): void
     {
@@ -165,6 +189,9 @@ trait Turns
         } while ($this->extraTurn && $this->rulesOut('skips extra turns') || $this->skips('turn', $this->active));
         $this->lastTurn = $last;
         $this->players[$this->active]->turns++;
+        if ($this->extraTurn) {
+            $this->players[$this->active]->ever['extra turn'] = ($this->players[$this->active]->ever['extra turn'] ?? 0) + 1;
+        }
         $this->phases = ['next' => [], 'late' => [], 'now' => null, 'then' => null];
         [$this->combats, $this->mains, $this->upkeeps] = [0, 0, 0];
         $this->steersNow('turn');

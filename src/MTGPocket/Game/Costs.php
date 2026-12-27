@@ -26,7 +26,7 @@ trait Costs
     /** Everything an item of a cost can have a player do. */
     private const array COST_DOES = [
         'sacrifice', 'exile', 'tap', 'untap', 'return', 'discard', 'discard_hand', 'exile_hand', 'put_back', 'reveal', 'exile_graveyard', 'bury',
-        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach', 'craft', 'take', 'exile_spell',
+        'exile_library', 'mill', 'remove', 'put', 'life', 'energy', 'evidence', 'exert', 'process', 'behold', 'unattach', 'craft', 'take', 'exile_spell', 'give_life',
     ];
 
     /** Whether something saved is a list of cost items. */
@@ -139,10 +139,11 @@ trait Costs
         foreach ($items as $item) {
             $n = $this->costAmount($seat, $item);
             $picks = [];
-            if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert'], true)) {
+            if (in_array($item['do'], ['life', 'energy', 'mill', 'exile_library', 'evidence', 'exert', 'give_life'], true)) {
                 if (match ($item['do']) {
                     'life' => ($life -= $n) < 0 || $n > 0 && ($this->lifeIsFixed($seat) || $this->isUnpaid('life')),
                     'energy' => ($energy -= $n) < 0,
+                    'give_life' => $this->cantGainLife($this->opponent($seat)) || $this->lifeIsFixed($this->opponent($seat)),
                     'evidence' => $this->evidence($seat, $source->id, $n) === null,
                     'exert' => $source->zone !== GameObject::BATTLEFIELD,
                     default => ($library -= $n) < 0,
@@ -449,6 +450,9 @@ trait Costs
                     $player->life -= $much;
                     $this->lostLife($seat, $much);
                     $say("pays {$much} life");
+                    break;
+                case 'give_life':
+                    $this->gainLife($this->opponent($seat), $item['n']);
                     break;
                 case 'energy':
                     $this->usesEnergy($seat, $item['n']);

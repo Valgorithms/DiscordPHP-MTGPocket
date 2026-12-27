@@ -62,14 +62,14 @@ trait EndowText
             return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }
         // `Of creature cards you own that aren't on the battlefield: they are the chosen type.`: what they become, as a permanent would.
-        if (preg_match('/^Of (.+?) cards( you own)? that aren\'t on the battlefield: they (are .+)\.$/i', $line, $m)) {
+        if (preg_match('/^Of (.+?) cards(?:( you own)? that aren\'t on the battlefield| in your (?<grave>graveyard)): they (?<are>are .+)\.$/i', $line, $m)) {
             $what = $m[1] === 'all' ? 'any' : self::endowedKinds($m[1], fn (string $words) => self::whatFits($words, false));
-            $becomes = self::alone("Creatures you control {$m[3]}.", 'enchantment');
+            $becomes = self::alone("Creatures you control {$m['are']}.", 'enchantment');
             $changes = $becomes->unsupported === [] && count($becomes->anthem) === 1 ? $becomes->anthem[0]['keywords'] : [];
             if ($what === null || count($changes) !== 1 || ! str_starts_with($changes[0], self::BECOMES)) {
                 return $line;
             }
-            $rule = ['what' => "{{$what}}", 'in' => ['hand', 'graveyard', 'exile', 'library', 'command'], 'lines' => $changes] + ($m[2] === '' ? ['all' => true] : []);
+            $rule = ['what' => "{{$what}}", 'in' => $m['grave'] !== '' ? ['graveyard'] : ['hand', 'graveyard', 'exile', 'library', 'command'], 'lines' => $changes] + ($m[2] === '' && $m['grave'] === '' ? ['all' => true] : []);
 
             return 'CARDNAME has '.self::swapRule([self::ENDOWS.json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)], fn (string $name) => $name, $line).'.';
         }

@@ -125,6 +125,12 @@ trait WordChoices
 
             return;
         }
+        if (str_starts_with($what, 'random ')) {
+            $this->askToChoose($seat, $source, substr($what, 7), $then, $fear);
+            $this->chooseWord($seat, $this->pendingChoice['id'], $this->random()->shuffleArray($this->pendingChoice['options'])[0]);
+
+            return;
+        }
         if (str_starts_with($what, 'name ')) {
             $this->askForName($seat, $source, substr($what, 5), $then);
 

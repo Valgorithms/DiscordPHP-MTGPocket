@@ -49,7 +49,7 @@ trait XText
         if (preg_match('/'.self::LONE_X.'/', $sentence) !== 1) {
             return null;
         }
-        if (preg_match('/\bX (?:other )?targets? /', "{$sentence} ")) {
+        if (preg_match('/\bX (?:other )?targets?[ ,]/', "{$sentence} ")) {
             return self::forXTargets($sentence);
         }
         if (str_contains($sentence, 'where X is ')) {
@@ -139,7 +139,10 @@ trait XText
     private static function forXTargets(string $sentence): ?array
     {
         $count = null;
-        if (preg_match('/^(.+?),? where X is (.+)$/', $sentence, $m)) {
+        if (preg_match('/^(.+?), one of them for each time CARDNAME was kicked$/', $sentence, $m)) {
+            // Beside an X that was paid, which is the amount.
+            [$sentence, $count] = [$m[1], '1 + kicked'];
+        } elseif (preg_match('/^(.+?),? where X is (.+)$/', $sentence, $m)) {
             // One X only, that of the targets.
             if (($count = self::quantity($m[2])) === null || preg_match('/\b(?:its|earlier):|\b(?:target|prior)\b/', $count) || preg_match_all('/'.self::LONE_X.'/', $m[1]) !== 1) {
                 return null;

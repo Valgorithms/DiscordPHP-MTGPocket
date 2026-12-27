@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game;
 
+use MTGPocket\Game\Effects\EffectContext;
+
 /**
  * Who controls a permanent while effects say so (rules 613.1b and 611.2).
  *
@@ -49,6 +51,20 @@ trait Control
             'next turn' => ' until the end of their next turn',
             default => '',
         });
+    }
+
+    /** `scramble`: a player at random gains control of each nonland permanent, and all of them untap. */
+    private function effectScramble(EffectContext $fx): void
+    {
+        $all = array_values($this->selected(Selector::group('permanent&not:land'), $fx->controller, $fx->source));
+        $seats = array_keys($this->players);
+        $given = array_map(fn (): int => $seats[$this->random()->getInt(0, count($seats) - 1)], $all);
+        foreach ($all as $i => $object) {
+            $this->giveControl($object, $given[$i], 'always', $fx->source);
+        }
+        foreach ($all as $object) {
+            $this->setTappedByEffect($object, false);
+        }
     }
 
     /**

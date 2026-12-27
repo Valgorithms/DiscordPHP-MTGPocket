@@ -703,6 +703,8 @@ trait Quantities
                 default => $object->definition()->cost->manaValue(),
             },
             'colors' => count($object->definition()->colors),
+            // How many modes were chosen for a spell.
+            'modes' => count(array_merge([], ...array_map(fn (array $item) => $item['modes'] ?? [], array_filter($this->stack, fn (array $item) => $item['object'] === $object->id && ($item['kind'] ?? '') !== 'ability')))),
             // A changeling has every creature type there is, about three hundred (rule 702.73a).
             'kinds' => in_array('changeling', $object->definition()->keywords, true) ? 300 : count(self::creatureTypesOf($object)),
             'bushido' => array_sum(array_map(fn (string $word) => preg_match('/^bushido (\d+)$/', $word, $m) ? (int) $m[1] : 0, $object->definition()->keywords)),

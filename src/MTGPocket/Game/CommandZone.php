@@ -130,7 +130,7 @@ trait CommandZone
                 if (($fx->effect['others'] ?? false) && $seat === $fx->controller) {
                     continue;
                 }
-                $this->putInCommand($seat, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn] + ($fx->effect['lasts'] === 'controlled' ? ['with' => [$fx->source->id, $fx->sourceIncarnation ?? $fx->source->incarnation]] : []));
+                $this->putInCommand($seat, $from->name, 'Emblem', $fx->effect['text'], ['lasts' => $fx->effect['lasts'], 'since' => $this->turn] + (isset($fx->effect['once']) ? ['once' => true] : []) + ($fx->effect['lasts'] === 'controlled' ? ['with' => [$fx->source->id, $fx->sourceIncarnation ?? $fx->source->incarnation]] : []));
             }
 
             return;

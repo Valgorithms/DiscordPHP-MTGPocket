@@ -112,8 +112,8 @@ trait OwnChoiceText
         $put = (preg_match('/(?:^|[.:—•] )$/u', $m['lead']) ? 'Put' : 'put').' a '.self::FORFEIT.' counter on '.(string) preg_replace('/^(?!CARDNAME)./', strtolower(($m['one'] !== '' ? $m['one'] : $m['of'])[0]), $m['one'] !== '' ? $m['one'] : $m['of']);
         self::$held[$put] = substr($line, strlen($m['lead']), strlen($line) - strlen($m['lead']) - strlen($m['then']));
 
-        // Who `that player` is, and who goes on.
-        return $m['lead'].$put.preg_replace(['/^,? (?:then|and) (?:that player )?(?=[a-z]+s\b)/', '/\bThat player (?=[a-z])/'], [', then its controller ', 'Its controller '], $m['then']);
+        // Who `that player` is, and who goes on; there can be another before it.
+        return self::inOtherWords($m['lead']).$put.preg_replace(['/^,? (?:then|and) (?:that player )?(?=[a-z]+s\b)/', '/\bThat player (?=[a-z])/'], [', then its controller ', 'Its controller '], $m['then']);
     }
 
     /** The amount of life that stands for a phrase. */
@@ -292,6 +292,13 @@ trait OwnChoiceText
             $n = $m[1] === 'any number of' ? self::ANY_NUMBER : self::amount(substr($m[1], 6));
 
             return ! is_int($n) || ($kind = self::kindOfTheirs($m[2], $cards)) === null ? null : ['kind' => $kind, 'amount' => $n, 'upTo' => true];
+        }
+        // `a number of lands they control equal to the number of lands controlled by the player who controls the fewest`
+        if (preg_match('/^equally few (.+)$/', $text, $m)) {
+            return ($kind = self::kindOfTheirs($m[1], $cards)) === null ? null : ['kind' => $kind, 'amount' => 1, 'evenly' => true];
+        }
+        if (preg_match('/^the chosen number of (.+)$/', $text, $m)) {
+            return ($kind = self::kindOfTheirs($m[1], $cards)) === null ? null : ['kind' => $kind, 'amount' => '#X', 'xIs' => 'chosen_number'];
         }
         if ($text === 'a permanent of each permanent type') {
             return ['kinds' => ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'], 'amount' => 6];

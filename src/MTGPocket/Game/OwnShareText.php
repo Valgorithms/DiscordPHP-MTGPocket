@@ -110,7 +110,7 @@ trait OwnShareText
         );
         // `Exchange life totals with target opponent.`
         $line = (string) preg_replace_callback(
-            '/\b(?<may>[Yy]ou may )?(?<e>[Ee])xchange life totals with (?<who>target (?:player|opponent))/',
+            '/\b(?<may>[Yy]ou may )?(?<e>[Ee])xchange life totals with (?<who>target (?:player|opponent)|each opponent)/',
             fn (array $m) => (self::isSaidFirst($m['e'], $m['may']) ? ucfirst($m['who']) : ($m['may'] === '' ? '' : "{$m['may']}have ").$m['who']).($m['may'] === '' ? ' loses ' : ' lose ')
                 .self::standsFor('exchange life totals with you', ['type' => 'swap_life']).' life',
             $line

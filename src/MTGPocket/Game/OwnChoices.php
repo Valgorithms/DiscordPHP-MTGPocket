@@ -98,6 +98,9 @@ trait OwnChoices
         $count = match (true) {
             $kinds !== null => count(self::oneOfEach($kinds)),
             isset($effect['half']) => intdiv($n + ($effect['half'] === 'up' ? 1 : 0), 2),
+            // As many as whoever has the fewest.
+            $effect['evenly'] ?? false => min(array_map(fn (int $one) => count($zone === GameObject::HAND ? $this->players[$one]->hand
+                : array_filter($this->permanents($one), fn (GameObject $o) => $this->selects($o, Selector::group($effect['kind']), $fx->controller, $fx->source))), array_keys($this->players))),
             default => max(0, min($fx->amount, $n)),
         };
         $keeps = isset($effect['rest']);

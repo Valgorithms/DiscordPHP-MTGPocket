@@ -32,6 +32,7 @@ trait PaidActionContinuation
             case 'cycle':
                 $this->payWay($seat, $object, 'cycling');
                 $this->moveTo($object, GameObject::GRAVEYARD);
+                $this->didEver('cycled', $seat, $object);
                 $object->castX = $after['x'] ?? 0;
                 // `When you cycle CARDNAME, …` and `Whenever you cycle a card, …`, above the cycling draw.
                 $this->trigger($object, 'cycled', $seat);
