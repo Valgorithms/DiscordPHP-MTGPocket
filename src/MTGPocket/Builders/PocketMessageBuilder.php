@@ -53,15 +53,7 @@ class PocketMessageBuilder extends MessageBuilder
      *
      * @var array<string, string>
      */
-    public const array COLOR_NAMES = [
-        'W' => 'White',
-        'U' => 'Blue',
-        'B' => 'Black',
-        'R' => 'Red',
-        'G' => 'Green',
-        CardPool::MULTICOLOR => 'Multicolor',
-        CardPool::COLORLESS => 'Colorless',
-    ];
+    public const array COLOR_NAMES = CardPool::COLOR_NAMES;
 
     /**
      * Deck sections, in display order, by the card type that puts a card in

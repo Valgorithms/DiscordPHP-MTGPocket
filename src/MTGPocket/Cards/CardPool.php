@@ -38,6 +38,21 @@ class CardPool implements \JsonSerializable
     public const array COLORS = ['W', 'U', 'B', 'R', 'G', self::MULTICOLOR, self::COLORLESS];
 
     /**
+     * Human-readable color names, by {@see COLORS} letter.
+     *
+     * @var array<string, string>
+     */
+    public const array COLOR_NAMES = [
+        'W' => 'White',
+        'U' => 'Blue',
+        'B' => 'Black',
+        'R' => 'Red',
+        'G' => 'Green',
+        self::MULTICOLOR => 'Multicolor',
+        self::COLORLESS => 'Colorless',
+    ];
+
+    /**
      * Rarities a pool keeps, lowest first.
      *
      * @var string[]
