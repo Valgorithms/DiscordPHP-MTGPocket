@@ -785,7 +785,7 @@
     "tests/Game/AnimatedPlaneswalkerDamageTest.php": "4432068a7ebb638c019fafa857219b051b7d4b49f09c04ab97e969dc58086130",
     "src/MTGPocket/Game/TextParser.php": "4814bd3a908b15c081bd38229d361021149ea40b6950f0e70271ff79e164b91c",
     "src/MTGPocket/Game/CardDefinition.php": "0e2f922a5e231fe6d1e510a775f10cc5aa496720dbc156dbd940d19efcddedb5",
-    "src/MTGPocket/Game/Game.php": "dafbbb2a6e8f08fed949fcb79ff9290c75bc738b2ebc1f0340b21b923e6abdfe",
+    "src/MTGPocket/Game/Game.php": "540b4cd73bf2e533ea01eaa86947cc1eac82528f46c8090c56319c5c6adfcbf6",
     "src/MTGPocket/Game/OptionalChoices.php": "502eb41b7ed1bd1bfbb84a1162acc9b171332638c6edcc2b5d9505835b12789e",
     "tests/Game/DepartingPermanentAbilityTest.php": "f3fe87cacb29081cbb9413b7280921cb8c013c279ff9cf59189c5c16df2d2f7c",
     "tests/Game/DepartureCreatureStatusTest.php": "c0306ee7d419814c0aefcd524724135d5f714e41fa38750f366df2b09ab77f7b",

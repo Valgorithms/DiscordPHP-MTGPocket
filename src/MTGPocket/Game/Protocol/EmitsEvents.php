@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game\Protocol;
 
+use MTGPocket\Game\GameObject;
+
 /**
  * Opt-in structured event buffer mixed into {@see \MTGPocket\Game\Game}.
  *
@@ -108,5 +110,35 @@ trait EmitsEvents
         }
 
         $this->events[] = $event;
+    }
+
+    /**
+     * Records that an object changed zones; a token comes from and goes to `gone`.
+     *
+     * @param GameObject $object As it is in its new zone.
+     * @param string     $from
+     * @param string     $to
+     */
+    protected function emitMove(GameObject $object, string $from, string $to): void
+    {
+        $visibility = GameEvent::zoneMoveVisibility($from, $to, $object->owner, $object->faceDown);
+        $base = [
+            'id' => $object->id,
+            'incarnation' => $object->incarnation,
+            'from' => $from,
+            'to' => $to,
+            'owner' => $object->owner,
+            'controller' => $object->controller,
+            'faceDown' => $object->faceDown,
+        ];
+        $this->emit(
+            GameEvent::ZONE_MOVED,
+            $base + [
+                'cardKey' => $object->printed()->key,
+                'name' => $object->name(),
+            ],
+            $visibility,
+            $visibility === GameEvent::PUBLIC ? null : $base,
+        );
     }
 }

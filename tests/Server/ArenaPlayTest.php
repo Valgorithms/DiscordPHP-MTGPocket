@@ -129,6 +129,10 @@ final class ArenaPlayTest extends StorageTestCase
                 foreach ($view['players'] as $other) {
                     self::assertSame($other['seat'] === $view['viewerSeat'], array_key_exists('hand', $other), 'Only your own hand is shown.');
                 }
+                foreach ($view['recentEvents'] as $event) {
+                    $hidden = $event['type'] === 'move' && array_diff([$event['from'], $event['to']], ['library', 'hand', 'outside']) === [];
+                    self::assertSame(! $hidden || $event['seat'] === $view['viewerSeat'], ! $hidden || array_key_exists('id', $event), "Which card another player drew is their secret.");
+                }
                 $command = $player->move($view);
                 if ($command === null) {
                     continue;
