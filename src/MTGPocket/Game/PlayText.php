@@ -67,9 +67,9 @@ trait PlayText
     ];
 
     /** Which cards, when it is all of those there are. */
-    private const string PLAY_THEM = '(?:it|them|CARDNAME|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?cards (?:you own )?exiled this way|(?:that|the) card exiled this way|the discarded card)';
+    private const string PLAY_THEM = '(?:it|them|CARDNAME|(?:that|the|those)(?: (?:exiled|chosen))?(?: nonland)? cards?|(?:the )?(?:nonland )?cards (?:you own )?exiled this way|(?:that|the) card exiled this way|the discarded card)';
 
-    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:you own )?(?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>cards you own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
+    private const string PLAY_AMONG = '(?:from among (?:them|(?:those|the)(?: exiled)? cards|(?:the )?(?:nonland )?cards (?:you own )?(?:exiled|revealed) this way|(?<linked>(?:the )?cards (?:you own )?exiled with (?:CARDNAME|it))|(?<kept>cards you own in exile(?: with (?:an? )?\w+ counters? on (?:them|it))?))|(?<both>from your (?:graveyard (?:and\/)?or hand|hand (?:and\/)?or graveyard))|(?<grave>from your graveyard)|(?<hand>from your hand)|(?<theirs>from (?:that player\'s|(?:an|each|target) opponent\'s) graveyard)|(?<graves>from a graveyard))';
 
     /** Where cards may be cast from that nothing was done to before. */
     private const array PLAY_ZONES = ['grave' => true, 'hand' => true, 'theirs' => true, 'graves' => true, 'of' => true];
@@ -78,7 +78,7 @@ trait PlayText
     private const string PLAY_TARGET = '/^(you may (?:cast|play) )((?:up to one )?target .+? card(?: with [^.]+?)? from (?:your|a|an opponent\'s|that player\'s) graveyard|target [^.]*?card exiled with CARDNAME)(.*)$/is';
 
     /** What a sentence after `you may play …` starts with when it is about the same cards. */
-    private const string STILL_PLAYING = '/^(?:Afterwards, |If (?:that|an?) (?:instant or sorcery )?spell(?: cast this way)? would |If you do, |It gains |If you don\'t(?: (?:cast|play) [^,]+)?, |If you cast a spell this way, (?:pay life|mana of any|you may spend mana) |You may cast [\w ]+ spells this way without |Otherwise, put |(?:Then )?put (?:the exiled|all(?: the)? (?:revealed|exiled)) cards |(?:A|Each) spell cast (?:by an opponent )?this way |Spells (?:you )?cast this way |Each land played this way |When(?:ever)? you (?:play a card|cast a spell) this way, |(?:You may spend )?mana (?:of any type can be spent|as though) )/i';
+    private const string STILL_PLAYING = '/^(?:Afterwards, |If (?:that|an?|those) (?:instant or sorcery )?spells?(?: cast this way)? would |If you do, |It gains |If you don\'t(?: (?:cast|play) [^,]+)?, |If you cast a spell this way, (?:pay life|mana of any|you may spend mana) |You may cast [\w ]+ spells this way without |Otherwise, put |(?:Then )?put (?:the exiled|all(?: the)? (?:revealed|exiled)) cards |(?:A|Each) spell cast (?:by an opponent )?this way |Spells (?:you )?cast this way |Each land played this way |When(?:ever)? you (?:play a card|cast a spell) this way, |(?:You may spend )?mana (?:of any type can be spent|as though) )/i';
 
     /**
      * Several sentences about playing the same cards, as the one they are.
@@ -182,6 +182,12 @@ trait PlayText
             $filter = $m['what'] === '' ? 'any' : self::cardsToPlay("{$m['what']}card");
 
             return $filter === null ? null : [['type' => 'may_play', 'outside' => true, 'lasts' => 'now', 'cast' => true, 'free' => true] + ($filter === 'any' ? [] : ['filter' => $filter])];
+        }
+        // Triple Triad: your own card, and those that are worth less than it.
+        if (preg_match('/^until end of turn, you may play the card you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs\.?$/i', $sentence)) {
+            $rule = ['type' => 'may_play', 'exiled' => true, 'lasts' => 'turn', 'free' => true];
+
+            return [$rule + ['owned' => true], $rule + ['filter' => 'not:owned&'.Selector::counted('mv_lt', 'total mv exile now {owned}')]];
         }
         if (preg_match(self::PLAY_TARGET, $sentence, $m)) {
             // The one just dealt damage, or attacked: there is only one opponent.
@@ -350,7 +356,7 @@ trait PlayText
         }
         while (preg_match('/^\. (?=\S)(.+)$/s', substr($text, $length), $more) && preg_match(self::STILL_PLAYING, $more[1])) {
             [$found, $m] = [null, []];
-            if (preg_match('/^If (?:that spell|a spell cast this way) would be put into (?:your|a|its owner\'s|that player\'s) graveyard, exile (?:it|that spell) instead(?=$|\.)/i', $more[1], $m)) {
+            if (preg_match('/^If (?:that spell|those spells|a spell cast this way) would be put into (?:your|a|its owner\'s|that player\'s) graveyard, exile (?:it|them|that spell) instead(?=$|\.)/i', $more[1], $m)) {
                 $found = ['after' => 'exile'];
             } elseif (preg_match('/^If an instant or sorcery spell cast this way would be put into (?:your|a) graveyard, exile (?:it|that spell) instead(?=$|\.)/i', $more[1], $m)) {
                 // Any other goes to the graveyard only after it was on the battlefield.
@@ -448,6 +454,12 @@ trait PlayText
         if ($cast === [] && preg_match('/^lands from among (?:them|those cards)$/i', $words)) {
             return ['filter' => 'land'];
         }
+        // `up to two sorcery spells with total mana value 6 or less from among them`
+        $total = preg_match('/ with total mana value (\w+) or less(?= from )/', $words, $m) ? self::amount($m[1]) : 0;
+        $words = str_replace($m[0] ?? '#', '', $words);
+        if (! is_int($total)) {
+            return null;
+        }
         if ($cast === [] || ! preg_match("/^(?:(?<most>an?|up to \\w+|any number of) )?(?<kind>(?:[\\w\\/, -]+ )?)(?<many>spells?)(?<with> (?:with|that shares?) [^.]+?)? {$among}$/i", $words, $m)) {
             return null;
         }
@@ -464,9 +476,9 @@ trait PlayText
             return null;
         }
 
-        return $cast + ($most === 'any' ? [] : ['most' => $most]) + ($filter === 'any' ? [] : ['filter' => $filter])
+        return $cast + ($most === 'any' ? [] : ['most' => $most]) + ($total === 0 ? [] : ['total' => $total]) + ($filter === 'any' ? [] : ['filter' => $filter])
             + (($m['kept'] ?? '') !== '' ? ['of' => 'you {'.(preg_match('/ (\w+) counters? on /', $m['kept'], $on) ? "counter:{$on[1]}" : 'any').'}'] : [])
-            + (($m['linked'] ?? '') !== '' ? ['linked' => true] : []) + (($m['grave'] ?? '') !== '' ? ['grave' => true] : []) + (($m['hand'] ?? '') !== '' ? ['hand' => true] : []) + (($m['graves'] ?? '') !== '' ? ['graves' => true] : []) + (($m['theirs'] ?? '') !== '' ? ['theirs' => true] : []);
+            + (($m['linked'] ?? '') !== '' ? ['linked' => true] : []) + (($m['grave'] ?? '').($m['both'] ?? '') !== '' ? ['grave' => true] : []) + (($m['hand'] ?? '').($m['both'] ?? '') !== '' ? ['hand' => true] : []) + (($m['graves'] ?? '') !== '' ? ['graves' => true] : []) + (($m['theirs'] ?? '') !== '' ? ['theirs' => true] : []);
     }
 
     /**

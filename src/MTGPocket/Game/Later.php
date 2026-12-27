@@ -182,6 +182,10 @@ trait Later
             array_walk_recursive($effect, function (mixed &$value) use ($still): void {
                 $value = is_string($value) ? (string) preg_replace('/\bexile now \{([^{}]*)\}/', "exile all {\$1&{$still}}", $value) : $value;
             });
+            // Grinning Totem: `put that card into its owner's graveyard`
+            if ($effect['type'] === 'from_exile' && $effect['of'] === 'now {any}') {
+                $effect['of'] = "all {{$still}}";
+            }
             if (isset($effect['sacrificed'])) {
                 // Only the card it became, and no token.
                 $card = $this->objects[(int) substr($effect['sacrificed'], strlen('one_is_'))] ?? null;

@@ -760,14 +760,17 @@ trait PreventText
         // `If damage is prevented this way, CARDNAME deals that much damage to any target.`: chosen with whatever the spell or ability targets.
         $hits = null;
         if (! $reflexive && array_column($effects, 'target') !== []) {
-            if (count($effects) !== 1 || $effects[0]['type'] !== 'damage' || $effects[0]['target'][0] === '?') {
+            // `you may have CARDNAME deal that much damage to target creature`
+            $may = $effects[0]['type'] === 'optional_cost' && $effects[0]['items'] === [] && count($effects[0]['then']) === 1 && $effects[0]['then'][0]['type'] === 'damage';
+            $effects[0] = $may ? ['then' => [['sameTarget' => true] + array_diff_key($effects[0]['then'][0], ['target' => true])]] + $effects[0] : $effects[0];
+            if (count($effects) !== 1 || ! $may && $effects[0]['type'] !== 'damage' || $effects[0]['target'][0] === '?') {
                 return null;
             }
             $hits = $effects[0]['target'];
             $effects[0] = ['hits' => true] + array_diff_key($effects[0], ['target' => 1]);
         }
         array_walk_recursive($effects, function (&$value): void {
-            $value = $value === self::PREVENTED ? 'X' : $value;
+            $value = $value === self::PREVENTED ? 'X' : (is_string($value) ? str_replace(self::PREVENTED.' damage', 'that much damage', $value) : $value);
         });
 
         return ['text' => ucfirst($text).'.', 'event' => $creature ? 'one:hurt' : 'did:hurt', 'effects' => $effects] + ($hits === null ? [] : ['hits' => $hits]) + ($times === null ? [] : ['times' => $times]) + ($reflexive ? ['waits' => true] : []);

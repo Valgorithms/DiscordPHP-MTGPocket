@@ -46,6 +46,15 @@ trait AgreeText
         if (preg_match('/\btarget (?:player|opponent) (?:who|dealt)\b/i', $sentence) === 1) {
             return self::targetPlayerWho($sentence);
         }
+        // `You may exile two target sorcery cards from a single graveyard.`: both or neither, as it resolves.
+        if (preg_match('/^You may (?<does>exile )(?<which>two target .+ cards from a single graveyard)$/i', $sentence, $m)) {
+            $aims = self::effects(ucfirst($m['does'].$m['which']).'.');
+
+            return $aims === null || count($aims) !== 2 ? null : [
+                ...array_map(fn (array $aim) => ['type' => 'chosen'] + $aim, $aims),
+                ['type' => 'optional_cost', 'text' => 'You may exile those cards', 'mana' => '', 'items' => [], 'then' => [['type' => 'each_done', 'did' => 'those cards', 'effects' => [['type' => 'exile', 'sameTarget' => true]]]]],
+            ];
+        }
         if (preg_match('/\b(?:mana values?|power)\b|\bshares? |\bcontrolled by |\bsame controller\b|\bdifferent names\b/', $sentence) !== 1 || ! str_contains($sentence, 'target ')) {
             return null;
         }

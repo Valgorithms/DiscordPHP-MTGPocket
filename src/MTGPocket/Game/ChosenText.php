@@ -70,6 +70,9 @@ trait ChosenText
         if (preg_match('/^You may choose /i', $sentence)) {
             $after[0] = (string) preg_replace('/^If you do, /', '', $after[0]);
         }
+        // `Then put the last chosen card into your hand.`
+        $last = str_contains(implode(' ', $after), 'the last chosen card');
+        $after = str_replace('the last chosen card', 'the chosen card', $after);
         // `You may exile all other creatures. If you do, …`, `You may cast it this turn. If that spell would …`: said together.
         $together = [];
         foreach ($after as $next) {
@@ -81,10 +84,19 @@ trait ChosenText
         }
         foreach ($together as $next) {
             $next = (string) preg_replace(['/^Then /i', '/^(?:Then|You(?= (?:return|put|exile) that card\b)) /i', '/^The creature (?=is |gains |gets )/'], ['', '', 'That creature '], $next);
+            // Shrouded Lore: `You may pay {B}. If you do, repeat this process.` All of it is one process, so that no card is chosen twice.
+            if (preg_match('/^You may (pay \{\w\})\. If you do, repeat this process$/', $next, $m) && ($cost = self::costOf($m[1])) !== null) {
+                $effects[] = ['type' => 'optional_cost', 'text' => $next] + $cost + ['then' => [['type' => 'repeat', 'whole' => true]]];
+
+                continue;
+            }
             if (($does = self::doneToTheChosen(ucfirst($next), $what)) === null) {
                 return null;
             }
             $effects = [...$effects, ...$does];
+        }
+        if ($last) {
+            $effects[array_key_last($effects)]['last'] = true;
         }
 
         return $effects;

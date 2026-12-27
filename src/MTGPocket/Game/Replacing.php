@@ -166,7 +166,7 @@ trait Replacing
      *
      * @return array[]
      */
-    private function insteadSteps(GameObject $holder, int $seat, array $does, int $x = 0, ?int $incarnation = null): array
+    private function insteadSteps(GameObject $holder, int $seat, array $does, int $x = 0, ?int $incarnation = null, ?string $aim = null): array
     {
         $incarnation ??= $holder->incarnation;
         $item = [
@@ -175,7 +175,7 @@ trait Replacing
         ];
         $self = $holder->zone === GameObject::BATTLEFIELD && $holder->incarnation === $incarnation ? [$holder->id, $incarnation] : null;
 
-        return [[['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...$this->stepsFor($does, null), [['type' => 'stand_in'], null]];
+        return [[['type' => 'stand_in', 'item' => $item, 'self' => $self], null], ...array_map(fn (array $step) => isset($step[0]['hits']) ? [$step[0], $aim] : $step, $this->stepsFor($does, null)), [['type' => 'stand_in'], null]];
     }
 
     /** Goes on with such steps: as part of what is resolving, or by themselves. */

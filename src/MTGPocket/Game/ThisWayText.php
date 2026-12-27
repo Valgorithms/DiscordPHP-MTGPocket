@@ -298,7 +298,7 @@ trait ThisWayText
             return true;
         }
         // `Put a +1/+1 counter on each creature tapped this way.`
-        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed|exiled) this way)$/', $sentence, $m)) {
+        if (preg_match('/^(?<does>Put an? \S+ counter on|Untap|Destroy|Exile) each (?<what>\w+ (?:tapped|revealed|exiled|card discarded) this way)$/', $sentence, $m)) {
             $did = self::quantity("the number of {$m['what']}");
             $found = $did === null || ! preg_match('/^(?:did|exile now) /', $did) ? null : (self::doneToOne("{$m['does']} that creature") ?? self::doneToOne("{$m['does']} it", 'Exile target card from a graveyard'));
             if ($found === null) {

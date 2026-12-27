@@ -46,11 +46,21 @@ trait Piles
             return;
         }
         if (! isset($act['split'])) {
+            if (! isset($act['picked']) && ($act['halves'] ?? false)) {
+                // Hostile Negotiations: any card of the pile that is turned face up says which one that is.
+                $this->askAboutTop($state, $state['cards'], 1, false, 'face up', $fx->target);
+
+                return;
+            }
             if (! isset($act['picked'])) {
                 $this->askAboutTop($state, $state['cards'], count($state['cards']), true, ($act['down'] ?? false) ? 'face up' : 'pile', $fx->target);
                 $this->pendingChoice['seat'] = $maker;
 
                 return;
+            }
+            if ($act['halves'] ?? false) {
+                $halves = array_chunk($state['cards'], intdiv(count($state['cards']) + 1, 2));
+                $act['picked'] = array_values(array_filter($halves, fn (array $half) => array_intersect($half, $act['picked']) !== []))[0];
             }
             $state['acts'][0]['split'] = [$act['picked'], array_values(array_diff($state['cards'], $act['picked']))];
             $chooser = ($act['for'] ?? null) === 'owner' ? $state['of'] : ($maker === $fx->controller ? $opponent : $fx->controller);

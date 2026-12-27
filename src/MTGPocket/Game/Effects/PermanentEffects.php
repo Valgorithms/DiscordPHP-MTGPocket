@@ -356,7 +356,7 @@ trait PermanentEffects
             return;
         }
         $done = match ($who) {
-            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $deed === 'wherever' || $o->zone === GameObject::BATTLEFIELD
+            'those', 'group' => array_filter(array_map(fn (int $id) => $this->objects[$id], $who === 'group' ? array_unique($this->group) : $this->handledLast()), fn (GameObject $o) => $deed === 'wherever' || $deed === 'cards' && $o->zone === GameObject::GRAVEYARD || $o->zone === GameObject::BATTLEFIELD
                 && ($deed === '' || $this->selects($o, Selector::parse($deed), $fx->controller, $fx->source))),
             // `Put all creatures on the bottom of their owners' libraries.`
             'all' => $this->selected(Selector::group($deed), $fx->controller, $fx->source),
@@ -368,8 +368,12 @@ trait PermanentEffects
         if ($fx->effect['byLot'] ?? false) {
             $done = array_slice($this->random()->shuffleArray(array_values($done)), 0, 1);
         }
+        // `Put the last chosen card into your hand.`
+        if ($fx->effect['last'] ?? false) {
+            $done = array_slice(array_values($done), -1);
+        }
         foreach (array_reverse($done) as $object) {
-            $was = $object->zone === GameObject::BATTLEFIELD || $who === 'exile' ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
+            $was = $object->zone === GameObject::BATTLEFIELD || $who === 'exile' || in_array($deed, ['discarded', 'cards'], true) ? $object->incarnation : (array_key_last($object->lastKnownStatistics) ?? $object->incarnation);
             array_unshift($this->nextSteps, ...array_map(fn (array $effect) => [$effect, "o:{$object->id}:{$was}"], $fx->effect['effects']));
         }
     }

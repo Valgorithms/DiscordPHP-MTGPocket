@@ -68,6 +68,10 @@ trait Repeating
      */
     private function repeatedSteps(array $item, array $effect): array
     {
+        // What was done this way is so of all times together.
+        if ($effect['whole'] ?? false) {
+            return $item['process'] ?? [];
+        }
         $process = [[['type' => 'round'], null], ...$item['process'] ?? []];
         $again = $effect['again'] ?? null;
         if ($again !== null) {

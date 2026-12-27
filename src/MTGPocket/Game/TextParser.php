@@ -1102,7 +1102,7 @@ final class TextParser
                 || (($card->isPlaneswalker() || $card->loyalty !== null) && self::loyalty($line, $result))
                 || (in_array('Saga', $card->subtypes, true) && self::chapter($line, $result))
                 || ((! $spell || preg_match('/^(?:[A-Z][\w ]* — )?When you cast CARDNAME\b/u', $line)) && self::triggered($line, $result))
-                || ((! $spell || str_contains($line, 'Discard CARDNAME:') || preg_match('/^[^".]*Exile CARDNAME from your graveyard: /', $line) || preg_match('/^(?:Reinforce |Forecast — )/u', $line)) && self::activated($line, $result))) {
+                || ((! $spell || str_contains($line, 'Discard CARDNAME:') || preg_match('/^[^".]*Exile CARDNAME from your graveyard(?:, [^".:]+)?: /', $line) || preg_match('/^(?:Reinforce |Forecast — )/u', $line)) && self::activated($line, $result))) {
                 continue;
             }
 
