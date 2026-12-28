@@ -105,7 +105,15 @@ final class ArenaPlayers
         return $id === null ? [] : $this->desk->seat($id);
     }
 
-    /** @return array{name: string, cards: list<array<string, mixed>>, deckName: string, life: int} */
+    /** @return array{back: string|null, pictures: array<string, string>} See {@see ArenaDesk::looks()}; a guest has what everyone has. */
+    public function looks(string $playerId): array
+    {
+        $id = $this->idOf($playerId);
+
+        return $id === null ? ['back' => null, 'pictures' => []] : $this->desk->looks($id);
+    }
+
+    /** @return array{name: string, cards: list<array<string, mixed>>, deckName: string, life: int, back: string|null} */
     public function opponent(string $playerId, string $battle): array
     {
         $id = $this->idOf($playerId) ?? throw new \InvalidArgumentException('Guest accounts can play practice games only.');

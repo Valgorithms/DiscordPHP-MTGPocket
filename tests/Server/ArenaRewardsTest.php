@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Tests\Server;
 
 use MTGPocket\Arena\ArenaDesk;
+use MTGPocket\Cards\BasicLands;
 use MTGPocket\Game\GameException;
 use MTGPocket\Server\ArenaPlayers;
 use MTGPocket\Server\MatchRoomManager;
@@ -115,6 +116,37 @@ final class ArenaRewardsTest extends StorageTestCase
         self::assertSame(0, $rooms->view($id, 'd:'.self::BOB)['result']['points'], 'Given up at once.');
         self::assertSame([1, 0], [$this->desk->handle('b.ann', 'Ann', [])['home']['losses'], $this->desk->handle('b.ann', 'Ann', [])['home']['wins']]);
         self::assertSame(1, $this->desk->handle(self::BOB, 'Bob', [])['home']['wins']);
+    }
+
+    public function testEveryoneAtTheTableSeesWhatEachPlayerChose(): void
+    {
+        $bob = 'd:'.self::BOB;
+        $this->desk->handle('b.ann', 'Ann', ['do' => 'starter', 'starter' => 'skies']);
+        foreach (['goblins', 'shepherd', 'graves', 'tower', 'ranger'] as $battle) {
+            $this->desk->finished('b.ann', true, 9, $battle);
+        }
+        $this->desk->handle('b.ann', 'Ann', ['do' => 'use_back', 'back' => 'goblin']);
+        $this->desk->handle('b.ann', 'Ann', ['do' => 'use_lands', 'lands' => 'country']);
+        $pictures = $this->desk->looks('b.ann')['pictures'];
+
+        // A request can't give anyone a back, and a deck of its own gets the lands of its player too.
+        $rooms = $this->rooms('looks');
+        $lands = array_fill(0, 40, BasicLands::card('basic:Island'));
+        $id = $rooms->createMatch(['seats' => [['id' => 'ann', 'name' => 'Ann', 'cards' => $lands], ['id' => $bob, 'name' => 'Bob', 'cards' => $lands, 'back' => 'dragon']]])['matchId'];
+        foreach ([$rooms, $this->rooms()] as $server) {
+            foreach (['ann', $bob, null] as $viewer) {
+                self::assertSame(['goblin', 'gems'], array_column($server->view($id, $viewer)['players'], 'back'));
+            }
+        }
+        foreach (['ann' => $pictures['Island'], $bob => BasicLands::PICTURES['Island']] as $player => $picture) {
+            $hand = array_merge(...array_filter(array_column($rooms->view($id, (string) $player)['players'], 'hand')));
+            self::assertSame([$picture], array_values(array_unique(array_column($hand, 'scryfallId'))));
+        }
+
+        $battle = $rooms->view($rooms->createMatch(['battle' => 'rival-storm', 'seats' => [['id' => 'ann', 'name' => 'Ann']]])['matchId'], 'ann');
+        self::assertSame(['goblin', 'swords'], array_column($battle['players'], 'back'));
+        $practice = $rooms->view($rooms->createMatch(['practice' => true, 'seats' => [['id' => 'guest123', 'name' => 'Guest']]])['matchId'], 'guest123');
+        self::assertSame([null, null], array_column($practice['players'], 'back'));
     }
 
     public function testGuestsPlayPracticeAndKeepNothing(): void

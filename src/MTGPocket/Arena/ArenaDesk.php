@@ -28,8 +28,8 @@ use MTGPocket\Pocket;
 
 /**
  * Everything a player of the standalone game does between games: packs, the
- * collection, decks, the shop, missions and the way to solo battles. A screen
- * says what in one request and gets back how things stand, see {@see handle()}.
+ * collection, decks, the shop, missions, card backs and the way to solo battles.
+ * A screen says what in one request and gets back how things stand, see {@see handle()}.
  *
  * Points, cards and decks are the bot's own ({@see Pocket}), so whoever plays
  * both has them in both.
@@ -44,6 +44,7 @@ final class ArenaDesk
 
     private readonly ArenaRecords $records;
     private readonly PackGenerator $generator;
+    private readonly Looks $looks;
 
     /** @param \Closure(): int $clock */
     public function __construct(
@@ -55,6 +56,7 @@ final class ArenaDesk
     ) {
         $this->records = new ArenaRecords($pocket->store);
         $this->generator = $generator ?? new PackGenerator();
+        $this->looks = new Looks($pocket, $book, $this->records);
     }
 
     /**
@@ -90,7 +92,7 @@ final class ArenaDesk
      *
      * @throws \InvalidArgumentException When it cannot be done; the message is for the player.
      *
-     * @return array<string, mixed> `home`, and `cards`, `deck`, `help`, `pack`, `bought` or `sold` when that was asked for.
+     * @return array<string, mixed> `home`, and `cards`, `deck`, `help`, `pack`, `looks`, `bought` or `sold` when that was asked for; `unlocked` when there are new card backs or lands.
      */
     public function handle(string $id, string $name, array $request): array
     {
@@ -113,6 +115,10 @@ final class ArenaDesk
                 'buy' => ['bought' => self::receipt($this->pocket->shop->buyCard($id, $name, $text('card'), $count))],
                 'sell' => ['sold' => self::receipt($this->pocket->shop->sell($id, $name, $text('card'), $count))],
                 'sell_extras' => ['sold' => self::receipt($this->pocket->shop->sellExtras($id, $name))],
+                'looks' => [],
+                'use_back' => $this->nothing($this->looks->useBack($id, $text('back'))),
+                'use_lands' => $this->nothing($this->looks->useLands($id, $text('lands'), $text('land'))),
+                'buy_look' => $this->nothing($this->looks->buy($id, $text('look'))),
                 default => throw new \InvalidArgumentException('The card game does not know how to do that.'),
             };
         } catch (\InvalidArgumentException|\OutOfBoundsException $e) {
@@ -121,6 +127,12 @@ final class ArenaDesk
             throw new \InvalidArgumentException('You have opened the free pack of today already.', 0, $e);
         }
 
+        if (($unlocked = $this->looks->unlock($id)) !== []) {
+            $answer['unlocked'] = $unlocked;
+        }
+        if (in_array($text('do'), ['looks', 'use_back', 'use_lands', 'buy_look'], true)) {
+            $answer['looks'] = $this->looksView($id);
+        }
         if (is_array($request['show'] ?? null)) {
             $answer += ['cards' => $this->cards($id, $request['show'])];
         }
@@ -190,7 +202,24 @@ final class ArenaDesk
             'missions' => ['daily' => $missions($board['daily']), 'weekly' => $missions($board['weekly']), 'dailyEndsIn' => $board['dailyEnds'] - $now, 'weeklyEndsIn' => $board['weeklyEnds'] - $now],
             'goals' => $this->goals($record),
             'chapters' => $this->chapters($record),
+            'back' => $this->looks->worn($id)['back'],
+            'newLooks' => $this->looks->fresh($id),
         ];
+    }
+
+    /** @return array<string, mixed> What {@see Looks::view()} says, with the lands of each look as cards. */
+    private function looksView(string $id): array
+    {
+        $view = $this->looks->view($id);
+        foreach ($view['looks'] as &$look) {
+            $look['cards'] = [];
+            foreach (array_intersect_key(BasicLands::NAMES, $look['pictures']) as $name => $color) {
+                $look['cards'][] = $this->cardView(Looks::dress((array) BasicLands::card((string) BasicLands::key($name)), $look['pictures']));
+            }
+            unset($look['pictures']);
+        }
+
+        return $view;
     }
 
     /** @return list<array<string, mixed>> Newest first. */
@@ -250,7 +279,7 @@ final class ArenaDesk
                 $open = $open && $cleared;
             }
 
-            return ['name' => $chapter['name'], 'text' => $chapter['text'], 'stages' => $stages];
+            return ['name' => $chapter['name'], 'text' => $chapter['text'], 'stages' => $stages, 'unlocks' => $this->looks->ofChapter($chapter['name'])];
         }, $this->book->chapters());
     }
 
@@ -456,10 +485,11 @@ final class ArenaDesk
     private function deckView(Deck $deck): array
     {
         $owned = $this->pocket->inventories->get($deck->playerId)->cards;
+        $pictures = $this->looks->worn($deck->playerId)['pictures'];
         $cards = [];
         foreach ($deck->main as $key => $count) {
             $key = (string) $key;
-            $cards[] = $this->cardView($this->pocket->deckBuilder->cardData($key)) + ['copies' => $count, 'count' => BasicLands::isBasic($key) ? null : $owned->get($key)];
+            $cards[] = $this->cardView(Looks::dress($this->pocket->deckBuilder->cardData($key), $pictures)) + ['copies' => $count, 'count' => BasicLands::isBasic($key) ? null : $owned->get($key)];
         }
         usort($cards, static fn (array $a, array $b): int => [in_array('Land', $a['types'], true) || $a['count'] === null, $a['manaValue'], $a['name']] <=> [in_array('Land', $b['types'], true) || $b['count'] === null, $b['manaValue'], $b['name']]);
 
@@ -622,9 +652,19 @@ final class ArenaDesk
     }
 
     /**
+     * What a player's cards look like in a game, whichever deck it is.
+     *
+     * @return array{back: string, pictures: array<string, string>} See {@see Looks::worn()}.
+     */
+    public function looks(string $id): array
+    {
+        return $this->looks->worn($id);
+    }
+
+    /**
      * The opponent of a solo battle, as a seat has it.
      *
-     * @return array{name: string, cards: list<array<string, mixed>>, deckName: string, life: int}
+     * @return array{name: string, cards: list<array<string, mixed>>, deckName: string, life: int, back: string|null}
      */
     public function opponent(string $id, string $stage): array
     {
@@ -634,7 +674,10 @@ final class ArenaDesk
             throw new \InvalidArgumentException('Win the battles before this one first.');
         }
 
-        return ['name' => $found['name'], 'cards' => $this->copies($this->book->deck($found['deck'])), 'deckName' => $found['name'], 'life' => $found['life']];
+        $pictures = $this->looks->pictures($found['lands']);
+        $cards = array_map(static fn (array $card): array => Looks::dress($card, $pictures), $this->copies($this->book->deck($found['deck'])));
+
+        return ['name' => $found['name'], 'cards' => $cards, 'deckName' => $found['name'], 'life' => $found['life'], 'back' => $found['back']];
     }
 
     /**
@@ -660,7 +703,7 @@ final class ArenaDesk
      * @param int         $turn  The turn it ended on.
      * @param string|null $stage The solo battle it was, or null for a game with another player.
      *
-     * @return array{points: int, packs: int, first: bool, done: list<array{label: string, points: int, packs?: int}>}
+     * @return array{points: int, packs: int, first: bool, done: list<array{label: string, points: int, packs?: int}>, unlocked: list<array{kind: string, id: string, name: string}>}
      */
     public function finished(string $id, ?bool $won, int $turn, ?string $stage): array
     {
@@ -706,7 +749,7 @@ final class ArenaDesk
             array_push($done, ...$this->count($id, 'solo'));
         }
 
-        return ['points' => $points, 'packs' => $first ? $prize['packs'] : 0, 'first' => $first, 'done' => $done];
+        return ['points' => $points, 'packs' => $first ? $prize['packs'] : 0, 'first' => $first, 'done' => $done, 'unlocked' => $this->looks->unlock($id)];
     }
 
     /**
@@ -737,7 +780,7 @@ final class ArenaDesk
     /**
      * Puts what someone has under one id with what they have under another:
      * they played with their BYOND key before they linked it to Discord.
-     * Cards, points, packs, decks and won battles go along, once.
+     * Cards, points, packs, decks, won battles, card backs and lands go along, once.
      */
     public function merge(string $from, string $into): void
     {
@@ -767,6 +810,10 @@ final class ArenaDesk
             $record->wins += $moved->wins;
             $record->losses += $moved->losses;
             $record->draws += $moved->draws;
+            $record->looks = array_values(array_unique([...$record->looks, ...$moved->looks]));
+            $record->fresh = array_values(array_unique([...$record->fresh, ...$moved->fresh]));
+            $record->back ??= $moved->back;
+            $record->lands += $moved->lands;
         });
         $old = $this->pocket->players->find($from);
         $this->pocket->players->findOrCreate($into, $old?->name ?? '');
