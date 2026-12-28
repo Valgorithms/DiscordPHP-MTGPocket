@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace MTGPocket\Game\Protocol;
 
+use MTGPocket\Game\CostQuestion;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\OptionalChoices;
@@ -25,6 +26,10 @@ use MTGPocket\Game\Transactions\CastingSession;
  * Enforces optimistic concurrency via `expectedSeq`, validates and executes
  * one atomic rules action, and returns `{ok, seq, events, rawEvents, view}`
  * (or a structured `CONFLICT` / `ILLEGAL_ACTION` / `INVALID_COMMAND` error).
+ *
+ * A command that pays for something may carry `gives`: the ids of what is
+ * sacrificed, discarded, exiled, … for it, and the ways to pay that were
+ * chosen. {@see self::whatToGive()} says what there is to choose.
  *
  * @since 0.9.0
  */
@@ -98,7 +103,7 @@ final class GameCommandDispatcher
         $choiceBefore = $game->choiceAwaiting();
 
         try {
-            self::execute($game, $seat, $type, $cmd);
+            $game->giving($seat, self::gives($cmd), fn (Game $of) => self::execute($of, $seat, $type, $cmd));
         } catch (GameException $e) {
             $game->drainEvents();
             if (! $wasEnabled) {
@@ -161,6 +166,34 @@ final class GameCommandDispatcher
             'rawEvents' => $rawEvents,
             'view' => GameView::forSeat($game, $seat, $matchId),
         ];
+    }
+
+    /**
+     * What a player still has to choose to pay for a command, beyond its
+     * `gives`; null when that is nothing. The game is left as it is.
+     *
+     * @param Game                 $game
+     * @param int                  $seat
+     * @param array<string, mixed> $cmd
+     *
+     * @throws GameException When the command can't be done, or not paid with those.
+     *
+     * @return CostQuestion|null
+     */
+    public static function whatToGive(Game $game, int $seat, array $cmd): ?CostQuestion
+    {
+        return $game->whatToGive($seat, self::gives($cmd), fn (Game $of) => self::execute($of, $seat, (string) ($cmd['type'] ?? ''), $cmd));
+    }
+
+    /** @return list<int|string> */
+    private static function gives(array $cmd): array
+    {
+        $gives = $cmd['gives'] ?? [];
+        if (! is_array($gives) || count($gives) > 256 || array_filter($gives, fn (mixed $one) => ! is_int($one) && ! (is_string($one) && strlen($one) <= 64)) !== []) {
+            throw new GameException('That is nothing you can give up.');
+        }
+
+        return array_values($gives);
     }
 
     /**
@@ -296,6 +329,10 @@ final class GameCommandDispatcher
      */
     private static function execute(Game $game, int $seat, string $type, array $cmd): void
     {
+        // Whoever does something themselves no longer waits.
+        if (! in_array($type, ['pass_until', 'set_auto_pass'], true)) {
+            $game->stopPassing($seat);
+        }
         match ($type) {
             'keep' => $game->keep($seat),
             'mulligan' => $game->mulligan($seat),
@@ -335,6 +372,8 @@ final class GameCommandDispatcher
             'keep_targets' => $game->keepTargets($seat),
             'choose' => self::executeChoice($game, $seat, $cmd),
             'pass' => $game->pass($seat),
+            'pass_until' => $game->passUntilSomethingHappens($seat),
+            'stop_passing' => $game->stopPassing($seat),
             'set_auto_pass' => $game->setAutoPass($seat, (bool) ($cmd['autoPass'] ?? true)),
             'concede' => $game->concede($seat),
             default => throw new \InvalidArgumentException("Unknown command type '{$type}'."),

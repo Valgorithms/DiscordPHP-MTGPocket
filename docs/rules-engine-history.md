@@ -415,3 +415,11 @@ The [Summoning Station milestone](summoning-station-optional-untap.md) verifies 
 The [Krenko milestone](krenko-optional-red-goblin.md) adds explicit original-controller red payment, temporary-haste Goblin creation, schema 12 and Discord/practice routes. It verifies complete paid cast and activation, colored mana/decline controls, departure/save/cleanup and simultaneous Damnation callbacks. Fourteen scoped names confer no whole-card certificates; aggregate recognition remains historical. Next is Ich-Tekik source/Golem counters, retaining its unread Partner clause.
 
 The [Ich-Tekik milestone](ich-tekik-artifact-burial-counters.md) verifies exact source/Golem counters through existing effects and fixes subtype counters excluding noncreature Kindred. Paid entry/Smelt/Damnation/Shatterstorm, source identity, original controller, current Golems, persistence and cleanup are scoped evidence. Partner remains explicitly unread; no schema or choice route changes. Fifteen scoped names/two gaps/one overlap still issue zero whole-card certificates. Next: Joven and Chandler artifact-mana-value counters, retaining its unread temporary-control activation.
+
+## What a player gives up, and passing on (2026-12-28)
+
+What a cost takes was always picked by the engine. On the arena's screens its player now picks it: sacrifices, discards, cards exiled from a hand or graveyard, returned permanents, crews, and which of two ways to pay (Eaten Alive, Bone Shards). `Giving` tries the move on a copy with the picks so far and asks the first question that is open, so every automatic pick in the engine became a question at one place. The Discord panel and the practice bot send no picks and pay as before.
+
+`Ward—Discard a card` is said in full by `KeywordText` like every other ward cost: it triggers and asks as it resolves. Before, it was a tax that had to be paid as the spell was cast, and with ward's triggers on such a creature could not be targeted at all.
+
+`Passing` lets a player pass until something happens. Tests: `GivingTest`, `PassingTest`, and whole games in `ArenaPlayTest`.

@@ -66,6 +66,8 @@ final class Game
     use MadnessResolution;
     use ObjectSelection;
     use Costs;
+    use Giving;
+    use Passing;
     use Quantities;
     use Changes;
     use ManaSources;
@@ -812,7 +814,7 @@ final class Game
                 return;
             }
             $this->checkStateTriggers();
-            if ($this->flushTriggers() || $this->askToDivide() || ! $this->shouldAutoPass($this->priority)) {
+            if ($this->flushTriggers() || $this->askToDivide() || ! ($this->shouldAutoPass($this->priority) || $this->goesOnPassing($this->priority))) {
                 return;
             }
             $this->passPriority();
@@ -2630,7 +2632,8 @@ final class Game
         $used = fn (int $source): array => $payment['ways'][$source] ?? $this->objects[$source]->definition()->manaAbility ?? [];
         $hurts = fn (int $source, string $type): int => (int) in_array($type, ($payment['ways'][$source] ?? $this->manaOf($this->objects[$source]) ?? [])['pain'] ?? [], true)
             + array_sum(array_map(fn (array $then) => $then[0] === 'damage' ? $then[1] : 0, $used($source)['then'] ?? []));
-        foreach ($payment['made'] ?? [] as $source => $type) {
+        // What is only tried out goes on to what else is paid.
+        foreach ($this->asksWhatToGive ? [] : $payment['made'] ?? [] as $source => $type) {
             $object = $this->objects[$source];
             if (($damage = $hurts($source, $type)) > 0) {
                 $pain[] = [$object, "p:{$seat}", $damage, false, $seat, $object->incarnation];
@@ -2866,6 +2869,7 @@ final class Game
         $observation = $this->prepareWardObservation($targets, $seat);
         $execution = $this->prepareWardExecution($targets, $seat);
 
+        $this->chooseHowToCast($seat, $object, $x, $options, $targets);
         [$wardMana, $wardLife, $wardDiscard] = $this->wardCost($targets, $seat);
         if ($wardDiscard > count($this->players[$seat]->hand) - (in_array($id, $this->players[$seat]->hand, true) ? 1 : 0)) {
             throw new GameException('You need a card in your hand to discard for ward.');
@@ -2903,6 +2907,40 @@ final class Game
         return $this->finishPaidCast($after, $observation);
     }
 
+    /**
+     * `sacrifice a creature or pay {3}{B}`: asks which of them, when both can be paid.
+     *
+     * @param int        $seat
+     * @param GameObject $spell
+     * @param int        $x
+     * @param array      $options
+     * @param string[]   $targets
+     *
+     * @return void
+     */
+    private function chooseHowToCast(int $seat, GameObject $spell, int $x, array $options, array $targets): void
+    {
+        $card = $spell->printed();
+        if (! $this->asksWhatToGive || $options['faceDown'] || ($mana = $this->orPayKeyword($card)) === null || $this->paysManaInstead()
+            || preg_grep('/^reveal or pay /', $card->keywords) !== [] || $this->orPay($seat, $spell->id, $card) !== '') {
+            return;
+        }
+        [$wardMana, $wardLife] = $this->wardCost($targets, $seat);
+        $asked = $this->gives;
+        $this->gives['picks'][] = self::MANA_INSTEAD;
+        $can = $this->paymentFor($seat, $spell->id, $x, $options, $wardMana, $wardLife, $targets) !== null;
+        $this->gives = $asked;
+        if ($can) {
+            $this->gather(fn () => $this->chosenWay($seat, 'cast', ['cost' => $this->sayAdditionalCost($card), 'mana' => "pay {$mana}"]));
+        }
+    }
+
+    /** `sacrifice a creature`, of a card that says `sacrifice a creature or pay {3}{B}`. */
+    private function sayAdditionalCost(CardDefinition $card): string
+    {
+        return preg_match('/^As an additional cost to cast .+?, (.+) or pay (?:\{[^}]+\})+\.?$/m', (string) ($card->card['text'] ?? ''), $said) === 1 ? $said[1] : 'pay the other cost';
+    }
+
     /** Completes a cast after mana damage; the mana payment is never replayed. */
     private function finishPaidCast(array $after, ?array $observation = null): array
     {
@@ -2919,7 +2957,7 @@ final class Game
             $this->happens('revealed', $seat, $revealed);
         }
         if (($payment['delve'] ?? 0) > 0) {
-            $delved = array_slice(array_values(array_diff($this->players[$seat]->graveyard, [$id])), 0, $payment['delve']);
+            $delved = array_slice($this->chosen($seat, array_diff($this->players[$seat]->graveyard, [$id]), $payment['delve'], 'exile'), 0, $payment['delve']);
             foreach ($delved as $delvedId) {
                 $this->moveTo($this->objects[$delvedId], GameObject::EXILE);
             }
@@ -2978,6 +3016,7 @@ final class Game
         if ($options['alt'] === 'sneak') {
             $unblocked = $this->unblockedAttackers($seat);
             usort($unblocked, fn (GameObject $a, GameObject $b) => $this->power($a) <=> $this->power($b));
+            $unblocked = $this->chosen($seat, $unblocked, 1, 'return');
             $this->log("{$this->players[$seat]->name} returns {$unblocked[0]->name()} to hand (sneak).");
             $this->moveTo($unblocked[0], GameObject::HAND);
         }
@@ -3026,6 +3065,7 @@ final class Game
         }
         $sacrificed = $this->sacrificedOne;
         $this->sacrificedOne = null;
+        $this->gathered();
         $this->stack[] = $committed = [
             'id' => $this->nextStackId++,
             'object' => $object->id,
@@ -3241,7 +3281,7 @@ final class Game
     {
         $player = $this->players[$seat];
         if ($options['grave'] === 'escape') {
-            $exiled = array_slice(array_values(array_diff($player->graveyard, [$id])), 0, self::escapeExile($this->objects[$id]->printed()));
+            $exiled = array_slice($this->chosen($seat, array_diff($player->graveyard, [$id]), $many = self::escapeExile($this->objects[$id]->printed()), 'exile'), 0, $many);
             foreach ($exiled as $other) {
                 $this->moveTo($this->objects[$other], GameObject::EXILE);
             }
@@ -3251,10 +3291,10 @@ final class Game
         } elseif ($options['grave'] === 'jumpstart') {
             $hand = $player->hand;
             usort($hand, fn (int $a, int $b) => $this->objects[$a]->definition()->cost->manaValue() <=> $this->objects[$b]->definition()->cost->manaValue());
-            $this->discardCards($seat, [$hand[0]]);
+            $this->discardCards($seat, [$this->chosen($seat, $hand, 1, 'discard')[0]]);
         } elseif ($options['grave'] === 'retrace') {
             $lands = array_values(array_filter($player->hand, fn (int $card) => $this->objects[$card]->printed()->isLand()));
-            $this->discardCards($seat, [$lands[0]]);
+            $this->discardCards($seat, [$this->chosen($seat, $lands, 1, 'discard')[0]]);
         } elseif ($options['grave'] === 'harmonize' && ($helper = $this->harmonizer($seat, $id)) !== null
             && (ManaCost::parse($this->objects[$id]->printed()->altCosts['harmonize'])->payments(0)[0]['mana']['generic'] ?? 0) > 0) {
             $helper->tapped = true;
@@ -3275,7 +3315,7 @@ final class Game
         $creatures = array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $id && $this->isCreature($o) && ! $o->tapped && $o->definition()->manaAbility === null && $this->power($o) > 0);
         usort($creatures, fn (GameObject $a, GameObject $b) => $this->power($b) <=> $this->power($a));
 
-        return $creatures[0] ?? null;
+        return $this->chosen($seat, $creatures, 1, 'tap')[0] ?? null;
     }
 
     /**
@@ -3295,7 +3335,7 @@ final class Game
                 $cards = array_values(array_filter(array_map(fn (int $other) => $this->objects[$other], $this->players[$seat]->hand), fn (GameObject $o) => $o->id !== $id && in_array($m[1], $o->definition()->colors, true)));
                 usort($cards, fn (GameObject $a, GameObject $b) => $a->definition()->cost->manaValue() <=> $b->definition()->cost->manaValue());
 
-                return $cards[0] ?? null;
+                return $this->chosen($seat, $cards, 1, 'exile')[0] ?? null;
             }
             if (preg_match('/^conditional sacrifice ([WUBRG])$/', $keyword, $m)) {
                 return $this->weakest($seat, fn (GameObject $o) => $this->isCreature($o) && ! $o->definition()->isToken() && in_array($m[1], $o->definition()->colors, true));
@@ -3319,7 +3359,7 @@ final class Game
         $creatures = array_values(array_filter($this->permanents($seat), fn (GameObject $o) => $o->id !== $id && $this->objectFits($o, "{{$from}}") && ! $this->isUnpaid('sacrifice', $o)));
         usort($creatures, fn (GameObject $a, GameObject $b) => [$b->battlefieldManaValue(), $this->power($a)] <=> [$a->battlefieldManaValue(), $this->power($b)]);
 
-        return $creatures[0] ?? null;
+        return $this->chosen($seat, $creatures)[0] ?? null;
     }
 
     /**
@@ -3342,7 +3382,7 @@ final class Game
         }
         usort($fits, fn (GameObject $a, GameObject $b) => [$left[$a->id], $this->power($a)] <=> [$left[$b->id], $this->power($b)]);
 
-        return $fits[0] ?? null;
+        return $this->chosen($seat, $fits)[0] ?? null;
     }
 
     /**
@@ -3398,7 +3438,7 @@ final class Game
             && array_intersect($o->definition()->colors, $card->colors) !== []));
         usort($creatures, fn (GameObject $a, GameObject $b) => $this->power($a) <=> $this->power($b));
 
-        return count($creatures) >= 2 ? array_slice($creatures, 0, 2) : null;
+        return count($creatures) >= 2 ? array_slice($this->chosen($seat, $creatures, 2, 'tap'), 0, 2) : null;
     }
 
     /** The N of `casualty N`, or 0. */
@@ -3431,7 +3471,7 @@ final class Game
         $hand = array_values(array_diff($this->players[$seat]->hand, [$except]));
         $worth = fn (int $id): int => $most === null ? $this->statistic('mv', "o:{$id}") : -$this->statistic($most, "o:{$id}");
         usort($hand, fn (int $a, int $b) => $worth($a) <=> $worth($b));
-        $this->discardCards($seat, array_slice($hand, 0, $count));
+        $this->discardCards($seat, array_slice($this->chosen($seat, $hand, $count, 'discard'), 0, $count));
     }
 
     /**
@@ -3471,7 +3511,9 @@ final class Game
             $total += $this->objects[$card]->printed()->cost->manaValue();
         }
 
-        return $total >= $n ? $picked : null;
+        $total = $total >= $n ? $picked : null;
+
+        return $this->chosenTogether($seat, $cards, $total, fn (array $of) => array_sum(array_map(fn (int $card) => $this->objects[$card]->printed()->cost->manaValue(), $of)) >= $n, 'exile', "total mana value {$n} or more");
     }
 
     private function bargainFodder(int $seat): ?GameObject
@@ -3512,7 +3554,7 @@ final class Game
             $total += $this->power($creature);
         }
 
-        return $total >= $power ? $team : null;
+        return $this->chosenTogether($seat, $creatures, $total >= $power ? $team : null, fn (array $of) => array_sum(array_map($this->power(...), $of)) >= $power, 'tap', "total power {$power} or more");
     }
 
     /**
@@ -3568,6 +3610,9 @@ final class Game
         if (($mana = $this->orPayKeyword($card)) === null) {
             return '';
         }
+        if ($this->paysManaInstead()) {
+            return $mana;
+        }
         foreach ($card->keywords as $keyword) {
             if (str_starts_with($keyword, 'reveal or pay ')) {
                 $type = substr($keyword, 14);
@@ -3589,7 +3634,7 @@ final class Game
         $can = match ($card->additionalCost) {
             'discard' => count(array_diff($this->players[$seat]->hand, [$id])) > 0,
             'exile_creature_card', 'exile_card' => $this->graveyardFodder($seat, $card, $id) !== [],
-            'items' => $this->costPlan($seat, $this->objects[$id], $card->costItems['additional']) !== null,
+            'items' => $this->unasked(fn () => $this->costPlan($seat, $this->objects[$id], $card->costItems['additional'])) !== null,
             default => array_filter($this->permanents($seat), $this->sacrificedToCast($seat, $card)) !== [],
         };
 
@@ -3632,7 +3677,7 @@ final class Game
         } else {
             $hand = $this->players[$seat]->hand;
             usort($hand, fn (int $a, int $b) => $this->objects[$a]->definition()->cost->manaValue() <=> $this->objects[$b]->definition()->cost->manaValue());
-            $this->discardCards($seat, [$hand[0]]);
+            $this->discardCards($seat, [$this->chosen($seat, $hand, 1, 'discard')[0]]);
         }
     }
 
@@ -3652,7 +3697,7 @@ final class Game
             && ($card->additionalCost !== 'exile_creature_card' || $this->objects[$other]->printed()->isCreature())));
         usort($cards, fn (int $a, int $b) => $this->objects[$a]->printed()->cost->manaValue() <=> $this->objects[$b]->printed()->cost->manaValue());
 
-        return $cards;
+        return $this->chosen($seat, $cards, 1, 'exile');
     }
 
     /**
@@ -3682,18 +3727,24 @@ final class Game
      *
      * @return GameObject|null
      */
-    private function weakest(int $seat, callable $filter, ?string $wanted = null): ?GameObject
+    private function weakest(int $seat, callable $filter, ?string $wanted = null, string $deed = 'sacrifice'): ?GameObject
+    {
+        return $this->chosen($seat, $this->weakestFirst($seat, $filter, $wanted), 1, $deed)[0] ?? null;
+    }
+
+    /** @return GameObject[] See {@see weakest()}. */
+    private function weakestFirst(int $seat, callable $filter, ?string $wanted = null): array
     {
         $permanents = array_values(array_filter($this->permanents($seat), $filter));
         if ($wanted !== null) {
             usort($permanents, fn (GameObject $a, GameObject $b) => $this->statistic($wanted, "o:{$b->id}") <=> $this->statistic($wanted, "o:{$a->id}"));
 
-            return $permanents[0] ?? null;
+            return $permanents;
         }
         $score = fn (GameObject $o) => [! $o->definition()->isToken(), $this->isCreature($o) ? $this->power($o) + $this->toughness($o) : 0];
         usort($permanents, fn (GameObject $a, GameObject $b) => $score($a) <=> $score($b));
 
-        return $permanents[0] ?? null;
+        return $permanents;
     }
 
     /**
@@ -4167,7 +4218,7 @@ final class Game
             throw new GameException('Return an unblocked attacker you control.');
         }
         usort($unblocked, fn (GameObject $a, GameObject $b) => [! $a->definition()->isToken(), $this->power($a) + $this->toughness($a), $a->id] <=> [! $b->definition()->isToken(), $this->power($b) + $this->toughness($b), $b->id]);
-        $back = $returned === null ? $unblocked[0] : $this->objects[$returned];
+        $back = $returned === null ? $this->gather(fn () => $this->chosen($seat, $unblocked, 1, 'return'))[0] : $this->objects[$returned];
         $object = $this->objects[$id];
         $card = $object->printed();
         $after = ['kind' => 'ninjutsu', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation, 'returned' => $this->pinTarget("o:{$back->id}")];
@@ -7523,7 +7574,7 @@ final class Game
      */
     private function webslinger(int $seat, int $id): ?GameObject
     {
-        return $this->weakest($seat, fn (GameObject $o) => $o->id !== $id && $o->tapped && $this->isCreature($o));
+        return $this->weakest($seat, fn (GameObject $o) => $o->id !== $id && $o->tapped && $this->isCreature($o), deed: 'return');
     }
 
     /**
@@ -7595,16 +7646,18 @@ final class Game
      * @param int[]       $except
      * @param string|null $wanted See {@see weakest()}.
      *
-     * @return GameObject|null
+     * @return GameObject[] What it could, in that order.
      */
-    private function fodder(int $seat, GameObject $source, string $which, array $except = [], ?string $wanted = null): ?GameObject
+    private function fodder(int $seat, GameObject $source, string $which, array $except = [], ?string $wanted = null): array
     {
         // `any creature`, `other artifact`, `any Food`, …: see Game::objectFits().
         $kind = explode(' ', $which, 2)[1] ?? 'creature';
         $fits = $kind === 'creature' ? fn (GameObject $o) => $this->isCreature($o) : fn (GameObject $o) => $this->objectFits($o, $kind, null, $source);
 
-        return $this->weakest($seat, fn (GameObject $o) => $o->id !== $source->id && ! in_array($o->id, $except, true) && $fits($o), $wanted)
-            ?? (str_starts_with($which, 'any') && ! in_array($source->id, $except, true) && $source->zone === GameObject::BATTLEFIELD && $source->controller === $seat && $fits($source) ? $source : null);
+        return [
+            ...$this->weakestFirst($seat, fn (GameObject $o) => $o->id !== $source->id && ! in_array($o->id, $except, true) && $fits($o), $wanted),
+            ...(str_starts_with($which, 'any') && ! in_array($source->id, $except, true) && $source->zone === GameObject::BATTLEFIELD && $source->controller === $seat && $fits($source) ? [$source] : []),
+        ];
     }
 
     /**
@@ -7622,19 +7675,10 @@ final class Game
      */
     private function fodderMany(int $seat, GameObject $source, string $which, int $count, bool $untapped = false, ?string $wanted = null): ?array
     {
-        $chosen = [];
-        for ($i = 0; $i < $count; $i++) {
-            $except = array_map(fn (GameObject $o) => $o->id, $untapped ? $chosen : [...$chosen, ...array_filter($this->permanents($seat), fn (GameObject $o) => $this->isUnpaid('sacrifice', $o))]);
-            if ($untapped) {
-                $except = [...$except, $source->id, ...array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), fn (GameObject $o) => $o->tapped))];
-            }
-            if (($next = $this->fodder($seat, $source, $which, $except, $wanted)) === null) {
-                return null;
-            }
-            $chosen[] = $next;
-        }
+        $except = array_filter($this->permanents($seat), fn (GameObject $o) => $untapped ? $o->tapped || $o->id === $source->id : $this->isUnpaid('sacrifice', $o));
+        $found = $this->fodder($seat, $source, $which, array_map(fn (GameObject $o) => $o->id, $except), $wanted);
 
-        return $chosen;
+        return count($found) < $count ? null : array_slice($this->chosen($seat, $found, $count, $untapped ? 'return' : 'sacrifice'), 0, $count);
     }
 
     /**
@@ -7650,12 +7694,14 @@ final class Game
     private function bounceFodder(int $seat, GameObject $source, array $bounce): ?GameObject
     {
         [$which, $untapped] = $bounce;
-        $untappedIds = array_map(fn (GameObject $o) => $o->id, array_filter($this->permanents($seat), fn (GameObject $o) => ! $o->tapped));
         if ($untapped) {
             return $this->fodderMany($seat, $source, $which, 1, true)[0] ?? null;
         }
 
-        return $this->fodder($seat, $source, $which, [...$untappedIds, $source->id]) ?? $this->fodder($seat, $source, $which);
+        $found = $this->fodder($seat, $source, $which);
+        usort($found, fn (GameObject $a, GameObject $b) => [! $a->tapped || $a->id === $source->id] <=> [! $b->tapped || $b->id === $source->id]);
+
+        return $this->chosen($seat, $found, 1, 'return')[0] ?? null;
     }
 
     /**
@@ -7676,7 +7722,16 @@ final class Game
         $hosts = array_filter([...$this->permanents($seat), ...$more], fn (GameObject $o) => $o->counter($kind) >= $count && (str_starts_with($type, 'permanent') || ($type === 'creature' ? $this->isCreature($o) : $this->objectFits($o, $type))) && ! ($another && $o->id === $source->id));
         usort($hosts, fn (GameObject $a, GameObject $b) => $b->counter($kind) <=> $a->counter($kind));
 
-        return $hosts[0] ?? null;
+        return $this->chosen($seat, $hosts, 1, 'remove')[0] ?? null;
+    }
+
+    /** @return array<string, string> How a player can forage now, and what is said of it. */
+    private function waysToForage(int $seat, GameObject $source): array
+    {
+        return array_filter([
+            'graveyard' => $this->unasked(fn () => $this->graveFodder($seat, 3)) === null ? '' : 'exile three cards from your graveyard',
+            'food' => $this->unasked(fn () => $this->fodderMany($seat, $source, 'any Food', 1)) === null ? '' : 'sacrifice a Food',
+        ]);
     }
 
     /**
@@ -7709,7 +7764,7 @@ final class Game
         }
         usort($cards, fn (GameObject $a, GameObject $b) => [! $a->definition()->isLand(), $a->definition()->cost->manaValue()] <=> [! $b->definition()->isLand(), $b->definition()->cost->manaValue()]);
 
-        return array_slice($cards, 0, $count);
+        return array_slice($this->chosen($seat, $cards, $count, 'exile'), 0, $count);
     }
 
     /**
@@ -7749,7 +7804,10 @@ final class Game
             }
         }
 
-        return $total >= $power ? $chosen : null;
+        $enough = fn (array $of) => array_sum(array_map(fn (GameObject $o) => $counts($o), $of)) >= $power;
+        $crew = $this->chosenTogether($seat, $crew, $total >= $power ? array_map(fn (int $id) => $this->objects[$id], $chosen) : null, $enough, 'tap', "total power {$power} or more");
+
+        return $crew === null ? null : array_map(fn (GameObject $o) => $o->id, $crew);
     }
 
     /**
@@ -7845,7 +7903,7 @@ final class Game
 
         $player = $this->players[$seat];
         $cost = $ability['cost'];
-        $crew = isset($cost['crew']) ? (array) $this->crew($seat, $object, $cost['crew']) : [];
+        $crew = isset($cost['crew']) ? (array) $this->gather(fn () => $this->crew($seat, $object, $cost['crew'])) : [];
         $after = ['kind' => 'activate', 'seat' => $seat, 'object' => $id, 'incarnation' => $object->incarnation,
             'index' => $index, 'targets' => $frozenTargets, 'x' => $x, 'wardDiscard' => $wardDiscard, 'crew' => $crew]
             + ($execution === null ? [] : ['wardExecution' => $execution]);
@@ -7905,8 +7963,9 @@ final class Game
             $this->mill($seat, $cost['mill']);
         }
         // Forage: exile three cards from your graveyard or sacrifice a Food; the graveyard when it can.
-        $exiled = isset($cost['exileGrave']) ? $this->graveFodder($seat, $cost['exileGrave'], $cost['exileGraveKind'] ?? 'card') : (($cost['forage'] ?? false) ? $this->graveFodder($seat, 3) : null);
-        if (($cost['forage'] ?? false) && $exiled === null && ($food = $this->fodderMany($seat, $object, 'any Food', 1)[0] ?? null) !== null) {
+        $forage = ($cost['forage'] ?? false) ? $this->chosenWay($seat, 'forage', $this->waysToForage($seat, $object)) : null;
+        $exiled = isset($cost['exileGrave']) ? $this->graveFodder($seat, $cost['exileGrave'], $cost['exileGraveKind'] ?? 'card') : ($forage === 'graveyard' ? $this->graveFodder($seat, 3) : null);
+        if ($forage === 'food' && ($food = $this->fodderMany($seat, $object, 'any Food', 1)[0] ?? null) !== null) {
             $this->log("{$player->name} forages, sacrificing {$food->name()}.");
             $this->sacrifice($food);
         }
@@ -7962,6 +8021,7 @@ final class Game
                 $this->timeRunsOut($object);
             }
         }
+        $this->gathered();
 
         $mana = self::isManaAbility($ability);
         if ($mana && ($cost['tap'] ?? false)) {
@@ -11986,7 +12046,7 @@ final class Game
         $crew = array_values(array_filter($this->permanents($spacecraft->controller), fn (GameObject $o) => $o->id !== $spacecraft->id && $this->isCreature($o) && ! $o->tapped && $this->stationPower($o) > 0));
         usort($crew, fn (GameObject $a, GameObject $b) => [$b->sick && ! $this->hasKeyword($b, 'haste'), $this->stationPower($b)] <=> [$a->sick && ! $this->hasKeyword($a, 'haste'), $this->stationPower($a)]);
 
-        return $crew[0] ?? null;
+        return $this->chosen($spacecraft->controller, $crew, 1, 'tap')[0] ?? null;
     }
 
     /** What a creature counts for as it stations something: its power, unless something says its toughness. */
@@ -12866,6 +12926,7 @@ final class Game
             'exileAtEndOfCombat' => array_map(fn ($id, $incarnation) => [$id, $incarnation], array_keys($this->exileAtEndOfCombat), $this->exileAtEndOfCombat),
             'declared' => array_keys($this->declared),
             'autoPass' => $this->autoPass,
+            ...$this->passing === [] ? [] : ['passing' => $this->passing],
             'winner' => $this->winner,
             'log' => $this->log,
             'record' => $this->record,
@@ -12901,6 +12962,7 @@ final class Game
             'delayedDraws' => $this->delayedDraws,
             'seenTapped' => $this->seenTapped,
             'preventGain' => $this->preventGain,
+            ...$this->savedGives(),
         ];
     }
 
@@ -13054,6 +13116,7 @@ final class Game
         foreach ((array) ($data['autoPass'] ?? []) as $seat => $on) {
             $game->autoPass[(int) $seat] = (bool) $on;
         }
+        $game->passing = self::restoredPassing((array) ($data['passing'] ?? []));
         $game->winner = isset($data['winner']) ? (int) $data['winner'] : null;
         $game->log = array_values(array_map('strval', (array) ($data['log'] ?? [])));
         // Games from before the record have none.
@@ -13115,6 +13178,7 @@ final class Game
         }
         $game->seenTapped = array_map('intval', (array) ($data['seenTapped'] ?? []));
         $game->preventGain = array_map('intval', (array) ($data['preventGain'] ?? []));
+        $game->restoreGives($data['gives'] ?? null);
 
         $effects = $data['damageEffects'] ?? ($version < 17 ? [] : null);
         $nextEffect = $data['nextDamageEffectId'] ?? ($version < 17 ? 1 : null);

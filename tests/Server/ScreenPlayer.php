@@ -64,7 +64,7 @@ final class ScreenPlayer
             return ['type' => 'use', 'objectId' => $ability['objectId'], 'index' => $ability['index']];
         }
 
-        return ['type' => 'pass'];
+        return ['type' => $this->roll(4) === 0 ? 'pass_until' : 'pass'];
     }
 
     private function attack(array $prompt): array

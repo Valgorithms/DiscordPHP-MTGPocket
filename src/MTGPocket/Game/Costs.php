@@ -108,6 +108,31 @@ trait Costs
         return [];
     }
 
+    /** What is done with what a cost takes, as its player is asked for it. */
+    private const array DEEDS = ['exile_hand' => 'exile', 'exile_graveyard' => 'exile', 'exile_spell' => 'exile', 'craft' => 'exile', 'process' => 'bury', 'discard_hand' => 'discard'];
+
+    /**
+     * {@see together()}, or those that its player chose, when they go together as well.
+     *
+     * @param int          $seat
+     * @param GameObject[] $found
+     * @param array        $item
+     *
+     * @return GameObject[]
+     */
+    private function chosenAlike(int $seat, array $found, array $item): array
+    {
+        $fits = fn (array $of): bool => count($this->together($of, $item)) === (isset($item['alike']) ? count($of) : count($this->together($of, $item))) && $this->together($of, $item) !== [];
+
+        return (array) $this->chosenTogether($seat, $found, $this->together($found, $item), $fits, self::DEEDS[$item['do']] ?? $item['do'], match (true) {
+            isset($item['total']) => 'total '.(['mv' => 'mana value'][$item['total'][0]] ?? $item['total'][0])." {$item['total'][1]} or more",
+            isset($item['types']) => "{$item['types']} card types among them",
+            $item['alike'] === 'graveyard' => 'all from one graveyard',
+            $item['alike'] === 'different name' => 'each with a different name',
+            default => 'all with the same '.str_replace('same ', '', $item['alike']),
+        }, isset($item['alike']) ? $item['n'] : null);
+    }
+
     /**
      * What each item of a cost would take, all of them at once.
      *
@@ -120,16 +145,14 @@ trait Costs
      */
     private function costPlan(int $seat, GameObject $source, array $items, bool $gone = false): ?array
     {
-        // `sacrifice an artifact or discard a card`: the first that can be paid with the rest.
+        // `sacrifice an artifact or discard a card`: the one its player chooses, or the first that can be paid with the rest.
         foreach ($items as $i => $item) {
             if ($item['do'] === 'either') {
-                foreach ($item['ways'] as $way) {
-                    if (($plan = $this->costPlan($seat, $source, [...array_slice($items, 0, $i), ...$way, ...array_slice($items, $i + 1)], $gone)) !== null) {
-                        return $plan;
-                    }
-                }
+                $plan = fn (array $way): ?array => $this->costPlan($seat, $source, [...array_slice($items, 0, $i), ...$way, ...array_slice($items, $i + 1)], $gone);
+                $can = array_filter($item['ways'], fn (array $way) => $this->unasked(fn () => $plan($way)) !== null);
+                $way = $this->chosenWay($seat, substr(md5(json_encode($item, JSON_THROW_ON_ERROR)), 0, 8), array_map(self::sayItems(...), $can));
 
-                return null;
+                return $way === null ? null : $plan($item['ways'][$way]);
             }
         }
         $player = $this->players[$seat];
@@ -144,7 +167,7 @@ trait Costs
                     'life' => ($life -= $n) < 0 || $n > 0 && ($this->lifeIsFixed($seat) || $this->isUnpaid('life')),
                     'energy' => ($energy -= $n) < 0,
                     'give_life' => $this->cantGainLife($this->opponent($seat)) || $this->lifeIsFixed($this->opponent($seat)),
-                    'evidence' => $this->evidence($seat, $source->id, $n) === null,
+                    'evidence' => $this->unasked(fn () => $this->evidence($seat, $source->id, $n)) === null,
                     'exert' => $source->zone !== GameObject::BATTLEFIELD,
                     default => ($library -= $n) < 0,
                 }) {
@@ -159,16 +182,20 @@ trait Costs
                     $most = array_sum(array_map($counters, $picks));
                     if ($item['each'] ?? false) {
                         // One from each of them.
-                        $picks = array_slice(array_values(array_filter($picks, fn (GameObject $o) => $counters($o) > 0)), 0, $n);
+                        $picks = array_slice($this->chosen($seat, array_filter($picks, fn (GameObject $o) => $counters($o) > 0), $n, 'remove'), 0, $n);
                         $most = count($picks);
                     }
                     if ($most < $n || ($item['every'] ?? false) && $most !== $n) {
                         return null;
                     }
+                    if (! ($item['each'] ?? false) && ! ($item['every'] ?? false) && $n > 0) {
+                        $having = array_filter($picks, fn (GameObject $o) => $counters($o) > 0);
+                        $picks = $this->chosenTogether($seat, $having, $having, fn (array $of) => array_sum(array_map($counters, $of)) >= $n, 'remove', $n === 1 ? '' : "at least {$n} counters", $n === 1 ? 1 : null);
+                    }
                 } else {
                     $n = match (true) {
                         $item['do'] === 'discard_hand', $item['all'] ?? false => count($picks),
-                        isset($item['total']), isset($item['alike']), isset($item['types']) => count($picks = $this->together($picks, $item)),
+                        isset($item['total']), isset($item['alike']), isset($item['types']) => count($picks = $this->chosenAlike($seat, $picks, $item)),
                         // Any number of counters go on one permanent.
                         $item['do'] === 'put' => min(1, $n),
                         default => $n,
@@ -179,7 +206,8 @@ trait Costs
                     if (count($picks) < $n || $n === 0 && (isset($item['total']) || isset($item['alike']) || isset($item['types']))) {
                         return null;
                     }
-                    $picks = array_slice($picks, 0, $n);
+                    $settled = ($item['random'] ?? false) || isset($item['total']) || isset($item['alike']) || isset($item['types']);
+                    $picks = array_slice($settled ? $picks : $this->chosen($seat, $picks, $n, self::DEEDS[$item['do']] ?? $item['do']), 0, $n);
                     array_push($taken, ...array_map(fn (GameObject $o) => $o->id, $picks));
                 }
             }
@@ -358,6 +386,8 @@ trait Costs
      */
     private function payItems(int $seat, GameObject $source, array $items, string $for, bool $gone = false): ?string
     {
+        $first = ! $this->gathering;
+        $this->gathering = true;
         $plan = $this->costPlan($seat, $source, $items, $gone) ?? throw new GameException("You cannot pay for {$for}.");
         $player = $this->players[$seat];
         [$sacrificed, $exiler] = [[], $this->exiler];
@@ -520,6 +550,9 @@ trait Costs
             $this->foraged($seat);
         }
         $this->exiler = $exiler;
+        if ($first) {
+            $this->gathered();
+        }
 
         return count($sacrificed) === 1 ? $sacrificed[0] : null;
     }

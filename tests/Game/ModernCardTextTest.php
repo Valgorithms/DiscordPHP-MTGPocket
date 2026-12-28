@@ -1796,13 +1796,12 @@ final class ModernCardTextTest extends GameTestCase
         }
         $game->players[0]->hand = [];
         $bolt = $this->hand(0, 'Lightning Bolt');
-        try {
-            $game->cast(0, $bolt, 0, ["o:{$horror}"]);
-            $this->fail('No card to discard for ward.');
-        } catch (GameException) {
-        }
         $forest = $this->hand(0, 'Forest');
         $game->cast(0, $bolt, 0, ["o:{$horror}"]);
+        $this->assertSame(GameObject::HAND, $this->zone($forest), 'Ward asks for it only as it resolves.');
+        $game->pass(0);
+        $game->pass(1);
+        $game->chooseOptional(0, 'optional_cost', $game->choiceAwaiting()['id'], 'accept');
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($forest), 'Discarded for ward.');
         $this->resolve();
         $this->assertSame(GameObject::GRAVEYARD, $this->zone($horror), 'Ward paid, so the Bolt resolves.');

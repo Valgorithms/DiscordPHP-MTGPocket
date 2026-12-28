@@ -265,7 +265,7 @@ final class WardExecutionIdentityTest extends GameTestCase
 
     public static function unsupported(): array
     {
-        return [['Ward—Discard a card.'], ['Ward {X}'],
+        return [['Ward {X}'],
             ['Whenever this creature becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {2}.'],
             ["Ward {1}\nWhenever this creature becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {2}."]];
     }

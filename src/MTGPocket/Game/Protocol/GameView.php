@@ -201,6 +201,8 @@ final class GameView
                 }
             }
             $view['outside'] = $outside;
+            // Only for themselves: it tells whether they would respond.
+            $view['passing'] = $game->isPassing($playerSeat);
         }
 
         return $view;
@@ -556,6 +558,8 @@ final class GameView
 
         return [
             'canPass' => $decision === 'priority',
+            // Older servers don't say this, so a screen offers it only here.
+            'canPassUntil' => $decision === 'priority',
             'plays' => $plays,
             'abilities' => $abilities,
             'attackCandidates' => $attackCandidates,

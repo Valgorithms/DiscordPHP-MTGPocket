@@ -50,11 +50,16 @@ final class ArenaPlayTest extends StorageTestCase
         'Mind Rot' => ['{2}{B}', 'Sorcery', 'Target player discards two cards.', null],
         'Gravedigger' => ['{3}{B}', 'Creature — Zombie', 'When Gravedigger enters, you may return target creature card from your graveyard to your hand.', '2/2'],
         'Tetsuko Umezawa, Fugitive' => ['{1}{U}', 'Legendary Creature — Human Rogue', "Creatures you control with power or toughness 1 or less can't be blocked.", '1/3'],
+        'Village Rites' => ['{B}', 'Instant', "As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.", null],
+        'Eaten Alive' => ['{B}', 'Sorcery', "As an additional cost to cast this spell, sacrifice a creature or pay {3}{B}.\nExile target creature or planeswalker.", null],
+        'Thrill of Possibility' => ['{1}{R}', 'Instant', "As an additional cost to cast this spell, discard a card.\nDraw two cards.", null],
+        'Smuggler\'s Copter' => ['{2}', 'Artifact — Vehicle', "Flying\nWhenever Smuggler's Copter attacks or blocks, you may draw a card. If you do, discard a card.\nCrew 1", '3/3'],
+        'Warded Horror' => ['{2}{B}', 'Creature — Horror', 'Ward—Discard a card.', '3/3'],
         'Vampire Nighthawk' => ['{1}{B}{B}', 'Creature — Vampire Shaman', "Flying\nDeathtouch\nLifelink", '2/3'],
     ];
 
-    private const array RED_GREEN = ['Llanowar Elves', 'Rampant Growth', 'Cultivate', 'Blaze', 'Burst Lightning', 'Abrade', 'Prodigal Pyromancer', 'Flametongue Kavu', 'Mogg Fanatic', 'Bonesplitter', 'Garruk Wildspeaker', 'Colossal Dreadmaw', 'Wolfir Silverheart'];
-    private const array BLUE_BLACK = ['Opt', 'Consider', 'Merfolk Looter', 'Mulldrifter', 'Fact or Fiction', 'Clone', 'Counterspell', 'Diabolic Edict', 'Mind Rot', 'Gravedigger', 'Tetsuko Umezawa, Fugitive', 'Vampire Nighthawk', 'Bonesplitter'];
+    private const array RED_GREEN = ['Llanowar Elves', 'Rampant Growth', 'Cultivate', 'Blaze', 'Burst Lightning', 'Abrade', 'Prodigal Pyromancer', 'Flametongue Kavu', 'Mogg Fanatic', 'Bonesplitter', 'Garruk Wildspeaker', 'Colossal Dreadmaw', 'Wolfir Silverheart', 'Thrill of Possibility', 'Smuggler\'s Copter'];
+    private const array BLUE_BLACK = ['Opt', 'Consider', 'Merfolk Looter', 'Mulldrifter', 'Fact or Fiction', 'Clone', 'Counterspell', 'Diabolic Edict', 'Mind Rot', 'Gravedigger', 'Tetsuko Umezawa, Fugitive', 'Vampire Nighthawk', 'Bonesplitter', 'Village Rites', 'Eaten Alive', 'Warded Horror'];
 
     private SqliteStore $store;
 

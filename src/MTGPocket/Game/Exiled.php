@@ -47,6 +47,7 @@ trait Exiled
     {
         [$this->paidExile, $this->exiler] = [[], [$for->id, $for->incarnation]];
         $this->paidFrom = count($this->happened);
+        $this->gathering = true;
     }
 
     /**

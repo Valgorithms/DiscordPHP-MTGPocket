@@ -67,8 +67,8 @@ trait KeywordText
     {
         // `When a Faerie is championed with CARDNAME, …` follows what its champion ability does (702.72c).
         $text = (string) preg_replace('/^Champion (an?) ([A-Z][a-z]+)\n((?:.+\n)*?)When \1 \2 is championed with CARDNAME, (.+)$/m', "When CARDNAME enters, you may exile another \$2 you control. When you do, \$4 If you don't, sacrifice CARDNAME.\nWhen CARDNAME leaves the battlefield, return the exiled card to the battlefield under its owner's control.\n\$3", $text);
-        // Whoever cast the spell or activated the ability pays (702.21a); mana, life and a card are Game::wardCost().
-        $text = (string) preg_replace_callback('/^Ward—(?!Pay \d+ life\b|Discard a card\.?$)([^".\n]+)\.?$/m', function (array $m): string {
+        // Whoever cast the spell or activated the ability pays (702.21a); mana and life are Game::wardCost().
+        $text = (string) preg_replace_callback('/^Ward—(?!Pay \d+ life\b)([^".\n]+)\.?$/m', function (array $m): string {
             $pays = (string) preg_replace(['/, Pay (?=\d+ life)/', '/^\{/', '/ or pay (?=\{)/'], [' and ', 'Pay {', ' or pays '], $m[1]);
             $pays = (string) preg_replace_callback('/^[A-Z][a-z]+/', fn (array $verb) => lcfirst($verb[0]).'s', $pays);
             $pays = (string) preg_replace('/^pays life equal to (.+)$/', 'pays X life, where X is $1', $pays);

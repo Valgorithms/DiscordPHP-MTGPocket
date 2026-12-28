@@ -15,13 +15,16 @@ namespace MTGPocket\Server;
 
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
+use MTGPocket\Game\OptionalChoices;
+use MTGPocket\Game\Protocol\GameCommandDispatcher;
 
 /**
  * Reads what a player clicks on a screen as a command of
  * {@see \MTGPocket\Game\Protocol\GameCommandDispatcher}.
  *
  * A click names a card or answers the question of {@see PromptView}; what a
- * spell or ability still needs (X, one target after another) is kept as
+ * spell or ability still needs (X, one target after another, and what its
+ * player gives up to pay for it) is kept as
  * `$begun` until it is complete, just as the Discord panel does. The commands:
  *  - `play {cardId, how}`      one of the view's `legalActions.plays`
  *  - `use {objectId, index}`   one of the view's `legalActions.abilities`
@@ -43,6 +46,14 @@ final class PlayerMoves
      * @return array|null A command for the dispatcher, or null when nothing changes in the game yet.
      */
     public static function read(Game $game, int $seat, array $command, ?array &$begun): ?array
+    {
+        $move = self::next($game, $seat, $command, $begun);
+
+        return $move === null || ! self::costs($game, $seat, $move) ? $move : self::goOnPaying($game, $seat, $move, $begun);
+    }
+
+    /** Reads a click without a look at what the move costs. */
+    private static function next(Game $game, int $seat, array $command, ?array &$begun): ?array
     {
         $type = $command['type'] ?? null;
         if ($type === 'cancel') {
@@ -84,6 +95,7 @@ final class PlayerMoves
             'cast' => $game->decision($seat) === (isset($begun['madness']) ? 'optional_madness' : 'priority') && isset($game->objects[(int) $begun['id']]),
             'activate' => $game->decision($seat) === 'priority' && $game->canActivate($seat, (int) $begun['id'], (int) $begun['index']),
             'trigger' => $game->decision($seat) === 'trigger',
+            'pay' => $game->decision($seat) === $begun['for'] && ($game->choiceAwaiting()['id'] ?? 0) === $begun['choice'],
             default => false,
         };
     }
@@ -128,6 +140,10 @@ final class PlayerMoves
             $next = self::withAnswer($begun, self::one($values));
 
             return $doing === 'cast' ? self::goOnCasting($game, $next, $begun) : self::goOnActivating($game, $seat, $next, $begun);
+        }
+
+        if ($doing === 'pay') {
+            return self::withPick($begun, $values);
         }
 
         $choice = $game->choiceAwaiting() ?? [];
@@ -220,6 +236,48 @@ final class PlayerMoves
         $begun = null;
 
         return ['type' => 'choose_trigger_targets', 'targets' => $targets];
+    }
+
+    /** Whether a move may ask for something to be given up. */
+    private static function costs(Game $game, int $seat, array $move): bool
+    {
+        return match ($move['type'] ?? null) {
+            'cast', 'activate', 'special_play' => true,
+            'choose' => ($move['value'] ?? null) === 'accept' && (($move['kind'] ?? null) === 'optional_madness' || OptionalChoices::has((string) ($move['kind'] ?? ''))),
+            'declare_attackers' => is_array($move['attackerIds'] ?? null) && $game->combatPrice(array_filter($move['attackerIds'], is_int(...)), 'attack') !== '',
+            'declare_blockers' => is_array($move['blocks'] ?? null) && $game->combatPrice(array_filter(array_keys($move['blocks']), is_int(...)), 'block') !== '',
+            default => false,
+        };
+    }
+
+    /** Asks for the next thing to give up, or goes ahead once all is chosen. */
+    private static function goOnPaying(Game $game, int $seat, array $move, ?array &$begun): ?array
+    {
+        $question = GameCommandDispatcher::whatToGive($game, $seat, $move)?->toArray();
+        if ($question === null) {
+            $begun = null;
+
+            return $move;
+        }
+        // The same question again: what was picked does not come to enough.
+        $short = ($begun['do'] ?? null) === 'pay' && $begun['ask'] === $question;
+        $begun = ['do' => 'pay', 'for' => $game->decision($seat), 'choice' => $game->choiceAwaiting()['id'] ?? 0,
+            'move' => $short ? $begun['move'] : $move, 'ask' => $question] + ($short ? ['short' => ($begun['short'] ?? 0) + 1] : []);
+
+        return null;
+    }
+
+    /** @param list<scalar> $values */
+    private static function withPick(array $begun, array $values): array
+    {
+        $ask = $begun['ask'];
+        $picks = $ask['ways'] !== [] ? array_values(array_intersect(array_keys($ask['ways']), $values)) : array_values(array_intersect($ask['from'], array_map(intval(...), $values)));
+        $count = $ask['ways'] !== [] ? [1, 1] : [$ask['min'], $ask['max']];
+        if (count($picks) !== count($values) || count($picks) < $count[0] || count($picks) > $count[1]) {
+            throw new GameException('Choose one of the options.');
+        }
+
+        return ['gives' => [...($begun['move']['gives'] ?? []), ...$picks]] + $begun['move'];
     }
 
     private static function withAnswer(array $begun, int|string $value): array

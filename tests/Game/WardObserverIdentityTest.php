@@ -256,7 +256,7 @@ final class WardObserverIdentityTest extends GameTestCase
     {
         $this->newGame();
         $this->game->setWardObservation(true);
-        $ward = $this->wardBearer(1, 'Ward—Discard a card.');
+        $ward = $this->wardBearer(1, 'Ward {X}');
         $this->lands(0, 'Mountain', 1);
         $this->hand(0, 'Forest');
         $receipt = $this->game->cast(0, $this->hand(0, 'Shock'), 0, ['o:'.$ward]);
