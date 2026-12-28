@@ -51,19 +51,24 @@ final class ArenaDesk
         private readonly ArenaBook $book,
         private readonly \Closure $clock,
         ?PackGenerator $generator = null,
+        private readonly ?DeckHelp $help = null,
     ) {
         $this->records = new ArenaRecords($pocket->store);
         $this->generator = $generator ?? new PackGenerator();
     }
 
-    /** The desk over a data directory, with the set that comes with the game when it holds none of it. */
-    public static function open(string $dataDirectory, ?\Closure $clock = null, ?PackGenerator $generator = null, ?\Closure $random = null): self
+    /**
+     * The desk over a data directory, with the set that comes with the game when it holds none of it.
+     *
+     * @param string|null $helpSpool Where Ask for Help answers, see {@see HelpSpool}; null to do without the AI.
+     */
+    public static function open(string $dataDirectory, ?\Closure $clock = null, ?PackGenerator $generator = null, ?\Closure $random = null, ?string $helpSpool = null): self
     {
         $clock ??= time(...);
         $missions = ArenaBook::fromFile(new CardPool(FirstSet::CODE))->missions();
         $pocket = new Pocket($dataDirectory, $generator, $clock, $random, questBook: $missions);
 
-        return new self($pocket, ArenaBook::fromFile(FirstSet::ensure($pocket->pools)), $clock, $generator);
+        return new self($pocket, ArenaBook::fromFile(FirstSet::ensure($pocket->pools)), $clock, $generator, new DeckHelp($helpSpool === null ? null : new HelpSpool($helpSpool, $clock)));
     }
 
     /** Reads every card pool now, which takes a moment, and not when the first player looks. */
@@ -85,7 +90,7 @@ final class ArenaDesk
      *
      * @throws \InvalidArgumentException When it cannot be done; the message is for the player.
      *
-     * @return array<string, mixed> `home`, and `cards`, `deck`, `pack`, `bought` or `sold` when that was asked for.
+     * @return array<string, mixed> `home`, and `cards`, `deck`, `help`, `pack`, `bought` or `sold` when that was asked for.
      */
     public function handle(string $id, string $name, array $request): array
     {
@@ -102,6 +107,7 @@ final class ArenaDesk
                 'deck' => ['deck' => $this->deckView($this->pocket->deckBuilder->find($id, $text('deck')))],
                 'save_deck' => ['deck' => $this->deckView($this->saveDeck($id, $name, $text('deck'), $text('name'), (array) ($request['cards'] ?? [])))],
                 'auto_deck' => ['deck' => $this->autoDeck($id, $text('name'), (array) ($request['colors'] ?? []))],
+                'deck_help' => ['help' => $this->deckHelp($id, $text('id'), $text('words'), (array) ($request['cards'] ?? []))],
                 'use_deck' => $this->nothing($this->pocket->deckBuilder->activate($id, $name, $text('deck'))),
                 'delete_deck' => $this->nothing($this->pocket->deckBuilder->delete($id, $text('deck'))),
                 'buy' => ['bought' => self::receipt($this->pocket->shop->buyCard($id, $name, $text('card'), $count))],
@@ -174,6 +180,7 @@ final class ArenaDesk
             'cards' => $inventory->cards->total(),
             'kinds' => $inventory->cards->count(),
             'extras' => $this->pocket->shop->extras($id)['points'],
+            'deckHelp' => $this->help !== null,
             'packs' => $record->packs,
             'freePackIn' => $next === null ? 0 : $next - $now,
             'sets' => $this->sets(),
@@ -467,8 +474,14 @@ final class ArenaDesk
         return $problems === [] ? null : self::plain($problems[0]);
     }
 
-    /** @param array<string, mixed> $cards */
-    private function saveDeck(string $id, string $name, string $deck, string $deckName, array $cards): Deck
+    /**
+     * Copies of each card, as a screen sends a deck.
+     *
+     * @param array<string, mixed> $cards
+     *
+     * @return array<string, int>
+     */
+    private static function keys(array $cards): array
     {
         $keys = [];
         foreach ($cards as $key => $count) {
@@ -482,6 +495,14 @@ final class ArenaDesk
         if (array_sum($keys) > self::MOST_CARDS) {
             throw new \InvalidArgumentException('A deck can have '.self::MOST_CARDS.' cards at most.');
         }
+
+        return $keys;
+    }
+
+    /** @param array<string, mixed> $cards */
+    private function saveDeck(string $id, string $name, string $deck, string $deckName, array $cards): Deck
+    {
+        $keys = self::keys($cards);
         $saved = $this->writeDeck($id, $deck, $deckName, $keys);
         if ($this->activeDeck($id) === null && $this->problem($saved) === null) {
             $this->pocket->deckBuilder->activate($id, $name, $saved->id);
@@ -531,6 +552,31 @@ final class ArenaDesk
         );
 
         return ['id' => ''] + $this->deckView(new Deck('new', $id, $name !== '' ? $name : $this->freeName($id, 'New deck'), 'casual', new CardCounts($keys)));
+    }
+
+    /**
+     * Help with a deck in the player's own words, or with `$asked` what became of the last wish.
+     *
+     * @param array<string, mixed> $cards The deck they are looking at.
+     *
+     * @return array<string, mixed>
+     */
+    private function deckHelp(string $id, string $asked, string $words, array $cards): array
+    {
+        $helper = $this->help ?? throw new \InvalidArgumentException('Nobody can help with decks here.');
+        $owned = [];
+        foreach ($this->pocket->inventories->get($id)->cards->toArray() as $key => $count) {
+            $card = $this->pocket->pools->card((string) $key);
+            if ($card !== null) {
+                $owned[(string) $key] = ['count' => $count, 'card' => $card];
+            }
+        }
+        $answer = $asked !== '' ? $helper->look($id, $owned, $asked) : $helper->ask($id, $owned, self::keys($cards), $words);
+        if (isset($answer['main'])) {
+            $answer['deck'] = ['id' => ''] + $this->deckView(new Deck('new', $id, $answer['name'] === '' ? '' : $this->freeName($id, $answer['name']), 'casual', new CardCounts($answer['main'])));
+        }
+
+        return array_diff_key($answer, ['main' => 1, 'name' => 1]);
     }
 
     private function freeName(string $id, string $name): string

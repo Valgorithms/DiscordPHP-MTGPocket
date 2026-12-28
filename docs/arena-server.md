@@ -33,6 +33,7 @@ Requests without `X-Sidecar-Token` may list tables and watch. With it, `X-Civ13-
 | `deck`, `use_deck`, `delete_deck` | `deck` | `deck` for the first |
 | `save_deck` | `name`, `cards` (key => copies), `deck` to change one | `deck` |
 | `auto_deck` | `colors`: a deck of the player's best cards, not saved | `deck` |
+| `deck_help` | `words` (what the player wants or asks, 500 bytes at most) and `cards` (key => copies of the deck they look at, if any), then `id` to look again | `help`, see below |
 | `buy`, `sell` | `card`, `count` | `bought`, `sold` |
 | `sell_extras` | | `sold` |
 
@@ -79,3 +80,18 @@ A permanent also says whether it is a `token`, whether it stays tapped in the ne
 | `cancel`, `set_auto_pass {autoPass}`, `concede` | A cast begun, any time, any time. Conceding closes a waiting table |
 
 `expectedSeq` (the `seq` of the view that was looked at) refuses a move made on an older state with 409; the screen then shows the newest one. A move the rules do not allow is a 400 whose `error` is written for the player.
+
+## Help with decks
+
+`deck_help` takes a wish or a question in the player's own words. `help` has an `id`, and either `waiting`, the seconds after which to ask again with that `id`, or the answer:
+
+- `task`: `build`, `improve` or `question`.
+- `lines`: what to say. Card names are in `**bold**`.
+- `deck`: a proposed deck like that of `auto_deck`, not saved. A question has none, nor does a wish the player has too few cards for.
+- `changes`: for `improve`, what goes out and in: `out`, `in`, `count`, `why`.
+
+The game picks every card itself (`src/MTGPocket/Decks/`), out of cards the player owns, so a proposed deck can be played. The AI only reads the words into a form: what the player wants, or what a question is about. The game words every answer itself from what it counts, because the AI got rules wrong and praised cards for what they don't do when it was asked to answer.
+
+The AI is Civ13's Ask for Help service. `--help-spool` (or `MTGPOCKET_HELP_SPOOL`) names the folder it answers in; Civ13's host scripts set both sides up. Without it, or while the service is away, the words are read without the AI.
+
+`php tests/Decks/eval/run.php` scores how well wishes are understood, with `--ollama` and `--model` for the AI.
