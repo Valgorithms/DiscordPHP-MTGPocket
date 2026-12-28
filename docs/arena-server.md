@@ -44,6 +44,20 @@ A game is played with the deck its player uses, or a ready-made one when they ha
 
 Points, cards and decks are the Discord bot's own records, kept in `--data` (or `MTGPOCKET_DATA`, or `var/data`), so a player has the same ones in both. A ckey that is linked to a Discord account uses that account's record; one that is not has its own, `b.<ckey>`, which is added to the account's when they are linked. Guests keep nothing.
 
+## What just happened
+
+`view.recentEvents` lists what the last few moves did, in order, so that a screen can show it: it plays those whose `seq` is above that of the view it had before. It is empty after the server was restarted.
+
+| `type` | With |
+| --- | --- |
+| `cast` | `id`, `seat`, `targets` (`p:<seat>`, `o:<id>` or `s:<id>` on the stack), `card`: the spell as everyone saw it, null when it was cast face down |
+| `ability` | `id` of what has the ability, `seat`, `targets` |
+| `move` | `id`, `from`, `to` (zones; a token comes from `gone`), `seat` of its owner, `token`. No `id` when a card goes from one hidden zone to another and is not this player's |
+| `damage` | `id` of what dealt it, `target` (`p:<seat>` or `o:<id>`), `amount`, `combat` |
+| `life` | `seat`, `amount`: negative for life lost |
+
+A permanent also says whether it is a `token`, whether it stays tapped in the next untap step (`frozen`), and its `printedPower` and `printedToughness`. Tokens have a `scryfallId` as cards do, from `resources/token-pictures.json`; `php bin/token-pictures.php` writes that list again for new sets.
+
 ## What is asked
 
 `view.prompt` is the one question this player has to answer now, or `wait`:

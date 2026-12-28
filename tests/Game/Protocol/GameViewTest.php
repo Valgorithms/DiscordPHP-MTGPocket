@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace MTGPocket\Tests\Game\Protocol;
 
+use MTGPocket\Cards\TokenPictures;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\Protocol\GameView;
+use MTGPocket\Game\Tokens;
 use PHPUnit\Framework\TestCase;
 
 final class GameViewTest extends TestCase
@@ -183,5 +185,26 @@ final class GameViewTest extends TestCase
         $this->assertContains('trample', $perm['keywords']);
         $this->assertSame(['+1/+1' => 1], $perm['counters']);
         $this->assertArrayNotHasKey('card', $perm);
+    }
+
+    public function testATokenHasAPictureAndSaysWhatChangedIt(): void
+    {
+        $game = self::startGame();
+        $token = $game->addCard(0, ['token' => true] + Tokens::creature(['Goblin'], ['R'], '1', '1'), GameObject::BATTLEFIELD);
+        $token->addCounters('+1/+1', 2);
+        $token->addCounters('stun', 1);
+        $token->tapped = $token->frozen = true;
+        $bear = $game->addCard(0, self::card('Grizzly Bears', 'Creature — Bear', '{1}{G}', '', '2', '2', scryfallId: 'cccccccc-cccc-cccc-cccc-cccccccccccc'), GameObject::BATTLEFIELD);
+
+        $seen = array_column(GameView::forSeat($game, 1)['battlefield'], null, 'id');
+
+        $this->assertTrue($seen[$token->id]['token']);
+        $this->assertSame(TokenPictures::idFor(Tokens::creature(['Goblin'], ['R'], '1', '1')), $seen[$token->id]['scryfallId']);
+        $this->assertNotNull($seen[$token->id]['scryfallId']);
+        $this->assertSame([3, 3, 1, 1], [$seen[$token->id]['power'], $seen[$token->id]['toughness'], $seen[$token->id]['printedPower'], $seen[$token->id]['printedToughness']]);
+        $this->assertSame(['+1/+1' => 2, 'stun' => 1], $seen[$token->id]['counters']);
+        $this->assertTrue($seen[$token->id]['frozen']);
+        $this->assertFalse($seen[$bear->id]['token']);
+        $this->assertFalse($seen[$bear->id]['frozen']);
     }
 }
