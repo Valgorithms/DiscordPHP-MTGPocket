@@ -133,7 +133,7 @@ final class PromptView
     private static function askMore(Game $game, int $seat, array $begun): ?array
     {
         if (! in_array($begun['do'], ['cast', 'activate'], true)) {
-            return null;
+            return $begun['do'] === 'pay' ? self::askToGive($game, $seat, $begun) : null;
         }
         $id = (int) $begun['id'];
         $object = $game->objects[$id] ?? null;
@@ -161,6 +161,27 @@ final class PromptView
 
         return ['kind' => 'choose', 'cancel' => true, 'text' => $options === [] ? "There is no target left for {$name}." : self::targetText($name, count($targets), count($kinds))]
             + self::pick(self::targets($game, $seat, $options), 1, 1);
+    }
+
+    /** What is given up to pay for what was begun; see {@see \MTGPocket\Game\Giving}. */
+    private static function askToGive(Game $game, int $seat, array $begun): array
+    {
+        ['deed' => $deed, 'from' => $from, 'min' => $min, 'max' => $max, 'need' => $need, 'ways' => $ways] = $begun['ask'];
+        $object = $game->objects[(int) ($begun['move']['cardId'] ?? $begun['move']['objectId'] ?? $game->choiceAwaiting()['object'] ?? 0)] ?? null;
+        $for = $object === null ? '' : ' for '.Game::faceOf($object->printed(), is_string($begun['move']['how'] ?? null) ? $begun['move']['how'] : '')->name;
+        if ($ways !== []) {
+            return ['cancel' => true, 'text' => "Choose how to pay{$for}."] + self::buttons(array_map(fn (string $way, string $said) => [$way, $said], array_keys($ways), array_values($ways)));
+        }
+        $what = $min === $max && $max > 1 ? $max : 'what';
+        $said = [
+            'return' => "Choose {$what} to return to hand", 'tap' => "Choose {$what} to tap", 'untap' => "Choose {$what} to untap",
+            'put_back' => "Choose {$what} to put on top of your library", 'bury' => "Choose {$what} to put away",
+            'behold' => "Choose {$what} to behold", 'take' => "Choose {$what} to take control of",
+            'put' => 'Choose where to put the counters', 'remove' => 'Choose where to take counters from',
+        ][$deed] ?? "Choose {$what} to {$deed}";
+
+        return ['kind' => 'choose', 'cancel' => true, 'text' => (isset($begun['short']) ? 'That is not enough. ' : '').$said.$for.($need === '' ? '' : ": {$need}").'.']
+            + self::pick(self::objects($game, $seat, $from), $min, $max, ordered: $deed === 'put_back');
     }
 
     private static function askTrigger(Game $game, int $seat, ?array $begun): array

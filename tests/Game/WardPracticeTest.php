@@ -70,7 +70,7 @@ final class WardPracticeTest extends GameTestCase
     {
         $this->newGame();
         $this->game->setWardExecution(true);
-        $this->fixture(1, ['name' => 'Unsupported Ward Unit Fixture', 'type' => 'Creature', 'power' => '2', 'toughness' => '5', 'text' => 'Ward—Discard a card.']);
+        $this->fixture(1, ['name' => 'Unsupported Ward Unit Fixture', 'type' => 'Creature', 'power' => '2', 'toughness' => '5', 'text' => 'Ward {X}']);
         $source = $this->fixture(0, ['name' => 'Automatic Target Unit Fixture', 'type' => 'Enchantment', 'manaCost' => '{G}',
             'text' => 'When CARDNAME enters, target creature gets +1/+1 until end of turn.'], GameObject::HAND);
         $this->lands(0, 'Forest', 1);

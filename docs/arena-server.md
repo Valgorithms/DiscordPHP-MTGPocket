@@ -89,16 +89,22 @@ A permanent also says whether it is a `token`, whether it stays tapped in the ne
 - `min`, `max`, `ordered`: how many to pick, and whether their order counts.
 - `buttons`: answers that are no pick, such as `Decline`. `freeText`: an answer can be typed. `cancel`: a spell being cast can be taken back.
 
+Whatever a move costs besides mana is asked for in the same way, after its targets: which creature to sacrifice, which cards to discard or exile, who crews, and which of two ways to pay. Nothing is asked when there is only one way, or when it makes no difference, as with two tokens that are the same. The game does not change until all of it is answered. A command that goes to the engine directly can say it at once in `gives`, a list of object ids and `way:…` values.
+
 ## Moves
 
 | Move | When |
 | --- | --- |
 | `play {cardId, how}`, `use {objectId, index}`, `pass` | `priority`, from `view.legalActions` |
+| `pass_until` | `priority` with `legalActions.canPassUntil`: passes until something happens, see below |
+| `stop_passing` | While the player's own entry in `view.players` has `passing` |
 | `answer {promptId, values}` | `mulligan`, `choose`; `damage` with `values` as option => amount |
 | `declare_attackers {attackerIds, targets}`, `declare_blockers {blocks}` | `attack`, `block` |
-| `cancel`, `set_auto_pass {autoPass}`, `concede` | A cast begun, any time, any time. Conceding closes a waiting table |
+| `cancel`, `set_auto_pass {autoPass}`, `concede` | A move begun, any time, any time. Conceding closes a waiting table |
 
 `expectedSeq` (the `seq` of the view that was looked at) refuses a move made on an older state with 409; the screen then shows the newest one. A move the rules do not allow is a 400 whose `error` is written for the player.
+
+`pass_until` goes on passing for a player who could do something but does not want to. It ends when an opponent casts or triggers something this player could respond to, when they are attacked, when their own spell is done in their main phase, in their next main phase, and with any move of their own. Questions are asked as always.
 
 ## Help with decks
 

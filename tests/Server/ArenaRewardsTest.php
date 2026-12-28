@@ -82,6 +82,8 @@ final class ArenaRewardsTest extends StorageTestCase
             self::assertLessThan(3000, $moves);
             if ($moves % 37 === 36) {
                 $rooms = $this->rooms();
+                // A move that was only begun is asked again.
+                $view = $rooms->view($id, 'ann');
             }
             $tips[] = $view['prompt']['tip'] ?? null;
             try {
