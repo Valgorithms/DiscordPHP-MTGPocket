@@ -36,14 +36,33 @@ Requests without `X-Sidecar-Token` may list tables and watch. With it, `X-Civ13-
 | `deck_help` | `words` (what the player wants or asks, 500 bytes at most) and `cards` (key => copies of the deck they look at, if any), then `id` to look again | `help`, see below |
 | `buy`, `sell` | `card`, `count` | `bought`, `sold` |
 | `sell_extras` | | `sold` |
+| `looks` | | `looks`, see below |
+| `use_back` | `back`: one the player has unlocked | `looks` |
+| `use_lands` | `lands`: pictures the player has unlocked; `land` (`Plains`, `Island`, `Swamp`, `Mountain`, `Forest`) to change only that one | `looks` |
+| `buy_look` | `look`: `back:<id>` or `lands:<id>` of one with a `price` | `looks` |
 
 With `show`, what `cards` takes, any of them answers with that page of cards as well, as it is afterwards.
 
-What starter decks hold, what battles there are and what everything pays is in `config/arena.php`. The first set, Foundations, comes with the server (`resources/pools`); `php bin/import-cards.php` adds more.
+What starter decks hold, what battles there are and what everything pays is in `config/arena.php`; card backs and lands are in `config/looks.php`. The first set, Foundations, comes with the server (`resources/pools`); `php bin/import-cards.php` adds more.
 
-A game is played with the deck its player uses, or a ready-made one when they have none. When it ends, `view.result` says what it paid this player: `points`, `packs`, `first` (a battle won for the first time) and `done` (missions and goals). A practice game that is no solo battle pays nothing. `view.battle` is the solo battle's `id` and `name`, and `view.prompt.tip` helps beginners in practice games and battles.
+A game is played with the deck its player uses, or a ready-made one when they have none. When it ends, `view.result` says what it paid this player: `points`, `packs`, `first` (a battle won for the first time), `done` (missions and goals) and `unlocked` (card backs and lands). A practice game that is no solo battle pays nothing. `view.battle` is the solo battle's `id` and `name`, and `view.prompt.tip` helps beginners in practice games and battles.
 
 Points, cards and decks are the Discord bot's own records, kept in `--data` (or `MTGPOCKET_DATA`, or `var/data`), so a player has the same ones in both. A ckey that is linked to a Discord account uses that account's record; one that is not has its own, `b.<ckey>`, which is added to the account's when they are linked. Guests keep nothing.
+
+## Card backs and lands
+
+Players unlock card backs and pictures for their basic lands by playing, or buy them with points; `config/looks.php` lists them all and says how. They change how cards look and nothing else. Whatever a request reaches is unlocked at once, also what a player had reached before it was there: `unlocked` in the answer, and in `view.result` after a game, lists what is new (`kind`, `id`, `name`). Each of `home.chapters` lists the same of what winning all its battles unlocks, as `unlocks`. `home.newLooks` counts what the player has unlocked and not looked at yet, and `home.back` is the picture of the back they use.
+
+`looks` answers with `back`, the one in use, `lands`, land name => the id of its pictures, and `looks`, all there are:
+
+- `kind`: `back` or `lands`. `id`, `name`.
+- `owned`, and `isNew` for what the player sees for the first time.
+- `how`: how to unlock it, in a sentence, with `progress` and `goal`; `price` for what is bought.
+- `picture`: for a `back`, its picture. `cards`: for `lands`, the five lands with these pictures.
+
+In a game, the lands of each player have the pictures they chose, for everyone who looks. `view.players[].back` is the picture of each player's back, null for a guest or the practice bot, whose cards have the back of every Magic card; opponents of solo battles have their own (`back` and `lands` in `config/arena.php`).
+
+All of these are pictures of real cards. The one of a back is named by its Scryfall id: `https://backs.scryfall.io/{size}/{first letter}/{second letter}/{id}.jpg`, with `small`, `normal` or `large` as the size. A new back needs only its line in `config/looks.php`.
 
 ## What just happened
 

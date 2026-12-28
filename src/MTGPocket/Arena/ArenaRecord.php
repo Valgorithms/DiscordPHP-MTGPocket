@@ -14,8 +14,9 @@ declare(strict_types=1);
 namespace MTGPocket\Arena;
 
 /**
- * What a player has done in the standalone game. Their points, cards and
- * decks are not here: those they share with the Discord bot.
+ * What a player has done in the standalone game, and how their cards look
+ * there. Their points, cards and decks are not here: those they share with
+ * the Discord bot.
  */
 final class ArenaRecord implements \JsonSerializable
 {
@@ -30,6 +31,10 @@ final class ArenaRecord implements \JsonSerializable
      * @param int                $losses
      * @param int                $draws
      * @param string|null        $movedTo The record this one went into, when the player linked their accounts.
+     * @param list<string>          $looks Card backs and land pictures they unlocked, as {@see ArenaBook::looks()} names them.
+     * @param list<string>          $fresh Those of them they have not looked at yet.
+     * @param string|null           $back  The card back they chose.
+     * @param array<string, string> $lands The pictures they chose for basic lands: the land's name => the id of the pictures.
      */
     public function __construct(
         public readonly string $id,
@@ -42,6 +47,10 @@ final class ArenaRecord implements \JsonSerializable
         public int $losses = 0,
         public int $draws = 0,
         public ?string $movedTo = null,
+        public array $looks = [],
+        public array $fresh = [],
+        public ?string $back = null,
+        public array $lands = [],
     ) {
     }
 
@@ -59,6 +68,10 @@ final class ArenaRecord implements \JsonSerializable
             (int) ($data['losses'] ?? 0),
             (int) ($data['draws'] ?? 0),
             isset($data['movedTo']) ? (string) $data['movedTo'] : null,
+            array_values(array_map(strval(...), (array) ($data['looks'] ?? []))),
+            array_values(array_map(strval(...), (array) ($data['fresh'] ?? []))),
+            isset($data['back']) ? (string) $data['back'] : null,
+            array_map(strval(...), (array) ($data['lands'] ?? [])),
         );
     }
 

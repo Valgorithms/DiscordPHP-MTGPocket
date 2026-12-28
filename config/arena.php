@@ -84,25 +84,28 @@ return [
     // Solo battles, played in order. `life` is what the opponent starts with
     // (you have 20), `deck` one of the starters or cards of its own. The
     // prize is paid for the first win; later wins pay `solo_again` below.
+    // `back` and `lands`, of a chapter or one battle, are the opponent's card
+    // back and lands out of config/looks.php.
     'chapters' => [
         [
             'name' => 'First Steps',
             'text' => 'Simple decks and opponents with less life than you.',
             'prize' => ['points' => 100, 'packs' => 1],
+            'lands' => 'country',
             'stages' => [
-                ['id' => 'goblins', 'name' => 'The Goblin Gang', 'life' => 10, 'cover' => 'Courageous Goblin', 'colors' => ['R'], 'deck' => [
+                ['id' => 'goblins', 'name' => 'The Goblin Gang', 'life' => 10, 'cover' => 'Courageous Goblin', 'colors' => ['R'], 'back' => 'horde', 'deck' => [
                     'Mountain' => 17, 'Fanatical Firebrand' => 4, 'Courageous Goblin' => 4, 'Axgard Cavalry' => 4, 'Firebrand Archer' => 3, 'Goblin Boarders' => 4, 'Gorehorn Raider' => 2, 'Goblin Surprise' => 2,
                 ]],
-                ['id' => 'shepherd', 'name' => 'The Shepherd', 'life' => 10, 'cover' => 'Savannah Lions', 'colors' => ['W'], 'deck' => [
+                ['id' => 'shepherd', 'name' => 'The Shepherd', 'life' => 10, 'cover' => 'Savannah Lions', 'colors' => ['W'], 'back' => 'planechase', 'deck' => [
                     'Plains' => 18, 'Savannah Lions' => 2, 'Hare Apparent' => 2, 'Helpful Hunter' => 4, 'Cathar Commando' => 4, 'Prideful Parent' => 3, 'Inspiring Paladin' => 3, 'Armasaur Guide' => 4,
                 ]],
-                ['id' => 'graves', 'name' => 'The Restless Graves', 'life' => 15, 'cover' => 'Crypt Feaster', 'colors' => ['B'], 'deck' => [
+                ['id' => 'graves', 'name' => 'The Restless Graves', 'life' => 15, 'cover' => 'Crypt Feaster', 'colors' => ['B'], 'back' => 'vintage', 'deck' => [
                     'Swamp' => 17, 'Infestation Sage' => 3, 'Diregraf Ghoul' => 3, 'Hungry Ghoul' => 4, 'Gutless Plunderer' => 3, 'Crypt Feaster' => 4, 'Soul-Shackled Zombie' => 3, 'Stab' => 2, 'Bake into a Pie' => 1,
                 ]],
-                ['id' => 'tower', 'name' => 'The Tower by the Sea', 'life' => 18, 'cover' => 'Icewind Elemental', 'colors' => ['U'], 'deck' => [
+                ['id' => 'tower', 'name' => 'The Tower by the Sea', 'life' => 18, 'cover' => 'Icewind Elemental', 'colors' => ['U'], 'back' => 'anniversary', 'deck' => [
                     'Island' => 17, 'Aegis Turtle' => 2, 'Strix Lookout' => 4, 'Mocking Sprite' => 4, 'Lightshell Duo' => 4, 'Bigfin Bouncer' => 3, 'Icewind Elemental' => 4, 'Grappling Kraken' => 1, 'Uncharted Voyage' => 1,
                 ]],
-                ['id' => 'ranger', 'name' => 'The Forest Ranger', 'life' => 15, 'cover' => 'Beast-Kin Ranger', 'colors' => ['G'], 'deck' => [
+                ['id' => 'ranger', 'name' => 'The Forest Ranger', 'life' => 15, 'cover' => 'Beast-Kin Ranger', 'colors' => ['G'], 'back' => 'hydra', 'deck' => [
                     'Forest' => 17, 'Llanowar Elves' => 2, 'Gnarlid Colony' => 4, 'Wary Thespian' => 4, 'Beast-Kin Ranger' => 3, 'Eager Trufflesnout' => 2, 'Cackling Prowler' => 3, 'Treetop Snarespinner' => 2, 'Apothecary Stomper' => 1, 'Giant Growth' => 2,
                 ]],
             ],
@@ -111,6 +114,7 @@ return [
             'name' => 'The Five Rivals',
             'text' => 'Each rival plays one of the five starter decks.',
             'prize' => ['points' => 150, 'packs' => 1],
+            'back' => 'archenemy', 'lands' => 'golden',
             'stages' => [
                 ['id' => 'rival-storm', 'name' => 'Rival of the Storm', 'life' => 20, 'cover' => 'Balmor, Battlemage Captain', 'colors' => ['U', 'R'], 'deck' => 'storm'],
                 ['id' => 'rival-raid', 'name' => 'Rival of the Raid', 'life' => 20, 'cover' => 'Searslicer Goblin', 'colors' => ['B', 'R'], 'deck' => 'raid'],
@@ -123,20 +127,21 @@ return [
             'name' => 'Masters of the Arena',
             'text' => 'Strong decks, and opponents with more life than you.',
             'prize' => ['points' => 200, 'packs' => 2],
+            'lands' => 'stars',
             'stages' => [
-                ['id' => 'boss', 'name' => 'The Mob Boss', 'life' => 22, 'cover' => 'Krenko, Mob Boss', 'colors' => ['R'], 'deck' => [
+                ['id' => 'boss', 'name' => 'The Mob Boss', 'life' => 22, 'cover' => 'Krenko, Mob Boss', 'colors' => ['R'], 'back' => 'horde', 'deck' => [
                     'Mountain' => 17, 'Fanatical Firebrand' => 3, 'Searslicer Goblin' => 3, 'Courageous Goblin' => 2, 'Brazen Scourge' => 3, 'Battlesong Berserker' => 2, 'Krenko, Mob Boss' => 2, 'Dragon Trainer' => 2, 'Shivan Dragon' => 1, 'Burst Lightning' => 3, 'Fiery Annihilation' => 2,
                 ]],
-                ['id' => 'court', 'name' => 'The Elven Court', 'life' => 22, 'cover' => 'Dwynen, Gilt-Leaf Daen', 'colors' => ['G'], 'deck' => [
+                ['id' => 'court', 'name' => 'The Elven Court', 'life' => 22, 'cover' => 'Dwynen, Gilt-Leaf Daen', 'colors' => ['G'], 'back' => 'hydra', 'deck' => [
                     'Forest' => 17, 'Llanowar Elves' => 4, 'Dwynen\'s Elite' => 4, 'Elvish Archdruid' => 2, 'Spinner of Souls' => 2, 'Cackling Prowler' => 2, 'Dwynen, Gilt-Leaf Daen' => 1, 'Elvish Regrower' => 3, 'Quilled Greatwurm' => 1, 'Bite Down' => 3, 'Overrun' => 1,
                 ]],
-                ['id' => 'choir', 'name' => 'The Angel Choir', 'life' => 22, 'cover' => 'Herald of Eternal Dawn', 'colors' => ['W'], 'deck' => [
+                ['id' => 'choir', 'name' => 'The Angel Choir', 'life' => 22, 'cover' => 'Herald of Eternal Dawn', 'colors' => ['W'], 'back' => 'planechase', 'deck' => [
                     'Plains' => 17, 'Healer\'s Hawk' => 3, 'Helpful Hunter' => 4, 'Youthful Valkyrie' => 2, 'Dazzling Angel' => 3, 'Inspiring Paladin' => 3, 'Felidar Savior' => 2, 'Angel of Finality' => 2, 'Serra Angel' => 2, 'Herald of Eternal Dawn' => 1, 'Stroke of Midnight' => 1,
                 ]],
-                ['id' => 'vampires', 'name' => 'The Vampire Lords', 'life' => 24, 'cover' => 'Bloodthirsty Conqueror', 'colors' => ['B'], 'deck' => [
+                ['id' => 'vampires', 'name' => 'The Vampire Lords', 'life' => 24, 'cover' => 'Bloodthirsty Conqueror', 'colors' => ['B'], 'back' => 'vintage', 'deck' => [
                     'Swamp' => 17, 'Infestation Sage' => 2, 'Vampire Gourmand' => 3, 'Vengeful Bloodwitch' => 3, 'Marauding Blight-Priest' => 3, 'Vampire Nighthawk' => 3, 'Stromkirk Bloodthief' => 2, 'High-Society Hunter' => 1, 'Bloodthirsty Conqueror' => 1, 'Rune-Scarred Demon' => 1, 'Hero\'s Downfall' => 2, 'Bake into a Pie' => 2,
                 ]],
-                ['id' => 'dragons', 'name' => 'The Dragon\'s Lair', 'life' => 30, 'cover' => 'Drakuseth, Maw of Flames', 'colors' => ['R'], 'deck' => [
+                ['id' => 'dragons', 'name' => 'The Dragon\'s Lair', 'life' => 30, 'cover' => 'Drakuseth, Maw of Flames', 'colors' => ['R'], 'back' => 'god', 'deck' => [
                     'Mountain' => 17, 'Heartfire Immolator' => 2, 'Firespitter Whelp' => 4, 'Flamewake Phoenix' => 3, 'Brazen Scourge' => 2, 'Dragon Trainer' => 2, 'Shivan Dragon' => 3, 'Twinflame Tyrant' => 1, 'Drakuseth, Maw of Flames' => 1, 'Burst Lightning' => 4, 'Fiery Annihilation' => 1,
                 ]],
             ],
@@ -159,6 +164,9 @@ return [
     // `min_turns` pays nothing, and neither do more than `paid_per_day` of
     // them; the first win of a solo battle always pays its prize.
     'pay' => ['solo_again' => 15, 'win' => 50, 'play' => 10, 'min_turns' => 3, 'paid_per_day' => 10],
+
+    // Card backs and land pictures to unlock.
+    'looks' => require __DIR__.'/looks.php',
 
     // Daily and weekly missions, as in config/quests.php. The bot's ask for
     // ranked games, which the standalone game does not have.

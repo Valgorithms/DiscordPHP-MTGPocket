@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace MTGPocket\Server;
 
+use MTGPocket\Arena\Looks;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameException;
 use MTGPocket\Game\GameRecord;
@@ -152,6 +153,12 @@ final class MatchRoomManager
             $cards = isset($seat['cards']) && is_array($seat['cards']) && $seat['cards'] !== []
                 ? $seat['cards']
                 : StarterDecks::cards($idx === 0 ? StarterDecks::PLAYER : StarterDecks::BOT);
+            // What a request says of a player's own cards is not asked: their record knows what they unlocked.
+            $back = $id === PracticeBot::ID ? $opponent['back'] ?? null : null;
+            if ($id !== PracticeBot::ID && $this->players !== null) {
+                ['back' => $back, 'pictures' => $pictures] = $this->players->looks($id);
+                $cards = array_map(static fn (mixed $card): mixed => is_array($card) ? Looks::dress($card, $pictures) : $card, $cards);
+            }
 
             $gameSeats[] = [
                 'id' => $id,
@@ -166,6 +173,7 @@ final class MatchRoomManager
                 'id' => $id,
                 'name' => $name,
                 'deckName' => (string) ($seat['deckName'] ?? ($idx === 0 ? StarterDecks::PLAYER_DECK : StarterDecks::BOT_DECK)),
+                'back' => $back,
             ];
         }
 
@@ -495,6 +503,11 @@ final class MatchRoomManager
         $view['battle'] = $room['battle'];
         $view['result'] = $own === null ? null : $room['results'][$own] ?? null;
         $view['recentEvents'] = RecentEvents::forSeat($room['recent'], $own);
+        $backs = array_column($room['players'], 'back', 'seat');
+        foreach ($view['players'] as &$player) {
+            $player['back'] = $backs[$player['seat']] ?? null;
+        }
+        unset($player);
         // The choice as the engine keeps it names cards and effects no player should see.
         if (is_array($view['pendingChoice'] ?? null)) {
             $view['pendingChoice'] = array_intersect_key($view['pendingChoice'], ['type' => true, 'seat' => true]);

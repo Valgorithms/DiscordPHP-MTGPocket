@@ -17,7 +17,7 @@ use MTGPocket\Cards\BasicLands;
 use MTGPocket\Cards\CardPool;
 use MTGPocket\Quests\QuestBook;
 
-/** What `config/arena.php` says: starter decks, solo battles, goals, missions and pay. */
+/** What `config/arena.php` says: starter decks, solo battles, goals, missions, pay, card backs and land pictures. */
 final class ArenaBook
 {
     public const string DEFAULT_FILE = __DIR__.'/../../../config/arena.php';
@@ -70,15 +70,32 @@ final class ArenaBook
     }
 
     /**
-     * The solo battles in chapters, each stage with its chapter's prize.
+     * The solo battles in chapters, each stage with its chapter's prize and, unless it has its own, card back and land pictures.
      *
-     * @return list<array{name: string, text: string, stages: list<array{id: string, name: string, life: int, cover: string, colors: list<string>, deck: string|array<string, int>, prize: array{points: int, packs: int}}>}>
+     * @return list<array{name: string, text: string, stages: list<array{id: string, name: string, life: int, cover: string, colors: list<string>, deck: string|array<string, int>, prize: array{points: int, packs: int}, back: string|null, lands: string|null}>}>
      */
     public function chapters(): array
     {
         return array_map(static fn (array $chapter): array => [
-            'stages' => array_map(static fn (array $stage): array => $stage + ['prize' => $chapter['prize']], $chapter['stages']),
+            'stages' => array_map(static fn (array $stage): array => $stage + ['prize' => $chapter['prize'], 'back' => $chapter['back'] ?? null, 'lands' => $chapter['lands'] ?? null], $chapter['stages']),
         ] + $chapter, array_values((array) ($this->config['chapters'] ?? [])));
+    }
+
+    /**
+     * Card backs, and then pictures for basic lands. The first of each kind is what everyone starts with.
+     *
+     * @return array<string, array{kind: string, id: string, name: string, unlock: array<string, int|string>, picture: string|null, pictures: array<string, string>}> By `back:{id}` or `lands:{id}`; `picture` is the Scryfall id of a back, `pictures` is land name => scryfallId.
+     */
+    public function looks(): array
+    {
+        $looks = [];
+        foreach ([Looks::BACK => 'backs', Looks::LANDS => 'lands'] as $kind => $list) {
+            foreach ((array) ($this->config['looks'][$list] ?? []) as $id => $look) {
+                $looks["{$kind}:{$id}"] = ['kind' => $kind, 'id' => (string) $id] + $look + ['picture' => null, 'pictures' => []];
+            }
+        }
+
+        return $looks;
     }
 
     /**
