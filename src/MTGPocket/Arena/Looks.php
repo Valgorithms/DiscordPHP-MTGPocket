@@ -66,7 +66,7 @@ final class Looks
     /**
      * All there is, what the player has of it and how to get the rest. Nothing is new to them any more after this.
      *
-     * @return array{back: string, lands: array<string, string>, looks: list<array{kind: string, id: string, name: string, owned: bool, isNew: bool, how: string, progress: int, goal: int, price: int, pictures: array<string, string>}>} `lands` is land name => id.
+     * @return array{back: string, lands: array<string, string>, looks: list<array{kind: string, id: string, name: string, owned: bool, isNew: bool, how: string, progress: int, goal: int, price: int, picture: string|null, pictures: array<string, string>}>} `lands` is land name => id.
      */
     public function view(string $id): array
     {
@@ -85,6 +85,7 @@ final class Looks
                 'progress' => min($progress, $goal),
                 'goal' => $goal,
                 'price' => (int) ($look['unlock']['points'] ?? 0),
+                'picture' => $look['picture'],
                 'pictures' => $look['kind'] === self::LANDS ? $look['pictures'] + array_diff_key(BasicLands::PICTURES, ['Wastes' => '']) : [],
             ];
         }
@@ -118,7 +119,7 @@ final class Looks
     /**
      * What a player's cards look like in a game.
      *
-     * @return array{back: string, pictures: array<string, string>} `pictures` is land name => scryfallId, for {@see dress()}.
+     * @return array{back: string|null, pictures: array<string, string>} `back` is the Scryfall id of the back, `pictures` is land name => scryfallId, for {@see dress()}.
      */
     public function worn(string $id): array
     {
@@ -128,7 +129,13 @@ final class Looks
             $pictures[$land] = $this->pictures($look)[$land] ?? BasicLands::PICTURES[$land];
         }
 
-        return ['back' => $this->back($record), 'pictures' => $pictures];
+        return ['back' => $this->picture($this->back($record)), 'pictures' => $pictures];
+    }
+
+    /** The Scryfall id of a card back. */
+    public function picture(?string $back): ?string
+    {
+        return $this->book->looks()[self::BACK.":{$back}"]['picture'] ?? null;
     }
 
     /**

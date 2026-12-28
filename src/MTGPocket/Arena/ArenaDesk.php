@@ -654,7 +654,7 @@ final class ArenaDesk
     /**
      * What a player's cards look like in a game, whichever deck it is.
      *
-     * @return array{back: string, pictures: array<string, string>} See {@see Looks::worn()}.
+     * @return array{back: string|null, pictures: array<string, string>} See {@see Looks::worn()}.
      */
     public function looks(string $id): array
     {
@@ -677,7 +677,7 @@ final class ArenaDesk
         $pictures = $this->looks->pictures($found['lands']);
         $cards = array_map(static fn (array $card): array => Looks::dress($card, $pictures), $this->copies($this->book->deck($found['deck'])));
 
-        return ['name' => $found['name'], 'cards' => $cards, 'deckName' => $found['name'], 'life' => $found['life'], 'back' => $found['back']];
+        return ['name' => $found['name'], 'cards' => $cards, 'deckName' => $found['name'], 'life' => $found['life'], 'back' => $this->looks->picture($found['back'])];
     }
 
     /**

@@ -30,6 +30,9 @@ use MTGPocket\Tests\StorageTestCase;
 /** Card backs and land pictures: unlocking, buying and choosing them. */
 final class LooksTest extends StorageTestCase
 {
+    /** The pictures of two card backs. */
+    private const string CLASSIC = '0aeebaf5-8c7d-4636-9e82-8c27447861f7';
+    private const string NEW_YORK = '774519d7-8b63-46cd-98fc-7944b50d762c';
     private const string ANN = 'b.ann';
     private const array LANDS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
 
@@ -76,16 +79,23 @@ final class LooksTest extends StorageTestCase
         return array_values(array_unique(array_column(array_filter($seat['cards'], static fn (array $card): bool => $card['name'] === $land), 'scryfallId')));
     }
 
+    private function book(): ArenaBook
+    {
+        return ArenaBook::fromFile(FirstSet::ensure(new CardPoolRepository(new JsonStore($this->directory))));
+    }
+
     public function testEveryLookOfTheBookCanBeHad(): void
     {
-        $book = ArenaBook::fromFile(FirstSet::ensure(new CardPoolRepository(new JsonStore($this->directory))));
+        $book = $this->book();
         $free = [];
         $ids = [];
         foreach ($book->looks() as $key => $look) {
             if ($look['unlock'] === []) {
                 $free[] = $key;
             }
-            if ($look['kind'] === Looks::LANDS && $look['unlock'] !== []) {
+            if ($look['kind'] === Looks::BACK) {
+                $ids[] = (string) $look['picture'];
+            } elseif ($look['unlock'] !== []) {
                 self::assertSame(self::LANDS, array_keys($look['pictures']), $key);
                 array_push($ids, ...array_values($look['pictures']));
             }
@@ -96,7 +106,7 @@ final class LooksTest extends StorageTestCase
                 self::assertGreaterThan(0, $look['unlock'][array_key_first($look['unlock'])], $key);
             }
         }
-        self::assertSame(['back:gems', 'lands:foundations'], $free);
+        self::assertSame(['back:classic', 'lands:foundations'], $free);
         self::assertSame($ids, array_values(array_unique($ids)));
         foreach ($ids as $id) {
             self::assertMatchesRegularExpression('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/', $id);
@@ -114,18 +124,19 @@ final class LooksTest extends StorageTestCase
         $desk = $this->desk();
         $answer = self::ask($desk, 'looks');
         self::assertArrayNotHasKey('unlocked', $answer);
-        self::assertSame(['gems', 0], [$answer['home']['back'], $answer['home']['newLooks']]);
-        self::assertSame([['kind' => 'back', 'id' => 'goblin', 'name' => 'Goblin Grin'], ['kind' => 'lands', 'id' => 'country', 'name' => 'Quiet Country']], $answer['home']['chapters'][0]['unlocks']);
-        self::assertSame(['gems', array_fill_keys(self::LANDS, 'foundations')], [$answer['looks']['back'], $answer['looks']['lands']]);
+        self::assertSame([self::CLASSIC, 0], [$answer['home']['back'], $answer['home']['newLooks']]);
+        self::assertSame([['kind' => 'back', 'id' => 'newyork', 'name' => 'New York 1996'], ['kind' => 'lands', 'id' => 'country', 'name' => 'Quiet Country']], $answer['home']['chapters'][0]['unlocks']);
+        self::assertSame(['classic', array_fill_keys(self::LANDS, 'foundations')], [$answer['looks']['back'], $answer['looks']['lands']]);
         $looks = self::looks($answer);
-        self::assertSame(['back:gems', 'lands:foundations'], array_keys(array_filter($looks, static fn (array $look): bool => $look['owned'])));
+        self::assertSame(['back:classic', 'lands:foundations'], array_keys(array_filter($looks, static fn (array $look): bool => $look['owned'])));
+        self::assertSame([self::CLASSIC, self::NEW_YORK, null], [$looks['back:classic']['picture'], $looks['back:newyork']['picture'], $looks['lands:foundations']['picture']]);
         self::assertSame(self::LANDS, array_column($looks['lands:foundations']['cards'], 'name'));
         self::assertSame(BasicLands::PICTURES['Island'], $looks['lands:foundations']['cards'][1]['scryfallId']);
-        self::assertSame(['Win every solo battle of First Steps.', 0, 5, 0], [$looks['back:goblin']['how'], $looks['back:goblin']['progress'], $looks['back:goblin']['goal'], $looks['back:goblin']['price']]);
-        self::assertSame(['Collect 30 different white cards.', 30], [$looks['back:sunrise']['how'], $looks['back:sunrise']['goal']]);
-        self::assertSame(['Costs 400 points.', 0, 400], [$looks['back:compass']['how'], $looks['back:compass']['goal'], $looks['back:compass']['price']]);
+        self::assertSame(['Win every solo battle of First Steps.', 0, 5, 0], [$looks['back:newyork']['how'], $looks['back:newyork']['progress'], $looks['back:newyork']['goal'], $looks['back:newyork']['price']]);
+        self::assertSame(['Collect 30 different white cards.', 30], [$looks['back:planechase']['how'], $looks['back:planechase']['goal']]);
+        self::assertSame(['Costs 400 points.', 0, 400], [$looks['back:berlin']['how'], $looks['back:berlin']['goal'], $looks['back:berlin']['price']]);
 
-        self::assertSame('You have not unlocked Goblin Grin yet. Win every solo battle of First Steps.', self::refused(fn () => self::ask($desk, 'use_back', ['back' => 'goblin'])));
+        self::assertSame('You have not unlocked New York 1996 yet. Win every solo battle of First Steps.', self::refused(fn () => self::ask($desk, 'use_back', ['back' => 'newyork'])));
         self::assertSame('You have not unlocked Quiet Country yet. Win every solo battle of First Steps.', self::refused(fn () => self::ask($desk, 'use_lands', ['lands' => 'country'])));
         self::refused(fn () => self::ask($desk, 'use_back', ['back' => 'nothing']));
         self::refused(fn () => self::ask($desk, 'use_lands', ['lands' => 'foundations', 'land' => 'Wastes']));
@@ -138,26 +149,26 @@ final class LooksTest extends StorageTestCase
         foreach (['goblins', 'shepherd', 'graves', 'tower'] as $battle) {
             self::assertSame([], $desk->finished(self::ANN, true, 9, $battle)['unlocked']);
         }
-        self::assertSame(4, self::looks(self::ask($desk, 'looks'))['back:goblin']['progress']);
+        self::assertSame(4, self::looks(self::ask($desk, 'looks'))['back:newyork']['progress']);
         self::assertSame([
-            ['kind' => 'back', 'id' => 'goblin', 'name' => 'Goblin Grin'],
+            ['kind' => 'back', 'id' => 'newyork', 'name' => 'New York 1996'],
             ['kind' => 'lands', 'id' => 'country', 'name' => 'Quiet Country'],
         ], $desk->finished(self::ANN, true, 9, 'ranger')['unlocked']);
         self::assertSame([], $desk->finished(self::ANN, true, 9, 'ranger')['unlocked'], 'Once.');
 
         self::assertSame(2, self::ask($desk, 'home')['home']['newLooks']);
         $answer = self::ask($desk, 'looks');
-        self::assertSame([true, true, 0], [self::looks($answer)['back:goblin']['isNew'], self::looks($answer)['back:goblin']['owned'], $answer['home']['newLooks']]);
-        self::assertFalse(self::looks(self::ask($desk, 'looks'))['back:goblin']['isNew']);
+        self::assertSame([true, true, 0], [self::looks($answer)['back:newyork']['isNew'], self::looks($answer)['back:newyork']['owned'], $answer['home']['newLooks']]);
+        self::assertFalse(self::looks(self::ask($desk, 'looks'))['back:newyork']['isNew']);
 
         $country = array_column(self::looks($answer)['lands:country']['cards'], 'scryfallId', 'name');
-        self::assertSame('goblin', self::ask($desk, 'use_back', ['back' => 'goblin'])['looks']['back']);
+        self::assertSame('newyork', self::ask($desk, 'use_back', ['back' => 'newyork'])['looks']['back']);
         $answer = self::ask($desk, 'use_lands', ['lands' => 'country', 'land' => 'Island']);
         self::assertSame(['country', 'foundations'], [$answer['looks']['lands']['Island'], $answer['looks']['lands']['Plains']]);
-        self::assertSame('goblin', $answer['home']['back']);
+        self::assertSame(self::NEW_YORK, $answer['home']['back']);
 
         $worn = $this->desk()->looks(self::ANN);
-        self::assertSame(['goblin', $country['Island'], BasicLands::PICTURES['Plains']], [$worn['back'], $worn['pictures']['Island'], $worn['pictures']['Plains']], 'Also after a restart.');
+        self::assertSame([self::NEW_YORK, $country['Island'], BasicLands::PICTURES['Plains']], [$worn['back'], $worn['pictures']['Island'], $worn['pictures']['Plains']], 'Also after a restart.');
         self::ask($desk, 'use_lands', ['lands' => 'country']);
         self::assertSame($country, $desk->looks(self::ANN)['pictures']);
         $deck = self::ask($desk, 'deck', ['deck' => self::ask($desk, 'home')['home']['decks'][0]['id']])['deck'];
@@ -166,7 +177,7 @@ final class LooksTest extends StorageTestCase
         self::assertSame(BasicLands::PICTURES['Plains'], $desk->looks(self::ANN)['pictures']['Plains']);
 
         $rival = $desk->opponent(self::ANN, 'rival-storm');
-        self::assertSame('swords', $rival['back']);
+        self::assertSame($this->book()->looks()['back:archenemy']['picture'], $rival['back']);
         self::assertNotContains(BasicLands::PICTURES['Island'], self::pictures($rival, 'Island'));
         self::assertCount(1, self::pictures($rival, 'Island'));
     }
@@ -182,10 +193,10 @@ final class LooksTest extends StorageTestCase
         $inventories->addCards(self::ANN, array_fill_keys(array_slice($white, 0, 30), 1));
 
         $desk = $this->desk();
-        self::assertSame(['back:sunrise', 'lands:spring', 'lands:summer', 'lands:mages'], array_map(static fn (array $look): string => "{$look['kind']}:{$look['id']}", self::ask($desk, 'home')['unlocked']));
+        self::assertSame(['back:planechase', 'lands:spring', 'lands:summer', 'lands:mages'], array_map(static fn (array $look): string => "{$look['kind']}:{$look['id']}", self::ask($desk, 'home')['unlocked']));
         self::assertArrayNotHasKey('unlocked', self::ask($desk, 'home'));
         self::ask($desk, 'sell', ['card' => $white[0]]);
-        self::assertSame('sunrise', self::ask($desk, 'use_back', ['back' => 'sunrise'])['looks']['back'], 'Selling a card takes nothing away.');
+        self::assertSame('planechase', self::ask($desk, 'use_back', ['back' => 'planechase'])['looks']['back'], 'Selling a card takes nothing away.');
     }
 
     public function testPointsBuyALookOnce(): void
@@ -193,14 +204,14 @@ final class LooksTest extends StorageTestCase
         $desk = $this->desk();
         self::ask($desk, 'home');
         $this->points(399);
-        self::assertSame('Compass costs 400 points and you have 399.', self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:compass'])));
+        self::assertSame('Berlin 2003 costs 400 points and you have 399.', self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:berlin'])));
         $this->points(1000);
-        self::assertSame('Goblin Grin cannot be bought. Win every solo battle of First Steps.', self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:goblin'])));
-        self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:gems']));
-        self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'compass']));
-        $answer = self::ask($desk, 'buy_look', ['look' => 'back:compass']);
-        self::assertSame([600, true], [$answer['home']['points'], self::looks($answer)['back:compass']['owned']]);
-        self::assertSame('You have Compass already.', self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:compass'])));
+        self::assertSame('New York 1996 cannot be bought. Win every solo battle of First Steps.', self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:newyork'])));
+        self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:classic']));
+        self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'berlin']));
+        $answer = self::ask($desk, 'buy_look', ['look' => 'back:berlin']);
+        self::assertSame([600, true], [$answer['home']['points'], self::looks($answer)['back:berlin']['owned']]);
+        self::assertSame('You have Berlin 2003 already.', self::refused(fn () => self::ask($desk, 'buy_look', ['look' => 'back:berlin'])));
         self::assertSame(600, self::ask($desk, 'home')['home']['points']);
         self::ask($desk, 'buy_look', ['look' => 'lands:worlds']);
         self::assertSame('worlds', self::ask($desk, 'use_lands', ['lands' => 'worlds'])['looks']['lands']['Swamp']);
@@ -212,16 +223,16 @@ final class LooksTest extends StorageTestCase
         $discord = '123456789012345678';
         self::ask($desk, 'home');
         $this->points(1000);
-        self::ask($desk, 'buy_look', ['look' => 'back:compass']);
+        self::ask($desk, 'buy_look', ['look' => 'back:berlin']);
         self::ask($desk, 'buy_look', ['look' => 'lands:worlds']);
-        self::ask($desk, 'use_back', ['back' => 'compass']);
+        self::ask($desk, 'use_back', ['back' => 'berlin']);
         self::ask($desk, 'use_lands', ['lands' => 'worlds', 'land' => 'Swamp']);
         self::ask($desk, 'home', [], $discord);
         self::ask($desk, 'use_lands', ['lands' => 'foundations', 'land' => 'Forest'], $discord);
 
         $desk->merge(self::ANN, $discord);
         $answer = self::ask($desk, 'looks', [], $discord);
-        self::assertSame(['compass', 'worlds', 'foundations'], [$answer['looks']['back'], $answer['looks']['lands']['Swamp'], $answer['looks']['lands']['Forest']]);
+        self::assertSame(['berlin', 'worlds', 'foundations'], [$answer['looks']['back'], $answer['looks']['lands']['Swamp'], $answer['looks']['lands']['Forest']]);
         self::assertTrue(self::looks($answer)['lands:worlds']['owned']);
     }
 
@@ -232,6 +243,6 @@ final class LooksTest extends StorageTestCase
             $record->back = 'gone';
             $record->lands = ['Island' => 'gone'];
         });
-        self::assertSame(['gems', BasicLands::PICTURES['Island']], [$this->desk()->looks(self::ANN)['back'], $this->desk()->looks(self::ANN)['pictures']['Island']]);
+        self::assertSame([self::CLASSIC, BasicLands::PICTURES['Island']], [$this->desk()->looks(self::ANN)['back'], $this->desk()->looks(self::ANN)['pictures']['Island']]);
     }
 }

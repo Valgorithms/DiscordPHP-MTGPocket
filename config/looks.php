@@ -32,22 +32,36 @@ declare(strict_types=1);
  */
 
 return [
-    // The screens draw the backs themselves and know them by id: a new one
-    // needs its picture in Civ13 (tgui/src/interfaces/MtgArena/backs.ts).
+    // Backs that real Magic cards were printed with, by their Scryfall id, as in
+    // https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg.
+    // `card_back_id` of a printing in Scryfall's data names its back. Leave out
+    // backs with stripes or checks: a table shows many of them at once.
     'backs' => [
-        'gems' => ['name' => 'Five Gems', 'unlock' => []],
-        'goblin' => ['name' => 'Goblin Grin', 'unlock' => ['chapter' => 'First Steps']],
-        'swords' => ['name' => 'Crossed Swords', 'unlock' => ['chapter' => 'The Five Rivals']],
-        'dragon' => ['name' => 'Sleeping Dragon', 'unlock' => ['chapter' => 'Masters of the Arena']],
-        'sunrise' => ['name' => 'Sunrise', 'unlock' => ['kinds' => 30, 'color' => 'W']],
-        'tide' => ['name' => 'High Tide', 'unlock' => ['kinds' => 30, 'color' => 'U']],
-        'night' => ['name' => 'Nightfall', 'unlock' => ['kinds' => 30, 'color' => 'B']],
-        'ember' => ['name' => 'Embers', 'unlock' => ['kinds' => 30, 'color' => 'R']],
-        'grove' => ['name' => 'Old Grove', 'unlock' => ['kinds' => 30, 'color' => 'G']],
-        'book' => ['name' => 'Open Book', 'unlock' => ['kinds' => 150]],
-        'laurel' => ['name' => 'Laurel Crown', 'unlock' => ['table' => 10]],
-        'compass' => ['name' => 'Compass', 'unlock' => ['points' => 400]],
-        'wings' => ['name' => 'Angel Wings', 'unlock' => ['points' => 800]],
+        'classic' => ['name' => 'Classic', 'unlock' => [], 'picture' => '0aeebaf5-8c7d-4636-9e82-8c27447861f7'],
+        // The first Pro Tour, 1996.
+        'newyork' => ['name' => 'New York 1996', 'unlock' => ['chapter' => 'First Steps'], 'picture' => '774519d7-8b63-46cd-98fc-7944b50d762c'],
+        // Schemes, 2010.
+        'archenemy' => ['name' => 'Archenemy', 'unlock' => ['chapter' => 'The Five Rivals'], 'picture' => '1b2396d4-9048-439d-96bd-354288518841'],
+        // Challenge deck, 2014.
+        'god' => ['name' => 'Defeat a God', 'unlock' => ['chapter' => 'Masters of the Arena'], 'picture' => '7d55a5bf-a837-4a75-9cc0-438bf320111f'],
+        // Planes, 2009.
+        'planechase' => ['name' => 'Planechase', 'unlock' => ['kinds' => 30, 'color' => 'W'], 'picture' => '7840c131-f96b-4700-9347-2215c43156e6'],
+        // 2022, with a Black Lotus.
+        'anniversary' => ['name' => '30th Anniversary', 'unlock' => ['kinds' => 30, 'color' => 'U'], 'picture' => '049a6229-ace9-4363-816a-60cb8773e95d'],
+        // Prize cards, 2018.
+        'vintage' => ['name' => 'Vintage Championship', 'unlock' => ['kinds' => 30, 'color' => 'B'], 'picture' => '27d979ed-12f7-460d-a4fb-a8ae11ca7050'],
+        // Challenge deck, 2014.
+        'horde' => ['name' => 'Battle the Horde', 'unlock' => ['kinds' => 30, 'color' => 'R'], 'picture' => '87d06f2c-46ff-4cad-9ee2-1a51b26f50cd'],
+        // Challenge deck, 2013.
+        'hydra' => ['name' => 'Face the Hydra', 'unlock' => ['kinds' => 30, 'color' => 'G'], 'picture' => 'f833d8b0-cc49-43db-a532-063453499528'],
+        // 1993, with a gold border.
+        'collectors' => ['name' => 'Collectors\' Edition', 'unlock' => ['kinds' => 150], 'picture' => '98784b63-d263-4abc-aabb-a092e6ecc788'],
+        // World Championship decks, 1997.
+        'seattle' => ['name' => 'Seattle 1997', 'unlock' => ['table' => 10], 'picture' => 'ae9f9ff4-cc75-4c6b-a029-cb9cc92a8502'],
+        // World Championship decks, 2003.
+        'berlin' => ['name' => 'Berlin 2003', 'unlock' => ['points' => 400], 'picture' => '0645a083-9e19-43db-9e76-4a424d53895d'],
+        // Awards of the publisher, 2017.
+        'realm' => ['name' => 'Heroes of the Realm', 'unlock' => ['points' => 800], 'picture' => '2d53e50e-77d5-4353-9dde-0b1832d850f6'],
     ],
 
     // Five Scryfall printings each. The first are those of BasicLands::PICTURES.

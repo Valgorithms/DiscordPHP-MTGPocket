@@ -125,17 +125,19 @@ final class ArenaRewardsTest extends StorageTestCase
         foreach (['goblins', 'shepherd', 'graves', 'tower', 'ranger'] as $battle) {
             $this->desk->finished('b.ann', true, 9, $battle);
         }
-        $this->desk->handle('b.ann', 'Ann', ['do' => 'use_back', 'back' => 'goblin']);
+        $this->desk->handle('b.ann', 'Ann', ['do' => 'use_back', 'back' => 'newyork']);
         $this->desk->handle('b.ann', 'Ann', ['do' => 'use_lands', 'lands' => 'country']);
-        $pictures = $this->desk->looks('b.ann')['pictures'];
+        ['back' => $back, 'pictures' => $pictures] = $this->desk->looks('b.ann');
+        $classic = $this->desk->looks(self::BOB)['back'];
+        self::assertNotSame($classic, $back);
 
         // A request can't give anyone a back, and a deck of its own gets the lands of its player too.
         $rooms = $this->rooms('looks');
         $lands = array_fill(0, 40, BasicLands::card('basic:Island'));
-        $id = $rooms->createMatch(['seats' => [['id' => 'ann', 'name' => 'Ann', 'cards' => $lands], ['id' => $bob, 'name' => 'Bob', 'cards' => $lands, 'back' => 'dragon']]])['matchId'];
+        $id = $rooms->createMatch(['seats' => [['id' => 'ann', 'name' => 'Ann', 'cards' => $lands], ['id' => $bob, 'name' => 'Bob', 'cards' => $lands, 'back' => 'god']]])['matchId'];
         foreach ([$rooms, $this->rooms()] as $server) {
             foreach (['ann', $bob, null] as $viewer) {
-                self::assertSame(['goblin', 'gems'], array_column($server->view($id, $viewer)['players'], 'back'));
+                self::assertSame([$back, $classic], array_column($server->view($id, $viewer)['players'], 'back'));
             }
         }
         foreach (['ann' => $pictures['Island'], $bob => BasicLands::PICTURES['Island']] as $player => $picture) {
@@ -144,7 +146,7 @@ final class ArenaRewardsTest extends StorageTestCase
         }
 
         $battle = $rooms->view($rooms->createMatch(['battle' => 'rival-storm', 'seats' => [['id' => 'ann', 'name' => 'Ann']]])['matchId'], 'ann');
-        self::assertSame(['goblin', 'swords'], array_column($battle['players'], 'back'));
+        self::assertSame([$back, $this->desk->opponent('b.ann', 'rival-storm')['back']], array_column($battle['players'], 'back'));
         $practice = $rooms->view($rooms->createMatch(['practice' => true, 'seats' => [['id' => 'guest123', 'name' => 'Guest']]])['matchId'], 'guest123');
         self::assertSame([null, null], array_column($practice['players'], 'back'));
     }

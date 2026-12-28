@@ -84,14 +84,14 @@ final class ArenaBook
     /**
      * Card backs, and then pictures for basic lands. The first of each kind is what everyone starts with.
      *
-     * @return array<string, array{kind: string, id: string, name: string, unlock: array<string, int|string>, pictures: array<string, string>}> By `back:{id}` or `lands:{id}`; `pictures` is land name => scryfallId.
+     * @return array<string, array{kind: string, id: string, name: string, unlock: array<string, int|string>, picture: string|null, pictures: array<string, string>}> By `back:{id}` or `lands:{id}`; `picture` is the Scryfall id of a back, `pictures` is land name => scryfallId.
      */
     public function looks(): array
     {
         $looks = [];
         foreach ([Looks::BACK => 'backs', Looks::LANDS => 'lands'] as $kind => $list) {
             foreach ((array) ($this->config['looks'][$list] ?? []) as $id => $look) {
-                $looks["{$kind}:{$id}"] = ['kind' => $kind, 'id' => (string) $id] + $look + ['pictures' => []];
+                $looks["{$kind}:{$id}"] = ['kind' => $kind, 'id' => (string) $id] + $look + ['picture' => null, 'pictures' => []];
             }
         }
 

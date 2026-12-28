@@ -51,16 +51,18 @@ Points, cards and decks are the Discord bot's own records, kept in `--data` (or 
 
 ## Card backs and lands
 
-Players unlock card backs and pictures for their basic lands by playing, or buy them with points; `config/looks.php` lists them all and says how. They change how cards look and nothing else. Whatever a request reaches is unlocked at once, also what a player had reached before it was there: `unlocked` in the answer, and in `view.result` after a game, lists what is new (`kind`, `id`, `name`). Each of `home.chapters` lists the same of what winning all its battles unlocks, as `unlocks`. `home.newLooks` counts what the player has unlocked and not looked at yet, and `home.back` is the back they use.
+Players unlock card backs and pictures for their basic lands by playing, or buy them with points; `config/looks.php` lists them all and says how. They change how cards look and nothing else. Whatever a request reaches is unlocked at once, also what a player had reached before it was there: `unlocked` in the answer, and in `view.result` after a game, lists what is new (`kind`, `id`, `name`). Each of `home.chapters` lists the same of what winning all its battles unlocks, as `unlocks`. `home.newLooks` counts what the player has unlocked and not looked at yet, and `home.back` is the picture of the back they use.
 
 `looks` answers with `back`, the one in use, `lands`, land name => the id of its pictures, and `looks`, all there are:
 
 - `kind`: `back` or `lands`. `id`, `name`.
 - `owned`, and `isNew` for what the player sees for the first time.
 - `how`: how to unlock it, in a sentence, with `progress` and `goal`; `price` for what is bought.
-- `cards`: for `lands`, the five lands with these pictures.
+- `picture`: for a `back`, its picture. `cards`: for `lands`, the five lands with these pictures.
 
-In a game, the lands of each player have the pictures they chose, for everyone who looks. `view.players[].back` is the id of each player's back, null for a guest or the practice bot; opponents of solo battles have their own (`back` and `lands` in `config/arena.php`). The screens draw the backs, so a new one needs its picture there; a screen shows an id it does not know as the first back.
+In a game, the lands of each player have the pictures they chose, for everyone who looks. `view.players[].back` is the picture of each player's back, null for a guest or the practice bot, whose cards have the back of every Magic card; opponents of solo battles have their own (`back` and `lands` in `config/arena.php`).
+
+All of these are pictures of real cards. The one of a back is named by its Scryfall id: `https://backs.scryfall.io/{size}/{first letter}/{second letter}/{id}.jpg`, with `small`, `normal` or `large` as the size. A new back needs only its line in `config/looks.php`.
 
 ## What just happened
 
