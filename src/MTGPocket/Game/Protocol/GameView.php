@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game\Protocol;
 
 use MTGPocket\Builders\MatchMessageBuilder;
+use MTGPocket\Cards\TokenPictures;
 use MTGPocket\Game\Game;
 use MTGPocket\Game\GameObject;
 use MTGPocket\Game\GamePlayer;
@@ -271,7 +272,9 @@ final class GameView
             'transformed' => $object->transformed,
             'face' => $canSee ? $object->face : null,
             'doors' => $object->doors,
+            'token' => $object->printed()->isToken(),
             'tapped' => $object->tapped,
+            'frozen' => $object->frozen,
             'sick' => $object->sick,
             'damage' => $object->damage,
             'shields' => $object->shields,
@@ -288,6 +291,9 @@ final class GameView
             'colors' => $def->colors,
             'power' => $isCreature ? $game->power($object) : null,
             'toughness' => $isCreature ? $game->toughness($object) : null,
+            // What the card itself says, to show what makes it stronger or weaker.
+            'printedPower' => $canSee ? $object->printed()->power : null,
+            'printedToughness' => $canSee ? $object->printed()->toughness : null,
             'loyalty' => $def->isPlaneswalker() ? $object->counter('loyalty') : null,
             'defense' => $def->isBattle() ? $object->counter('defense') : null,
             'keywords' => $game->keywords($object),
@@ -561,7 +567,10 @@ final class GameView
     private static function scryfallIdOf(GameObject $object): ?string
     {
         $id = $object->card['scryfallId'] ?? $object->card['identifiers']['scryfallId'] ?? null;
+        if (is_string($id) && $id !== '') {
+            return $id;
+        }
 
-        return is_string($id) && $id !== '' ? $id : null;
+        return $object->printed()->isToken() ? TokenPictures::idFor($object->card) : null;
     }
 }

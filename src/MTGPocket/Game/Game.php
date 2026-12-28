@@ -10159,6 +10159,7 @@ final class Game
         $this->objects[$id]->moveTo(GameObject::HAND);
         $this->lastDrawn[] = $player->hand[] = $id;
         if ($this->stage === self::PLAYING) {
+            $this->emitMove($this->objects[$id], GameObject::LIBRARY, GameObject::HAND);
             if ($player->drawnTurn !== $this->turn) {
                 [$player->drawn, $player->drawnTurn] = [0, $this->turn];
             }
@@ -10314,6 +10315,7 @@ final class Game
         $card = $object->definition();
         $object->controller = $controller;
         $object->sick = true;
+        $this->emitMove($object, $from, GameObject::BATTLEFIELD);
         $this->happens('entered', $controller, $object);
         foreach ([GameObject::GRAVEYARD, GameObject::EXILE, GameObject::LIBRARY] as $zone) {
             // Of whose graveyard, for a card that was cast from one: its owner's.
@@ -11085,25 +11087,7 @@ final class Game
         $host = $leaves && $object->definition()->isEquipment() ? $this->objects[$object->attachedTo ?? -1] ?? null : null;
         $this->removeFromZone($object);
         $object->moveTo($zone);
-        $moveVisibility = GameEvent::zoneMoveVisibility($from, $intended, $object->owner, $object->faceDown);
-        $moveBase = [
-            'id' => $object->id,
-            'incarnation' => $object->incarnation,
-            'from' => $from,
-            'to' => $intended,
-            'owner' => $object->owner,
-            'controller' => $object->controller,
-            'faceDown' => $object->faceDown,
-        ];
-        $this->emit(
-            GameEvent::ZONE_MOVED,
-            $moveBase + [
-                'cardKey' => $object->printed()->key,
-                'name' => $object->name(),
-            ],
-            $moveVisibility,
-            $moveVisibility === GameEvent::PUBLIC ? null : $moveBase,
-        );
+        $this->emitMove($object, $from, $intended);
         if ($zone === GameObject::EXILE) {
             $this->touch($object);
         }

@@ -37,7 +37,7 @@ final class MatchRoomManager
     /** How long a table waits for a second player. */
     private const int KEEP_WAITING = 3600;
 
-    /** @var array<string, array{game: Game, mode: string, table_id: ?string, practice: bool, seq: int, players: list<array<string, mixed>>, begun: array<int, array>, touched: int, battle: array{id: string, name: string}|null, results: array<int, array<string, mixed>>|null}> */
+    /** @var array<string, array{game: Game, mode: string, table_id: ?string, practice: bool, seq: int, players: list<array<string, mixed>>, begun: array<int, array>, touched: int, battle: array{id: string, name: string}|null, results: array<int, array<string, mixed>>|null, recent: list<list<array<string, mixed>>>}> */
     private array $rooms = [];
 
     /** @var array<string, array{body: array<string, mixed>, seat: array<string, mixed>, mode: string, touched: int}> Tables with one player, waiting for another. */
@@ -201,6 +201,7 @@ final class MatchRoomManager
             'touched' => ($this->clock)(),
             'battle' => $battle,
             'results' => null,
+            'recent' => [],
         ];
 
         $this->persistRoom($matchId, [[
@@ -493,6 +494,7 @@ final class MatchRoomManager
         $view['practice'] = $room['practice'];
         $view['battle'] = $room['battle'];
         $view['result'] = $own === null ? null : $room['results'][$own] ?? null;
+        $view['recentEvents'] = RecentEvents::forSeat($room['recent'], $own);
         // The choice as the engine keeps it names cards and effects no player should see.
         if (is_array($view['pendingChoice'] ?? null)) {
             $view['pendingChoice'] = array_intersect_key($view['pendingChoice'], ['type' => true, 'seat' => true]);
@@ -643,6 +645,8 @@ final class MatchRoomManager
         $game->eventSeq = $room['seq'] = max($seq, $game->eventSeq, $room['seq'] + 1);
         $room['begun'] = array_filter($room['begun'], fn (array $begun, int $of) => PlayerMoves::stillAsked($game, $of, $begun), ARRAY_FILTER_USE_BOTH);
 
+        $room['recent'] = RecentEvents::add($room['recent'], $game, $events);
+
         $this->settle($matchId);
         $this->persistRoom($matchId, $events);
         $this->broadcast($matchId, $events);
@@ -732,6 +736,7 @@ final class MatchRoomManager
                 'touched' => ($this->clock)(),
                 'battle' => $state['battle'] ?? null,
                 'results' => $state['results'] ?? null,
+                'recent' => [],
             ];
         }
 
