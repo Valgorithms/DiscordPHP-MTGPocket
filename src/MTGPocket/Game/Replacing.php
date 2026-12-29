@@ -248,15 +248,16 @@ trait Replacing
     /**
      * How much life a player gains or loses instead.
      *
-     * @param string $would  `gain` or `lose`.
-     * @param int    $seat
-     * @param int    $amount
+     * @param string   $would  `gain` or `lose`.
+     * @param int      $seat
+     * @param int      $amount
+     * @param string[] $beyond Rules already applied to this event.
      *
      * @return int As little as the opposite, when a gain becomes a loss.
      */
-    private function lifeInstead(string $would, int $seat, int $amount): int
+    private function lifeInstead(string $would, int $seat, int $amount, array $beyond = []): int
     {
-        foreach ($amount > 0 ? $this->replacements($would, $seat) : [] as [$holder, $rule]) {
+        foreach ($amount > 0 ? $this->replacements($would, $seat, $beyond) : [] as [$holder, $rule]) {
             if ($rule['turned'] ?? false) {
                 return -$amount;
             }
@@ -267,34 +268,178 @@ trait Replacing
     }
 
     /**
+     * All applicable life replacement rules (including static `gain life plus`
+     * and `gain life times` keywords for `gain`), keyed by rule key.
+     *
+     * @param string   $would  `gain` or `lose`.
+     * @param int      $seat
+     * @param string[] $beyond
+     *
+     * @return array<string, array{0: GameObject, 1: array}>
+     */
+    private function allLifeReplacements(string $would, int $seat, array $beyond = []): array
+    {
+        $rules = $this->replacements($would, $seat, $beyond);
+        if ($would === 'gain') {
+            foreach ($this->permanents($seat) as $permanent) {
+                if (($plus = $this->keywordAmount($permanent, 'gain life plus')) > 0) {
+                    $key = "kw-plus:{$permanent->id}:{$permanent->incarnation}";
+                    if (! in_array($key, $beyond, true)) {
+                        $rules[$key] = [$permanent, ['plus' => $plus, 'text' => "gain that much life plus {$plus} instead"]];
+                    }
+                }
+                if (($times = $this->keywordAmount($permanent, 'gain life times')) > 1) {
+                    $key = "kw-times:{$permanent->id}:{$permanent->incarnation}";
+                    if (! in_array($key, $beyond, true)) {
+                        $rules[$key] = [$permanent, ['times' => $times, 'text' => "gain {$times}x that much life instead"]];
+                    }
+                }
+            }
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Returns applicable life replacement rules when ≥2 non-commuting rules apply
+     * in `RULES_STRICT` (CR 616.1), or `[]` when no player choice is needed.
+     *
+     * @param string   $would  `gain` or `lose`.
+     * @param int      $seat
+     * @param string[] $beyond
+     *
+     * @return array<string, array{0: GameObject, 1: array}>
+     */
+    private function nonCommutingLifeReplacements(string $would, int $seat, array $beyond = []): array
+    {
+        if (! $this->isStrictCr()) {
+            return [];
+        }
+        $rules = $this->allLifeReplacements($would, $seat, $beyond);
+        if (count($rules) <= 1) {
+            return [];
+        }
+        $kinds = [];
+        foreach ($rules as [, $rule]) {
+            $kinds[($rule['turned'] ?? false) ? 'turned' : (isset($rule['plus']) ? 'plus' : 'times')] = true;
+        }
+
+        return count($kinds) > 1 ? $rules : [];
+    }
+
+    /** Applies the life replacement chosen by the affected player (CR 616.1). */
+    private function applyChosenLifeReplacement(string $would, int $seat, string $ruleKey, int $amount, array $beyond): void
+    {
+        $rules = $this->allLifeReplacements($would, $seat, $beyond);
+        if (! isset($rules[$ruleKey])) {
+            if ($would === 'gain') {
+                $this->gainLifeAfterReplacements($seat, $amount, $beyond);
+            } else {
+                $this->losesLifeAfterReplacements($seat, $amount, $beyond);
+            }
+
+            return;
+        }
+        [$holder, $rule] = $rules[$ruleKey];
+        $used = [...$beyond, $ruleKey];
+        if ($rule['turned'] ?? false) {
+            if ($would === 'gain') {
+                $this->log("{$this->players[$seat]->name} loses {$amount} life instead of gaining it.");
+                $this->losesLife($seat, $amount);
+            } else {
+                $this->log("{$this->players[$seat]->name} gains {$amount} life instead of losing it.");
+                $this->gainLife($seat, $amount);
+            }
+
+            return;
+        }
+        if (isset($rule['plus'])) {
+            $amount = min(self::MOST_DAMAGE, $amount + (int) $rule['plus']);
+        } else {
+            $amount = min(self::MOST_DAMAGE, $amount * (int) ($rule['times'] ?? 1));
+        }
+        if ($would === 'gain') {
+            $this->gainLifeAfterReplacements($seat, $amount, $used);
+        } else {
+            $this->losesLifeAfterReplacements($seat, $amount, $used);
+        }
+    }
+
+    /**
+     * Non-optional `create` replacement rules applicable to `$token` for `$seat`.
+     *
+     * @param int      $seat
+     * @param array    $token
+     * @param string[] $used
+     *
+     * @return array<string, array{0: GameObject, 1: array}>
+     */
+    private function applicableCreateReplacements(int $seat, array $token, array $used = []): array
+    {
+        $rules = array_filter($this->replacements('create', $seat, $used), fn (array $found) => ! isset($found[1]['may']) && (! isset($found[1]['kind'])
+            || $this->matchesFilter(CardDefinition::of(['token' => true] + $token), $found[1]['kind'])));
+        foreach ($this->stage === self::PLAYING ? $this->rulers() : [] as $permanent) {
+            foreach (preg_grep($permanent->controller === $seat ? '/^(?:all )?tokens times \d$/' : '/^all tokens times \d$/', $this->keywords($permanent)) as $wIdx => $word) {
+                $key = "kw-tokens:{$permanent->id}:{$permanent->incarnation}:{$wIdx}";
+                if (! in_array($key, $used, true)) {
+                    $times = (int) substr($word, -1);
+                    $rules[$key] = [$permanent, ['times' => $times, 'text' => "create {$times}x that many tokens instead"]];
+                }
+            }
+        }
+
+        return $rules;
+    }
+
+    /** Whether ≥2 token-creation replacement rules are non-commuting (CR 616.1). */
+    private static function hasNonCommutingCreateReplacements(array $rules): bool
+    {
+        if (count($rules) <= 1) {
+            return false;
+        }
+        foreach ($rules as [, $rule]) {
+            if (isset($rule['as']) || isset($rule['plus']) || isset($rule['kind'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * What tokens are created instead of these.
      *
-     * @param int   $seat
-     * @param array $token
-     * @param int   $n
-     * @param list<array{0: string, 1: array|null}> $chosen What their player chose of the rules that say `may`; see {@see asksOtherTokens()}.
+     * @param int                                    $seat
+     * @param array                                  $token
+     * @param int                                    $n
+     * @param list<array{0: string, 1: array|null}>  $chosen       What their player chose of the rules that say `may`; see {@see asksOtherTokens()}.
+     * @param string|null                            $firstRuleKey Optional CR 616.1 rule key chosen to apply first.
      *
      * @return list<array{0: array, 1: int, 2: bool}> Each kind, how many, and whether it is what would have been created or stands in for it.
      */
-    private function tokensInstead(int $seat, array $token, int $n, array $chosen = []): array
+    private function tokensInstead(int $seat, array $token, int $n, array $chosen = [], ?string $firstRuleKey = null): array
     {
         $made = [];
         foreach ($chosen as [$key, $as]) {
             $token = $as ?? $token;
         }
-        $look = [[$token, $this->tokensBecome($seat, $n), true, array_column($chosen, 0)]];
+        $look = [[$token, $n, true, array_column($chosen, 0)]];
         while ($look !== []) {
             [$card, $many, $own, $used] = array_shift($look);
-            $rules = $many <= 0 ? [] : array_filter($this->replacements('create', $seat, $used), fn (array $found) => ! isset($found[1]['may']) && (! isset($found[1]['kind'])
-                || $this->matchesFilter(CardDefinition::of(['token' => true] + $card), $found[1]['kind'])));
+            $rules = $many <= 0 ? [] : $this->applicableCreateReplacements($seat, $card, $used);
             if ($rules === []) {
                 $made[] = [$card, $many, $own];
 
                 continue;
             }
-            // What makes them something else comes last, so that everything about them has been asked.
-            uasort($rules, fn (array $one, array $two) => isset($one[1]['as']) <=> isset($two[1]['as']));
-            $key = array_key_first($rules);
+            if ($firstRuleKey !== null && isset($rules[$firstRuleKey])) {
+                $key = $firstRuleKey;
+                $firstRuleKey = null;
+            } else {
+                // What makes them something else comes last, so that everything about them has been asked.
+                uasort($rules, fn (array $one, array $two) => isset($one[1]['as']) <=> isset($two[1]['as']));
+                $key = array_key_first($rules);
+            }
             $rule = $rules[$key][1];
             $used[] = $key;
             $more = array_map(fn (array $as) => [$as, $many, $own, $used], $rule['as'] ?? []);
@@ -305,6 +450,35 @@ trait Replacing
         }
 
         return $made;
+    }
+
+    /** Completes token creation after the affected player chose which replacement applies first (CR 616.1). */
+    private function applyChosenTokenReplacement(array $choice, string $ruleKey): void
+    {
+        $source = $this->objects[(int) $choice['sourceId']];
+        $self = isset($choice['selfId']) ? ($this->objects[(int) $choice['selfId']] ?? null) : null;
+        $affected = isset($choice['affectedId']) ? ($this->objects[(int) $choice['affectedId']] ?? null) : null;
+        $of = isset($choice['ofId']) ? ($this->objects[(int) $choice['ofId']] ?? null) : null;
+        $fx = new EffectContext(
+            $choice['effect'],
+            $source,
+            $self,
+            (int) $choice['controller'],
+            (int) $choice['x'],
+            $choice['target'],
+            $choice['sourceIncarnation'],
+            (int) $choice['amount'],
+            $this->seatOrder()->opponentsOf((int) $choice['controller']),
+            $affected,
+        );
+        $this->createTokens(
+            (int) $choice['for'],
+            $fx,
+            $choice['copy'],
+            (bool) $choice['transformed'],
+            $of,
+            $ruleKey,
+        );
     }
 
     /**
@@ -353,6 +527,23 @@ trait Replacing
     }
 
     /**
+     * All `enter` replacement rules matching `$object` entering under `$seat`'s control.
+     *
+     * @return array<string, array{0: GameObject, 1: array}>
+     */
+    private function matchingEntersInstead(GameObject $object, int $seat, bool $cast): array
+    {
+        $matching = [];
+        foreach ($this->replacements('enter', $seat) as $key => [$holder, $rule]) {
+            if (! (($rule['uncast'] ?? false) && $cast) && ! (($rule['nontoken'] ?? false) && $object->printed()->isToken()) && $this->matchesFilter($object->printed(), $rule['kind'])) {
+                $matching[$key] = [$holder, $rule];
+            }
+        }
+
+        return $matching;
+    }
+
+    /**
      * What happens instead to a permanent that would enter.
      *
      * @param GameObject $object
@@ -363,15 +554,51 @@ trait Replacing
      */
     private function entersInstead(GameObject $object, int $seat, bool $cast): ?array
     {
-        foreach ($this->replacements('enter', $seat) as [$holder, $rule]) {
-            if (! (($rule['uncast'] ?? false) && $cast) && ! (($rule['nontoken'] ?? false) && $object->printed()->isToken()) && $this->matchesFilter($object->printed(), $rule['kind'])) {
-                $this->log("{$holder->name()} changes how {$object->printed()->name} enters.");
+        foreach ($this->matchingEntersInstead($object, $seat, $cast) as [$holder, $rule]) {
+            $this->log("{$holder->name()} changes how {$object->printed()->name} enters.");
 
-                return [$rule['how'], $holder->controller];
-            }
+            return [$rule['how'], $holder->controller];
         }
 
         return null;
+    }
+
+    /** Completes a permanent's entry after the affected player chose an `enter` replacement (CR 616.1). */
+    private function applyChosenEnterReplacement(array $choice, string $ruleKey): void
+    {
+        $object = $this->objects[(int) $choice['object']];
+        $controller = (int) $choice['controller'];
+        $tapped = (bool) $choice['tapped'];
+        $entryState = (array) $choice['entryState'];
+        $matching = $this->matchingEntersInstead($object, $controller, isset($entryState['cast']));
+        if (isset($matching[$ruleKey])) {
+            [$holder, $rule] = $matching[$ruleKey];
+            $this->log("{$holder->name()} changes how {$object->printed()->name} enters.");
+            if ($rule['how'] === 'exiled') {
+                if ($object->zone !== GameObject::EXILE) {
+                    $this->moveTo($object, GameObject::EXILE);
+                }
+
+                return;
+            }
+            $controller = $rule['how'] === 'yours' ? $holder->controller : $controller;
+            $tapped = $tapped || $rule['how'] === 'attacking';
+            $entryState = ['replaced' => true] + ($rule['how'] === 'attacking' ? ['tapped' => true, 'attacking' => in_array($this->step, [Step::DeclareAttackers, Step::DeclareBlockers], true)] : []) + $entryState;
+        } else {
+            $entryState = ['replaced' => true] + $entryState;
+        }
+        $this->putOntoBattlefield(
+            $object,
+            $controller,
+            (bool) $choice['triggers'],
+            (bool) $choice['faceDown'],
+            (bool) $choice['kicked'],
+            (int) $choice['x'],
+            (bool) $choice['transformed'],
+            $tapped,
+            $choice['payLife'] ?? null,
+            $entryState,
+        );
     }
 
     /**

@@ -131,9 +131,10 @@ final class ManaPayer
         $spent = '';
         $from = [];
         foreach ($used as $unit => $type) {
-            $spent .= ($sources[$units[$unit]['source'] ?? '']['convoke'] ?? false) ? '' : $type;
-            $from[] = $units[$unit]['source'];
-            if ($units[$unit]['source'] === null) {
+            $sourceId = $units[$unit]['source'];
+            $spent .= ($sourceId !== null && ($sources[$sourceId]['convoke'] ?? false)) ? '' : $type;
+            $from[] = $sourceId;
+            if ($sourceId === null) {
                 $fromPool[$type] = ($fromPool[$type] ?? 0) + 1;
                 $symbols[$type] = ($symbols[$type] ?? 0) + (isset($owner[$unit]) ? 1 : 0);
                 if (isset($owner[$unit]) && $pips[$owner[$unit]] === ManaCost::SNOW) {

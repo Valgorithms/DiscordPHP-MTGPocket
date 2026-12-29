@@ -202,7 +202,13 @@ trait Changes
             }
         }
 
-        return $this->stillLasts($object, $effect) ? $effect : null;
+        if (! $this->stillLasts($object, $effect)) {
+            return null;
+        }
+        // CR 613.7a: Continuous effects from resolving spells/abilities receive a timestamp when created.
+        $effect['ts'] ??= $this->timestampClock()->next();
+
+        return $effect;
     }
 
     /** Whether an effect on a permanent is not over; what ends with a turn or with combat is taken off then. */

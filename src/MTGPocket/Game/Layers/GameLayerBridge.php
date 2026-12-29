@@ -32,6 +32,47 @@ final class GameLayerBridge
     ];
 
     /**
+     * Fast check for whether any battlefield permanent introduces a CR 613
+     * cross-layer or same-layer dependency (Blood Moon, Urborg, Magus of the
+     * Moon, Dryad of the Ilysian Grove, Opalescence, Painter's Servant,
+     * Humility, Dress Down).
+     */
+    public static function hasLayerDependencyCard(Game $game): bool
+    {
+        foreach ($game->battlefield as $id) {
+            $object = $game->objects[$id] ?? null;
+            if ($object === null) {
+                continue;
+            }
+            $card = $object->copiable();
+            $name = $card->name;
+            if (in_array($name, [
+                'Blood Moon',
+                'Magus of the Moon',
+                'Urborg, Tomb of Yawgmoth',
+                'Dryad of the Ilysian Grove',
+                'Opalescence',
+                "Painter's Servant",
+                'Humility',
+                'Dress Down',
+            ], true)) {
+                return true;
+            }
+            $text = strtolower($card->text);
+            if (str_contains($text, 'nonbasic lands are mountains')
+                || str_contains($text, 'each land is a swamp in addition to its other land types')
+                || str_contains($text, 'lands you control are every basic land type in addition to their other types')
+                || str_contains($text, 'each other non-aura enchantment is a creature')
+                || str_contains($text, 'all creatures lose all abilities and have base power and toughness 1/1')
+                || str_contains($text, 'creatures lose all abilities')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Evaluates every permanent on `$game->battlefield` through {@see LayerEngine}.
      *
      * @param Game $game
@@ -442,9 +483,35 @@ final class GameLayerBridge
                 }
             }
 
+            // Layer 7b: Aura base P/T setting effects (`Enchanted creature has base power and toughness N/M`).
+            if (isset($card->aura['base']) && $object->attachedTo !== null && isset($objects[$object->attachedTo])) {
+                $hostId = $object->attachedTo;
+                [$auraP, $auraT] = $card->aura['base'];
+                $effects[] = new ContinuousEffect(
+                    id: "aura-base-{$id}",
+                    sourceId: $id,
+                    layer: Layer::PtSet,
+                    timestamp: $ts,
+                    duration: 'while_attached',
+                    isCda: false,
+                    apply: static function (array $state) use ($hostId, $auraP, $auraT): array {
+                        if (isset($state[$hostId])) {
+                            $state[$hostId] = $state[$hostId]->withPowerToughness(
+                                $auraP !== null ? (int) $auraP : $state[$hostId]->power,
+                                $auraT !== null ? (int) $auraT : $state[$hostId]->toughness,
+                            );
+                        }
+
+                        return $state;
+                    },
+                    fromStaticAbility: true,
+                    abilityGroupId: "aura-base-{$id}",
+                );
+            }
+
             // Layer 6 / 7b / 7c / 7d: Temporary `untilEndOfTurn` effects on this permanent.
             foreach ($object->untilEndOfTurn as $uIdx => $uot) {
-                $uotTs = $ts + 1000 + $uIdx;
+                $uotTs = (int) ($uot['ts'] ?? ($ts + 1000 + $uIdx));
                 if (isset($uot['base'])) {
                     $bp = $uot['base'][0] ?? null;
                     $bt = $uot['base'][1] ?? null;

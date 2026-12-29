@@ -24,6 +24,7 @@ use MTGPocket\Game\Effects\PlayerEffects;
 use MTGPocket\Game\Effects\SpellEffects;
 use MTGPocket\Game\Effects\TokenEffects;
 use MTGPocket\Game\Effects\ZoneEffects;
+use MTGPocket\Game\Layers\GameLayerBridge;
 use MTGPocket\Game\Mana\ManaCost;
 use MTGPocket\Game\Protocol\EmitsEvents;
 use MTGPocket\Game\Protocol\GameEvent;
@@ -395,6 +396,12 @@ final class Game
 
     /** @var array<string, array[]>|null What anthems() answered, by what is being asked and the permanent, while nothing changes. */
     private ?array $bonuses = null;
+
+    /** @var array<int, true> Recursion guard for Layer 6 `withKeyword` anthem checks. */
+    private array $checkingWithKeyword = [];
+
+    /** Re-entrancy guard while consulting {@see GameLayerBridge::evaluate()}. */
+    private bool $evaluatingLayers = false;
 
     /** Synchronous death notification scope; never crosses a saved decision. */
     private ?DeathObserverBatch $deathObserverBatch = null;
@@ -1695,12 +1702,20 @@ final class Game
      */
     public static function castOptions(string|array $how): array
     {
-        $options = ['modes' => [], 'kicked' => false, 'flashback' => false, 'faceDown' => false, 'rebound' => false, 'bestowed' => false, 'alt' => '', 'exiled' => '', 'entwined' => false, 'grave' => '', 'bargained' => false, 'casualty' => false, 'buyback' => false, 'conspire' => false, 'kicks' => 0, 'gifted' => false, 'evidence' => false, 'team' => false, 'splice' => [], 'face' => ''];
+        $options = ['modes' => [], 'kicked' => false, 'flashback' => false, 'faceDown' => false, 'rebound' => false, 'bestowed' => false, 'alt' => '', 'exiled' => '', 'entwined' => false, 'grave' => '', 'bargained' => false, 'casualty' => false, 'buyback' => false, 'conspire' => false, 'kicks' => 0, 'gifted' => false, 'evidence' => false, 'team' => false, 'splice' => [], 'face' => '', 'reveal' => ''];
         if (is_array($how)) {
+            if (array_key_exists('reveal', $how) && is_bool($how['reveal'])) {
+                $how['reveal'] = $how['reveal'] ? 'yes' : 'no';
+            }
+
             return array_intersect_key($how, $options) + $options;
         }
         foreach (array_filter(explode(',', $how)) as $part) {
-            if ($part === 'kick') {
+            if ($part === 'reveal') {
+                $options['reveal'] = 'yes';
+            } elseif ($part === 'no_reveal') {
+                $options['reveal'] = 'no';
+            } elseif ($part === 'kick') {
                 $options['kicked'] = true;
                 $options['kicks'] = 1;
             } elseif (preg_match('/^kick([2-9])$/', $part, $kicks)) {
@@ -2847,8 +2862,11 @@ final class Game
         }
         $object = $this->objects[$id];
         $card = $object->printed();
-        // `As an additional cost to cast CARDNAME, you may reveal a Dragon card from your hand.`: always, when one can be.
-        $revealed = $options['faceDown'] || $card->targetKinds($options['modes'], true) !== $card->targetKinds($options['modes'], false) ? null : $this->revealed($seat, $id, $card);
+        // `As an additional cost to cast CARDNAME, you may reveal a Dragon card from your hand.` (CR 601.2b / 603.5):
+        // optional in RULES_STRICT (or when explicitly declined with `reveal => false` / `no_reveal`), auto-revealed in RULES_CLASSIC.
+        $wantsReveal = $options['reveal'] === 'yes'
+            || ($options['reveal'] === '' && (! $this->isStrictCr() || $options['kicked']));
+        $revealed = ! $wantsReveal || $options['faceDown'] || $card->targetKinds($options['modes'], true) !== $card->targetKinds($options['modes'], false) ? null : $this->revealed($seat, $id, $card);
         if ($revealed !== null || in_array($options['alt'], ['surge', 'spectacle', 'cleave', 'mastery'], true)) {
             $options['kicked'] = true;
         }
@@ -8055,9 +8073,25 @@ final class Game
         if (preg_match('/\btimes (activated \d+)/', (string) json_encode($ability['effects']), $counts)) {
             $this->happens("{$counts[1]} {$object->incarnation}", $seat, $object);
         }
-        $committed = $this->pushAbility([
+        // Capture source identity before paying self-zone-change costs (CR 602.2h: all costs are paid before activation completes).
+        $sourceIncarnation = $object->incarnation;
+        $sourceName = $object->name();
+        if ($cost['sacrifice'] ?? false) {
+            $this->sacrifice($object);
+            $this->log("{$player->name} sacrifices {$sourceName}.", $seat, "sac {$sourceName}");
+        }
+        if (($cost['exileBattlefield'] ?? false) && $object->zone === GameObject::BATTLEFIELD) {
+            $this->log("{$player->name} exiles {$sourceName}.");
+            $this->moveTo($object, GameObject::EXILE);
+        }
+        if (($cost['bounceSelf'] ?? false) && $object->zone === GameObject::BATTLEFIELD) {
+            $this->log("{$player->name} returns {$sourceName} to its owner's hand.");
+            $this->moveTo($object, GameObject::HAND);
+        }
+        $how = [...(isset($cost['loyalty']) ? ['loyalty'] : []), ...((int) ($cost['loyalty'] ?? 0) <= -2 ? ['downward'] : []), ...($ability['exhaust'] ?? false ? ['exhaust'] : []), ...($ability['boast'] ?? false ? ['boast'] : []), ...(str_starts_with($ability['text'], 'Outlast') ? ['outlast'] : [])];
+        $abilityEntry = [
             'source' => $object->id,
-            'incarnation' => $object->incarnation,
+            'incarnation' => $sourceIncarnation,
             'controller' => $seat,
             'effects' => $effects,
             'kinds' => $kinds,
@@ -8066,18 +8100,44 @@ final class Game
             'exiled' => $paidExile,
             'paid' => $this->paidDeeds(),
             'spent' => $this->spentOnThis,
-            'how' => ['activated', ...$how = [...(isset($cost['loyalty']) ? ['loyalty'] : []), ...((int) ($cost['loyalty'] ?? 0) <= -2 ? ['downward'] : []), ...($ability['exhaust'] ?? false ? ['exhaust'] : []), ...($ability['boast'] ?? false ? ['boast'] : []), ...(str_starts_with($ability['text'], 'Outlast') ? ['outlast'] : [])]],
-        ], $targets, 'is activated', $object->name().'*'.($crew === [] ? '' : ' (crew '.implode(', ', array_map(fn (int $c) => $this->objects[$c]->name(), $crew)).')'), frozenTargets: $targets);
+            'how' => ['activated', ...$how],
+        ];
+        if ($mana) {
+            // CR 605.3b: Activated mana abilities do not use the stack; they resolve immediately and never emit stack events.
+            $committed = [
+                'id' => $this->nextStackId++,
+                'object' => $object->id,
+                'incarnation' => $sourceIncarnation,
+                'controller' => $seat,
+                'x' => $x,
+                'targets' => $targets,
+                'kind' => 'ability',
+                'effects' => $effects,
+                'kinds' => $kinds,
+                'label' => $label,
+                'how' => ['activated', ...$how],
+            ] + ($this->spentOnThis === '' ? [] : ['spent' => $this->spentOnThis]) + ($paidExile !== [] ? ['exiled' => $paidExile] : []) + ($abilityEntry['paid'] !== [] ? ['paid' => $abilityEntry['paid']] : []);
+            $this->passes = 0;
+            $this->log("{$label} is activated.", $seat, $sourceName.'*'.($crew === [] ? '' : ' (crew '.implode(', ', array_map(fn (int $c) => $this->objects[$c]->name(), $crew)).')'));
+            if ($ability['cost']['waterbend'] ?? false) {
+                $this->bends('water', $seat);
+            }
+            $this->whileCaused($committed, function () use ($seat, $object): void {
+                $this->happens('activated for mana', $seat, $object);
+            });
+            $this->commitWardObservation($observation, $committed);
+            $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
+            $this->resolveManaAbility($committed);
+            $this->settle();
+
+            return $committed;
+        }
+        $committed = $this->pushAbility($abilityEntry, $targets, 'is activated', $sourceName.'*'.($crew === [] ? '' : ' (crew '.implode(', ', array_map(fn (int $c) => $this->objects[$c]->name(), $crew)).')'), frozenTargets: $targets);
         if ($ability['cost']['waterbend'] ?? false) {
             $this->bends('water', $seat);
         }
-        $this->whileCaused($committed, function () use ($committed, $seat, $object, $how, $mana): void {
+        $this->whileCaused($committed, function () use ($committed, $seat, $object, $how): void {
             $this->targetedTriggers($this->theirsToChoose($committed), $seat);
-            if ($mana) {
-                $this->happens('activated for mana', $seat, $object);
-
-                return;
-            }
             $this->tell('one:activated', $seat, $object, ['how' => $how]);
             $this->happens('activated', $seat, $object);
             if (in_array('exhaust', $how, true)) {
@@ -8091,27 +8151,28 @@ final class Game
                 }
             }
         });
-        if ($cost['sacrifice'] ?? false) {
-            $this->sacrifice($object);
-            $this->log("{$player->name} sacrifices {$object->name()}.", $seat, "sac {$object->name()}");
-        }
-        if (($cost['exileBattlefield'] ?? false) && $object->zone === GameObject::BATTLEFIELD) {
-            $this->log("{$player->name} exiles {$object->name()}.");
-            $this->moveTo($object, GameObject::EXILE);
-        }
-        if (($cost['bounceSelf'] ?? false) && $object->zone === GameObject::BATTLEFIELD) {
-            $this->log("{$player->name} returns {$object->name()} to its owner's hand.");
-            $this->moveTo($object, GameObject::HAND);
-        }
         $this->commitWardObservation($observation, $committed);
         $this->commitWardExecution($after['wardExecution'] ?? null, $committed);
-        if ($mana) {
-            // Its controller keeps priority (rule 605.3b).
-            $this->resolveTop();
-        }
         $this->settle();
 
         return $committed;
+    }
+
+    /**
+     * Resolves an activated mana ability immediately without using the stack (CR 605.3b).
+     *
+     * @param array<string, mixed> $item
+     */
+    private function resolveManaAbility(array $item): void
+    {
+        $this->handleNothing(true);
+        $object = $this->objects[$item['object']];
+        $effects = $this->effectsOnStack($item);
+        $self = $object->zone === GameObject::BATTLEFIELD && $object->incarnation === $item['incarnation']
+            ? [$object->id, $item['incarnation']]
+            : null;
+        $steps = array_map(static fn (array $effect): array => [$effect, null], $effects);
+        $this->runSteps($item, $steps, $self);
     }
 
     // ----------------------------------------------------------------------
@@ -9444,7 +9505,8 @@ final class Game
                 $lethalMap = [];
                 foreach ($blockers as $blocker) {
                     $bObj = $this->objects[$blocker];
-                    $lethalMap["o:{$blocker}"] = $deathtouch ? 1 : max(0, $this->toughness($bObj) - $bObj->damage);
+                    $remainingLethal = max(0, $this->diesOf($bObj) - $bObj->damage);
+                    $lethalMap["o:{$blocker}"] = $bObj->deathtouched || $remainingLethal === 0 ? 0 : ($deathtouch ? 1 : $remainingLethal);
                 }
                 if ($trample && $defender !== null) {
                     $targets[] = $defender;
@@ -9488,7 +9550,8 @@ final class Game
                 $lethalMap = [];
                 foreach ($blocked as $aId) {
                     $aObj = $this->objects[$aId];
-                    $lethalMap["o:{$aId}"] = $deathtouch ? 1 : max(0, $this->toughness($aObj) - $aObj->damage);
+                    $remainingLethal = max(0, $this->diesOf($aObj) - $aObj->damage);
+                    $lethalMap["o:{$aId}"] = $aObj->deathtouched || $remainingLethal === 0 ? 0 : ($deathtouch ? 1 : $remainingLethal);
                 }
                 $interactiveQueue[] = [
                     'seat'     => $object->controller,
@@ -9657,7 +9720,37 @@ final class Game
         if ($this->lifeIsFixed($seat)) {
             return;
         }
-        $amount = $this->lifeInstead('lose', $seat, $amount);
+        $this->losesLifeAfterReplacements($seat, $amount, []);
+    }
+
+    /** Applies remaining life-loss replacements (asking the affected player in CR 616.1 strict mode if non-commuting). */
+    private function losesLifeAfterReplacements(int $seat, int $amount, array $beyond): void
+    {
+        if ($amount > 0 && ($rules = $this->nonCommutingLifeReplacements('lose', $seat, $beyond)) !== []) {
+            $labels = [];
+            foreach ($rules as $rKey => [$rHolder, $rRule]) {
+                $labels[$rKey] = $rHolder->name().': '.str_replace('CARDNAME', $rHolder->name(), (string) ($rRule['text'] ?? 'replace life loss'));
+            }
+            $this->pendingChoice = [
+                'type' => 'replacement_order',
+                'id' => $this->nextChoiceId++,
+                'seat' => $seat,
+                'event' => 'lose',
+                'options' => array_keys($rules),
+                'labels' => $labels,
+                'amount' => $amount,
+                'beyond' => $beyond,
+            ];
+
+            return;
+        }
+        $amount = $this->lifeInstead('lose', $seat, $amount, $beyond);
+        if ($amount < 0) {
+            $this->log("{$this->players[$seat]->name} gains ".-$amount.' life instead of losing it.');
+            $this->gainLife($seat, -$amount);
+
+            return;
+        }
         $this->players[$seat]->life -= $amount;
         if ($amount !== 0) {
             $this->emit(GameEvent::LIFE_CHANGED, ['seat' => $seat, 'delta' => -$amount, 'life' => $this->players[$seat]->life]);
@@ -9712,7 +9805,7 @@ final class Game
      *
      * @return void
      */
-    private function applyDamage(GameObject $source, string $target, int $amount, bool $combat = false, bool $prevention = true, ?array $damageKeywords = null): int
+    private function applyDamage(GameObject $source, string $target, int $amount, bool $combat = false, bool $prevention = true, ?array $damageKeywords = null, array $usedBecomes = []): int
     {
         if ($amount <= 0) {
             return 0;
@@ -9722,7 +9815,37 @@ final class Game
         // Shields are keyed without a target's incarnation (`o:ID`, not `o:ID:N`).
         $shielded = implode(':', array_slice(explode(':', $target), 0, 2));
         $rules = $this->damageRules();
-        if ($rules !== [] && ($amount = $this->damageBecomes($source, $target, $amount, $combat, $rules)) <= 0) {
+        if ($rules !== [] && $this->isStrictCr() && $this->pendingChoice === null) {
+            $becomes = $this->applicableDamageBecomes($source, $target, $combat, $rules, $usedBecomes);
+            if (self::hasNonCommutingDamageBecomes($becomes)) {
+                $affectedSeat = $target[0] === 'p' ? (int) substr($target, 2) : ($this->targetObject($target)?->controller ?? $source->controller);
+                $labels = [];
+                foreach ($becomes as $rKey => $entry) {
+                    $holder = $this->objects[$entry['source']];
+                    $how = (string) key($entry['rule']['becomes']);
+                    $val = $entry['rule']['becomes'][$how];
+                    $labels[$rKey] = "{$holder->name()} ({$how} {$val})";
+                }
+                $this->pendingChoice = [
+                    'type' => 'replacement_order',
+                    'id' => $this->nextChoiceId++,
+                    'seat' => $affectedSeat,
+                    'event' => 'damage_becomes',
+                    'options' => array_keys($becomes),
+                    'labels' => $labels,
+                    'sourceId' => $source->id,
+                    'target' => $target,
+                    'amount' => $amount,
+                    'combat' => $combat,
+                    'prevention' => $prevention,
+                    'damageKeywords' => $damageKeywords,
+                    'beyond' => $usedBecomes,
+                ];
+
+                return 0;
+            }
+        }
+        if ($rules !== [] && ($amount = $this->damageBecomes($source, $target, $amount, $combat, $rules, $usedBecomes)) <= 0) {
             return 0;
         }
         $canPrevent = $this->canPrevent($source, $target, $combat, $rules);
@@ -9953,15 +10076,45 @@ final class Game
         if ($this->cantGainLife($seat)) {
             return;
         }
+        $this->gainLifeAfterReplacements($seat, $amount, []);
+    }
+
+    /** Applies remaining life-gain replacements (asking the affected player in CR 616.1 strict mode if non-commuting). */
+    private function gainLifeAfterReplacements(int $seat, int $amount, array $beyond): void
+    {
+        if ($amount > 0 && ($rules = $this->nonCommutingLifeReplacements('gain', $seat, $beyond)) !== []) {
+            $labels = [];
+            foreach ($rules as $rKey => [$rHolder, $rRule]) {
+                $labels[$rKey] = $rHolder->name().': '.str_replace('CARDNAME', $rHolder->name(), (string) ($rRule['text'] ?? 'replace life gain'));
+            }
+            $this->pendingChoice = [
+                'type' => 'replacement_order',
+                'id' => $this->nextChoiceId++,
+                'seat' => $seat,
+                'event' => 'gain',
+                'options' => array_keys($rules),
+                'labels' => $labels,
+                'amount' => $amount,
+                'beyond' => $beyond,
+            ];
+
+            return;
+        }
         // `If you would gain life, you gain that much life plus 1 instead.`
         foreach ($this->permanents($seat) as $permanent) {
-            $amount += $this->keywordAmount($permanent, 'gain life plus');
+            $key = "kw-plus:{$permanent->id}:{$permanent->incarnation}";
+            if (! in_array($key, $beyond, true)) {
+                $amount += $this->keywordAmount($permanent, 'gain life plus');
+            }
         }
         // `… you gain twice that much life instead.`
         foreach ($this->permanents($seat) as $permanent) {
-            $amount = min(self::MOST_DAMAGE, $amount * max(1, $this->keywordAmount($permanent, 'gain life times')));
+            $key = "kw-times:{$permanent->id}:{$permanent->incarnation}";
+            if (! in_array($key, $beyond, true)) {
+                $amount = min(self::MOST_DAMAGE, $amount * max(1, $this->keywordAmount($permanent, 'gain life times')));
+            }
         }
-        $amount = $this->lifeInstead('gain', $seat, $amount);
+        $amount = $this->lifeInstead('gain', $seat, $amount, $beyond);
         if ($amount < 0) {
             // `If an opponent would gain life, that player loses that much life instead.`
             $this->log("{$this->players[$seat]->name} loses ".-$amount.' life instead of gaining it.');
@@ -10285,6 +10438,36 @@ final class Game
         $given = $this->stage === self::PLAYING && ! $faceDown && ! isset($entryState['replaced']) && in_array('enters theirs', $object->printed()->keywords, true);
         $controller = $given ? $this->opponent($controller) : $controller;
         // `If a nontoken creature would enter and it wasn't cast, exile it instead.`
+        if ($this->stage === self::PLAYING && ! isset($entryState['replaced']) && $this->isStrictCr()) {
+            $matching = $this->matchingEntersInstead($object, $controller, isset($entryState['cast']));
+            $outcomes = array_unique(array_map(fn (array $pair): string => $pair[1]['how'].':'.$pair[0]->controller, $matching));
+            if (count($matching) > 1 && count($outcomes) > 1) {
+                $labels = [];
+                foreach ($matching as $rKey => [$rHolder, $rRule]) {
+                    $labels[$rKey] = $rHolder->name().': '.str_replace('CARDNAME', $rHolder->name(), (string) ($rRule['text'] ?? $rRule['how']));
+                }
+                $this->pendingChoice = [
+                    'type' => 'replacement_order',
+                    'id' => $this->nextChoiceId++,
+                    'seat' => $controller,
+                    'event' => 'enter',
+                    'options' => array_keys($matching),
+                    'labels' => $labels,
+                    'object' => $object->id,
+                    'controller' => $controller,
+                    'triggers' => $triggers,
+                    'faceDown' => $faceDown,
+                    'kicked' => $kicked,
+                    'x' => $x,
+                    'transformed' => $transformed,
+                    'tapped' => $tapped,
+                    'payLife' => $payLife,
+                    'entryState' => $entryState,
+                ];
+
+                return;
+            }
+        }
         $instead = $this->stage === self::PLAYING && ! isset($entryState['replaced']) ? $this->entersInstead($object, $controller, isset($entryState['cast'])) : null;
         if ($instead !== null) {
             if ($instead[0] === 'exiled') {
@@ -11496,6 +11679,20 @@ final class Game
             unset($this->pacts[$index]);
             $player = $this->players[$pact['seat']];
             if (($payment = $this->payFor($pact['seat'], $pact['cost'])) !== null) {
+                if ($this->isStrictCr()) {
+                    $this->pacts = array_values($this->pacts);
+                    $this->pendingChoice = [
+                        'type' => 'pact_payment',
+                        'id' => $this->nextChoiceId++,
+                        'seat' => $pact['seat'],
+                        'cost' => $pact['cost'],
+                        'name' => $pact['name'],
+                        'lose' => (bool) ($pact['lose'] ?? true),
+                        'options' => ['pay', 'decline'],
+                    ];
+
+                    return;
+                }
                 $this->pay($pact['seat'], $payment);
                 $this->log("{$player->name} pays {$pact['cost']} for {$pact['name']}.");
             } elseif ($pact['lose'] && ! $this->cantLose($pact['seat'])) {
@@ -11600,6 +11797,7 @@ final class Game
             $toGraveyard = [];
             $legends = [];
             $roles = [];
+            $worlds = [];
             $this->finishDungeons();
             // Nothing leaves the battlefield or changes its text during this look, except in moveTo().
             $this->bonusSources = $this->bonusSources();
@@ -11661,15 +11859,42 @@ final class Game
                 if ($card->isLegendary() && ! $this->isAmong('no legend rule', $object)) {
                     $legends[$object->controller.':'.$card->name][] = $id;
                 }
+                if (in_array('World', $card->supertypes, true)) {
+                    $worlds[] = $id;
+                }
                 if (in_array('Role', $card->subtypes, true) && $object->attachedTo !== null) {
                     $roles[$object->controller.':'.$object->attachedTo][] = $id;
                 }
             }
             $this->bonusSources = $this->bonuses = null;
-            // The Role rule (704.5y): of one player's Roles on a permanent, the newest one stays.
+            // The Role rule (704.5y): of one player's Roles on a permanent, the newest one by timestamp stays.
             foreach ($roles as $ids) {
-                foreach (array_diff($ids, [max($ids)]) as $id) {
-                    $toGraveyard[$id] = "{$this->objects[$id]->name()} makes way for a newer Role";
+                if (count($ids) <= 1) {
+                    continue;
+                }
+                $keep = $ids[0];
+                $keepTs = $this->objectTimestamp($keep);
+                foreach ($ids as $id) {
+                    $ts = $this->objectTimestamp($id);
+                    if ($ts > $keepTs || ($ts === $keepTs && $id > $keep)) {
+                        $keep = $id;
+                        $keepTs = $ts;
+                    }
+                }
+                foreach ($ids as $id) {
+                    if ($id !== $keep) {
+                        $toGraveyard[$id] = "{$this->objects[$id]->name()} makes way for a newer Role";
+                    }
+                }
+            }
+            // The world rule (704.5k): if two or more World permanents are on the battlefield,
+            // keep only the one with the latest timestamp; if tied for latest, all go to graveyards.
+            if (count($worlds) > 1) {
+                $maxTs = max(array_map(fn (int $id) => $this->objectTimestamp($id), $worlds));
+                $newest = array_values(array_filter($worlds, fn (int $id) => $this->objectTimestamp($id) === $maxTs));
+                $drop = count($newest) === 1 ? array_diff($worlds, $newest) : $worlds;
+                foreach ($drop as $id) {
+                    $toGraveyard[$id] = "{$this->objects[$id]->name()} goes to the graveyard under the world rule";
                 }
             }
             // The legend rule (704.5j): interactive controller choice in strict CR mode; newest stays in classic mode.
@@ -11733,6 +11958,13 @@ final class Game
 
         $alive = array_filter($this->players, fn (GamePlayer $player) => ! $player->lost);
         if (count($alive) <= 1 && $this->stage !== self::OVER) {
+            // CR 708.9: At the end of the game, reveal all face-down permanents.
+            foreach ($this->battlefield as $id) {
+                $permanent = $this->objects[$id];
+                if ($permanent->faceDown && ! $permanent->printed()->isToken()) {
+                    $this->log("At game end, face-down permanent is revealed as {$permanent->printed()->name}.");
+                }
+            }
             $this->stage = self::OVER;
             $this->priority = null;
             $this->winner = $alive === [] ? null : array_key_first($alive);
@@ -11900,6 +12132,17 @@ final class Game
 
     public function isCreature(GameObject $object): bool
     {
+        if ($object->zone === GameObject::BATTLEFIELD && ! $this->evaluatingLayers && GameLayerBridge::hasLayerDependencyCard($this)) {
+            $this->evaluatingLayers = true;
+            try {
+                $layers = $this->evaluateLayers();
+                if (isset($layers[$object->id])) {
+                    return $layers[$object->id]->isCreature();
+                }
+            } finally {
+                $this->evaluatingLayers = false;
+            }
+        }
         // Impending: not a creature while it has a time counter (rule 702.176a).
         if ($object->alt === 'impending' && $object->zone === GameObject::BATTLEFIELD && $object->counter('time') > 0) {
             return false;
@@ -12322,12 +12565,86 @@ final class Game
 
     public function power(GameObject $object): int
     {
+        if ($object->zone === GameObject::BATTLEFIELD && ! $this->evaluatingLayers && GameLayerBridge::hasLayerDependencyCard($this)) {
+            $this->evaluatingLayers = true;
+            try {
+                $layers = $this->evaluateLayers();
+                if (isset($layers[$object->id]) && $layers[$object->id]->power !== null) {
+                    return $layers[$object->id]->power;
+                }
+            } finally {
+                $this->evaluatingLayers = false;
+            }
+        }
+
         return $this->isSwitched($object) ? $this->ownToughness($object) : $this->ownPower($object);
     }
 
     public function toughness(GameObject $object): int
     {
+        if ($object->zone === GameObject::BATTLEFIELD && ! $this->evaluatingLayers && GameLayerBridge::hasLayerDependencyCard($this)) {
+            $this->evaluatingLayers = true;
+            try {
+                $layers = $this->evaluateLayers();
+                if (isset($layers[$object->id]) && $layers[$object->id]->toughness !== null) {
+                    return $layers[$object->id]->toughness;
+                }
+            } finally {
+                $this->evaluatingLayers = false;
+            }
+        }
+
         return $this->isSwitched($object) ? $this->ownPower($object) : $this->ownToughness($object);
+    }
+
+    /**
+     * Current card types of `$object`, consulting {@see GameLayerBridge} when
+     * CR 613 Layer 4 dependency cards are active on the battlefield.
+     *
+     * @return string[]
+     */
+    public function types(GameObject $object): array
+    {
+        if ($object->zone === GameObject::BATTLEFIELD && ! $this->evaluatingLayers && GameLayerBridge::hasLayerDependencyCard($this)) {
+            $this->evaluatingLayers = true;
+            try {
+                $layers = $this->evaluateLayers();
+                if (isset($layers[$object->id])) {
+                    return $layers[$object->id]->types;
+                }
+            } finally {
+                $this->evaluatingLayers = false;
+            }
+        }
+        $types = $object->definition()->types;
+        if ($this->isCreature($object) && ! in_array('Creature', $types, true)) {
+            $types[] = 'Creature';
+        }
+
+        return $types;
+    }
+
+    /**
+     * Current subtypes of `$object`, consulting {@see GameLayerBridge} when
+     * CR 613 Layer 4 dependency cards (e.g. Blood Moon, Urborg, Dryad) are active.
+     *
+     * @return string[]
+     */
+    public function subtypes(GameObject $object): array
+    {
+        if ($object->zone === GameObject::BATTLEFIELD && ! $this->evaluatingLayers && GameLayerBridge::hasLayerDependencyCard($this)) {
+            $this->evaluatingLayers = true;
+            try {
+                $layers = $this->evaluateLayers();
+                if (isset($layers[$object->id])) {
+                    return $layers[$object->id]->subtypes;
+                }
+            } finally {
+                $this->evaluatingLayers = false;
+            }
+        }
+
+        return $object->definition()->subtypes;
     }
 
     /** Whether its power and toughness are switched, after everything else is counted (rule 613.4d): twice is not at all. */
@@ -12372,17 +12689,46 @@ final class Game
         return $power;
     }
 
+    /**
+     * Resolves Layer 7b base power (`$slot = 0`) or toughness (`$slot = 1`)
+     * strictly in CR 613.7 timestamp order across attached Auras and temporary
+     * `untilEndOfTurn` base-P/T setting effects.
+     */
+    private function latestBasePt(GameObject $object, int $slot, int $default): int
+    {
+        $best = $default;
+        $bestTs = -1;
+        foreach ($this->attachments($object) as $attached) {
+            $val = $this->bonusOf($attached)['base'][$slot] ?? null;
+            if ($val !== null) {
+                $ts = $this->objectTimestamp($attached->id);
+                if ($ts >= $bestTs) {
+                    $best = (int) $val;
+                    $bestTs = $ts;
+                }
+            }
+        }
+        $objTs = $this->objectTimestamp($object->id);
+        foreach ($object->untilEndOfTurn as $uIdx => $effect) {
+            $val = $effect['base'][$slot] ?? null;
+            if ($val !== null) {
+                $ts = (int) ($effect['ts'] ?? ($objTs + 100000 + $uIdx));
+                if ($ts >= $bestTs) {
+                    $best = (int) $val;
+                    $bestTs = $ts;
+                }
+            }
+        }
+
+        return $best;
+    }
+
     /** Its power before counters and bonuses: as printed, or as an effect has set it. */
     private function basePower(GameObject $object): int
     {
         $power = $object->base()[0] ?? $this->levelBand($object)['power'] ?? $this->counted($object, 'power') ?? $this->prototype($object)[0] ?? $object->definition()->power ?? 0;
-        $power = $this->baseFromAuras($object)[0] ?? $power;
-        foreach ($object->untilEndOfTurn as $effect) {
-            // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
-            $power = $effect['base'][0] ?? $power;
-        }
 
-        return $power;
+        return $this->latestBasePt($object, 0, $power);
     }
 
     /** Its toughness, whether or not that is switched with its power. */
@@ -12409,13 +12755,8 @@ final class Game
     private function baseToughness(GameObject $object): int
     {
         $toughness = $object->base()[1] ?? $this->levelBand($object)['toughness'] ?? $this->counted($object, 'toughness') ?? $this->prototype($object)[1] ?? $object->definition()->toughness ?? 0;
-        $toughness = $this->baseFromAuras($object)[1] ?? $toughness;
-        foreach ($object->untilEndOfTurn as $effect) {
-            // `has base power and toughness N/N until end of turn` replaces it; the newest one wins (rule 613.4b).
-            $toughness = $effect['base'][1] ?? $toughness;
-        }
 
-        return $toughness;
+        return $this->latestBasePt($object, 1, $toughness);
     }
 
     /**
@@ -12580,8 +12921,8 @@ final class Game
         if ($object->zone !== GameObject::BATTLEFIELD && $object->zone !== GameObject::COMMAND) {
             return [];
         }
-        if ($withWardOrigins) {
-            return $this->findBonuses($object, true);
+        if ($withWardOrigins || isset($this->checkingWithKeyword[$object->id])) {
+            return $this->findBonuses($object, $withWardOrigins);
         }
         // One that asks for a keyword or power has the others looked for again, the same for each that asks.
         $before = $this->bonuses;
@@ -12681,9 +13022,21 @@ final class Game
                         continue 2;
                     }
                 }
-                // `Other creatures you control with flying get +1/+1.`: printed keywords, so anthems don't feed each other.
-                if (isset($anthem['withKeyword']) && ! in_array($anthem['withKeyword'], $object->definition()->keywords, true)) {
-                    continue;
+                // `Other creatures you control with flying get +1/+1.` (CR 613.1f + 613.4c: Layer 6 keywords apply before Layer 7c).
+                if (isset($anthem['withKeyword'])) {
+                    if (isset($this->checkingWithKeyword[$object->id])) {
+                        $hasWithKeyword = in_array($anthem['withKeyword'], $object->definition()->keywords, true);
+                    } else {
+                        $this->checkingWithKeyword[$object->id] = true;
+                        try {
+                            $hasWithKeyword = $this->hasKeyword($object, $anthem['withKeyword']);
+                        } finally {
+                            unset($this->checkingWithKeyword[$object->id]);
+                        }
+                    }
+                    if (! $hasWithKeyword) {
+                        continue;
+                    }
                 }
                 // `Artifacts you control have hexproof.`, `Attacking Pirates you control get +1/+0.`
                 if (Selector::described($anthem['subtype'] ?? null) !== null) {
@@ -12750,6 +13103,26 @@ final class Game
 
     public function hasKeyword(GameObject $object, string $keyword): bool
     {
+        if ($object->zone === GameObject::BATTLEFIELD && ! $this->evaluatingLayers && GameLayerBridge::hasLayerDependencyCard($this)) {
+            $this->evaluatingLayers = true;
+            try {
+                $layers = $this->evaluateLayers();
+                if (isset($layers[$object->id])) {
+                    $chars = $layers[$object->id];
+                    if ($chars->hasKeyword($keyword)) {
+                        return true;
+                    }
+                    if ($keyword === 'toxic' && preg_grep('/^toxic \d+$/', $chars->keywords) !== []) {
+                        return true;
+                    }
+
+                    return false;
+                }
+            } finally {
+                $this->evaluatingLayers = false;
+            }
+        }
+
         return in_array($keyword, $keywords = $this->keywords($object), true) || $keyword === 'toxic' && preg_grep('/^toxic \d+$/', $keywords) !== [];
     }
 

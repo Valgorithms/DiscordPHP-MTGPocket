@@ -437,6 +437,7 @@ final class GameCommandDispatcher
             'legend_rule' => $game->chooseLegend($seat, $choiceId, (int) $value),
             'commander_return' => $game->chooseCommanderReturn($seat, $choiceId, (string) $value),
             'replacement_order' => $game->chooseReplacementOrder($seat, $choiceId, (string) $value),
+            'pact_payment' => $game->choosePactPayment($seat, $choiceId, (string) $value),
             'soulbond_pair' => $game->chooseSoulbond($seat, $choiceId, $value === null ? null : (int) $value),
             'trigger_order' => $game->chooseNextTrigger($seat, $choiceId, (int) $value),
             'ward_payment' => $game->chooseWardPayment($seat, $choiceId, (string) $value),

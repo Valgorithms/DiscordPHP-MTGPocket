@@ -90,6 +90,7 @@ trait PlayerEffects
             $fx->self->untilEndOfTurn[] = [
                 'power' => 0, 'toughness' => 0, 'keywords' => [], 'base' => $fx->effect['stat'] === 'power' ? [$life, null] : [null, $life],
                 'lasts' => ['until' => 'always', 'seat' => $fx->controller, 'by' => $fx->source->id, 'incarnation' => $fx->sourceIncarnation ?? $fx->source->incarnation],
+                'ts' => $this->timestampClock()->next(),
             ];
 
             return;

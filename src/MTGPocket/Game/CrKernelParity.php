@@ -324,14 +324,81 @@ trait CrKernelParity
         }
 
         $this->pendingChoice = null;
-        if (($choice['event'] ?? null) === 'draw') {
+        $event = $choice['event'] ?? null;
+        if ($event === 'draw') {
             $this->applyChosenDrawReplacement(
                 $seat,
                 $ruleKey,
                 (int) $choice['remaining'],
                 (array) $choice['beyond'],
             );
+        } elseif ($event === 'gain' || $event === 'lose') {
+            $this->applyChosenLifeReplacement(
+                $event,
+                $seat,
+                $ruleKey,
+                (int) $choice['amount'],
+                (array) $choice['beyond'],
+            );
+        } elseif ($event === 'create') {
+            $this->applyChosenTokenReplacement($choice, $ruleKey);
+        } elseif ($event === 'enter') {
+            $this->applyChosenEnterReplacement($choice, $ruleKey);
+        } elseif ($event === 'damage_becomes') {
+            $this->applyChosenDamageBecomesReplacement($choice, $ruleKey);
         }
+        if ($this->pendingChoice !== null && isset($choice['resume'])) {
+            $this->pendingChoice['resume'] = $choice['resume'];
+
+            return;
+        }
+        if (isset($choice['resume'])) {
+            $resume = $choice['resume'];
+            $this->followed = $resume['followed'];
+            $this->runSteps($resume['item'], $resume['steps'], $resume['self']);
+        }
+        $this->settle();
+    }
+
+    /**
+     * CR 603.5: Controller chooses whether to pay an upkeep Pact cost (`pay`)
+     * or decline (`decline`, losing the game unless an effect prevents it).
+     *
+     * @param int    $seat
+     * @param int    $choiceId
+     * @param string $option   `pay` or `decline`.
+     *
+     * @throws GameException
+     */
+    public function choosePactPayment(int $seat, int $choiceId, string $option): void
+    {
+        $choice = $this->pendingChoice;
+        if ($this->stage !== self::PLAYING || ($choice['type'] ?? null) !== 'pact_payment'
+            || $choice['seat'] !== $seat || $choice['id'] !== $choiceId
+            || ! in_array($option, ['pay', 'decline'], true)) {
+            throw new GameException('That pact payment choice is no longer available.');
+        }
+
+        $player = $this->players[$seat];
+        $cost = (string) $choice['cost'];
+        $name = (string) $choice['name'];
+        $lose = (bool) ($choice['lose'] ?? true);
+        $this->pendingChoice = null;
+
+        if ($option === 'pay') {
+            $payment = $this->payFor($seat, $cost);
+            if ($payment === null) {
+                throw new GameException("You cannot pay {$cost} for {$name}.");
+            }
+            $this->pay($seat, $payment);
+            $this->log("{$player->name} pays {$cost} for {$name}.");
+        } else {
+            $this->log("{$player->name} declines to pay {$cost} for {$name}.");
+            if ($lose && ! $this->cantLose($seat)) {
+                $this->lose($player, "did not pay {$cost} for {$name}");
+            }
+        }
+        $this->payPacts();
         $this->settle();
     }
 

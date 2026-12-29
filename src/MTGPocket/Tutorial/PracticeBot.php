@@ -324,6 +324,11 @@ final class PracticeBot
                 $game->chooseReplacementOrder($seat, $choice['id'], $choice['options'][0]);
 
                 return true;
+            case 'pact_payment':
+                $choice = $game->choiceAwaiting();
+                $game->choosePactPayment($seat, $choice['id'], in_array('pay', $choice['options'], true) ? 'pay' : 'decline');
+
+                return true;
             case 'soulbond_pair':
                 $choice = $game->choiceAwaiting();
                 $cards = (array) $choice['cards'];
