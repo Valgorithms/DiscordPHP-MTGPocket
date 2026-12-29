@@ -2729,9 +2729,10 @@ final class Game
                 }
             }
         }
-        $player->life -= $payment['life'];
-        if ($payment['life'] > 0) {
+        if ($payment['life'] > 0 && ! $this->payLifeByExile($seat, $payment['life'])) {
+            $player->life -= $payment['life'];
             $this->lostLife($seat, $payment['life']);
+            $this->checkZeroLifeReplacement($seat);
             $this->tell('did:paid', $seat, null, ['amount' => $payment['life']]);
         }
         foreach ($payment['made'] ?? [] as $source => $type) {
@@ -5025,6 +5026,11 @@ final class Game
             return;
         }
         $this->log((self::isAbility($item) ? $item['label'] : $source->name()).' resolves.');
+        if (self::isAbility($item) && ($item['finalChapter'] ?? false)) {
+            foreach ($this->watchers($item['controller']) as $permanent) {
+                $this->trigger($permanent, 'final_chapter', $item['controller']);
+            }
+        }
         $this->handleNothing(false);
         if (! self::isAbility($item) && ($item['alt'] ?? '') === 'awaken') {
             $this->awaken($item['controller'], (int) substr((string) current(preg_grep('/^awaken \d+$/', $source->definition()->keywords) ?: ['awaken 0']), 7));
@@ -5694,6 +5700,7 @@ final class Game
      */
     private function createToken(array $token, int $controller, array $entryState = [], bool $transformed = false): GameObject
     {
+        $controller = $this->tokenControllerInstead($controller);
         if (! $this->creatingTokens && ($made = $this->tokensInstead($controller, $token, 1)) !== [[$token, 1, true]]) {
             // One made by itself: twice that many, or something else, is created all the same.
             $this->creatingTokens = true;
@@ -6689,6 +6696,7 @@ final class Game
                 'label' => "{$definition->name}'s ability",
                 'text' => str_replace('CARDNAME', $definition->name, $ability['text']),
             ] + ($x > 0 ? ['x' => $x] : []) + (isset($ability['modes']) ? ['modes' => $ability['modes'], 'choose' => $this->modesNow($ability['choose'], $source, $controller, $x)] : [])
+                + (($lastChapter = $this->keywordAmount($source, 'saga')) > 0 && $event === "chapter_{$lastChapter}" ? ['finalChapter' => true] : [])
                 + (isset($ability['if']) && ! preg_match(self::ABOUT_SOURCE, $ability['if']) ? ['if' => $ability['if']] : (isset($ability['itIs']) ? ['if' => $again] : []));
             // `… triggers an additional time.`
             array_push($this->pendingTriggers, ...array_fill(0, 1 + $this->timesMore($source, $event, $controller, $subject, $contextCharacteristics), $pending));
@@ -7122,7 +7130,7 @@ final class Game
             'effects' => $ability['effects'],
             'kinds' => $ability['kinds'],
             'label' => $ability['label'],
-        ] + (($ability['spent'] ?? '') === '' ? [] : ['spent' => $ability['spent']]) + (array_key_exists('uncounterable', $ability) ? ['uncounterable' => $ability['uncounterable']] : []) + (isset($ability['if']) ? ['if' => $ability['if']] : []) + (($ability['exiled'] ?? []) !== [] ? ['exiled' => $ability['exiled']] : []) + (($ability['paid'] ?? []) !== [] ? ['paid' => $ability['paid']] : []) + (isset($ability['how']) ? ['how' => $ability['how']] : []);
+        ] + (($ability['finalChapter'] ?? false) ? ['finalChapter' => true] : []) + (($ability['spent'] ?? '') === '' ? [] : ['spent' => $ability['spent']]) + (array_key_exists('uncounterable', $ability) ? ['uncounterable' => $ability['uncounterable']] : []) + (isset($ability['if']) ? ['if' => $ability['if']] : []) + (($ability['exiled'] ?? []) !== [] ? ['exiled' => $ability['exiled']] : []) + (($ability['paid'] ?? []) !== [] ? ['paid' => $ability['paid']] : []) + (isset($ability['how']) ? ['how' => $ability['how']] : []);
         $this->passes = 0;
         $named = array_map(fn (string $target) => $this->describeTarget($target), $targets);
         $line = "{$ability['label']} {$verb}".($named === [] ? '' : ' targeting '.implode(', ', $named));
@@ -9479,10 +9487,26 @@ final class Game
                 false => null,
                 default => "o:{$attacked->id}",
             };
-            if (! isset($this->blocked[$id]) || ($this->strikes[$id] ?? '') === 'attacked') {
-                if ($defender !== null) {
-                    $assignments[] = [$attacker, $defender, $power];
+            $tramplePw = $this->hasKeyword($attacker, 'trample over planeswalkers');
+            $assignDefender = static function (int $remaining) use (&$assignments, $attacker, $attacked, $defender, $tramplePw): void {
+                if ($remaining <= 0 || $defender === null) {
+                    return;
                 }
+                if ($tramplePw && $attacked instanceof GameObject && $attacked->definition()->isPlaneswalker()) {
+                    $toPw = min($remaining, max(0, $attacked->counter('loyalty')));
+                    if ($toPw > 0) {
+                        $assignments[] = [$attacker, $defender, $toPw];
+                    }
+                    if ($remaining - $toPw > 0) {
+                        $assignments[] = [$attacker, 'p:'.$attacked->controller, $remaining - $toPw];
+                    }
+
+                    return;
+                }
+                $assignments[] = [$attacker, $defender, $remaining];
+            };
+            if (! isset($this->blocked[$id]) || ($this->strikes[$id] ?? '') === 'attacked') {
+                $assignDefender($power);
 
                 continue;
             }
@@ -9491,10 +9515,10 @@ final class Game
                 [...array_keys($this->blockers, $id, true), ...array_keys(array_filter($this->extraBlocks, fn (array $others) => in_array($id, $others, true)))],
                 fn (int $blocker) => $this->objects[$blocker]->zone === GameObject::BATTLEFIELD
             ));
-            $trample = $this->hasKeyword($attacker, 'trample');
+            $trample = $this->hasKeyword($attacker, 'trample') || $tramplePw;
             if ($blockers === []) {
                 if ($trample && $defender !== null) {
-                    $assignments[] = [$attacker, $defender, $power];
+                    $assignDefender($power);
                 }
 
                 continue;
@@ -9533,9 +9557,7 @@ final class Game
                 }
                 $power -= $amount;
             }
-            if ($power > 0 && $defender !== null) {
-                $assignments[] = [$attacker, $defender, $power];
-            }
+            $assignDefender($power);
         }
         foreach ($this->blockers as $blocker => $attacker) {
             $object = $this->objects[$blocker];
@@ -9756,6 +9778,7 @@ final class Game
             $this->emit(GameEvent::LIFE_CHANGED, ['seat' => $seat, 'delta' => -$amount, 'life' => $this->players[$seat]->life]);
         }
         $this->lostLife($seat, $amount);
+        $this->checkZeroLifeReplacement($seat);
     }
 
     /**
@@ -9882,6 +9905,7 @@ final class Game
                     $this->emit(GameEvent::LIFE_CHANGED, ['seat' => (int) $parts[1], 'delta' => -$lost, 'life' => $this->players[(int) $parts[1]]->life]);
                 }
                 $this->lostLife((int) $parts[1], $lost);
+                $this->checkZeroLifeReplacement((int) $parts[1]);
             }
             $this->emit(GameEvent::DAMAGE_DEALT, [
                 'sourceId' => $source->id,
@@ -9975,6 +9999,9 @@ final class Game
                         $object->deathtouched = true;
                     }
                 } else {
+                    if ($amount > 0 && $this->hasKeyword($object, 'heals on damage')) {
+                        $object->damage = 0;
+                    }
                     $object->damage += $amount;
                     if (in_array('deathtouch', $damageKeywords, true)) {
                         $object->deathtouched = true;
@@ -10404,6 +10431,11 @@ final class Game
             if ($player->drawn === 0 && isset($this->objects[$id]->printed()->altCosts['miracle'])) {
                 $this->objects[$id]->miracle = $this->turn.':'.$this->step->name;
                 $this->log("{$player->name} reveals {$this->objects[$id]->name()} (miracle {$this->objects[$id]->printed()->altCosts['miracle']}).");
+            }
+            if ($first) {
+                foreach ($this->watchers($seat) as $permanent) {
+                    $this->trigger($permanent, 'first_draw_step', $seat);
+                }
             }
             // "Whenever you draw your second card each turn, …"
             if (++$player->drawn === 2) {

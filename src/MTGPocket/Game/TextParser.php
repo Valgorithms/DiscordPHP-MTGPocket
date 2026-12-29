@@ -764,6 +764,7 @@ final class TextParser
                 "CARDNAME can't block alone." => "can't block alone",
                 // Read by Game::gainLife().
                 // Two players: who can't lose is whose opponent can't win. See Game::cantLose().
+                "You can't lose the game." => "you can't lose the game",
                 "You can't lose the game and your opponents can't win the game." => "you can't lose the game",
                 "You can't win the game and your opponents can't lose the game." => "your opponents can't lose the game",
                 // Read by Game::searchable().
@@ -6002,8 +6003,18 @@ final class TextParser
             return $worn;
         }
         // Justice Strike: `Target creature deals damage to itself equal to its power.`
+        // Asmoranomardicadaistinaculdacar: `Target creature deals 6 damage to itself.`
         if (preg_match("/^({$targets}) deals damage to itself equal to its power$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? '', self::CREATURE_KINDS, true)) {
             return ['type' => 'self_damage', 'target' => self::TARGETS[strtolower($m[1])]];
+        }
+        if (preg_match("/^({$targets}) deals (\\w+) damage to itself$/i", $s, $m) && in_array(self::TARGETS[strtolower($m[1])] ?? '', self::CREATURE_KINDS, true) && is_int($n = self::amount($m[2])) && $n > 0 && $n !== self::STAND_IN) {
+            return ['type' => 'self_damage', 'target' => self::TARGETS[strtolower($m[1])], 'amount' => $n];
+        }
+        if ($s === 'Exchange CARDNAME with an Aura card in your hand') {
+            return ['type' => 'aura_swap'];
+        }
+        if ($s === "Ignore CARDNAME's search prevention until end of turn") {
+            return ['type' => 'ignore_search_ban'];
         }
         // `The owner of target nonland permanent puts it on their choice of the top or bottom of their library.`
         if (preg_match("/^(?:({$targets})'s owner|the owner of ({$targets})) puts it (.+)$/i", $s, $m) && self::isPermanentTarget($m[1] !== '' ? $m[1] : $m[2]) && ($where = self::ownersChoice($m[3])) !== null) {

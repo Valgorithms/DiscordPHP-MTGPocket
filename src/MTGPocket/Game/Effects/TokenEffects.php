@@ -140,6 +140,7 @@ trait TokenEffects
      */
     private function createTokens(int $for, EffectContext $fx, ?array $copy = null, bool $transformed = false, ?GameObject $of = null, ?string $firstRuleKey = null): void
     {
+        $for = $this->tokenControllerInstead($for);
         $card = $copy ?? (array) $fx->effect['token'];
         $asked = $card;
         $requested = $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount;

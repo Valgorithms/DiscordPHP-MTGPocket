@@ -302,7 +302,7 @@ trait PreventText
     private static function preventsThat(string $text): ?array
     {
         $found = ['rule' => [], 'lasts' => null];
-        if (! preg_match('/^(?:(?<if>If)|The (?<next>next) time) (?<event>.+?), prevent (?:that damage|(?<half>half) that damage, rounded (?<round>up|down)|(?<leave>all but (?<but>\d+)|\w+) of that damage|(?<one>\d+) damage that spell would deal to that permanent or player)(?:, where X is (?<where>[^.]+)|(?:,| and) (?<follows>.+))?$/', $text, $m, PREG_UNMATCHED_AS_NULL)) {
+        if (! preg_match('/^(?:(?<if>If)|The (?<next>next) time) (?<event>.+?), (?:you may )?prevent (?:that damage|(?<half>half) that damage, rounded (?<round>up|down)|(?<leave>all but (?<but>\d+)|\w+) of that damage|(?<one>\d+) damage that spell would deal to that permanent or player)(?:, where X is (?<where>[^.]+)|(?:,| and) (?<follows>.+))?$/', $text, $m, PREG_UNMATCHED_AS_NULL)) {
             return null;
         }
         $event = $m['event'];

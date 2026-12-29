@@ -354,7 +354,9 @@ trait TriggerText
         ['/^Whenever a player casts an? (white|blue|black|red|green) spell, (.+)$/', [1, ['white' => 'any_cast_color_W', 'blue' => 'any_cast_color_U', 'black' => 'any_cast_color_B', 'red' => 'any_cast_color_R', 'green' => 'any_cast_color_G']], ['reword' => ['/^you may gain (\w+) life\.?$/', 'you gain $1 life.']]],
         ['/^Whenever a player casts their second spell each turn, (.+)$/', '', ['not' => 'that player|they|it|that spell', 'whole' => ['second_spell', 'opponent_second_spell']]],
         ['/^Whenever you draw a card, (.+)$/', 'you_draw'],
+        ['/^Whenever you draw your first card during each of your draw steps, (.+)$/', 'first_draw_step'],
         ['/^Whenever you draw your second card each turn, (.+)$/', 'second_draw'],
+        ['/^Whenever the final chapter ability of a Saga you control resolves, (.+)$/', 'final_chapter'],
         ['/^Whenever you create an? (?:(creature|artifact|[A-Z][a-z]+) )?tokens?, (.+)$/', 'you_create_token', ['not' => 'it|that token|they|those tokens', 'extra' => ['objectKind' => '$1']]],
         // Once per batch of tokens; see Game::createToken().
         ['/^Whenever you create one or more tokens?, (.+)$/', 'you_create_tokens', ['not' => 'it|that token|they|those tokens']],

@@ -46,10 +46,14 @@ final class CardIrCompilerTest extends TestCase
         $this->assertSame($ir->toArray(), $roundTripped->toArray());
     }
 
-    public function testAllTenCuratedOverridesCompileAndPassSchemaValidation(): void
+    public function testAllCuratedOverridesCompileAndPassSchemaValidation(): void
     {
         $compiler = new CardIrCompiler();
-        $expected = [
+        $overrides = require dirname(__DIR__, 3).'/config/card-ir-overrides.php';
+        $this->assertGreaterThanOrEqual(35, count($overrides), 'Expected at least 35 curated Modern staple overrides.');
+
+        $expected = array_keys($overrides);
+        foreach ([
             'Blood Moon',
             'Urborg, Tomb of Yawgmoth',
             'Magus of the Moon',
@@ -60,7 +64,35 @@ final class CardIrCompilerTest extends TestCase
             "Painter's Servant",
             'Murktide Regent',
             'Yawgmoth, Thran Physician',
-        ];
+            'Asmoranomardicadaistinaculdacar',
+            'Birthing Ritual',
+            'Finale of Promise',
+            'Leonin Arbiter',
+            'Karn Liberated',
+            'Strict Proctor',
+            'Kitesail Larcenist',
+            'Serum Powder',
+            'Omnath, Locus of All',
+            'Unbound Flourishing',
+            'Enduring Angel // Angelic Enforcer',
+            'The Aetherspark',
+            'Tyvar the Bellicose',
+            'Niko, Light of Hope',
+            'Mystic Reflection',
+            "Lich's Mastery",
+            'Garth One-Eye',
+            'Tom Bombadil',
+            'Lightning Storm',
+            'Duplicant',
+            'Vesuvan Shapeshifter',
+            'Perplexing Chimera',
+            'Hofri Ghostforge',
+            'Havengul Lich',
+            'Bruna, Light of Alabaster',
+            'Storm Herald',
+        ] as $staple) {
+            $this->assertContains($staple, $expected, "Missing curated override for {$staple}.");
+        }
 
         $cards = array_map(
             static fn (string $name): array => [
@@ -75,9 +107,9 @@ final class CardIrCompilerTest extends TestCase
 
         $batch = $compiler->compileBatch($cards);
 
-        $this->assertSame(10, $batch['total']);
-        $this->assertSame(10, $batch['fullyCompiled']);
-        $this->assertSame(10, $batch['overridden']);
+        $this->assertSame(count($expected), $batch['total']);
+        $this->assertSame(count($expected), $batch['fullyCompiled']);
+        $this->assertSame(count($expected), $batch['overridden']);
         $this->assertSame([], $batch['errors']);
 
         foreach ($batch['compiled'] as $ir) {

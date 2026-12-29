@@ -140,6 +140,10 @@ trait ReplaceText
         if (preg_match('/^a spell or ability would cause its controller to gain life, that player loses that much life instead\.$/', $said)) {
             return ['would' => 'gain', 'who' => 'any', 'caused' => true, 'turned' => true];
         }
+        // Enduring Angel: `If your life total would be reduced to 0 or less, instead transform CARDNAME and your life total becomes 3. Then if CARDNAME didn't transform this way, you lose the game.`
+        if (preg_match('/^your life total would be reduced to 0 or less, instead transform CARDNAME and your life total becomes (\d+)\. Then if CARDNAME didn\'t transform this way, you lose the game\.$/', $said, $m)) {
+            return ['would' => 'zero_life', 'who' => 'you', 'life' => (int) $m[1], 'transformSelf' => true, 'loseIfNot' => true];
+        }
         if (! preg_match('/^(you|an opponent) would (gain|lose) life(?: (during your turn)| while ([^,]+))?, (?:you|they|that player) (gain|lose)s? (twice )?that much life instead\.$/', $said, $m) || ($m[2] === $m[5]) !== (($m[6] ?? '') !== '')) {
             return null;
         }
@@ -161,6 +165,9 @@ trait ReplaceText
      */
     private static function insteadOfTokens(string $said): ?array
     {
+        if ($said === 'an opponent would create one or more tokens, those tokens are created under your control instead.') {
+            return ['would' => 'create', 'who' => 'opp', 'steal' => true];
+        }
         if (! preg_match('/^(?:one or more (?<kind>[\w ]+? )?tokens would be created under your control|you would create (?:one or more (?<kind2>[\w ]+? )?tokens|an? (?<list>[\w, ]+?) token)), (?<does>.+)$/', $said, $m, PREG_UNMATCHED_AS_NULL)
             || ($does = self::saysInstead((string) preg_replace('/^you may (?=instead create that many )/', '', rtrim($m['does'], '.'), 1, $may))) === null) {
             return null;

@@ -34,7 +34,7 @@ namespace MTGPocket\Game;
 trait StandingText
 {
     /** How those keywords begin, for CommandText::RULES. */
-    private const string STANDS = 'devoted$|lands buried safely |powers up again |connives after a draw |flanks more |exhausts again |stations by toughness \\{|modular more |loyal more |costs least |attack (?:all|once) |loyal on \{|contraptions two |scries first there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
+    private const string STANDS = 'devoted$|life paid by exile |lands buried safely |powers up again |connives after a draw |flanks more |exhausts again |stations by toughness \\{|modular more |loyal more |costs least |attack (?:all|once) |loyal on \{|contraptions two |scries first there entering \{|has riot \{|enter (?:un)?tapped \{|untaps few |no legend rule \{|skips |lives on |boasts twice |damage stays \{|draws one |draws none |counters (?:none|poison) |most (?:attackers|blockers) |more lands |untaps along \{|hand size |hasty \{|unguarded |ward sleeps \{|withers any|infected |spared |equips (?:free|at once) |way (?:free|less) |foretells always |shows (?:own|first) |unpaid |unsacrificed \{|lethal by power \{';
 
     /**
      * A line that is such a rule.
@@ -82,6 +82,12 @@ trait StandingText
         }
         if (preg_match('/^(?<which>.+?) aren\'t put into their owners\' graveyards for having 0 loyalty$/', $line, $m)) {
             return ($which = self::whichPermanents(lcfirst($m['which']))) === null ? null : "loyal on {{$which}}";
+        }
+        if ($line === 'If damage would be dealt to CARDNAME, instead that damage is dealt, but all other damage already dealt to it is healed') {
+            return 'heals on damage';
+        }
+        if ($line === 'If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead') {
+            return 'life paid by exile you';
         }
         if ($line === 'If a creature you control would explore, instead you scry 1, then that creature explores') {
             return 'scries first you';

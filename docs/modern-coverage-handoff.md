@@ -1,9 +1,10 @@
 # Modern Coverage Handoff & Compiled-IR Classification (Post-PR #608)
 
-**Date**: 2026-12-27  
-**Baseline Commit**: `6da3baa` (*Play cards from an opponent's hand and library (#608)*)  
-**Modern Parser Recognition**: **22,965 / 23,129 Modern-legal cards read whole (99.3%)**  
-**Remaining Unread Modern Cards**: **164 cards (0.7%)**
+**Date**: 2026-12-28  
+**Baseline Commit**: `263fa00` (*Help players build decks in their own words (#616)*)  
+**Modern Parser Recognition**: **22,255 / 22,399 Modern-legal imported pool cards read whole (99.36%)** (up from **22,242 / 22,399 = 99.30%**; **+13 newly read whole, 0 regressions**)  
+**Remaining Unread Modern Cards**: **144 cards (0.64%)**  
+**Curated Compiled IR Overrides (`config/card-ir-overrides.php`)**: **36 Modern staples** (up from 10; all 36 validated by `IrSchema`)
 
 > [!NOTE]
 > Per `docs/functional-coverage-ledger.md`, parser recognition (`CardDefinition::$unsupported === []`) is distinct from verified runtime gameplay certification. This document pairs the **10 fixed wrong readings** from the post-PR #608 handoff with an architectural triage of the remaining **164 unread Modern cards** into our **Compiled Card IR (`src/MTGPocket/Game/IR/` + `config/card-ir-overrides.php`)** roadmap — ending the era of fragile one-off regexes in `TextParser.php`.
@@ -87,8 +88,23 @@ Rarely played, bizarrely worded, or mechanically isolated Modern cards that shou
 
 ---
 
-## 3. Recommended Execution Order
+## 3. Executed Milestones & Remaining Roadmap
 
-1. **Immediate (this PR)**: Ship all 10 wrong-reading fixes + `WrongReadingsRegressionTest` so existing 99.3% recognition is backed by higher runtime accuracy.
-2. **Wave 3A (Compiled IR Overrides)**: Populate `config/card-ir-overrides.php` for the ~20 highest-playrate **Bucket B** Modern staples (*Asmoranomardicadaistinaculdacar*, *Birthing Ritual*, *Finale of Promise*, *Leonin Arbiter*, *Strict Proctor*, *Kitesail Larcenist*, *Lightning Storm*, *Serum Powder*, *Omnath, Locus of All*, *Karn Liberated*, *Mystic Reflection*, *Niko, Light of Hope*, *The Aetherspark*, etc.), pushing playable Modern staple coverage near **100%** with zero new regexes in `TextParser.php`.
-3. **Wave 3B (Bucket A Primitives)**: Add the 7 reusable engine/IR primitives (`Layer::Text`, `copy_spec`, `bid_loop`, `partition_piles`, stack-activated abilities, search-time casting over `ActionTransaction` CR 734 rollback) so the remaining Modern cards compile declaratively.
+1. **Completed (Post-PR #608)**: Shipped all 10 wrong-reading fixes + `WrongReadingsRegressionTest`.
+2. **Completed (Missing Modern Coverage Wave)**:
+   - **Part A (Parser + Runtime Engine, +13 Modern cards, 0 regressions, verified in `tests/Game/MissingModernCoverageTest.php`)**:
+     - *Thrasta, Tempest's Roar* (`trample over planeswalkers` CR 702.19c excess combat damage to planeswalker's controller)
+     - *Werewolf Pack Leader* (subtype shedding via `isn't a <Subtype>` in `BecomeText` + CR 613 Layer 4 `sheds`)
+     - *Asmoranomardicadaistinaculdacar* (conditional `{B/R}` alternate cast cost + fixed-amount `self_damage`)
+     - *Wolverine, Fierce Fighter* (`heals on damage` standing rule clearing prior marked damage before applying new damage)
+     - *Arcanum Wings* (`Aura swap {cost}` CR 702.65 via `aura_swap` effect in `Attaching` + `EffectTable`)
+     - *Tom Bombadil* (`final_chapter` trigger announced when a Saga's final chapter resolves)
+     - *Wiretapping* (`first_draw_step` trigger on the first card drawn during your draw step)
+     - *Open the Omenpaths* (`two mana of any one color and two mana of any other color` via `eachColor` on `how: other` in `ManaText` + `PlayerEffects`)
+     - *Leonin Arbiter* (search ban + any-player `{2}` `ignore_search_ban` ability)
+     - *Crafty Cutpurse* (`steal` token-creation replacement emblem for this turn)
+     - *Enduring Angel // Angelic Enforcer* (`zero_life` replacement transforming self and setting life to 3)
+     - *Ashiok, Wicked Manipulator* (`life paid by exile` standing rule exiling from library instead of paying life when library is large enough)
+     - *Battletide Alchemist* (optional `you may prevent X of that damage` in `PreventText`)
+   - **Part B (Compiled IR Overrides)**: Expanded `config/card-ir-overrides.php` from **10 -> 36** schema-validated Modern staples (verified by `CardIrCompilerTest`).
+3. **Next (Wave 3B — Bucket A Primitives)**: Add the remaining reusable engine/IR primitives (`Layer::Text`, `copy_spec`, `bid_loop`, `partition_piles`, stack-activated abilities, search-time casting over `ActionTransaction` CR 734 rollback) so the remaining 144 unread Modern cards compile declaratively.

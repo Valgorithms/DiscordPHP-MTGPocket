@@ -296,8 +296,8 @@ trait BecomeText
                 if (! self::hadToo($m[1], $found, $where)) {
                     return null;
                 }
-            } elseif (preg_match('/^isn\'t an (artifact|enchantment)$/', $clause, $m) && $found['happens'] && ! isset($found['change']['sheds'])) {
-                // `becomes blue and isn't an artifact`
+            } elseif (preg_match('/^isn\'t an? (artifact|enchantment|[A-Z][a-z]+)$/', $clause, $m) && ($found['happens'] || $found['change'] !== []) && ! isset($found['change']['sheds'])) {
+                // `becomes blue and isn't an artifact`; `has base power and toughness 5/3, gains trample, and isn't a Human`
                 $found['change']['sheds'] = ucfirst($m[1]);
             } elseif (preg_match('/^(?:is|are)(n\'t| not)? (snow|legendary)$/', $clause, $m) && ($m[1] !== '' || $m[2] === 'snow')) {
                 $found['is'] = true;

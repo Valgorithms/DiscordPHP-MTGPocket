@@ -138,4 +138,43 @@ trait Attaching
         $this->log("{$gear->name()} becomes unattached.");
         $this->nowUnattached($gear, $host);
     }
+
+    /** `aura_swap` (CR 702.65): exchange this Aura with an Aura card in its controller's hand. */
+    private function effectAuraSwap(EffectContext $fx): void
+    {
+        $self = $fx->self;
+        $host = $self->zone === GameObject::BATTLEFIELD ? ($this->objects[$self->attachedTo ?? -1] ?? null) : null;
+        if ($host === null || $host->zone !== GameObject::BATTLEFIELD) {
+            return;
+        }
+        if (! ($fx->effect['chosen'] ?? false)) {
+            $auras = array_values(array_filter(
+                $this->players[$fx->controller]->hand,
+                function (int $id) use ($host, $fx): bool {
+                    $card = $this->objects[$id]->printed();
+
+                    return $card->isAura()
+                        && $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $fx->controller, $this->objects[$id])
+                        && ! $this->shedBy($host, $this->objects[$id]);
+                },
+            ));
+            if ($auras !== []) {
+                $this->askForOne($fx->controller, $self, 'hand', $auras, true, ['type' => 'aura_swap', 'chosen' => true]);
+            }
+
+            return;
+        }
+        $swapId = $fx->target !== null && preg_match('/^o:(\d+)/', $fx->target, $m) ? (int) $m[1] : -1;
+        $swap = $this->objects[$swapId] ?? null;
+        if ($swap === null || $swap->zone !== GameObject::HAND || $swap->owner !== $fx->controller) {
+            return;
+        }
+        $card = $swap->printed();
+        if (! $card->isAura() || ! $this->matchesKind($host, $card->aura['enchant'] ?? 'permanent', $fx->controller, $swap) || $this->shedBy($host, $swap)) {
+            return;
+        }
+        $this->moveTo($self, GameObject::HAND);
+        $this->putOntoBattlefield($swap, $fx->controller, entryState: ['attachedTo' => $host->id]);
+        $this->log("{$self->name()} is exchanged with {$swap->name()} (aura swap).");
+    }
 }

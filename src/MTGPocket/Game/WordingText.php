@@ -35,6 +35,8 @@ trait WordingText
     /** Ways to say something, by what is read already. */
     private const array REWORDED = [
         // Confusion in the Ranks: one ability for what is yours, and one for what is not.
+        // Leonin Arbiter: standing search ban + any-player {2} ignore ability.
+        "/^Players can't search libraries\\. Any player may pay \\{2\\} for that player to ignore this effect until end of turn\\.$/m" => "Players can't search libraries.\n{2}: Ignore CARDNAME's search prevention until end of turn. Any player may activate this ability.",
         '/^(Whenever an? [^.\n]+?) enters, its controller chooses (target \w+) another player controls( that shares an? [\w ]+ with it)\. Exchange control of those permanents\.$/m' => "$1 you control enters, exchange control of that permanent and $2 an opponent controls$3.\n$1 an opponent controls enters, exchange control of that permanent and $2 you control$3 of an opponent's choice.",
         // Spirit-Sister's Call: the card is the target of all of it.
         '/\bchoose target permanent card in your graveyard\. (You may sacrifice a permanent that shares a card type with )the chosen card\. If you do, return the chosen card (from your graveyard to the battlefield) and it gains /' => '$1the targeted card. If you do, return target permanent card $2. It gains ',
