@@ -93,6 +93,8 @@ trait CommandText
             [$when, $rule] = ['this turn', $m[1].$m[2]];
         } elseif (preg_match('/^(If a creature would enter the battlefield under an opponent\'s control) this turn(, .+)$/', $sentence, $m)) {
             [$when, $rule] = ['this turn', $m[1].$m[2]];
+        } elseif (strcasecmp($sentence, "Each token that would be created under an opponent's control this turn is created under your control instead") === 0) {
+            [$when, $rule] = ['this turn', 'If an opponent would create one or more tokens, those tokens are created under your control instead'];
         } elseif (preg_match('/^(You may cast spells from your hand) this turn( without paying their mana costs)$/i', $sentence, $m)) {
             [$when, $rule] = ['this turn', ucfirst($m[1].$m[2])];
         } elseif (preg_match('/^(.*\bspells\b.* costs? \{.+ to cast) until your next turn$/i', $sentence, $m)) {

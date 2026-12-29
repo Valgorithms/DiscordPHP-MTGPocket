@@ -182,7 +182,8 @@ trait DamageEffects
     private function effectSelfDamage(EffectContext $fx): void
     {
         if ($fx->affected !== null && $fx->affected->zone === GameObject::BATTLEFIELD) {
-            $this->startDamageBatch([[$fx->affected, "o:{$fx->affected->id}:{$fx->affected->incarnation}", $this->power($fx->affected), false]]);
+            $amount = $fx->effect['amount'] ?? $this->power($fx->affected);
+            $this->startDamageBatch([[$fx->affected, "o:{$fx->affected->id}:{$fx->affected->incarnation}", $amount, false]]);
         }
     }
 

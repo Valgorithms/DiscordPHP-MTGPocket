@@ -202,7 +202,8 @@ trait PlayerEffects
             return;
         }
         $left = $how === 'one' ? 0 : $fx->amount - 1;
-        $made = $this->addsMana(array_fill(0, $how === 'one' ? $fx->amount : 1, $said ?? $colors[0]), $fx, $left <= 0);
+        $batch = $how === 'one' ? $fx->amount : (int) ($fx->effect['eachColor'] ?? 1);
+        $made = $this->addsMana(array_fill(0, $batch, $said ?? $colors[0]), $fx, $left <= 0);
         if ($left > 0) {
             $then = ($made === [] ? [] : ['tapped' => ['made' => $made] + $fx->effect['tapped']]) + ['amount' => $left, 'colors' => $how === 'other' ? array_values(array_diff($colors, [$said])) : $colors] + array_diff_key($fx->effect, ['said' => true, 'among' => true]);
             $this->nextSteps[] = [$then, null];
@@ -334,5 +335,12 @@ trait PlayerEffects
     {
         // One more land drop this turn: as if one fewer land had been played (reset each turn).
         $this->players[$fx->controller]->landsPlayed -= isset($fx->effect['amount']) ? $fx->amount : 1;
+    }
+
+    /** `ignore_search_ban` (Leonin Arbiter): allows the activating player to ignore this permanent's search ban this turn. */
+    private function effectIgnoreSearchBan(EffectContext $fx): void
+    {
+        $this->happened[] = ['ignored_search_ban', $fx->controller, $fx->self->id, ''];
+        $this->log("{$this->players[$fx->controller]->name} ignores {$fx->self->name()}'s search restriction until end of turn.");
     }
 }

@@ -711,7 +711,9 @@ trait CostText
             $atOnce = $free === 1 && str_ends_with($whole, ' as though it had flash.');
         }
         // `You may pay {B} rather than pay CARDNAME's mana cost if there are thirteen or more creatures on the battlefield.`
+        // `As long as you've discarded a card this turn, you may pay {B/R} to cast CARDNAME.`
         $line = (string) preg_replace("/^You may (.+ rather than pay CARDNAME's mana cost) if (.+)\\.$/", 'If $2, you may $1.', $line);
+        $line = (string) preg_replace('/^As long as (.+?), you may (pay \{[^.]+\}) to cast CARDNAME\.$/', "If \$1, you may \$2 rather than pay CARDNAME's mana cost.", $line);
         if (preg_match("/^(?:If (.+?), )?[Yy]ou may (.+) rather than pay CARDNAME's mana cost\\.$/", $line, $m) && ! isset($result['altCosts']['conditional']) && ($cost = self::costOf($m[2], true)) !== null
             && ($m[1] !== '' ? ($if = self::condition($m[1])) !== null : $cost['items'] !== [] || ! $spell)) {
             $result['altCosts']['conditional'] = $cost['mana'];

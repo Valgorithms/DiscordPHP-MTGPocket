@@ -212,6 +212,10 @@ trait ManaText
         if (preg_match('/^(\w+) \{([WUBRGC])\}$/', $text, $m) && ($count = $m[1] === 'X' ? $counts ?? ($x ? 'X' : null) : self::amount($m[1])) !== null) {
             return ['colors' => [$m[2]]] + (is_int($count) || $counts === null ? ['count' => $count] : ['count' => 1, 'same' => true, 'counts' => $count]);
         }
+        if (preg_match('/^(\w+) mana of any one color and (\w+) mana of any other color$/', $text, $m)
+            && is_int($first = self::amount($m[1])) && is_int($second = self::amount($m[2])) && $first === $second && $first > 0) {
+            return ['count' => 2, 'eachColor' => $first, 'colors' => self::ANY_COLOR, 'different' => true];
+        }
         if (preg_match('/^one mana of each color among (.+)$/', $text, $m)) {
             return ($among = self::colorsOf($m[1])) === null ? null : ['count' => 1, 'colors' => self::ANY_COLOR, 'among' => $among, 'each' => true];
         }
@@ -335,7 +339,7 @@ trait ManaText
             $made['different'] ?? false => 'other',
             $made['same'] ?? $made['count'] === 1 => 'one',
             default => 'any',
-        }] + array_intersect_key($made, ['fixed' => 1, 'among' => 1]) + (isset($made['counts']) ? ['times' => $made['counts']] : []);
+        }] + array_intersect_key($made, ['fixed' => 1, 'among' => 1, 'eachColor' => 1]) + (isset($made['counts']) ? ['times' => $made['counts']] : []);
     }
 
     /**

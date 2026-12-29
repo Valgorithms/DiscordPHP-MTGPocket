@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace MTGPocket\Game;
 
 use MTGPocket\Game\Effects\EffectContext;
+use MTGPocket\Game\Protocol\GameEvent;
 
 /**
  * Applies what happens instead of something that would happen to a player
@@ -614,6 +615,53 @@ trait Replacing
             $this->players[$seat]->drewFromEmpty = false;
             $this->log("{$this->players[$seat]->name} would lose the game, but {$holder->name()} does something else instead.");
             $this->doInstead($holder, $seat, $rule['effects']);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** If a `steal` token replacement redirects tokens from `$seat`, returns the new controller. */
+    private function tokenControllerInstead(int $seat): int
+    {
+        foreach ($this->replacements('create', $seat) as [$holder, $rule]) {
+            if ($rule['steal'] ?? false) {
+                $this->log("{$holder->name()} redirects tokens to {$this->players[$holder->controller]->name}'s control.");
+
+                return $holder->controller;
+            }
+        }
+
+        return $seat;
+    }
+
+    /**
+     * Replaces a player's life total dropping to 0 or less (e.g. Enduring Angel).
+     *
+     * @param int $seat
+     *
+     * @return bool Whether a replacement prevented 0-or-less life.
+     */
+    private function checkZeroLifeReplacement(int $seat): bool
+    {
+        if ($this->players[$seat]->life > 0) {
+            return false;
+        }
+        foreach ($this->replacements('zero_life', $seat) as [$holder, $rule]) {
+            $transformed = false;
+            if (($rule['transformSelf'] ?? false) && $holder->zone === GameObject::BATTLEFIELD && $holder->printed()->back !== null) {
+                $before = $holder->transformed;
+                $this->turnOver($holder);
+                $transformed = $holder->transformed !== $before;
+            }
+            $this->players[$seat]->life = (int) ($rule['life'] ?? 3);
+            $this->emit(GameEvent::LIFE_CHANGED, ['seat' => $seat, 'delta' => $this->players[$seat]->life, 'life' => $this->players[$seat]->life]);
+            $this->log("{$holder->name()} replaces {$this->players[$seat]->name}'s life dropping to 0 or less (life becomes {$this->players[$seat]->life}).");
+            if (($rule['loseIfNot'] ?? false) && ! $transformed) {
+                $this->players[$seat]->lost = true;
+                $this->log("{$holder->name()} didn't transform; {$this->players[$seat]->name} loses the game.");
+            }
 
             return true;
         }

@@ -39,7 +39,7 @@ final class CardDefinition
      * @var string[]
      */
     public const array KEYWORDS = [
-        'flying', 'reach', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
+        'flying', 'reach', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample', 'trample over planeswalkers', 'heals on damage', 'life paid by exile',
         'vigilance', 'haste', 'defender', 'menace', 'indestructible', 'hexproof', 'shroud', 'flash', 'prowess',
         'fear', 'intimidate', 'shadow', 'horsemanship', 'skulk', 'infect', 'wither', 'devoid', 'changeling',
         'look at face-down any time', 'look at exiled with', 'surveils two more', 'dies for its host', 'counters for its life', 'plainswalk', 'islandwalk', 'swampwalk', 'mountainwalk', 'forestwalk', 'exalted', 'persist', 'undying', 'phasing', 'can\'t phase out', 'permanents can\'t phase in', 'convoke', 'affinity for artifacts', 'rebound', 'cipher',

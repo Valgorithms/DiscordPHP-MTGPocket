@@ -137,6 +137,10 @@ trait Searches
         $library = $this->players[$owner]->library;
         foreach ($this->rulers() as $permanent) {
             if ($this->hasKeyword($permanent, "players can't search libraries")
+                && in_array(['ignored_search_ban', $seat, $permanent->id, ''], $this->happened, true)) {
+                continue;
+            }
+            if ($this->hasKeyword($permanent, "players can't search libraries")
                 || ($causes ?? $seat) === $seat && $permanent->controller !== $seat && $this->hasKeyword($permanent, "opponents can't make themselves search")) {
                 $this->log("{$this->players[$seat]->name} can't search libraries because of {$permanent->name()}.");
 

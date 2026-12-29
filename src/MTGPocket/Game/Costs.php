@@ -477,9 +477,14 @@ trait Costs
                     break;
                 case 'life':
                     $much = $this->costAmount($seat, $item);
-                    $player->life -= $much;
-                    $this->lostLife($seat, $much);
-                    $say("pays {$much} life");
+                    if ($this->payLifeByExile($seat, $much)) {
+                        $say("exiles the top {$much} of their library instead of paying life");
+                    } else {
+                        $player->life -= $much;
+                        $this->lostLife($seat, $much);
+                        $this->checkZeroLifeReplacement($seat);
+                        $say("pays {$much} life");
+                    }
                     break;
                 case 'give_life':
                     $this->gainLife($this->opponent($seat), $item['n']);
@@ -899,5 +904,26 @@ trait Costs
         }
 
         return $cost;
+    }
+
+    /**
+     * Ashiok, Wicked Manipulator: if `$seat` would pay life while their library
+     * has at least that many cards, exile that many cards from the top instead.
+     */
+    private function payLifeByExile(int $seat, int $amount): bool
+    {
+        if ($amount <= 0 || ! $this->isRuled('life paid by exile', $seat)) {
+            return false;
+        }
+        $player = $this->players[$seat];
+        if (count($player->library) < $amount) {
+            return false;
+        }
+        foreach (array_slice(array_reverse($player->library), 0, $amount) as $id) {
+            $this->moveTo($this->objects[$id], GameObject::EXILE);
+        }
+        $this->log("{$player->name} exiles the top {$amount} card(s) of their library instead of paying {$amount} life.");
+
+        return true;
     }
 }
