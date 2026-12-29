@@ -96,6 +96,8 @@ trait Attaching
         }
         $before = $this->objects[$gear->attachedTo ?? -1] ?? null;
         $gear->attachedTo = $host->id;
+        // CR 613.7e: An Aura, Equipment, or Fortification receives a new timestamp when attached.
+        $this->recordTimestamp($gear->id);
         if ($before !== null) {
             $this->nowUnattached($gear, $before);
         }

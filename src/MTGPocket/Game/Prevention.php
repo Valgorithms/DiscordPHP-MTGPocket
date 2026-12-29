@@ -432,6 +432,86 @@ trait Prevention
     }
 
     /**
+     * Applicable damage-modification (`becomes`) replacement rules keyed by stable rule key.
+     *
+     * @param GameObject $source
+     * @param string     $target
+     * @param bool       $combat
+     * @param array      $rules
+     * @param string[]   $used
+     *
+     * @return array<string, array>
+     */
+    private function applicableDamageBecomes(GameObject $source, string $target, bool $combat, array $rules, array $used = []): array
+    {
+        $found = [];
+        foreach ($rules as $idx => $entry) {
+            if (! isset($entry['rule']['becomes']) || ! $this->isAbout($entry, $source, $target, $combat)) {
+                continue;
+            }
+            $key = "{$entry['source']}:{$entry['incarnation']}:".($entry['index'] ?? "s{$idx}");
+            if (! in_array($key, $used, true)) {
+                $found[$key] = $entry;
+            }
+        }
+
+        return $found;
+    }
+
+    /** Whether ≥2 damage-modification rules are non-commuting (distinct operations, e.g. `times` vs `plus`). */
+    private static function hasNonCommutingDamageBecomes(array $becomes): bool
+    {
+        if (count($becomes) <= 1) {
+            return false;
+        }
+        $ops = array_unique(array_map(fn (array $entry): string => (string) key($entry['rule']['becomes']), $becomes));
+
+        return count($ops) > 1;
+    }
+
+    /** Applies one damage-modification (`becomes`) rule to `$amount`. */
+    private function applySingleDamageBecomes(array $entry, int $amount): int
+    {
+        $how = key($entry['rule']['becomes']);
+        $n = $entry['rule']['becomes'][$how];
+        $n = is_string($n) && $how !== 'half' ? $this->quantity($n, $this->objects[$entry['source']], $entry['controller'], $entry['incarnation']) : $n;
+        $dealt = min(self::MOST_DAMAGE, max(0, match ($how) {
+            'minus' => $amount - $n,
+            'least' => max($amount, $n),
+            'times' => $amount * $n,
+            'plus' => $amount + $n,
+            'half' => intdiv($amount + ($n === 'up' ? 1 : 0), 2),
+        }));
+        if (isset($entry['index'], $entry['next'])) {
+            unset($this->barriers[$entry['index']]);
+        }
+
+        return $dealt;
+    }
+
+    /** Applies the damage-modification rule chosen by the affected player (CR 616.1). */
+    private function applyChosenDamageBecomesReplacement(array $choice, string $ruleKey): void
+    {
+        $source = $this->objects[(int) $choice['sourceId']];
+        $target = (string) $choice['target'];
+        $amount = (int) $choice['amount'];
+        $combat = (bool) $choice['combat'];
+        $prevention = (bool) $choice['prevention'];
+        $damageKeywords = $choice['damageKeywords'];
+        $used = (array) $choice['beyond'];
+        $becomes = $this->applicableDamageBecomes($source, $target, $combat, $this->damageRules(), $used);
+        if (isset($becomes[$ruleKey])) {
+            $nextAmount = $this->applySingleDamageBecomes($becomes[$ruleKey], $amount);
+            if ($nextAmount !== $amount) {
+                $this->log("{$source->name()} deals {$nextAmount} damage to {$this->describeTarget($target)} instead of {$amount}.");
+            }
+            $amount = $nextAmount;
+            $used[] = $ruleKey;
+        }
+        $this->applyDamage($source, $target, $amount, $combat, $prevention, $damageKeywords, $used);
+    }
+
+    /**
      * How much damage a source deals instead: `it deals double that damage instead`, `… that much damage plus 2`.
      *
      * In the order that is best for whoever is dealt it: less of it, doubled, then more of it, then half.
@@ -441,30 +521,19 @@ trait Prevention
      * @param int        $amount
      * @param bool       $combat
      * @param array      $rules  See {@see damageRules()}.
+     * @param string[]   $used   Rules already applied to this damage event.
      *
      * @return int
      */
-    private function damageBecomes(GameObject $source, string $target, int $amount, bool $combat, array $rules): int
+    private function damageBecomes(GameObject $source, string $target, int $amount, bool $combat, array $rules, array $used = []): int
     {
-        $rules = array_filter($rules, fn (array $entry) => isset($entry['rule']['becomes']) && $this->isAbout($entry, $source, $target, $combat));
+        $rules = array_values($this->applicableDamageBecomes($source, $target, $combat, $rules, $used));
         $order = ['minus' => 0, 'least' => 1, 'times' => 2, 'plus' => 3, 'half' => 4];
         usort($rules, fn (array $a, array $b) => $order[key($a['rule']['becomes'])] <=> $order[key($b['rule']['becomes'])]);
         $dealt = $amount;
         foreach ($rules as $entry) {
-            $how = key($entry['rule']['becomes']);
-            $n = $entry['rule']['becomes'][$how];
-            $n = is_string($n) && $how !== 'half' ? $this->quantity($n, $this->objects[$entry['source']], $entry['controller'], $entry['incarnation']) : $n;
             // What doubles itself again and again must not hold up the other matches.
-            $dealt = min(self::MOST_DAMAGE, max(0, match ($how) {
-                'minus' => $dealt - $n,
-                'least' => max($dealt, $n),
-                'times' => $dealt * $n,
-                'plus' => $dealt + $n,
-                'half' => intdiv($dealt + ($n === 'up' ? 1 : 0), 2),
-            }));
-            if (isset($entry['index'], $entry['next'])) {
-                unset($this->barriers[$entry['index']]);
-            }
+            $dealt = $this->applySingleDamageBecomes($entry, $dealt);
         }
         if ($dealt !== $amount) {
             $this->log("{$source->name()} deals {$dealt} damage to {$this->describeTarget($target)} instead of {$amount}.");

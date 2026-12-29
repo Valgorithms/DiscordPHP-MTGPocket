@@ -138,11 +138,49 @@ trait TokenEffects
      *
      * @return void
      */
-    private function createTokens(int $for, EffectContext $fx, ?array $copy = null, bool $transformed = false, ?GameObject $of = null): void
+    private function createTokens(int $for, EffectContext $fx, ?array $copy = null, bool $transformed = false, ?GameObject $of = null, ?string $firstRuleKey = null): void
     {
         $card = $copy ?? (array) $fx->effect['token'];
         $asked = $card;
-        $made = $this->tokensInstead($for, $card, $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount, $fx->effect['tokensAs'] ?? []);
+        $requested = $copy !== null && ! isset($fx->effect['amount']) ? 1 : $fx->amount;
+        $chosen = $fx->effect['tokensAs'] ?? [];
+        if ($this->isStrictCr() && $firstRuleKey === null && $requested > 0) {
+            $previewToken = $card;
+            foreach ($chosen as [, $as]) {
+                $previewToken = $as ?? $previewToken;
+            }
+            $createRules = $this->applicableCreateReplacements($for, $previewToken, array_column($chosen, 0));
+            if (self::hasNonCommutingCreateReplacements($createRules)) {
+                $labels = [];
+                foreach ($createRules as $rKey => [$rHolder, $rRule]) {
+                    $labels[$rKey] = $rHolder->name().': '.str_replace('CARDNAME', $rHolder->name(), (string) ($rRule['text'] ?? 'replace token creation'));
+                }
+                $this->pendingChoice = [
+                    'type' => 'replacement_order',
+                    'id' => $this->nextChoiceId++,
+                    'seat' => $for,
+                    'event' => 'create',
+                    'options' => array_keys($createRules),
+                    'labels' => $labels,
+                    'for' => $for,
+                    'effect' => $fx->effect,
+                    'sourceId' => $fx->source->id,
+                    'selfId' => $fx->self?->id,
+                    'controller' => $fx->controller,
+                    'x' => $fx->x,
+                    'target' => $fx->target,
+                    'affectedId' => $fx->affected?->id,
+                    'amount' => $fx->amount,
+                    'sourceIncarnation' => $fx->sourceIncarnation,
+                    'copy' => $copy,
+                    'transformed' => $transformed,
+                    'ofId' => $of?->id,
+                ];
+
+                return;
+            }
+        }
+        $made = $this->tokensInstead($for, $card, $requested, $chosen, $firstRuleKey);
         $count = array_sum(array_column($made, 1));
         // Copies that copy themselves double every turn, and all matches share one process.
         $room = max(0, self::MOST_TOKENS - count(array_filter($this->permanents($for), fn (GameObject $permanent) => $permanent->definition()->isToken())));
