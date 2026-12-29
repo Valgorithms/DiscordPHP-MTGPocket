@@ -37,6 +37,9 @@ use React\Socket\SocketServer;
  * - `GET  /api/v1/matches`, `POST /api/v1/matches/create`, `POST /api/v1/matches/{id}/join`,
  *   `GET  /api/v1/matches/{id}/view`, `POST /api/v1/matches/{id}/command`
  * - `POST /api/v1/pocket` (packs, collection, decks, shop, missions; see {@see \MTGPocket\Arena\ArenaDesk::handle()})
+ * - `GET  /api/v1/assets/cards/{size}/{face}/{id}.{webp|jpg}` (cached, chunk-streamed card art)
+ * - `POST /api/v1/assets/warm` (`X-Sidecar-Token`; enqueue background cache pre-warming)
+ * - `GET  /internal/v1/assets/stats` (`X-Sidecar-Token`; RAM/disk cache metrics)
  * - `GET  /ws/v1/matches/{id}` (RFC 6455 WebSocket upgrade; `?ticket=<token>` or a gateway's headers)
  *
  * The gateway for browsers sends `X-Sidecar-Token` and says who asks in `X-Civ13-User`
@@ -61,6 +64,7 @@ final class ArenaServer
         ?LoopInterface $loop = null,
         ?CardIrStore $irStore = null,
         private readonly ?ArenaPlayers $players = null,
+        private readonly ?CardAssetCache $assets = null,
     ) {
         if ($host !== '127.0.0.1' && $host !== '::1' && $host !== 'localhost') {
             throw new \InvalidArgumentException("ArenaServer refuses non-loopback host: {$host}");
@@ -96,6 +100,9 @@ final class ArenaServer
             $health = ['ok' => true, 'service' => 'mtgpocket'];
             if (($store = CardDefinition::irStore()) !== null) {
                 $health['irStore'] = $store->stats();
+            }
+            if ($this->assets !== null) {
+                $health['assets'] = $this->assets->stats();
             }
 
             return self::jsonResponse(200, $health);
@@ -137,6 +144,67 @@ final class ArenaServer
 
             if (preg_match('#^/internal/v1/matches/([A-Za-z0-9_-]{1,32})/replay$#', $path, $m) === 1 && $method === 'GET') {
                 return self::jsonResponse(200, $this->rooms->replay($m[1]));
+            }
+
+            if ($method === 'GET' && $path === '/internal/v1/assets/stats') {
+                if ($this->assets === null) {
+                    return self::jsonResponse(404, ['error' => 'Asset cache is not enabled.']);
+                }
+
+                return self::jsonResponse(200, ['ok' => true, 'assets' => $this->assets->stats()]);
+            }
+
+            if ($method === 'POST' && $path === '/api/v1/assets/warm') {
+                if (! $this->auth->verifyHeaders($headers)) {
+                    return self::jsonResponse(401, ['error' => 'Unauthorized']);
+                }
+                if ($this->assets === null) {
+                    return self::jsonResponse(404, ['error' => 'Asset cache is not enabled.']);
+                }
+                $body = self::decodeJsonBody((string) $request->getBody());
+                $queued = 0;
+                if (is_array($body['specs'] ?? null)) {
+                    $queued += $this->assets->enqueueWarm($body['specs']);
+                }
+                if (is_array($body['cards'] ?? null)) {
+                    $queued += $this->assets->warmCards($body['cards'], ($body['includeNormal'] ?? false) === true);
+                }
+
+                return self::jsonResponse(200, ['ok' => true, 'queued' => $queued, 'assets' => $this->assets->stats()]);
+            }
+
+            if (($method === 'GET' || $method === 'HEAD') && (str_starts_with($path, '/api/v1/assets/cards/') || str_starts_with($path, '/mtg/cards/'))) {
+                if ($this->assets === null) {
+                    return self::jsonResponse(404, ['error' => 'Asset cache is not enabled.']);
+                }
+                $spec = CardAssetCache::parsePath($path);
+                if ($spec === null) {
+                    return self::jsonResponse(400, ['error' => 'Invalid card asset path.']);
+                }
+                $cached = $this->assets->getCached($spec);
+                if ($cached === null) {
+                    return self::jsonResponse(404, ['error' => 'Card asset not in cache (use socket streaming for async fetch).']);
+                }
+                $ifNoneMatch = self::headerValue($headers, 'If-None-Match');
+                if ($ifNoneMatch !== '' && ($ifNoneMatch === '*' || str_contains($ifNoneMatch, $cached['etag']))) {
+                    return new Response(304, [
+                        'ETag' => $cached['etag'],
+                        'Cache-Control' => 'public, max-age=31536000, immutable',
+                        'X-Cache' => $cached['cache'],
+                    ]);
+                }
+
+                return new Response(
+                    200,
+                    [
+                        'Content-Type' => $cached['contentType'],
+                        'ETag' => $cached['etag'],
+                        'Cache-Control' => 'public, max-age=31536000, immutable',
+                        'X-Cache' => $cached['cache'],
+                        'X-Content-Type-Options' => 'nosniff',
+                    ],
+                    $method === 'HEAD' ? '' : $cached['body'],
+                );
             }
 
             if ($method === 'GET' && $path === '/api/v1/matches') {
@@ -449,6 +517,24 @@ final class ArenaServer
             }
             $body = substr($buffer, $headerEnd + 4);
             if (strlen($body) < $contentLength) {
+                return;
+            }
+
+            $upperMethod = strtoupper($method);
+            if (($upperMethod === 'GET' || $upperMethod === 'HEAD') && (str_starts_with($path, '/api/v1/assets/cards/') || str_starts_with($path, '/mtg/cards/'))) {
+                if ($this->assets === null) {
+                    $conn->end(self::formatRawHttp(self::jsonResponse(404, ['error' => 'Asset cache is not enabled.'])));
+
+                    return;
+                }
+                $spec = CardAssetCache::parsePath($path);
+                if ($spec === null) {
+                    $conn->end(self::formatRawHttp(self::jsonResponse(400, ['error' => 'Invalid card asset path.'])));
+
+                    return;
+                }
+                $this->assets->streamTo($conn, $spec, $upperMethod, $headers['if-none-match'] ?? '');
+
                 return;
             }
 

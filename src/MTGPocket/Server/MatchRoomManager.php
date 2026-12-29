@@ -62,6 +62,7 @@ final class MatchRoomManager
         ?callable $clock = null,
         ?callable $random = null,
         private readonly ?ArenaPlayers $players = null,
+        private readonly ?CardAssetCache $assets = null,
     ) {
         $this->protocol = $protocol ?? new DefaultProtocolAdapter();
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : static fn (): int => time();
@@ -175,6 +176,13 @@ final class MatchRoomManager
                 'deckName' => (string) ($seat['deckName'] ?? ($idx === 0 ? StarterDecks::PLAYER_DECK : StarterDecks::BOT_DECK)),
                 'back' => $back,
             ];
+
+            if ($this->assets !== null) {
+                $this->assets->warmCards(array_values(array_filter($cards, is_array(...))));
+                if (is_string($back) && $back !== '') {
+                    $this->assets->enqueueWarm([['size' => 'small', 'face' => 'cardback', 'id' => $back]]);
+                }
+            }
         }
 
         $game = count($gameSeats) === 2

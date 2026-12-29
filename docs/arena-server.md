@@ -18,6 +18,8 @@ Requests without `X-Sidecar-Token` may list tables and watch. With it, `X-Civ13-
 | `POST /api/v1/matches/{id}/join` | Takes the free seat, or returns to one's own |
 | `GET /api/v1/matches/{id}/view` | The game as this player may see it |
 | `POST /api/v1/matches/{id}/command` | One move |
+| `GET /api/v1/assets/cards/{size}/{face}/{id}.webp` | Cached, chunk-streamed card art (`RAM` -> `DISK` -> async Scryfall fetch; supports `HEAD` and `If-None-Match` / `304`) |
+| `POST /api/v1/assets/warm` | Enqueues background pre-warming for `specs` or `cards` |
 | `WS /ws/v1/matches/{id}` | Sends `snapshot`, `update`, `error` and `closed`; takes the same moves, `sync` and `ping` |
 
 ## Between games
